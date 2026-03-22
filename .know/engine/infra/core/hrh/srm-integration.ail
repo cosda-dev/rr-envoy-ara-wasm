@@ -1,0 +1,125 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.hrh.srm_integration.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: HRH-CANON-03-SRM-INTEGRATION
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# HRH — SRM Integration
+
+## HRH và SRM: Phân biệt rõ
+
+HRH và SRM có vẻ overlap nhưng có ranh giới rõ ràng:
+
+| | HRH | SRM |
+|--|-----|-----|
+| **Quản lý** | Hook registrations (who fires when) | Schema records (what is the contract) |
+| **State** | Mutable (hooks có thể register/unregister) | Append-only (schema records immutable after seal) |
+| **Consensus** | Registration qua signature, không BFT | Update qua BFT quorum |
+| **Query** | Discovery (what hooks exist for RFN at event) | Proof (does this schema exist at epoch) |
+
+## SRM Hookpoints → HRH Registrations
+
+SRM định nghĩa 4 hookpoints (từ `05-modular-hookpoints.ail`). Mỗi hookpoint implementation phải đăng ký vào HRH:
+
+```
+SRM hookpoint: pre-validate
+  → HRH registration namespace: "srm.infra.core.pre_validate"
+  → HRH hook_id: "srm.infra.core.pre_validate.<implementation_name>"
+  → Required trait: PreValidateHook
+  → Required is_pure: true
+  → Required failure_mode: ABORT_PIPELINE
+
+SRM hookpoint: post-commit
+  → HRH namespace: "srm.infra.core.post_commit"
+  → Required failure_mode: LOG_AND_CONTINUE (commit không rollback vì hook fail)
+
+SRM hookpoint: proof-export
+  → HRH namespace: "srm.infra.core.proof_export"
+  → Required is_pure: true
+
+SRM hookpoint: anchor-sync
+  → HRH namespace: "srm.infra.core.anchor_sync"
+  → Required failure_mode: LOG_AND_CONTINUE
+```
+
+## HRH Lifecycle trong SRM Update Pipeline
+
+Khi SRM BFT commit thành công (COMMITTED → SEALED):
+
+1. SRM `post-commit` hook fires (HRH query namespace: `srm.infra.core.post_commit`)
+2. HRH returns ordered list của registered post-commit hooks
+3. SRM execute hooks theo HRH-determined order
+4. Hook failure → LOG (không rollback seal — đây là `LOG_AND_CONTINUE`)
+5. SRM `anchor-sync` hook fires sau post-commit
+
+HRH không biết về SRM business logic — HRH chỉ return ordered hook list. SRM execute.
+
+## Epoch Synchronization
+
+HRH hook ordering phải synchronized với SRM epoch:
+- Khi SRM advance epoch → HRH cũng advance epoch (hook order refreshed)
+- Hook mới register sau epoch advance → effective next epoch
+- Ensures: hook order dùng để execute SRM pipeline tại epoch E là stable
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmHrhBinding
+  fields:
+    srm_hookpoint:
+      type: string
+      label: "SRM hookpoint name"
+      values: [pre_validate, post_commit, proof_export, anchor_sync]
+    hrh_namespace:
+      type: string
+      label: "HRH namespace cho hookpoint"
+      example: "srm.infra.core.pre_validate"
+    required_trait:
+      type: string
+      label: "Trait Rust bắt buộc"
+    required_is_pure:
+      type: boolean
+      label: "is_pure requirement"
+    required_failure_mode:
+      type: string
+      label: "Failure mode bắt buộc cho hookpoint này"
+      values: [ABORT_PIPELINE, LOG_AND_CONTINUE]
+    active_hooks_at_epoch:
+      type: array
+      label: "Danh sách hook IDs active tại epoch hiện tại"
+      items: string
+    ordering_hash:
+      type: bytes32
+      label: "Hash của ordered hook list (từ HRH ordering layer)"
+
+cross_links:
+  srm_hookpoints:
+    doc: "t:/hace/.know/infra/core/srm/05-modular-hookpoints.ail"
+    relationship: "SRM defines hookpoints, HRH manages their registrations"
+  hrh_ordering:
+    doc: "t:/hace/.know/infra/core/hrh/deterministic-ordering.ail"
+    relationship: "Hook execution order determined by HRH ordering layer"
+  feh:
+    doc: "t:/hace/.know/infra/core/feh/overview.ail"
+    relationship: "Each hook implementation must have valid FEH binding"
+
+validation:
+  active_hooks_at_epoch:
+    rule: "List MUST be deterministically ordered per hrh/deterministic-ordering.ail"
+    failure: NON_DETERMINISTIC_HOOK_LIST
+  required_failure_mode:
+    rule: "pre_validate MUST be ABORT_PIPELINE; post_commit and anchor_sync MUST be LOG_AND_CONTINUE"
+    failure: WRONG_FAILURE_MODE_FOR_HOOKPOINT
+```

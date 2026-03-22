@@ -1,0 +1,112 @@
+---
+id: "MTO://ha.know.topics.cosda-overview.index.v1"
+intent: DECLARE_MTO
+type: mapping_table_object
+status: ACTIVE
+version: "1.0.0"
+topic: "cosda-overview"
+locale: vi-85
+updated: "2026-03-17"
+authority: "CSA"
+---
+
+# index.mto — Cosda Overview
+
+> MTO = Mapping Table Object — chỉ mục truy vấn nhanh, machine-readable.
+> Mọi file trong topic đều được index tại đây.
+> Update sau mỗi lần thêm/sửa/promote file.
+
+```yaml
+topic:
+  id: "cosda-overview"
+  name: "Cosda Overview"
+  owner: "CSA"
+  status: ACTIVE
+  path: "ha:/k/topics/cosda-overview/"
+
+# ── Zone c/ — Canon (sealed) ──────────────────────────────
+canon:
+  count: 0
+  files: []
+  # entry format:
+  # - id: "AIL://..."
+  #   file: "c/<filename>.ail"
+  #   summary: "<one line>"
+  #   sealed: "YYYY-MM-DD"
+  #   fah: "<sha256>"
+  #   version: "1.0.0"
+
+# ── Zone d/ — Draft ───────────────────────────────────────
+draft:
+  count: 1
+  files:
+    - id: "AIL://ha.know.topics.cosda-overview.d.allia-actor-workflow-skill.v1"
+      file: "d/allia-actor-workflow-skill-draft-v1.ail"
+      summary: "Codifies the 7-phase Allia actor workflow (knowledge → plan → execute → store → doc → report → ledger)"
+      author: "CTO"
+      status: DRAFT
+      promote_to: c
+      created: "2026-03-17"
+      version: "1.0.0"
+      source: "T:/hace/.codex/skills/skill_allia_workflow.ail"
+  # entry format:
+  # - id: "AIL://..."
+  #   file: "d/<filename>.ail"
+  #   summary: "<one line>"
+  #   author: "<actor>"
+  #   status: DRAFT | REVIEW | APPROVED
+  #   promote_to: c
+  #   created: "YYYY-MM-DD"
+
+# ── Zone x/ — Extends ─────────────────────────────────────
+extends:
+  count: 0
+  files: []
+  # - id, file, contributor, status, promote_to: c
+
+# ── Zone r/ — Runtime ─────────────────────────────────────
+runtime:
+  count: 0
+  files: []
+  # - id, file, target_engine, status, promote_to: "ha:/e/..."
+
+# ── Zone g/ — Government ──────────────────────────────────
+government:
+  count: 0
+  files: []
+  # - id, file, policy_code, target: "go:/c/...", status
+
+# ── Zone a/ — Actors ──────────────────────────────────────
+actors:
+  count: 0
+  files: []
+  # - id, file, allia_type, target: "ao:/...", status
+
+# ── Topic-level files ──────────────────────────────────────
+meta_files:
+  - file: "index.mto"
+    type: MTO
+    updated: "2026-03-17"
+  - file: "changelogs.ail"
+    type: CHANGELOG
+    last_entry: "2026-03-17"
+  - file: "readme.ail"
+    type: README
+    version: "1.0.0"
+```
+
+## Quick Query Reference
+
+```yaml
+# Tìm tất cả files cần review:
+query: "draft[].files[?status=='REVIEW']"
+
+# Tìm files ready to promote:
+query: "draft[].files[?status=='APPROVED'] | extends[].files[?status=='APPROVED']"
+
+# Tìm runtime specs pending build:
+query: "runtime[].files[?status=='APPROVED']"
+
+# Tổng số files per zone:
+query: "{c: canon.count, d: draft.count, x: extends.count, r: runtime.count, g: government.count, a: actors.count}"
+```

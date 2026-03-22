@@ -1,0 +1,247 @@
+# ARA Greenpaper — 05: NKC / ACM Alignment
+# AR://authority.ara64.canon.v1
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## 1. Overview
+
+ARA-64 integrates with two core system layers:
+
+- **NKC (Network Kernel Constitution):** Defines structural authority boundaries,
+  freeze windows, and cross-cluster governance rules.
+- **ACM (Authority Control Matrix):** Enforces capability hooks at the engine execution
+  boundary, governing which actions may proceed under which conditions.
+
+ARA-64 is the **shared authority language** between both systems. NKC uses ARA masks
+to define constitutional permissions; ACM uses ARA masks as enforcement predicates.
+
+---
+
+## 2. ARA ↔ NKC Phase B Alignment
+
+NKC Phase B defines the constitutional authority model for cross-cluster operations.
+ARA-64 maps directly to NKC Phase B constructs:
+
+```yaml
+nkc_phase_b_mapping:
+
+  NKC.ConstitutionalAct:
+    description: "Any action that modifies the authority boundary or FSM"
+    required_ara:
+      domain:  D5 (rc, Constitution) = 0x0020
+      action:  bind | unbind | freeze | unfreeze | register
+             = 0x00001000 | 0x00002000 | 0x00020000 | 0x00040000 | 0x00200000
+             = 0x00263000
+      control: require_barrier | require_poly_ledger | audit_mandatory
+             = 0x0008 | 0x0004 | 0x0400
+             = 0x040C
+    canonical_mask: 0x0020_0026_3000_040C
+
+  NKC.ClusterFreeze:
+    description: "Cluster-wide freeze operation"
+    required_ara:
+      domain:  D5 | D4 (rc + k)    = 0x0020 | 0x0010 = 0x0030
+      action:  freeze               = 0x00020000
+      control: require_barrier | audit_mandatory = 0x0408
+    canonical_mask: 0x0030_0002_0000_0408
+
+  NKC.StructuralMigration:
+    description: "Cross-engine topology change"
+    required_ara:
+      domain:  D4 | D6 (k + c)     = 0x0010 | 0x0040 = 0x0050
+      action:  bind | unbind | configure = 0x00103000
+      control: require_barrier | deterministic_only = 0x0028
+    canonical_mask: 0x0050_0010_3000_0028
+
+  NKC.FederationGateCross:
+    description: "Authority crossing federation boundary"
+    required_ara:
+      domain:  any domain bit(s)
+      action:  execute | approve    = 0x00000220
+      control: require_barrier | require_tee | audit_mandatory = 0x0409
+    note: "domain bits determined by target federation engine"
+```
+
+**NKC Phase B Rule:** Any action classified as `NKC.ConstitutionalAct` MUST be
+accompanied by a valid RAIC commit token. The ARA-64 mask encodes this requirement
+via `CONTROL.require_barrier`.
+
+---
+
+## 3. ARA ↔ ACM Hook Enforcement
+
+ACM (Authority Control Matrix) enforces pre/post execution hooks on engine operations.
+ACM hooks are indexed by ARA mask ranges:
+
+```yaml
+acm_hook_table:
+
+  hook_id: ACM-001
+  trigger_on:
+    action_bits_any: [freeze, unfreeze, mint, burn, settle]
+    # any of: A17 | A18 | A15 | A16 | A23
+  pre_execution_hooks:
+    - validate_raic_commit_token
+    - check_freeze_window_state
+    - emit_pre_action_audit_event
+  post_execution_hooks:
+    - emit_post_action_audit_event
+    - update_poly_ledger_entry
+
+  hook_id: ACM-002
+  trigger_on:
+    action_bits_any: [transfer, lock, unlock, approve]
+    domain_bits_any: [D3 (Economy), D14 (Storage)]
+  pre_execution_hooks:
+    - validate_lease_active
+    - check_high_value_threshold
+    - require_hsm_signature_present
+  post_execution_hooks:
+    - settle_poly_ledger
+
+  hook_id: ACM-003
+  trigger_on:
+    control_bits_any: [require_human_validation]
+  pre_execution_hooks:
+    - block_until_human_approval_signal
+    - log_pending_human_approval
+  timeout_policy: reject_after_hlc_window
+```
+
+ACM hook evaluation pseudo-code:
+
+```python
+def acm_pre_execute(ara_mask: int, context: ExecContext) -> HookResult:
+    triggered_hooks = [h for h in ACM_HOOK_TABLE if hook_matches(h, ara_mask)]
+    for hook in sorted(triggered_hooks, key=lambda h: h.priority):
+        result = hook.pre_execute(context)
+        if not result.ok:
+            return HookResult(False, hook.hook_id, result.reason)
+    return HookResult(True, None, "OK")
+
+def hook_matches(hook: ACMHook, ara_mask: int) -> bool:
+    action_bits  = (ara_mask >> 16) & 0xFFFFFFFF
+    domain_bits  = (ara_mask >> 48) & 0xFFFF
+    control_bits =  ara_mask        & 0xFFFF
+
+    if hook.action_bits_any:
+        if not any(action_bits & b for b in hook.action_bits_any):
+            return False
+    if hook.domain_bits_any:
+        if not any(domain_bits & b for b in hook.domain_bits_any):
+            return False
+    if hook.control_bits_any:
+        if not any(control_bits & b for b in hook.control_bits_any):
+            return False
+    return True
+```
+
+---
+
+## 4. Monetary Control Flags Mapping
+
+ARA CONTROL flags map to monetary control primitives:
+
+| ARA Control Flag         | Monetary Meaning                                 |
+|--------------------------|--------------------------------------------------|
+| require_hsm              | Private key ops for signing transactions via HSM |
+| require_poly_ledger      | All balance mutations logged to Poly Ledger      |
+| require_barrier          | Cross-barrier settlement gate enforced           |
+| high_value_only          | Amount exceeds high-value threshold              |
+| lease_bound              | Execution bound to active liquidity lease        |
+| temporal_limit           | Settlement must occur within HLC window          |
+| human_validation_required| High-risk transfer requires human sign-off      |
+| audit_mandatory          | Settlement event mandatory in audit stream       |
+
+Combined mask for high-value cross-border settlement:
+
+```
+Domain:  D3 (e, Economy) | D14 (s, Storage) = 0x4008
+Action:  transfer | approve | settle = 0x00800240 | 0x00000200 | 0x00000040
+       = 0x00800640 (approx, exact per bit table)
+Control: require_hsm | require_poly_ledger | require_barrier
+       | high_value_only | lease_bound | temporal_limit | audit_mandatory
+       = 0x0002 | 0x0004 | 0x0008 | 0x0040 | 0x0100 | 0x0200 | 0x0400
+       = 0x074E
+
+Full mask: 0x4008_0080_0640_074E
+```
+
+---
+
+## 5. Barrier / Lease Integration
+
+**Barrier:** A boundary between authority domains requiring explicit cross-domain
+authority grant.
+
+```yaml
+barrier_rules:
+  crossing_requires:
+    - valid_ara_mask_with_domain_bits_for_both_sides
+    - control_bit: require_barrier = 0x0008
+    - RAIC commit token (if action is structural)
+  enforcement_point: registry (not transport)
+```
+
+**Lease:** A time-bounded liquidity authority grant.
+
+```yaml
+lease_integration:
+  lease_ara_mask:
+    domain: D3 (Economy)
+    action: lock | transfer
+    control: lease_bound | temporal_limit = 0x0300
+  lease_expiry: enforced via HLC (control_bit temporal_limit)
+  expired_lease: ARA mask with temporal_limit rejected by enforce_gate()
+```
+
+---
+
+## 6. Enforcement at Settlement
+
+Settlement is the terminal operation in an economy chain. ARA enforces it at the
+most restrictive level:
+
+```python
+def enforce_settlement(rac: RACEnvelope) -> SettlementResult:
+    port = registry.lookup("settle")
+
+    # ARA-64 gate (structural check)
+    if not enforce_gate(rac, port).allowed:
+        return SettlementResult(False, "ARA_GATE_REJECTED")
+
+    # ACM hooks (monetary hooks)
+    hook_result = acm_pre_execute(rac.capability_token.ara_mask, rac.context)
+    if not hook_result.ok:
+        return SettlementResult(False, f"ACM_HOOK_FAILED:{hook_result.hook_id}")
+
+    # Poly Ledger write (required by CONTROL.require_poly_ledger)
+    if (rac.capability_token.ara_mask & CONTROL_POLY_LEDGER):
+        poly_ledger.write(rac)
+
+    # Execute settlement
+    result = execute_settlement(rac.payload)
+
+    # Post-hooks
+    acm_post_execute(rac.capability_token.ara_mask, result)
+
+    return SettlementResult(True, "SETTLED")
+```
+
+---
+
+## 7. Compliance Summary
+
+```yaml
+nkc_acm_compliance:
+  ara64_as_shared_language: confirmed
+  nkc_phase_b_masks_defined: yes
+  acm_hook_trigger_on_ara_bits: yes
+  monetary_flags_mapped: yes
+  barrier_integration: via CONTROL.require_barrier (0x0008)
+  lease_integration: via CONTROL.lease_bound + CONTROL.temporal_limit
+  settlement_enforcement: ARA gate + ACM hook + Poly Ledger write
+  no_rbac_required: confirmed
+  transport_independence: confirmed
+```

@@ -1,0 +1,92 @@
+aid: poly-ledger-provider
+name: Poly Ledger MCP (Royal)
+version: v1.0.0
+translate:
+  vi: "Nhà cung cấp MCP Sổ Cái Bất Biến (Royal)"
+  zh: "不可变分类账 MCP（Royal）提供者"
+  ar: "موفّر سجل متعدد غير قابل للتغيير (Royal)"
+mcp:
+  transport: stdio
+  command: ha:/bin/mcp-poly-ledger
+  tools:
+    - id: ledger.append
+      mode: write
+      enabled: true
+      intent: "Ghi record bất biến (consent + evidence)"
+    - id: ledger.verify
+      mode: readonly
+      intent: "Xác minh hash/chữ ký"
+    - id: ledger.query
+      mode: readonly
+      intent: "Tra cứu theo actor/intent/ref_to"
+    - id: ledger.bundle
+      mode: readonly
+      intent: "Kết hợp evidence từ nhiều nguồn (hash/ref_to)"
+    - id: ledger.link
+      mode: readonly
+      intent: "Tạo liên kết ref chain tới record khác"
+    - id: ledger.export
+      mode: readonly
+      intent: "Xuất snapshot readonly để preload AIA"
+security:
+  readonly_default: true
+  parameterized_required: true
+  allowlist:
+    enabled: true
+    patterns:
+      - "ledger.append:actor,role,intent,ref_to,hash,signature,payload_uri"
+env:
+  PL_ROOT: "${env:PL_ROOT}"
+  HC_ROOT: "${env:HC_ROOT}"
+reference:
+  canon_master: go:/.olym/aia/master-rules.md
+  storage_roots:
+    - pl: PL_ROOT
+    - hc: HC_ROOT
+usage:
+  examples:
+    - tool: ledger.append
+      args:
+        actor: "trae"
+        role: "HI"
+        intent: "Enforce NEP seed"
+        ref_to: "go:/.olym/aia/master-rules.md"
+        hash: "sha256:..."
+        signature: "ed25519:..."
+        payload_uri: "hc:/evidence/nep-seed-bundle.json"
+    - tool: ledger.verify
+      args:
+        ledger_id: "pl:/records/2026/02/24/abcd1234"
+    - tool: ledger.query
+      args:
+        filter:
+          actor: "trae"
+          intent: "Enforce NEP seed"
+policy:
+  enforce_roles:
+    - "HI"
+    - "CEO"
+  write_requires:
+    - "Signed consent"
+    - "Evidence bundle (soul.bundle.evidence)"
+---
+
+# Poly Ledger MCP (Royal) – Hybrid AIL
+
+Mục tiêu: Ghi sổ cái bất biến (append-only) cho mọi hành vi có rủi ro (write/enforce), kèm consent/evidence và chuỗi tham chiếu chuẩn để đảm bảo Sovereignty.
+
+Tỷ lệ ngôn ngữ: 80% Việt – 20% English terms.
+
+## Thành phần
+- ledger.append: ghi bản ghi mới với hash/chữ ký, tham chiếu payload_uri (thường ở hc:/).
+- ledger.verify: xác minh record (hash/signature).
+- ledger.query: tra cứu record theo actor/intent/ref_to.
+- ledger.bundle/link/export: chuẩn hóa chuỗi tin cậy và snapshot readonly.
+
+## Quy tắc
+- Readonly cho query/verify/export; write yêu cầu Enforce + consent.
+- Không ghi secrets; payload là tham chiếu (uri) và hash để kiểm chứng.
+
+## Tuân thủ
+- Địa chỉ ảo ha:/ ho:/ go:/ pl:/ hc:/; cấm path vật lý.
+- EFC -> EFA -> FEH; artefact là vật liệu, logic là linh hồn.

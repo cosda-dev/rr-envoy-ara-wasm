@@ -1,0 +1,909 @@
+---
+# =============================================================================
+# ROS Infra Core Technical Catalog v1.0
+# Format   : AIL (Authority-Indexed Library) *.ail
+# Encoding : Markdown + YAML blocks | en-core | locale: vi-85
+# Canon    : ARE Canon v1.0 – Immutable Spec
+# Author   : CSA (Claude System Architect) via CRD RAC
+# Status   : Constitutional Baseline
+# =============================================================================
+
+ail_header:
+  id: "ail://ros/infra-core/catalog/v1.0"
+  version: "1.0.0"
+  canon_ref: "ARE Canon v1.0"
+  locale_primary: "en"
+  locale_secondary: "vi-85"
+  format: "md+yaml"
+  immutable: true
+  created: "Era-5 / Phase-1"
+
+---
+
+# ROS Infra Core Technical Catalog v1.0
+
+> **CSA Declaration**  
+> This document conforms to ARE Canon v1.0.  
+> Root Invariants are never violated.  
+> Zero Ambient Authority is enforced throughout.  
+> Determinism Constitution is preserved in all layers.
+
+---
+
+## PART I — CRATE MAP
+
+```yaml
+# [vi-85]: Bản đồ crate toàn hệ thống ROS Infra Core
+
+ros_core_crates:
+
+  atd:
+    full_name: "Authority-Typed Deterministic Foundation"
+    role: "Deterministic substrate – no_std, no_alloc_dynamic"
+    layer: 0
+    depends_on: []
+    no_std: true
+    unsafe_allowed: "core-only, audited"
+
+  hasi:
+    full_name: "Host Authority Surface Interface"
+    role: "Authority interface – all IO gated through this layer"
+    layer: 1
+    depends_on: [atd]
+    modules: [rb, rac, moment, tube]
+    no_std: true
+
+  haceto:
+    full_name: "Deterministic Runtime Executor"
+    role: "Cooperative scheduler + energy accounting"
+    layer: 2
+    depends_on: [atd, hasi]
+    no_std: true
+
+  hacetime:
+    full_name: "Verification & Evidence Layer"
+    role: "Observer, meter, signer – not state controller"
+    layer: 3
+    depends_on: [atd, hasi, haceto]
+    no_std: true
+
+  are:
+    full_name: "Authority Runtime Environment Container"
+    role: "Sovereign execution container"
+    layer: 4
+    depends_on: [atd, hasi, haceto, hacetime]
+    no_std: true
+```
+
+---
+
+## PART II — LAYER: `atd`
+
+> **[vi-85]:** Nền tảng tất định – không phụ thuộc std, không cấp phát động.
+
+### II.1 Modules
+
+```yaml
+atd_modules:
+  - atd::mem       # Deterministic memory region management
+  - atd::sync      # Logical-clock synchronization primitives
+  - atd::time      # Logical time only (no wall clock)
+  - atd::panic     # Evidence-producing panic handler
+  - atd::prelude   # Canonical imports for all atd consumers
+  - atd::num       # Deterministic numeric types (no float nondeterminism)
+  - atd::hash      # Deterministic hashing (seeded from manifest)
+```
+
+### II.2 Core Traits
+
+```rust
+/// Marker: implementor guarantees same-input → same-output.
+/// [vi-85]: Bảo đảm tất định – cùng đầu vào → cùng đầu ra.
+pub trait Deterministic: Sized {}
+
+/// Implementor exposes worst-case energy cost per call.
+/// [vi-85]: Phải khai báo chi phí năng lượng tối đa mỗi lần gọi.
+pub trait EnergyMetered {
+    fn worst_case_units() -> u64;
+    fn memory_cost_bytes() -> u64;
+}
+
+/// Implementor requires a valid AuthorityToken to operate.
+/// [vi-85]: Bắt buộc có AuthorityToken hợp lệ trước khi thực thi.
+pub trait AuthorityBound {
+    type Token;
+    fn verify_token(token: &Self::Token) -> Result<(), AuthorityError>;
+}
+
+/// Implementor must produce Evidence on every error path.
+/// [vi-85]: Mọi nhánh lỗi phải tạo ra Evidence – không được silent fail.
+pub trait EvidenceProducer {
+    type Evidence;
+    fn emit_evidence(&self) -> Self::Evidence;
+}
+
+/// Implementor can be fully replayed from its log.
+/// [vi-85]: Có thể tái phát hoàn toàn từ log ghi nhận.
+pub trait Replayable: Deterministic {
+    fn replay_from(log: &[u8]) -> Self;
+}
+```
+
+### II.3 Core Types
+
+```yaml
+atd_types:
+
+  RegionId:
+    kind: newtype(u64)
+    invariant: "unique per ARE instance"
+    locale_vi: "Định danh vùng nhớ – duy nhất trong mỗi ARE"
+
+  LogicalTime:
+    kind: newtype(u64)
+    invariant: "monotonically increasing, no wall-clock source"
+    locale_vi: "Thời gian logic – tăng đơn điệu, không dùng đồng hồ thực"
+
+  EnergyUnits:
+    kind: newtype(u64)
+    invariant: "never decrements below zero; overflow aborts"
+    locale_vi: "Đơn vị năng lượng – không âm; tràn thì hủy"
+
+  AuthorityError:
+    kind: enum
+    variants: [TokenExpired, NonceDuplicate, TierMismatch, ScopeMismatch, SignatureInvalid]
+    locale_vi: "Lỗi thẩm quyền – mọi biến thể phải sinh Evidence"
+```
+
+### II.4 Forbidden Patterns
+
+```yaml
+atd_forbidden:
+  - pattern: "std::thread::spawn"
+    reason: "breaks single-threaded ARE model"
+  - pattern: "std::time::SystemTime"
+    reason: "nondeterministic wall clock"
+  - pattern: "std::fs::*"
+    reason: "direct host IO bypasses hasi"
+  - pattern: "std::net::*"
+    reason: "direct network bypasses hasi::tube"
+  - pattern: "std::env::*"
+    reason: "ambient environment access forbidden"
+  - pattern: "std::process::exit"
+    reason: "must transition through ARE state machine"
+  - pattern: "rand (external, non-seeded)"
+    reason: "nondeterministic source forbidden"
+  - pattern: "f32/f64 without determinism wrapper"
+    reason: "floating-point nondeterminism forbidden"
+```
+
+---
+
+## PART III — LAYER: `hasi`
+
+> **[vi-85]:** Toàn bộ I/O, giao tiếp actor, thời gian và kênh dữ liệu đều phải qua hasi.
+
+### III.1 Module: `hasi::rb` — Resource Broker
+
+```yaml
+hasi_rb:
+  role: "Gate all resource acquisition behind authority token"
+  locale_vi: "Quản lý cấp phát tài nguyên – bắt buộc có token"
+
+  public_traits:
+    - ResourceRequest:
+        requires_token: true
+        tier: [hi, sw, hw, os]
+        deterministic: true
+    - ResourceHandle:
+        attenuation_allowed: true
+        transfer_forbidden: true
+
+  public_types:
+    - ResourceId: newtype(UUIDv7)
+    - ResourceQuota:
+        fields: [max_bytes: u64, max_ops: u64, epoch: u64]
+    - AcquireResult:
+        variants: [Granted(ResourceHandle), Denied(AuthorityError)]
+
+  authority_surface:
+    requires_token: true
+    tier: [sw, hw, os]
+    attenuation_allowed: true
+
+  determinism_constraints:
+    - allocation_order_deterministic: true
+    - no_background_gc: true
+```
+
+### III.2 Module: `hasi::rac` — Remote Actor Call
+
+```yaml
+hasi_rac:
+  role: "Cross-ARE message passing with authority attestation"
+  locale_vi: "Gọi actor từ xa – có chứng thực thẩm quyền"
+
+  public_traits:
+    - ActorCallable:
+        requires_token: true
+        response_produces_evidence: true
+    - ActorResponder:
+        must_emit_evidence_on_error: true
+
+  public_types:
+    - ActorId: newtype(UUIDv7)
+    - CallEnvelope:
+        fields: [caller: ActorId, callee: ActorId, payload: &[u8], token: AuthorityToken, nonce: u128]
+    - CallResult:
+        variants: [Ok(ResponseEnvelope), Err(RacError)]
+    - RacError:
+        variants: [Timeout, AuthFailed, CalleeFaulted, NonceDuplicate]
+
+  authority_surface:
+    requires_token: true
+    tier: [hi, sw, hw, os]
+    attenuation_allowed: true
+
+  determinism_constraints:
+    - call_order_logged: true
+    - response_tied_to_nonce: true
+    - no_fire_and_forget: true
+```
+
+### III.3 Module: `hasi::moment` — Logical Time
+
+```yaml
+hasi_moment:
+  role: "Provide monotonic logical timestamps – no wall clock"
+  locale_vi: "Cung cấp nhãn thời gian logic – không dùng đồng hồ thực"
+
+  public_traits:
+    - Timestamped:
+        field: moment: LogicalTime
+        deterministic: true
+
+  public_types:
+    - Moment: newtype(u64)
+    - MomentRange: struct { start: Moment, end: Moment }
+
+  authority_surface:
+    requires_token: false
+    tier: [hi, sw, hw, os]
+    attenuation_allowed: false
+
+  determinism_constraints:
+    - system_time_forbidden: true
+    - source: "manifest_hash seeded counter"
+    - overflow_aborts: true
+```
+
+### III.4 Module: `hasi::tube` — Data Channel
+
+```yaml
+hasi_tube:
+  role: "FIFO deterministic data channels between actors"
+  locale_vi: "Kênh dữ liệu FIFO tất định giữa các actor"
+
+  public_traits:
+    - TubeSend:
+        fifo_strict: true
+        requires_token: true
+    - TubeRecv:
+        fifo_strict: true
+        blocking_forbidden: true
+
+  public_types:
+    - TubeId: newtype(UUIDv7)
+    - TubeFrame:
+        fields: [seq: u64, payload: &[u8], sender: ActorId, moment: Moment]
+    - TubeError:
+        variants: [Full, Closed, AuthFailed, OutOfOrder]
+
+  authority_surface:
+    requires_token: true
+    tier: [sw, hw, os]
+    attenuation_allowed: true
+
+  determinism_constraints:
+    - tube_fifo_strict: true
+    - frame_order_observable: true
+    - no_lossy_drop_without_evidence: true
+```
+
+### III.5 Authority Token Schema
+
+```yaml
+authority_token:
+  type: struct AuthorityToken
+  fields:
+    aid:       ActorID       # Actor identity
+    tier:      Tier          # [hi | sw | hw | os]
+    scope:     CapabilitySet # Allowed capabilities
+    epoch:     u64           # Validity epoch
+    nonce:     u128          # Replay prevention
+    issued_by: RcmId         # RC-M identifier
+    signature: [u8; 64]      # ed25519
+
+  invariants:
+    - epoch_must_match_are_epoch: true
+    - nonce_globally_unique: true
+    - signature_verified_before_use: true
+    - scope_attenuation_only: true
+  locale_vi: "Token thẩm quyền – bắt buộc xác minh chữ ký trước khi dùng"
+```
+
+---
+
+## PART IV — LAYER: `haceto`
+
+> **[vi-85]:** Bộ thực thi hợp tác – không được dừng đột ngột; RC-M quyết định chuyển trạng thái.
+
+### IV.1 Task Model
+
+```yaml
+haceto_task:
+  type: struct Task
+  fields:
+    id:       TaskId           # UUIDv7
+    actor_id: ActorId
+    context:  ExecutionContext
+    energy:   EnergyBudget
+    state:    TaskState
+
+  TaskState:
+    variants: [Pending, Running, Suspended, Completed, Faulted]
+
+  invariants:
+    - cooperative_only: true
+    - no_preemption: true
+    - every_yield_logged: true
+  locale_vi: "Tác vụ – chỉ hợp tác, không dừng ép buộc"
+```
+
+### IV.2 Scheduler Model
+
+```yaml
+haceto_scheduler:
+  type: struct RoundRobinScheduler
+  algorithm: "strict round-robin, deterministic wake order"
+  locale_vi: "Lịch trình vòng tròn nghiêm ngặt – thứ tự thức dậy tất định"
+
+  public_traits:
+    - Schedulable:
+        must_yield_after: EnergyUnits
+        deterministic: true
+
+  invariants:
+    - schedule_observable: true
+    - no_priority_inversion: true
+    - rcm_has_final_authority: true
+
+  forbidden:
+    - async_executor: "use haceto task model instead"
+    - tokio_runtime: "forbidden – nondeterministic"
+    - rayon: "forbidden – parallel threads break ARE model"
+```
+
+### IV.3 ExecutionContext
+
+```yaml
+haceto_execution_context:
+  type: struct ExecutionContext
+  fields:
+    are_id:      AreId
+    actor_id:    ActorId
+    token:       AuthorityToken
+    moment:      Moment
+    energy:      EnergyBudget
+    trace_id:    TraceId
+
+  invariants:
+    - context_signed: true
+    - token_epoch_validated: true
+    - immutable_during_execution: true
+  locale_vi: "Ngữ cảnh thực thi – bất biến trong suốt lần chạy"
+```
+
+### IV.4 Energy Accounting Types
+
+```yaml
+haceto_energy:
+
+  EnergyBudget:
+    fields: [allocated: u64, consumed: u64, limit: u64]
+    invariants:
+      - consumed_never_exceeds_limit: true
+      - overflow_aborts: true
+      - transfer_forbidden: true
+    locale_vi: "Ngân sách năng lượng – không chuyển nhượng, tràn thì hủy"
+
+  EnergyMeter:
+    trait_methods:
+      - charge(units: u64) -> Result<(), EnergyError>
+      - remaining() -> u64
+    invariants:
+      - metered_per_instruction: true
+      - negative_balance_forbidden: true
+
+  EnergyError:
+    variants: [Exhausted, Overflow, TransferAttempted]
+```
+
+### IV.5 Anomaly Event Types
+
+```yaml
+haceto_anomaly:
+  type: enum AnomalyEvent
+  variants:
+    - AuthorityMismatch { expected: Tier, got: Tier }
+    - EnergyExhausted { task_id: TaskId, at_moment: Moment }
+    - DeterminismViolation { trace_id: TraceId, detail: &'static str }
+    - EvidenceGap { missing_link: u64 }
+    - SealMismatch { expected: [u8;32], got: [u8;32] }
+
+  on_emit:
+    - generate_evidence: true
+    - request_rcm_decision: true
+    - transition_to_quarantine: true
+    - silent_fail_forbidden: true
+  locale_vi: "Sự kiện dị thường – phải sinh Evidence và yêu cầu RC-M quyết định"
+```
+
+---
+
+## PART V — LAYER: `hacetime`
+
+> **[vi-85]:** Observer + Meter + Signer. Không điều khiển trạng thái.
+
+### V.1 Evidence Structs
+
+```yaml
+hacetime_evidence:
+
+  PreEvidence:
+    fields:
+      - manifest_hash: [u8;32]
+      - seal_hash: [u8;32]
+      - wasm_hash: [u8;32]
+      - moment: Moment
+    locale_vi: "Bằng chứng trước thực thi – xác nhận manifest và seal"
+
+  ExecEvidence:
+    fields:
+      - trace_id: TraceId
+      - instructions_executed: u64
+      - energy_consumed: u64
+      - authority_checks: Vec<AuthorityCheckRecord>
+      - moment_start: Moment
+      - moment_end: Moment
+    locale_vi: "Bằng chứng trong thực thi – ghi nhận từng lần kiểm tra thẩm quyền"
+
+  PostEvidence:
+    fields:
+      - exit_code: i32
+      - output_hash: [u8;32]
+      - state_delta_hash: [u8;32]
+      - moment: Moment
+    locale_vi: "Bằng chứng sau thực thi – xác nhận kết quả và delta trạng thái"
+```
+
+### V.2 EvidenceChain
+
+```yaml
+hacetime_evidence_chain:
+  type: struct EvidenceChain
+  fields:
+    - pre:        PreEvidence
+    - exec:       ExecEvidence
+    - post:       PostEvidence
+    - merkle_root: [u8;32]
+    - signature:  [u8;64]   # ed25519
+
+  invariants:
+    - no_missing_links: true
+    - chronological_order_strict: true
+    - tamper_detection_enabled: true
+    - chain_signed_by_hacetime: true
+  locale_vi: "Chuỗi bằng chứng – đầy đủ, theo thứ tự, không thể giả mạo"
+```
+
+### V.3 ALR (Authority Log Record)
+
+```yaml
+hacetime_alr:
+  type: struct AuthorityLogRecord
+  fields:
+    - are_id:          AreId
+    - sequence:        u64
+    - evidence_chain:  EvidenceChain
+    - rcm_id:          RcmId
+    - alr_hash:        [u8;32]
+    - alr_signature:   [u8;64]
+
+  invariants:
+    - replay_produces_identical_alr: true
+    - alr_signed_by_rcm: true
+    - sequence_gapless: true
+  locale_vi: "Bản ghi log thẩm quyền – tái phát phải cho ALR đồng nhất"
+```
+
+### V.4 Verification Hooks
+
+```yaml
+hacetime_hooks:
+  pre_execution_hooks:
+    - verify_manifest_hash()
+    - verify_seal()
+    - validate_wasm()
+
+  execution_hooks:
+    - meter_instructions()
+    - log_authority_check()
+    - generate_exec_evidence()
+
+  post_execution_hooks:
+    - generate_trace()
+    - compute_merkle_root()
+    - sign_alr()
+
+  invariant: "hacetime observes and signs – never mutates state"
+  locale_vi: "hacetime quan sát và ký – không bao giờ thay đổi trạng thái"
+```
+
+---
+
+## PART VI — LAYER: `are`
+
+> **[vi-85]:** Container sovereign – định danh bất biến sau BOOT; RC-M quyết định mọi chuyển trạng thái.
+
+### VI.1 ARE Struct
+
+```yaml
+are_struct:
+  type: struct AuthorityRuntimeEnvironment
+  fields:
+    - identity:    AreIdentity
+    - state:       AreState
+    - seal:        SealBoundary
+    - context:     ExecutionContext
+    - evidence_chain: EvidenceChain
+
+  locale_vi: "Container thực thi sovereign – chứa đủ định danh, trạng thái và bằng chứng"
+```
+
+### VI.2 State Machine
+
+```yaml
+are_state_machine:
+  type: enum AreState
+  variants: [BOOT, ACTIVE, SUSPEND, QUARANTINE, TERMINATE]
+
+  transitions:
+    BOOT -> ACTIVE:
+      requires: [seal_verified, manifest_verified, wasm_validated]
+    ACTIVE -> SUSPEND:
+      requires: [rcm_decision, evidence_produced]
+    ACTIVE -> QUARANTINE:
+      requires: [anomaly_emitted, evidence_produced, rcm_decision]
+    SUSPEND -> ACTIVE:
+      requires: [rcm_decision, context_refreshed]
+    QUARANTINE -> TERMINATE:
+      requires: [rcm_final_decision, clean_commit_or_evidence_of_failure]
+    ANY -> QUARANTINE:
+      trigger: "any root invariant violation"
+
+  invariants:
+    - every_transition_requires_evidence: true
+    - quarantine_requires_rcm_decision: true
+    - terminate_requires_clean_commit: true
+    - silent_transition_forbidden: true
+  locale_vi: "Máy trạng thái ARE – mọi chuyển trạng thái đều cần bằng chứng và RC-M"
+```
+
+### VI.3 Transition Policy Trait
+
+```rust
+/// RC-M implements this to govern ARE state transitions.
+/// [vi-85]: RC-M cài đặt trait này để quản lý chuyển trạng thái ARE.
+pub trait AreTransitionPolicy {
+    fn evaluate(&self, anomaly: &AnomalyEvent, current: AreState) -> TransitionDecision;
+    fn authorize_transition(&self, from: AreState, to: AreState, evidence: &EvidenceChain) -> Result<(), PolicyError>;
+}
+
+pub enum TransitionDecision {
+    Approve(AreState),
+    Reject(PolicyError),
+    Defer,
+}
+```
+
+### VI.4 SealBoundary
+
+```yaml
+are_seal:
+  type: struct SealBoundary
+  fields:
+    - manifest_hash:      [u8;32]
+    - wasm_hash:          [u8;32]
+    - atd_version:        SemVer
+    - hasi_abi_version:   SemVer
+    - haceto_version:     SemVer
+    - hacetime_version:   SemVer
+    - memory_hash:        [u8;32]
+    - seal_hash:          [u8;32]   # hash of all above
+
+  invariants:
+    - seal_never_generated_in_cloud: true
+    - seal_computed_in_local_sovereign_domain: true
+    - seal_covers_entire_core_identity: true
+  locale_vi: "Ranh giới seal – chỉ tạo tại Local Sovereign Domain, bao phủ toàn bộ Core Identity"
+```
+
+### VI.5 ARE Identity
+
+```yaml
+are_identity:
+  type: struct AreIdentity
+  format: "are://<host>/<instance_id>/<variant>"
+  fields:
+    - host:         TargetArch      # e.g. aarch64-linux-musl
+    - instance_id:  UUIDv7
+    - variant:      AreVariant
+
+  AreVariant:
+    variants: [tee, bare, secure, debug]
+
+  invariants:
+    - identity_immutable_after_boot: true
+    - instance_id_globally_unique: true
+  locale_vi: "Định danh ARE – bất biến sau BOOT, UUIDv7 là duy nhất toàn cục"
+```
+
+---
+
+## PART VII — COMPLIANCE TABLES
+
+### VII.1 Std Usage Matrix
+
+| `std` Module              | Allowed | Wrapped via hasi | Forbidden | Reason (vi-85)                                   |
+|---------------------------|---------|-----------------|-----------|--------------------------------------------------|
+| `std::collections`        | No      | Partial (alloc) | Partial   | Dùng `alloc::collections` nếu ARE cấp phép       |
+| `std::thread`             | No      | No              | Yes       | Phá mô hình single-threaded ARE                  |
+| `std::time::SystemTime`   | No      | No              | Yes       | Không tất định – cấm tuyệt đối                   |
+| `std::time::Duration`     | Partial | Via atd::time   | Partial   | Chỉ dùng trong logical-time context              |
+| `std::fs`                 | No      | Via hasi::rb    | Yes       | Mọi IO phải qua hasi                             |
+| `std::net`                | No      | Via hasi::tube  | Yes       | Mọi mạng phải qua hasi::tube                     |
+| `std::env`                | No      | No              | Yes       | Ambient capability – cấm                         |
+| `std::process`            | No      | No              | Yes       | Dùng ARE state machine thay thế                  |
+| `std::sync::Mutex`        | No      | No              | Yes       | Phá determinism; dùng atd::sync                  |
+| `std::sync::atomic`       | Partial | Via atd::sync   | Partial   | Chỉ cho atd internal dùng                        |
+| `std::io`                 | No      | Via hasi        | Yes       | Mọi IO qua hasi                                  |
+| `std::hash`               | Partial | Via atd::hash   | Partial   | Chỉ dùng hàm hash tất định, seed từ manifest     |
+| `core::*`                 | Yes     | Native          | No        | Baseline tất định – luôn cho phép               |
+| `alloc::*`                | Cond.   | Via ARE grant   | Cond.     | Chỉ khi ARE cấp phép rõ ràng                    |
+
+---
+
+### VII.2 External Crate Policy
+
+| Crate              | Allowed | Tier  | Deterministic | Notes (vi-85)                                       |
+|--------------------|---------|-------|---------------|-----------------------------------------------------|
+| `serde`            | Cond.   | sw    | Partial       | Chỉ `no_std` feature; không dùng std::io            |
+| `postcard`         | Yes     | sw    | Yes           | Serialization tất định – khuyến nghị                |
+| `heapless`         | Yes     | hw    | Yes           | Collections không cấp phát – phù hợp atd            |
+| `ed25519-dalek`    | Yes     | hi    | Yes           | Chữ ký AuthorityToken                               |
+| `blake3`           | Yes     | sw    | Yes           | Hashing tất định – Merkle root                     |
+| `zerocopy`         | Yes     | hw    | Yes           | Zero-copy safe casting                              |
+| `tokio`            | No      | —     | No            | Cấm – nondeterministic async runtime                |
+| `rayon`            | No      | —     | No            | Cấm – multi-threaded phá ARE model                  |
+| `rand` (default)   | No      | —     | No            | Cấm – phải dùng seed từ manifest_hash               |
+| `log`/`tracing`    | Cond.   | sw    | Partial       | Chỉ dùng qua Evidence path, không direct IO         |
+| `anyhow`/`thiserror`| Cond. | sw    | Yes           | Chỉ nếu không kéo std runtime implicit              |
+
+---
+
+### VII.3 Trait Safety Matrix
+
+| Trait              | Thread Safe | Deterministic | Authority Bound | Energy Metered | Locale vi-85                          |
+|--------------------|-------------|---------------|-----------------|----------------|---------------------------------------|
+| `Deterministic`    | N/A         | ✅            | No              | No             | Cam kết tất định                      |
+| `EnergyMetered`    | N/A         | ✅            | No              | ✅             | Khai báo chi phí năng lượng           |
+| `AuthorityBound`   | N/A         | ✅            | ✅              | Recommended    | Yêu cầu token thẩm quyền             |
+| `EvidenceProducer` | N/A         | ✅            | Recommended     | No             | Mọi lỗi phải sinh Evidence            |
+| `Replayable`       | N/A         | ✅            | No              | No             | Tái phát từ log cho ALR đồng nhất     |
+| `Schedulable`      | No          | ✅            | ✅              | ✅             | Chạy trong haceto; hợp tác không ngắt |
+| `ResourceRequest`  | No          | ✅            | ✅              | ✅             | Yêu cầu tài nguyên qua hasi::rb       |
+| `TubeSend`         | No          | ✅            | ✅              | Yes            | Gửi dữ liệu FIFO qua hasi::tube       |
+| `AreTransitionPolicy`| No       | ✅            | ✅              | No             | RC-M quản lý chuyển trạng thái ARE    |
+
+---
+
+### VII.4 Macro Safety Matrix
+
+| Macro                  | Deterministic | Side Effect            | Allowed Tier    | Locale vi-85                          |
+|------------------------|---------------|------------------------|-----------------|---------------------------------------|
+| `emit_anomaly!`        | ✅            | Evidence generation    | All             | Phát sự kiện dị thường + sinh Evidence|
+| `require_token!`       | ✅            | Authority check + log  | All             | Kiểm tra token tại biên thẩm quyền   |
+| `meter_energy!`        | ✅            | EnergyBudget charge    | All             | Tính phí năng lượng tại điểm gọi     |
+| `log_transition!`      | ✅            | ALR entry              | All             | Ghi chuyển trạng thái vào ALR         |
+| `assert_deterministic!`| ✅            | Abort on violation     | All             | Xác nhận tất định; hủy nếu vi phạm   |
+| `sign_evidence!`       | ✅            | ed25519 sign           | hi              | Ký Evidence – chỉ tại tầng hi        |
+| `panic!` (atd)         | ✅            | Evidence + QUARANTINE  | All             | Thay thế std::panic; sinh Evidence    |
+| `unreachable!` (atd)   | ✅            | Abort + evidence       | All             | Hủy với bằng chứng – không silent     |
+| `println!`             | No            | std IO                 | Forbidden       | Cấm – dùng Evidence path thay thế    |
+| `format!` (std)        | Cond.         | Heap alloc             | Cond.           | Chỉ khi alloc được ARE cấp phép       |
+
+---
+
+## PART VIII — DETERMINISM RISK REGISTER
+
+```yaml
+determinism_risk_register:
+
+  DR-001:
+    risk: "Wall-clock access via std::time::SystemTime"
+    severity: CRITICAL
+    mitigation: "Replace with hasi::moment::Moment (logical time only)"
+    locale_vi: "Cấm tuyệt đối – thay bằng hasi::moment"
+
+  DR-002:
+    risk: "Float arithmetic nondeterminism (f32/f64)"
+    severity: HIGH
+    mitigation: "Use fixed-point via atd::num or wrap with determinism assertion"
+    locale_vi: "Số thực không tất định – dùng số nguyên cố định hoặc wrapper"
+
+  DR-003:
+    risk: "HashMap iteration order (std::collections::HashMap)"
+    severity: HIGH
+    mitigation: "Use BTreeMap or heapless::IndexMap with fixed seed"
+    locale_vi: "Thứ tự duyệt HashMap không tất định – dùng BTreeMap"
+
+  DR-004:
+    risk: "Nonce reuse enabling replay"
+    severity: CRITICAL
+    mitigation: "hasi enforces nonce_replay_forbidden; store nonce registry in ARE"
+    locale_vi: "Tái sử dụng nonce cho phép tấn công replay – hasi kiểm tra bắt buộc"
+
+  DR-005:
+    risk: "External entropy source in WASM"
+    severity: CRITICAL
+    mitigation: "WASM validated by hacetime pre-hook; entropy seeded from manifest_hash only"
+    locale_vi: "Nguồn entropy ngoài – cấm; chỉ dùng manifest_hash làm seed"
+
+  DR-006:
+    risk: "Concurrent ARE sharing memory region"
+    severity: CRITICAL
+    mitigation: "atd invariant: no shared memory between AREs; parallelism = multi-ARE only"
+    locale_vi: "Không chia sẻ vùng nhớ giữa ARE – song song = nhiều ARE riêng biệt"
+
+  DR-007:
+    risk: "Scheduler nondeterminism under async runtime"
+    severity: HIGH
+    mitigation: "Forbid tokio/async-std; use haceto cooperative round-robin only"
+    locale_vi: "Cấm async runtime ngoài – chỉ dùng haceto vòng tròn hợp tác"
+
+  DR-008:
+    risk: "Cloud-generated seal"
+    severity: CRITICAL
+    mitigation: "Seal generated exclusively in Local Sovereign Domain; cloud = Memory Mirror only"
+    locale_vi: "Seal chỉ tạo tại Local Sovereign – cloud không bao giờ sinh seal"
+```
+
+---
+
+## PART IX — COMPLIANCE CHECKLIST
+
+```yaml
+are_compliance_checklist:
+
+  section_atd:
+    - id: ATD-01
+      check: "no_std = true in Cargo.toml for atd crate"
+      pass_condition: "Cargo.toml contains no_std flag"
+    - id: ATD-02
+      check: "No dynamic allocation without ARE grant"
+      pass_condition: "alloc usage guarded by feature flag + ARE authorization"
+    - id: ATD-03
+      check: "unsafe blocks audited and bounded to core"
+      pass_condition: "unsafe audit log present in crate root"
+    - id: ATD-04
+      check: "LogicalTime source is manifest-seeded, not wall-clock"
+      pass_condition: "hasi::moment usage only; no SystemTime"
+
+  section_hasi:
+    - id: HASI-01
+      check: "Every IO operation goes through hasi"
+      pass_condition: "No std::fs, std::net, std::env in codebase except via hasi wrappers"
+    - id: HASI-02
+      check: "Every AuthorityToken has epoch + nonce + ed25519 signature"
+      pass_condition: "AuthorityToken schema validated at hasi boundary"
+    - id: HASI-03
+      check: "Nonce registry prevents replay"
+      pass_condition: "NonceDuplicate error correctly propagated as AnomalyEvent"
+    - id: HASI-04
+      check: "Cross-tier escalation impossible"
+      pass_condition: "lower_tier_cannot_escalate invariant enforced in hasi::rac"
+
+  section_haceto:
+    - id: HCT-01
+      check: "Scheduler is strict round-robin, no preemption"
+      pass_condition: "No preemptive interrupt in scheduler path"
+    - id: HCT-02
+      check: "Energy budget never goes negative"
+      pass_condition: "EnergyMeter::charge returns Err on exhaustion; no silent underflow"
+    - id: HCT-03
+      check: "Every anomaly emits AnomalyEvent before QUARANTINE"
+      pass_condition: "silent_fail_forbidden enforced; all anomaly paths covered"
+    - id: HCT-04
+      check: "RC-M has final authority on state transition"
+      pass_condition: "AreTransitionPolicy::authorize_transition called before every transition"
+
+  section_hacetime:
+    - id: HCM-01
+      check: "EvidenceChain has no missing links"
+      pass_condition: "PreEvidence + ExecEvidence + PostEvidence all present in every ALR"
+    - id: HCM-02
+      check: "Merkle root computed over complete evidence chain"
+      pass_condition: "merkle_root field populated and verified in ALR"
+    - id: HCM-03
+      check: "ALR is signed by hacetime (ed25519)"
+      pass_condition: "alr_signature field present and verifiable"
+    - id: HCM-04
+      check: "hacetime does not mutate ARE state"
+      pass_condition: "hacetime has no write access to AreState; read-only observer"
+
+  section_are:
+    - id: ARE-01
+      check: "ARE identity is immutable after BOOT"
+      pass_condition: "AreIdentity fields are read-only post-BOOT"
+    - id: ARE-02
+      check: "Seal is generated only in Local Sovereign Domain"
+      pass_condition: "No seal generation code path reachable from cloud endpoint"
+    - id: ARE-03
+      check: "Replay of ALR produces identical output"
+      pass_condition: "Replay test suite passes with determinism assertion"
+    - id: ARE-04
+      check: "QUARANTINE is entered on any root invariant violation"
+      pass_condition: "All DR-00x risk scenarios trigger QUARANTINE in test suite"
+```
+
+---
+
+## PART X — CANON ALIGNMENT DECLARATION
+
+```yaml
+canon_alignment:
+  canon_ref: "ARE Canon v1.0 – Immutable Specification"
+  declared_by: "CSA (Claude System Architect)"
+  alignment_checks:
+    - root_invariants_preserved: true
+    - authority_law_preserved: true
+    - determinism_law_preserved: true
+    - evidence_structure_preserved: true
+    - cross_tier_escalation_impossible: true
+    - replay_drift_impossible: true
+    - cloud_enforcement_absent: true
+    - seal_in_local_domain_only: true
+
+  verdict: >
+    ROS Infra Core Technical Catalog v1.0 establishes a complete
+    Authority-First Deterministic Runtime Core spanning:
+    atd (deterministic substrate) →
+    hasi (authority interface) →
+    haceto (predictable runtime) →
+    hacetime (independent verification) →
+    are (sovereign container).
+    No Root Invariant is violated.
+    No Ambient Authority exists.
+    All evidence paths are complete.
+
+  locale_vi: >
+    Danh mục này xác lập nền tảng tất định, thẩm quyền đầu tiên,
+    có thể xác minh độc lập và chứa đựng sovereign.
+    Không vi phạm bất kỳ Root Invariant nào trong ARE Canon v1.0.
+```
+
+---
+
+*End of ROS Infra Core Technical Catalog v1.0 — AIL Format*  
+*ail://ros/infra-core/catalog/v1.0 | en-core | locale:vi-85 | ARE Canon v1.0 aligned*

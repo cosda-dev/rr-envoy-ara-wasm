@@ -1,0 +1,440 @@
+---
+id: "AIL://ha.know.topics.haceptor.mirror_sync.protocol.v1"
+intent: DECLARE_PROTOCOL
+type: protocol_specification
+status: ACTIVE
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CGE (Gà Tổng)"
+classification: CSA
+depends_on:
+  - hyda-coda-system-architecture.ail
+  - rac-broadcast-protocol.ail
+---
+
+# Mirror-Sync Protocol — Giao thức Đồng bộ Gương
+
+> **Status:** ACTIVE SPECIFICATION | **Date:** 2026-03-19
+>
+> Defines real-time bidirectional state synchronization between Hyda (Rosa physical layer)
+> and Coda (Cosda cloud cognitive layer) via Ant Tubes RAC transport.
+
+---
+
+## 1. Overview — Tổng quan
+
+```yaml
+Purpose:
+  short: "Keep Coda's 'mirror' state synchronized with Hyda's reality"
+  long: |
+    Coda maintains a cloud-based mirror image of what Hyda is seeing and doing.
+    This allows Coda's vision LLM to understand UI state without direct hardware access,
+    and allows Sodina to monitor remote execution in real-time via Hace Studio.
+
+Protocol_Type: "Bidirectional, async, eventually-consistent"
+
+Transport:
+  mechanism: "RAC (Remote Actor Call) over Ant Tubes"
+  subject: "hyda.mirror.{device_id}" 
+  format: "MessagePack (compact binary) + optional JSON-LD for metadata"
+  encryption: "TLS 1.3 in-transit; AJO Seal for authenticity"
+
+Latency_Budget:
+  screen_frame: "30ms capture → 200ms network → 30ms Coda processing ≈ 260ms end-to-end"
+  evidence_batch: "30s or 5 tasks (whichever comes first)"
+  heartbeat: "30s periodic (health check)"
+
+Guarantees:
+  delivery: "At-least-once per batch"
+  ordering: "Causal ordering preserved within single Hyda"
+  idempotency: "Deduplication at Coda receiver via broadcast_id + sequence"
+```
+
+---
+
+## 2. Hyda → Coda Uplink — Luồng Dữ liệu Lên
+
+### 2.1 MirrorFrame (Screen + Telemetry)
+
+```yaml
+MirrorFrame:
+  sent_frequency: "1-2 Hz (1000-500ms interval)"
+  payload_size: "50-200 KB (JPEG compressed)"
+  
+  Structure:
+    version: "1"
+    frame_id: "uuid"                # Unique per frame
+    device_id: "<hyda.ajo.id>"      # Which device
+    timestamp: "<iso8601-utc>"      # When captured
+    
+    screen:
+      format: "JPEG with quality=75"
+      width: 1920
+      height: 1080
+      compression_bytes: "<base64>"
+      checksum_sha256: "<hex>"
+    
+    telemetry:
+      battery_pct: 75
+      battery_status: "charging|discharging|unknown"
+      cpu_usage_pct: 32
+      ram_free_mb: 512
+      disk_free_mb: 50000
+      network_latency_ms: 25
+    
+    signature: "<hyda.ajo.sign(frame_id + timestamp)>"
+
+  Example_JSON:
+    ```json
+    {
+      "version": "1",
+      "frame_id": "f-2026-0319-123456",
+      "device_id": "AJO:VN.Rosa.XPS13.001",
+      "timestamp": "2026-03-19T14:32:15.123Z",
+      "screen": {
+        "format": "JPEG",
+        "width": 1920,
+        "height": 1080,
+        "compression_bytes": "/9j/4AAQSkZJRg...",
+        "checksum_sha256": "abc123..."
+      },
+      "telemetry": {
+        "battery_pct": 75,
+        "cpu_usage_pct": 32,
+        "ram_free_mb": 512
+      },
+      "signature": "sig_..."
+    }
+    ```
+```
+
+### 2.2 EvidenceBatch (Task Results + Proofs)
+
+```yaml
+EvidenceBatch:
+  sent_frequency: "Every 30 seconds OR after 5 completed tasks"
+  payload_size: "100 KB - 1 MB (compressed)"
+  
+  Structure:
+    version: "1"
+    batch_id: "uuid"                # Unique per batch
+    device_id: "<hyda.ajo.id>"
+    timestamp_start: "<iso8601>"
+    timestamp_end: "<iso8601>"
+    
+    evidence:
+      - broadcast_id: "bc-2026-0319-001"   # Original intent ID
+        action: "scan_document"
+        status: "SUCCESS"                  # SUCCESS|FAILURE|PARTIAL|TIMEOUT
+        
+        environment:
+          precondition_check: "All preconditions satisfied"
+          resource_available: true
+          
+        execution:
+          start_time: "<iso8601>"
+          end_time: "<iso8601>"
+          duration_ms: 3450
+          retry_count: 0
+          
+        result:
+          type: "json"
+          content: {...}              # Task-specific result
+          size_bytes: 2048
+          
+        proof:
+          ze_proof: "<compact>"       # ZE-Proof (see section 2.3)
+          trace_hash: "sha256(...)"   # Hash of execution trace
+          
+      - broadcast_id: "bc-2026-0319-002"
+        # ... more evidence
+    
+    integrity:
+      total_count: 5
+      success_count: 5
+      failure_count: 0
+      batch_hash: "sha256(...)"
+      signature: "<hyda.ajo.sign(batch_id + timestamp_end)>"
+
+  Compact_MessagePack:
+    # For wire transmission; expands to JSON at receiver
+    version: u8(1)
+    batch_id: str
+    evidence_count: u32
+    ... (binary encoded)
+```
+
+### 2.3 ZE-Proof (Zero-Knowledge Evidence)
+
+```yaml
+ZE_Proof:
+  purpose: "Cryptographic proof of task completion without exposing full execution trace"
+  mechanism: "Hash chain: H(prev_hash, action, result)"
+  
+  Structure:
+    version: "1"
+    task_id: "<broadcast_id>"
+    
+    claim: "Task was executed successfully on device X at time T"
+    
+    proof_chain:
+      - index: 0
+        event: "IntentAtron received"
+        prev_hash: "0" (genesis)
+        event_hash: "H(receive | broadcast_id | timestamp)"
+        
+      - index: 1
+        event: "Authority filter 1 passed"
+        prev_hash: "proof_chain[0].event_hash"
+        event_hash: "H(prev | 'auth' | asc_sig_valid)"
+        
+      - index: 2
+        event: "Resource filter 2 passed"
+        prev_hash: "proof_chain[1].event_hash"
+        event_hash: "H(prev | 'resource' | cpu >= 20)"
+        
+      - index: 3
+        event: "Skill filter 3 passed"
+        prev_hash: "proof_chain[2].event_hash"
+        event_hash: "H(prev | 'skill' | skill_installed)"
+        
+      - index: 4
+        event: "Execution completed"
+        prev_hash: "proof_chain[3].event_hash"
+        event_hash: "H(prev | 'exec' | result_hash)"
+    
+    final_proof_hash: "proof_chain[-1].event_hash"
+    submission_timestamp: "<iso8601>"
+    signature: "<hyda.ajo.sign(final_proof_hash)>"
+
+  Verification_at_Coda:
+    check_1: "Verify all hashes chain correctly"
+    check_2: "Verify final_proof_hash signature with Hyda's AJO pubkey"
+    check_3: "Verify timestamp is within acceptable range (< 5 min old)"
+    acceptance: "If all checks pass, store in Hagre as immutable evidence"
+
+  Compact_Size:
+    typical: "256 bytes" (10-12 hash chain items)
+    vs_full_trace: "1-10 MB if we stored full execution event log"
+    compression: "150:1 ratio"
+```
+
+---
+
+## 3. Coda → Hyda Downlink — Luồng Điều khiển Xuống
+
+### 3.1 HealthCheck (Symmetric)
+
+```yaml
+HealthCheck:
+  sent_by: "Coda (every 30s)"
+  response_expected: "Within 1s"
+  
+  Coda_to_Hyda:
+    subject: "hyda.mirror.{device_id}.healthcheck"
+    payload:
+      ping_id: "uuid"
+      timestamp: "<iso8601>"
+      signature: "<coda.asc.sign(...)>"
+  
+  Hyda_to_Coda (reply):
+    subject: "hyda.mirror.{device_id}.healthcheck.ack"
+    payload:
+      ping_id: "<echo from request>"
+      status: "RUNNING"              # RUNNING|FROZEN|MAINTENANCE|ERROR
+      state_hash: "<hash of RMB state>"
+      signature: "<hyda.ajo.sign(...)>"
+  
+  Failure_Handling:
+    if_no_ack_after_3s: "Mark Hyda as OFFLINE"
+    if_state_hash_mismatch: "Alert: potential RMB corruption"
+    if_signature_invalid: "REFUSE (security breach)"
+```
+
+### 3.2 StateSync (One-way Coda→Hyda for DNA updates)
+
+```yaml
+StateSync:
+  use_case: "Push DNA/RMB updates from Coda to Hyda (rare, careful)"
+  frequency: "On-demand (typically during maintenance window)"
+  require_authorization: "ASC_PRIORITY_MAX only"
+  
+  Example_Scenario:
+    event: "Sodina revokes Device X's permission to execute PDF skills"
+    action: Coda broadcasts RMB delta
+    
+  Payload:
+    subject: "hyda.mirror.{device_id}.state_update"
+    payload:
+      update_id: "uuid"
+      update_type: "rmb_delta"       # Only type supported
+      delta:
+        path: "installed_skills"
+        old_value: ["pdf", "ocr", "image_recognition"]
+        new_value: ["ocr", "image_recognition"]      # pdf removed
+      authority: "ASC_PRIORITY_MAX"
+      signature: "<coda.asc.sign(...)>"
+
+  Hyda_Acceptance:
+    check_1: "Verify ASC signature"
+    check_2: "Verify update_id not seen before (idempotency)"
+    check_3: "Compute new state hash; verify it matches Coda's expectation"
+    if_all_pass: "Apply delta; respond with ACK"
+    if_any_fail: "Reject; remain at current state; report to Coda"
+```
+
+---
+
+## 4. Network Transport — Vận chuyển Mạng
+
+### 4.1 Ant Tubes Subject Structure
+
+```yaml
+SubjectNaming:
+  pattern: "hyda.mirror.{device_id}.{message_type}"
+  
+  Examples:
+    - "hyda.mirror.AJO:VN.Rosa.XPS13.001.frame"
+    - "hyda.mirror.AJO:VN.Rosa.XPS13.001.evidence_batch"
+    - "hyda.mirror.AJO:VN.Rosa.XPS13.001.healthcheck"
+    - "hyda.mirror.AJO:VN.Rosa.XPS13.001.healthcheck.ack"
+    - "hyda.mirror.AJO:VN.Rosa.XPS13.001.state_update"
+
+  Wildcard_Scenarios:
+    coda_all_frames: ">" hyda.mirror.*.frame
+    coda_specific_device: "> hyda.mirror.AJO:VN.Rosa.XPS13.001.>"
+    coda_all_evidence: "> hyda.mirror.*.evidence_batch"
+
+Transport_Details:
+  protocol: "RAC (Remote Actor Call) HTTP/2 or QUIC"
+  tls: "1.3+ mandatory"
+  port: "18789" (OpenClaw default reused)
+  timeout: "5s per message"
+  max_retries: "3 exponential backoff"
+```
+
+### 4.2 Ordering & Durability
+
+```yaml
+Frame_Ordering:
+  guarantee: "All frames from single device delivered in order"
+  mechanism: "Sequence number on each frame"
+  out_of_order_tolerance: "Coda accepts up to 5s skew; drops older frames"
+
+EvidenceBatch_Durability:
+  guarantee: "At-least-once delivery"
+  mechanism: "Hyda writes to local queue before sending; retries until ACK"
+  persistence: "RockDB local queue + Coda Hagre store"
+  dedup_key: "batch_id + timestamp (idempotent at Coda)"
+
+Message_Compression:
+  frame: "JPEG compression + optional GZIP wrapper = 50-80 KB typical"
+  evidence: "MessagePack binary + optional GZIP = 10-100 KB typical"
+  savings: "80-90% reduction vs. raw event log"
+```
+
+---
+
+## 5. Error Handling & Recovery — Xử lý Lỗi & Phục hồi
+
+```yaml
+NetworkFailure:
+  scenario: "Hyda loses connectivity with Coda for 5 minutes"
+  hyda_behavior:
+    - Continue executing intents (Hyda is independent)
+    - Buffer frames to RockDB (circular buffer, max 100 frames)
+    - Buffer evidence batches (max 500 MB)
+  reconnect_behavior:
+    - Flush buffered frames in chronological order
+    - Flush evidence batches (dedup by batch_id)
+    - Resume normal 1-2 Hz frame transmission
+
+FrameDropping:
+  acceptable: "Yes, up to 2 consecutive frames can be dropped"
+  mechanism: "Deduplicate based on timestamp (not every frame needed)"
+  rationale: "Vision LLM can understand UI from 500ms → 1000ms samples"
+
+EvidenceCorruption:
+  detection: "Coda verifies checksum_sha256 on each frame"
+  action_if_invalid: "Request Hyda re-send (rare)"
+  action_if_repeated: "Mark device OFFLINE; alert Sodina"
+
+ClockSkew:
+  tolerance: "±5 seconds between Hyda and Coda"
+  if_exceeded: "Log warning; Coda corrects based on NTP"
+```
+
+---
+
+## 6. Security Properties — Thuộc tính Bảo mật
+
+```yaml
+Authenticity:
+  every_frame: "Signed with Hyda's AJO private key"
+  verification: "Coda verifies against Hyda's AJO public key (from RMB)"
+  consequence_if_invalid: "Frame rejected silently; no storage"
+
+Integrity:
+  checksum: "SHA256 on screen blob"
+  chain: "ZE-Proof chain for evidence"
+  verification: "Coda re-computes; rejects if mismatches"
+
+Confidentiality:
+  in_transit: "TLS 1.3 encryption"
+  at_rest_coda: "Postgres encryption (application-level optional)"
+  at_rest_hyda: "RockDB (optional encryption plugin)"
+  note: "Screen frames contain sensitive UI; never store unencrypted in logs"
+
+NoReplay:
+  mechanism: "frame_id, batch_id are UUIDs (unique per transmission)"
+  timestamp_check: "Reject frames older than 5 minutes"
+  consequence: "Prevent attacker from replaying old evidence"
+
+NoForgery:
+  AJO_Seal: "Only Hyda with correct AJO key can sign evidence"
+  ASC_Check: "Coda verifies Hyda's AJO in its RMB database"
+  consequence: "Cannot fake proofs; cannot spoof another device"
+```
+
+---
+
+## 7. Implementation Checklist — Danh sách Kiểm tra Triển khai
+
+```yaml
+Hyda_Tasks:
+  - [ ] MirrorFrame encoder (screen capture + JPEG compression)
+  - [ ] MirrorFrame sender (publish to hyda.mirror.{device_id}.frame)
+  - [ ] Frame delay estimation (how often?)
+  - [ ] EvidenceBatch aggregator (buffer + flush)
+  - [ ] ZE-Proof generator (hash chain builder)
+  - [ ] HealthCheck responder
+  - [ ] StateSync apply (RMB delta application)
+  - [ ] AJO signing (sign all outgoing messages)
+  - [ ] RockDB local buffering (fallback if network down)
+  - [ ] Tests: frame transmission, evidence batching, error cases
+
+Coda_Tasks:
+  - [ ] MirrorFrame receiver (subscribe, parse, validate)
+  - [ ] Frame buffer (circular, 100-frame limit)
+  - [ ] EvidenceBatch receiver (dedup, integrity check)
+  - [ ] ZE-Proof verifier (hash chain validation)
+  - [ ] HealthCheck sender + timeout detection
+  - [ ] StateSync broadcaster (RMB delta)
+  - [ ] AJO signature verification
+  - [ ] Hagre storage (schema design, indexing)
+  - [ ] Mirror state synthesis (feed to vision LLM)
+  - [ ] Tests: message ordering, network failures, signature validation
+
+System_Tasks:
+  - [ ] Define AJO key rotation schedule (every 90 days?)
+  - [ ] Define ZE-Proof retention (how long in Hagre?)
+  - [ ] Define frame buffer retention (RockDB max?)
+  - [ ] Test network failover (kill connectivity, verify recovery)
+  - [ ] Test clock skew scenarios (set system clock back/forward)
+  - [ ] Load test (1000 devices × 2 fps = 2000 frames/sec)
+```
+
+---
+
+**END OF MIRROR-SYNC PROTOCOL**

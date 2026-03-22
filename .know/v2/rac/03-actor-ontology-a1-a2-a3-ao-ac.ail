@@ -1,0 +1,214 @@
+# ACTOR ONTOLOGY: A1 / A2 / A3 / AO / AC
+## Hệ thống phân loại Actor trong ROS
+
+```yaml
+header:
+  id: RC://rac.actor-ontology.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.rac.actor.ontology"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "rac"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "core-four-governance.clo"
+    - "authority-boundary-law.clo"
+    - "aa-dec-canon.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+Hệ thống Actor trong ROS là nền tảng của mọi RAC (Remote Actor Call) và ARA (Actor Right Action). Mỗi loại Actor có **authority level**, **responsibility scope**, và **interaction rights** khác nhau.
+
+Ontology được xây dựng theo nguyên tắc:
+- Fractal self-similarity: cấu trúc lặp lại ở mọi tầng
+- Strict authority hierarchy: không escalate
+- Typed composition: AO ⊆ A1, AC ⊆ A1
+
+---
+
+## 👤 ACTOR TYPES
+
+```yaml
+actor_types:
+  A1:
+    name: "Owner Actor"
+    label: "Chủ Actor"
+    description: "Actor có toàn quyền sở hữu và quản lý A3"
+    authority_level: OWNER
+    can_own: ["A3"]
+    can_delegate_to: ["A2"]
+    can_rac_to: ["A1", "A2", "A3", "AO", "AC"]
+    can_federate: true
+    governance_role: "Chịu trách nhiệm toàn bộ lifecycle của A3"
+    fields:
+      actor_id:
+        type: string
+        format: "DID or UUID"
+      owner_mask:
+        type: authority_mask
+        description: "Tập đầy đủ quyền sở hữu"
+      realm_vector:
+        type: vector_64
+        description: "Domain realm của A1"
+      identity_proof:
+        type: proof_ref
+        description: "Bằng chứng identity (AS layer)"
+
+  A2:
+    name: "Operator Actor"
+    label: "Actor Vận hành"
+    description: "Actor được A1 ủy quyền vận hành A3 trong phạm vi cụ thể"
+    authority_level: OPERATOR
+    can_operate: ["A3 (within delegated scope)"]
+    can_delegate_to: ["A2 (re-delegation, max depth 3)"]
+    can_rac_to: ["A3 (within scope)", "A2 (scoped)"]
+    can_federate: false
+    governance_role: "Vận hành theo delegation, không vượt scope"
+    fields:
+      actor_id:
+        type: string
+      delegation_ref:
+        type: delegation_id
+        description: "Delegation đang active từ A1"
+      active_scope:
+        type: authority_mask
+        description: "Scope hiện tại (subset của owner_mask A1)"
+      ttl_remaining:
+        type: duration
+        description: "Thời gian còn lại của delegation"
+
+  A3:
+    name: "Owned Actor"
+    label: "Actor bị sở hữu"
+    description: "Thực thể/tài nguyên được quản lý bởi A1, vận hành bởi A2"
+    authority_level: RESOURCE
+    is_owned_by: "A1"
+    operated_by: "A2 (within delegation)"
+    can_rac_to: ["A3 (connect, if compat)"]
+    governance_role: "Không tự hành động — phản hồi theo authority"
+    fields:
+      actor_id:
+        type: string
+      owner_ref:
+        type: actor_ref
+        constraint: "must point to A1"
+      state:
+        type: actor_state
+      realm:
+        type: realm_id
+      compat_mask:
+        type: authority_mask
+        description: "Danh sách A3 tương thích để connect"
+
+  AO:
+    name: "Actor Organisation"
+    label: "Actor Tổ chức"
+    description: "Structured A1 — đơn vị tổ chức, bao gồm nhiều A1 thành viên"
+    authority_level: OWNER
+    is_subtype_of: "A1"
+    invariant: "AO ⊆ A1"
+    can_contain: ["A1 (members)", "AO (sub-org)"]
+    delegation_model: "Propagates down org hierarchy"
+    governance_role: "Quản trị tập thể theo cấu trúc org"
+    fields:
+      org_id:
+        type: string
+      member_actors:
+        type: list[actor_ref]
+        constraint: "all must be A1"
+      org_authority_mask:
+        type: authority_mask
+        description: "Tập hợp authority của toàn org"
+      hierarchy_level:
+        type: integer
+        description: "Độ sâu trong cây org"
+
+  AC:
+    name: "Actor Cluster"
+    label: "Cụm Actor"
+    description: "Cluster của nhiều A1 — nhóm peer theo chủ đề hoặc domain"
+    authority_level: OWNER
+    is_subtype_of: "A1"
+    invariant: "AC ⊆ A1"
+    can_contain: ["A1 (peers)"]
+    delegation_model: "Cluster-wide scope, consensus-based"
+    governance_role: "Quản trị đồng thuận trong cluster"
+    fields:
+      cluster_id:
+        type: string
+      peer_actors:
+        type: list[actor_ref]
+      cluster_scope:
+        type: authority_mask
+      consensus_threshold:
+        type: float
+        description: "Ngưỡng đồng thuận (ví dụ 0.67 = 2/3)"
+```
+
+---
+
+## 🔗 ONTOLOGY HIERARCHY
+
+```yaml
+hierarchy:
+  visual: |
+    A1 (Owner)
+    ├── A2 (Operator) — via delegation
+    ├── A3 (Owned)    — owned by A1
+    ├── AO            — structured A1 (org)
+    │   ├── sub-AO
+    │   └── member A1s
+    └── AC            — A1 cluster (peer group)
+        └── member A1s
+
+  invariants:
+    - "AO ⊆ A1 (AO có tất cả quyền của A1)"
+    - "AC ⊆ A1 (AC có tất cả quyền của A1)"
+    - "A2 không bao giờ có quyền Owner"
+    - "A3 không tự khởi tạo RAC"
+    - "Operator ⊄ Owner — không có subtyping"
+```
+
+---
+
+## 📊 RAC PERMISSION MATRIX
+
+```yaml
+rac_matrix:
+  from_to:
+    A1_to_A3: "Full control — ar-owner"
+    A1_to_A2: "Delegate scope — ar-delegate"
+    A1_to_A1: "Federation — ar-contract / ar-federate"
+    A1_to_AO: "Org command — AO hierarchy"
+    A1_to_AC: "Cluster call — consensus required"
+    A2_to_A3: "Operate — within delegation scope"
+    A2_to_A2: "Re-delegate — max depth 3"
+    AO_to_A1: "Org directive — down hierarchy"
+    AO_to_AC: "Cross-group — inter-cluster call"
+    A3_to_A3: "Connect — ar-connect, compat check"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  auditor: "CRD"
+  enforcer: "ARME"
+  principle: "Mỗi Actor phải có đúng một loại — không actor mơ hồ"
+```
+
+---
+
+**END: rac/03-actor-ontology-a1-a2-a3-ao-ac.ail v1.0.0**

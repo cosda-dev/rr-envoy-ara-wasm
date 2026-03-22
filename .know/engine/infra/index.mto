@@ -1,0 +1,739 @@
+# INFRA: Mapping Table Object — Knowledge Index
+
+```yaml
+header:
+  id: OLYM://infra.index.mto.v1.0.0
+  type: mapping_table_object
+  intent: INDEX_INFRA_KNOWLEDGE_FOLDER
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.v2.0.0
+  locale: vi-85 / en-core
+  created: 2026-03-22
+  author: CSA
+  write_authority: [CSA, CRD, CGE, CTO]
+```
+
+---
+
+## I. Mục đích
+
+`index.mto` là **chỉ mục tổng thể** (Mapping Table Object) cho toàn bộ thư mục `infra/`.  
+Cung cấp tra cứu nhanh theo: `domain` → `module` → `file` → `intent`.  
+Format: AIL hybrid (md human-readable + yaml machine-readable).
+
+---
+
+## II. Infra Pipeline Tổng quan
+
+```yaml
+resolver_pipeline:
+  entry: io/target
+  flow:
+    - io/target      → parse          → target_ast
+    - refine         → refine_expand  → canonical_target
+    - core           → core_validate  → validated_target
+    - dna            → dna_bind       → target_dna
+    - kernel         → materialize    → execution_blueprint
+    - avs            → export         → json_config / lockfile / summary
+  properties:
+    deterministic: true
+    side_effect_free: true
+    failure_mode: hard_stop
+```
+
+---
+
+## III. Domain Map
+
+```yaml
+domains:
+  - id: avs
+    name: Authority Visual Surface
+    desc: Surface export CLI/IDE/Build, XRM Kernel
+    status: ACTIVE
+    path: infra/avs/
+
+  - id: c
+    name: Canon Knowledge (infra root)
+    desc: Canon spec cho toàn tầng infra, ROS DNA mods
+    status: ACTIVE
+    path: infra/c/
+
+  - id: core
+    name: Invariant Enforcement Layer
+    desc: Validation, ARA, ACM, FAN, FAP, FEH, HRH, NAP, NKC, RAC, RC, RFN, RRP, Runtime, SAP, SRM, UFP, UIP, URG
+    status: ACTIVE
+    path: infra/core/
+
+  - id: csa
+    name: CSA Architecture Overview
+    desc: Layer map, domain registry, critical path, integration matrix, health scorecard
+    status: ACTIVE
+    path: infra/csa/
+
+  - id: dna
+    name: Capability Synthesis & Binding
+    desc: ABI, AGME, DNA ownership/trait/type
+    status: ACTIVE
+    path: infra/dna/
+
+  - id: hooks
+    name: Hook System
+    desc: HRH, CHG, FAN, HCM, hookpoint contracts, registry
+    status: ACTIVE
+    path: infra/hooks/
+
+  - id: ime
+    name: Interface Module Engine
+    desc: IME mapping theo chữ cái a-v, io, rc sub-modules
+    status: ACTIVE
+    path: infra/ime/
+
+  - id: io
+    name: Input/Output Subsystem
+    desc: target parse, bridge, RAC, RAX, resolver, transport, quick, load
+    status: ACTIVE
+    path: infra/io/
+
+  - id: kernel
+    name: Execution Blueprint Materialization
+    desc: event_loop, rfn_router
+    status: DRAFT
+    path: infra/kernel/
+
+  - id: observe
+    name: Observation Layer
+    desc: Observability / monitoring hooks
+    status: DRAFT
+    path: infra/observe/
+
+  - id: refine
+    name: AST → Canonical Target Refinement
+    desc: HASI, haceto, hacetime, hacetral, wasmhace; sub-module: atd
+    status: ACTIVE
+    path: infra/refine/
+
+  - id: rfn
+    name: Reality Feature Name (infra/rfn)
+    desc: ARE integration, RFN registry, IO interface registry
+    status: ACTIVE
+    path: infra/rfn/
+
+  - id: skel
+    name: FES Skeleton Templates
+    desc: Boilerplate templates cho FES module mới
+    status: ACTIVE
+    path: infra/skel/
+
+  - id: x
+    name: Draft / Experimental
+    desc: Draft arch docs, experimental proposals
+    status: DRAFT
+    path: infra/x/
+```
+
+---
+
+## IV. Module Index Chi Tiết
+
+### 4.1 avs/
+
+```yaml
+module: avs
+path: infra/avs/
+files:
+  - path: avs/readme.ail
+    type: readme
+    intent: AVS surface overview
+  - path: avs/kernel/c/xrm-kernel.canon.ail
+    type: canon
+    intent: XRM kernel canon spec
+  - path: avs/kernel/d/xrm-kernel-dev.md
+    type: dev
+    intent: XRM kernel developer guide
+  - path: avs/kernel/e/xrm-kernel-engineering.ail
+    type: engineering
+    intent: XRM kernel engineering spec
+  - path: avs/kernel/r/reality-fabric-index.md
+    type: reference
+    intent: Reality fabric index reference
+  - path: avs/kernel/r/xrm-kernel-reference.md
+    type: reference
+    intent: XRM kernel reference
+  - path: avs/kernel/x/xrm-kernel-experiments.ail
+    type: experiment
+    intent: XRM kernel experimental drafts
+```
+
+---
+
+### 4.2 c/ (Canon root)
+
+```yaml
+module: c
+path: infra/c/
+write_authority: [CSA, CRD, CGE, CTO]
+files:
+  - path: c/authority_graph.ail
+    type: canon
+    intent: Authority graph cấu trúc
+  - path: c/readme.md
+    type: readme
+    intent: Canon folder policy
+  - path: c/ros-dna-mods.ail
+    type: canon
+    intent: ROS DNA modifications spec
+  - path: c/ros-infra-core.ail
+    type: canon
+    intent: ROS infra core canon
+  - path: c/ros-infra-refine.ail
+    type: canon
+    intent: ROS infra refine canon
+  - path: c/ros-infra-structure.ail
+    type: canon
+    intent: ROS infra structure canon
+```
+
+---
+
+### 4.3 core/
+
+```yaml
+module: core
+path: infra/core/
+desc: Invariant validation + tất cả sub-system canon knowledge
+sub_modules:
+  acm:   Authority Consensus Mechanism
+  amo:   AMO sealed capability
+  ape:   APE executor overview
+  ara:   Actor Right Actions (ARA32/ARA64, ARME, ARVM, lattice)
+  cec:   CEC module
+  dim:   Data ID Matrix
+  fan:   Feature Address Network
+  fap:   Feature Alias Path
+  feh:   Feature Entity Hash
+  hrh:   Hook Resolution Hierarchy
+  nap:   Nano Artifact Particle
+  nkc:   Nano Kernel Core
+  rac:   Remote Actor Call
+  rc:    Rule Contract (00-05 canon series)
+  rfn:   Reality Feature Name
+  rrp:   Reality Resource Path
+  runtime: Particle Runtime Stack
+  sap:   Sub Atom Particle
+  srm:   Sovereign Registry Map (00-09 series)
+  ufp:   Unified Feature Particle
+  uip:   Unified Info Particle
+  urg:   URG IPO-contract, nodes
+
+key_files:
+  - path: core/readme.ail
+    intent: Core layer purpose + validation rules
+  - path: core/csa-refinement-index.ail
+    intent: CSA refinement index cho core
+  - path: core/CSA-SYNC-PLAN.md
+    intent: Kế hoạch đồng bộ CSA
+  - path: core/ros-infra-core-catalog.ail
+    intent: Catalog toàn bộ core modules
+  - path: core/ros-infra-core-index.yaml
+    intent: Machine-readable index core modules
+  - path: core/fn-teleport-std-atd-index.yaml
+    intent: fn-teleport ATD standard index
+  - path: core/fn-teleport-std-atd-ruleset.ail
+    intent: fn-teleport ATD ruleset
+
+ara_highlight:
+  - core/ara/c/00-overview.ail          # ARA overview canon
+  - core/ara/c/02-ara32-spec.ail        # ARA32 bitfield spec
+  - core/ara/c/03-ara64-spec.ail        # ARA64 extended spec
+  - core/ara/c/04-rac-raic-integration.ail
+  - core/ara/c/05-nkc-acm-alignment.ail
+  - core/ara/c/99-canon-declaration.ail  # Canon declaration
+  - core/ara/c/ARME.blueprint.v1.ail
+  - core/ara/c/Authority.Right.Action.v1.ail
+  - core/ara/g/*                         # 00-13 multi-actor ARA graph
+  - core/ara/x/csa/*                     # CSA boilerplate + insights
+
+srm_highlight:
+  - core/srm/00-overview.ail
+  - core/srm/01-architecture-blueprint.ail
+  - core/srm/03-feh-binding-layer.ail
+  - core/srm/04-sharding-merkle.ail
+  - core/srm/06-me-ape-integration.ail
+  - core/srm/08-security-invariants.ail
+```
+
+---
+
+### 4.4 csa/
+
+```yaml
+module: csa
+path: infra/csa/
+desc: CSA architectural knowledge — layer map, registry, critical path
+files:
+  - path: csa/00-index.md
+    type: index
+    intent: CSA infra knowledge master index
+  - path: csa/01-layer-map.yaml
+    type: layer_map
+    intent: Toàn bộ layer architecture (machine-readable)
+  - path: csa/02-domain-registry.yaml
+    type: registry
+    intent: Domain registry + trạng thái từng module
+  - path: csa/03-critical-path.md
+    type: critical_path
+    intent: Critical path P0→P3 + blockers
+  - path: csa/04-integration-matrix.md
+    type: integration_matrix
+    intent: Ma trận tích hợp giữa các subsystem
+  - path: csa/05-health-scorecard.yaml
+    type: scorecard
+    intent: Điểm sức khỏe kiến trúc theo domain
+```
+
+---
+
+### 4.5 dna/
+
+```yaml
+module: dna
+path: infra/dna/
+desc: Capability synthesis, ownership model, trait/struct/type binding
+files:
+  - path: dna/readme.ail
+    intent: DNA layer overview
+  - path: dna/overview.md
+    intent: DNA human-readable overview
+  - path: dna/authority-ladder.ail
+    intent: Authority ladder DNA binding
+  - path: dna/evolution-flow.ail
+    intent: DNA evolution flow
+  - path: dna/execution-contract.ail
+    intent: DNA execution contract
+  - path: dna/CSA-DNA-SYNTHESIS.md
+    intent: CSA DNA synthesis report
+  - path: dna/c/overview.ail
+    intent: DNA canon overview
+  - path: dna/abi/c/overview.ail
+    intent: ABI canon overview
+  - path: dna/abi/x/dna-abi-spec.ail
+    intent: DNA ABI binary format spec
+  - path: dna/agme/c/overview.ail
+    intent: AGME engine canon
+  - path: dna/agme/x/agme-canon-spec.ail
+    intent: AGME full canon spec
+```
+
+---
+
+### 4.6 hooks/
+
+```yaml
+module: hooks
+path: infra/hooks/
+desc: Hook system — hookpoint contracts, CHG grammar, FAN, HCM, registry
+files:
+  - path: hooks/README.md
+    intent: Hooks system overview
+  - path: hooks/index.ail
+    intent: Hooks module index
+  - path: hooks/hookpoint-contract.ail
+    intent: Hookpoint contract spec
+  - path: hooks/c/hooks-system-canon.ail
+    intent: Hooks system canon
+  - path: hooks/c/hook-dna-spec.ail
+    intent: Hook DNA spec
+  - path: hooks/c/rosa-hooks-system.ail
+    intent: ROSA hooks system
+  - path: hooks/c/chg-v1-hook-grammar.md
+    intent: CHG v1 hook grammar
+  - path: hooks/c/fan-feature-address-network.md
+    intent: FAN feature address network
+  - path: hooks/c/hcm-capability-model.md
+    intent: HCM capability model
+  - path: hooks/c/hookpoint-system-reference.md
+    intent: Hookpoint system reference
+  - path: hooks/r/hooks-registry-and-matching.ail
+    intent: Hook registry + matching logic
+  - path: hooks/r/hooks-contracts-and-traits.ail
+    intent: Hook contracts + Rust traits
+  - path: hooks/x/hooks-examples.ail
+    intent: Hook usage examples
+```
+
+---
+
+### 4.7 ime/
+
+```yaml
+module: ime
+path: infra/ime/
+desc: Interface Module Engine — mapping các interface theo alphabet + domain groups
+files:
+  - path: ime/readme.ail
+    intent: IME overview
+  - path: ime/index.ail
+    intent: IME module index
+  - path: ime/mapping.ail
+    intent: IME complete mapping table
+sub_dirs:
+  - a, as, b, c, e, f, g, i, io, k, m, p, r, rc, s, u, v
+  - each: readme.ail (interface spec cho từng group)
+```
+
+---
+
+### 4.8 io/
+
+```yaml
+module: io
+path: infra/io/
+desc: Input/Output subsystem — target, bridge, RAC, RAX, transport, quick
+files:
+  - path: io/index.ail
+    intent: IO module index
+  - path: io/c/overview.ail
+    intent: IO canon overview
+
+sub_modules:
+  bridge:
+    desc: External system bridges (federation, trust, ABI)
+    key: io/bridge/c/federation-canon.ail, trust-model.ail
+  quick:
+    desc: Quick IO + QIDE connector
+    key: io/quick/c/identity-bridge.ail, on-the-wire-encoding.ail
+  rac:
+    desc: RAC IO binding (Rust lib.rs + MODULES.md)
+    key: io/rac/c/rac-io-infra-canon.ail, io/rac/lib.rs
+  rax:
+    desc: RAX-T tick-sync + engineering
+    key: io/rax/c/rax-t-tick-sync.canon.ail
+  target:
+    desc: CLI target parse phase → profile taxonomy → resolver canon
+    key: io/target/c/parse-phase.ail, resolver-canon.ail, target-matrix-crd.ail
+  transport:
+    desc: Transport layer (DRAFT)
+    status: DRAFT
+  load:
+    desc: Configuration loading
+    key: io/load/readme.ail
+```
+
+---
+
+### 4.9 kernel/
+
+```yaml
+module: kernel
+path: infra/kernel/
+status: DRAFT
+desc: Execution blueprint materialization
+files:
+  - path: kernel/readme.ail
+    intent: Kernel layer overview
+sub_dirs:
+  event_loop:  # c/, x/ — EMPTY (pending)
+  rfn_router:  # c/, x/ — EMPTY (pending)
+```
+
+---
+
+### 4.10 observe/
+
+```yaml
+module: observe
+path: infra/observe/
+status: DRAFT
+files:
+  - path: observe/readme.ail
+    intent: Observe layer overview
+```
+
+---
+
+### 4.11 refine/
+
+```yaml
+module: refine
+path: infra/refine/
+desc: AST → Canonical Target refinement; runtime refinement engines
+files:
+  - path: refine/readme.ail
+    intent: Refine layer overview
+  - path: refine/index.mto
+    intent: Refine sub-index (existing)
+  - path: refine/CSA-REFINE-SYNTHESIS.md
+    intent: CSA refine synthesis report
+  - path: refine/haceto.kip.ail
+    intent: haceto knowledge insight particle
+  - path: refine/haceto.lip.ail
+    intent: haceto logic intent particle
+  - path: refine/hacetral.kip.ail
+    intent: hacetral KIP
+  - path: refine/hacetral.lip.ail
+    intent: hacetral LIP
+  - path: refine/hasi.kip.ail
+    intent: HASI knowledge insight particle
+  - path: refine/hasi.lip.ail
+    intent: HASI logic intent particle
+  - path: refine/wasmhace.kip.ail
+    intent: WASM-hace KIP
+  - path: refine/wasmhace.lip.ail
+    intent: WASM-hace LIP
+
+sub_modules:
+  atd:
+    desc: ATD refinement canon
+    key: refine/atd/c/readme.ail
+  haceto:
+    desc: Deterministic hace-to conversion
+    key: refine/haceto/c/haceto-deterministic.canon.ail, rax-runtime-binding.ail
+  hacetime:
+    desc: HaceTime refinement
+    key: refine/hacetime/c/readme.ail
+  hasi:
+    desc: HASI moment/tube/rac/rb spec
+    key: refine/hasi/c/moment-spec.ail, tube-spec.ail, rac-spec.ail
+```
+
+---
+
+### 4.12 rfn/ (infra/rfn)
+
+```yaml
+module: rfn
+path: infra/rfn/
+desc: RFN registry tại tầng infra — ARE integration, IO interface
+files:
+  - path: rfn/README.md
+    intent: RFN infra overview
+  - path: rfn/index.ail
+    intent: RFN module index
+  - path: rfn/c/are-execution-model.ail
+    intent: ARE execution model
+  - path: rfn/c/are-evidence-model.ail
+    intent: ARE evidence model
+  - path: rfn/c/rfn-registry-system.ail
+    intent: RFN registry system
+  - path: rfn/c/rfn-io-interface.ail
+    intent: RFN IO interface
+  - path: rfn/c/rfn-technical-specification.md
+    intent: RFN full technical spec
+  - path: rfn/c/wit/interface_adapter.wit
+    intent: WIT interface adapter (WASM component model)
+```
+
+---
+
+### 4.13 skel/
+
+```yaml
+module: skel
+path: infra/skel/
+desc: FES skeleton templates cho module mới
+files:
+  - path: skel/FES-TEMPLATES.md
+    intent: Boilerplate FES module templates
+```
+
+---
+
+### 4.14 x/ (Draft/Experimental)
+
+```yaml
+module: x
+path: infra/x/
+status: DRAFT
+desc: Draft proposals, experimental arch docs — chưa ratify
+files:
+  - path: x/draft/glossary-canon.ail
+    intent: Draft glossary
+  - path: x/draft/ros-infra-arch.ail
+    intent: Draft ROS infra architecture
+```
+
+---
+
+## V. File Type Convention
+
+```yaml
+file_type_legend:
+  c/   : Canon — ratified, write_authority=[CSA,CRD,CGE,CTO]
+  x/   : Experimental / CSA suggestion — chưa ratify
+  r/   : Reference — stable, read-only reference
+  d/   : Dev guide — implementation notes
+  e/   : Engineering spec
+  g/   : Graph / multi-actor schema
+  a/   : Architecture overview
+
+extension_legend:
+  .ail  : AIL hybrid (md + yaml), primary format
+  .md   : Human-readable markdown
+  .yaml : Machine-readable YAML only
+  .wit  : WASM Interface Types definition
+  .rs   : Rust source (io/rac/)
+  .toml : Cargo manifest
+```
+
+---
+
+## VI. Cross-Reference: Core Concepts → File Location
+
+```yaml
+concept_to_file:
+  ARA:
+    canon: core/ara/c/Authority.Right.Action.v1.ail
+    spec32: core/ara/c/02-ara32-spec.ail
+    spec64: core/ara/c/03-ara64-spec.ail
+  ACM:
+    suggest: core/acm/x/csa/suggest_consensus_shard.ail
+  FEH:
+    canon: core/feh/c/rosa - feature-entity-hash.ail
+    arch:  core/feh/c/overview.ail
+  FAP:
+    canon: core/fap/c/rosa - feature-alias-path.ail
+  RFN:
+    canon: core/rfn/c/rosa - reality-feature-name.ail
+    infra: rfn/c/rfn-registry-system.ail
+  RRP:
+    canon: core/rrp/c/rosa - reality-resource-path.ail
+  NAP:
+    canon: core/nap/c/rosa - network-artifact-particle.ail
+  SAP:
+    canon: core/sap/c/rosa - sub-atom-particle.ail
+  UFP:
+    canon: core/ufp/c/rosa - unified-feature-particle.ail
+  UIP:
+    canon: core/uip/c/rosa - unified-info-particle.ail
+  RAC:
+    canon: core/rac/c/rac-core-infra-canon.ail
+    io:    io/rac/c/rac-io-infra-canon.ail
+  RC:
+    canon_series: core/rc/c/00..05
+  SRM:
+    series: core/srm/00..09
+  HRH:
+    canon: core/hrh/c/hrh-logic-spec.ail
+    hooks: hooks/c/hooks-system-canon.ail
+  NKC:
+    refine: core/nkc/x/csa/refine_execution_graph.ail
+  DNA:
+    overview: dna/overview.md
+    abi: dna/abi/x/dna-abi-spec.ail
+  HASI:
+    spec: refine/hasi/c/readme.ail
+    kip: refine/hasi.kip.ail
+  HACETO:
+    canon: refine/haceto/c/haceto-deterministic.canon.ail
+  XRM_KERNEL:
+    canon: avs/kernel/c/xrm-kernel.canon.ail
+```
+
+---
+
+## VII. Status Summary
+
+```yaml
+status_summary:
+  ACTIVE:
+    - avs, c, core, csa, dna, hooks, ime, io, refine, rfn, skel
+  DRAFT:
+    - kernel, observe, x
+  EMPTY_pending:
+    - kernel/event_loop, kernel/rfn_router
+    - core/cli, core/dag, core/dim/c, core/dim/x
+    - io/transport, io/resolver, io/abi
+
+total_files_indexed: ~220
+total_dirs_indexed: 14 top-level domains
+```
+
+---
+
+## VIII. Authority & Governance
+
+```yaml
+authority:
+  governed_by: OLYM Charter v2.0
+  enforced_by: ROS Architecture Board
+  index_maintainer: CSA
+  update_policy: >
+    CSA scan + update index.mto mỗi khi thêm module mới.
+    AIA Cogen không được modify index.mto trực tiếp
+    → submit draft tại infra/x/ để CSA review.
+  version_policy: semver, bump minor khi thêm module
+```
+
+---
+
+*index.mto — auto-generated by CSA scan · 2026-03-22 · OLYM://infra.index.mto.v1.0.0*
+
+
+---
+## IX. Sync Update — 2026-03-22 (Session 2)
+
+```yaml
+new_domains_added:
+
+  core/trust:
+    nickname: The Shield
+    source: rr/infra/core/{attestation,authority,governance,rights,contracts}/
+    modules: [BCA, authority_boundary, ACM, ARM, RCM]
+    files_created: 8
+    index: ha:/k/engine/infra/core/trust/index.mto
+    cge_directive: Merge attestation+authority+governance+rights+contracts
+
+  core/runtime:
+    nickname: The Pulse
+    source: rr/infra/core/{runtime,state,strategy,kernel,hooks}/
+    modules: [runtime_primitives, delegation_SM, RSM, NKC, CKC, CKA, CAH, hook_contracts]
+    files_created: 6
+    index: ha:/k/engine/infra/core/runtime/index.mto
+    cge_directive: Merge state+strategy+hooks+kernel
+    pending_cto: implement cka.ail → hace/infra/kernel/ (Sprint 0)
+
+  core/sdm:
+    nickname: Sovereign Data Module
+    source: hace/infra/core/sdm/{flat,rock,sand,hagre}/
+    modules: [flatbase, rockbase, sandbase, hagre+embed_pipeline]
+    files_created: 6
+    index: ha:/k/engine/infra/core/sdm/index.mto
+
+  core/macros:
+    nickname: The Royal Functions
+    source: CANON (CGE directive — crate pending CTO)
+    macros: [authority_gate, emit_apa, royal_alloc, rac_export, ensure_invariant, define_ape, transfer_apa, log_alr]
+    files_created: 2
+    index: ha:/k/engine/infra/core/macros/index.mto
+    cge_directive: Crystallize Royal Macros Sprint 0
+    pending_cto: crateify rr-core-macros (proc-macro + macro_rules, no_std)
+
+  core/stel:
+    nickname: Execution Buffer
+    source: hace/infra/stel/
+    role: Big-tech Dina landing zone (không chạm rr root)
+    files_created: 1
+    cge_directive: Stel Definition
+
+  refine/hace_io_bridge:
+    source: rr/infra/refine/hace_io/
+    modules: [event, handle, policy, evidence, buffer]
+    cge_directive: hace_io = Translator layer trong refine/
+
+total_new_files: ~25
+total_domains_now: 19 (14 original + 5 new + 1 refine addition)
+
+status_summary_v2:
+  ACTIVE:
+    - avs, c, core, csa, dna, hooks, ime, io, refine, rfn, skel
+    - core/sdm, core/trust, core/runtime, core/macros, core/stel
+    - refine/hace_io_bridge
+  DRAFT:
+    - kernel, observe, x
+  PENDING_CTO_SPRINT_0:
+    - core/macros/src/ (crateify rr-core-macros)
+    - hace/infra/kernel/cka.ail (implement from rr source)
+```

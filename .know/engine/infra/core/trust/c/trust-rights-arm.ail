@@ -1,0 +1,99 @@
+# Trust: Rights — ARM Canon
+
+```yaml
+header:
+  id: OLYM://infra.core.trust.rights.arm.v1.0.0
+  type: canon_spec
+  intent: DECLARE_ARM_CANON
+  status: ACTIVE
+  source_id: AR://rr.infra.core.rights.arm.v1
+  source_path: ha:/engine/rr/infra/core/rights/arm.ail
+  source_date: 2026-03-14
+  source_author: CRD
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CGE]
+```
+
+---
+
+## ARM — Authority Right Manager
+
+### Role
+
+Quản lý **ARA (Actor Right Actions)** — là engine thực thi quyền hạn, implement model `Actor → Capability → Right → Action`.
+
+---
+
+### Core Model
+
+```yaml
+model: Actor → Capability → Right → Action
+inspiration: Rust ownership model
+
+Actor:
+  - mang Capability token (không thể tự sinh)
+  - Capability có lifetime và scope
+
+Capability:
+  - issued bởi authority chain (ACE → HKCS)
+  - attenuable: có thể giảm scope/lifetime, không tăng
+  - không thể duplicate lên cấp cao hơn
+
+Right:
+  - derived từ Capability
+  - scoped theo domain (read/write/execute/govern)
+
+Action:
+  - concrete operation được ARM authorize
+  - phải match Right, không được vượt scope
+```
+
+---
+
+### AuthorityVerdict
+
+```yaml
+AuthorityVerdict:
+  allowed: bool
+  actor_id: ActorId
+  capability_ref: CapabilityId
+  right_used: Right
+  action: Action
+  attenuation_applied: Option<AttenuationRule>
+  reason: String          # human-readable
+  evidence_hash: Hash256  # fed into BCA_Record.authority_verdict
+```
+
+---
+
+### Attenuation-Only Principle
+
+```yaml
+attenuation_only: true
+meaning: >
+  ARM chỉ có thể GIẢM quyền khi delegate xuống.
+  Actor con không bao giờ có nhiều quyền hơn Actor cha.
+  Không có "privilege escalation" trong ARM model.
+
+rust_analogy:
+  - Capability  ≈ &mut T (exclusive, moveable)
+  - Right       ≈ lifetime-scoped borrow
+  - Attenuation ≈ narrowing lifetime/scope
+```
+
+---
+
+### Integration Points
+
+```yaml
+receives_from:
+  - ACM ConsensusDecision (pre-condition)
+  - Capability token (from actor)
+feeds_into:
+  - BCA_Record.authority_verdict
+  - RCM (post-ARM, pre-execution contract resolve)
+ref_ara:
+  ARA32: ha:/k/engine/infra/core/ara/c/02-ara32-spec.ail
+  ARA64: ha:/k/engine/infra/core/ara/c/03-ara64-spec.ail
+  full:  ha:/k/engine/infra/core/ara/c/Authority.Right.Action.v1.ail
+```

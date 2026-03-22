@@ -1,0 +1,350 @@
+# 📜 ARE State Machine (ASM) - ATD Specification v1.0
+
+**Document ID**: `RC://are.asm.atd.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: Deterministic state machine for no_std/no_alloc environments
+**Applies to**: `ros/infra/core/atd/*`
+**Authority**: OLYM Charter v2.0
+
+---
+
+# 1️⃣ Mục tiêu
+
+ARE State Machine (ASM):
+
+* Xác định vòng đời **Work / Phase / Task**
+* Deterministic transition
+* Không heap
+* Không runtime scheduler ngẫu nhiên
+* Authority-bound execution
+* Fractal invariant (Work ~ Phase ~ Task cùng mô hình trạng thái)
+
+---
+
+# 2️⃣ Canonical State Model
+
+Tất cả thực thể thực thi trong ARE tuân thủ cùng state machine.
+
+## 2.1 State Enum (ATD)
+
+```rust
+#[repr(u8)]
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub enum ExecState {
+    Idle = 0,
+    Ready = 1,
+    Running = 2,
+    Pending = 3,
+    Completed = 4,
+    Failed = 5,
+    Cancelled = 6,
+}
+```
+
+### State Semantics
+
+| State     | Ý nghĩa                       |
+| --------- | ----------------------------- |
+| Idle      | Chưa được activate            |
+| Ready     | Được authority seal, sẵn sàng |
+| Running   | Đang poll                     |
+| Pending   | Yield cooperative             |
+| Completed | Hoàn tất                      |
+| Failed    | Lỗi logic                     |
+| Cancelled | Authority revoked             |
+
+---
+
+# 3️⃣ Deterministic Transition Graph
+
+```
+Idle → Ready → Running
+Running → Pending
+Pending → Running
+Running → Completed
+Running → Failed
+Ready/Running/Pending → Cancelled
+```
+
+Forbidden transitions:
+
+* Completed → Running
+* Failed → Running
+* Cancelled → Running
+* Idle → Running (phải qua Ready)
+
+---
+
+# 4️⃣ Formal Transition Function
+
+## 4.1 Transition Input
+
+```rust
+pub enum ExecEvent {
+    Activate,
+    PollReady,
+    PollPending,
+    Error,
+    Cancel,
+}
+```
+
+## 4.2 Pure Transition Function
+
+Không side effect.
+
+```rust
+pub const fn transition(
+    state: ExecState,
+    event: ExecEvent,
+) -> ExecState {
+    match (state, event) {
+        (ExecState::Idle, ExecEvent::Activate) => ExecState::Ready,
+
+        (ExecState::Ready, ExecEvent::PollPending) => ExecState::Running,
+        (ExecState::Ready, ExecEvent::PollReady) => ExecState::Completed,
+
+        (ExecState::Running, ExecEvent::PollPending) => ExecState::Pending,
+        (ExecState::Running, ExecEvent::PollReady) => ExecState::Completed,
+        (ExecState::Running, ExecEvent::Error) => ExecState::Failed,
+
+        (ExecState::Pending, ExecEvent::PollPending) => ExecState::Pending,
+        (ExecState::Pending, ExecEvent::PollReady) => ExecState::Completed,
+
+        (_, ExecEvent::Cancel) => ExecState::Cancelled,
+
+        _ => state,
+    }
+}
+```
+
+Deterministic.
+Total function.
+No allocation.
+
+---
+
+# 5️⃣ State Carrier (ATD Compliant)
+
+## 5.1 Embedded State Field
+
+```rust
+pub struct ExecNode {
+    pub state: ExecState,
+}
+```
+
+## 5.2 State Guard
+
+```rust
+impl ExecNode {
+    pub const fn new() -> Self {
+        Self { state: ExecState::Idle }
+    }
+
+    pub fn apply(&mut self, event: ExecEvent) {
+        self.state = transition(self.state, event);
+    }
+}
+```
+
+---
+
+# 6️⃣ Poll Integration Pattern
+
+Mọi Task/Phase/Work trong atd phải wrap state machine.
+
+## 6.1 Example Task Integration
+
+```rust
+use core::pin::Pin;
+use core::task::{Context, Poll};
+
+pub trait AreTask {
+    type Output;
+
+    fn node(&mut self) -> &mut ExecNode;
+
+    fn poll_inner(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Self::Output>;
+}
+```
+
+## 6.2 Deterministic Wrapper
+
+```rust
+pub fn poll_are_task<T>(
+    mut task: Pin<&mut T>,
+    cx: &mut Context<'_>,
+) -> Poll<T::Output>
+where
+    T: AreTask,
+{
+    let node = task.node();
+
+    match node.state {
+        ExecState::Idle => {
+            node.apply(ExecEvent::Activate);
+        }
+        ExecState::Cancelled |
+        ExecState::Failed |
+        ExecState::Completed => {
+            return Poll::Pending;
+        }
+        _ => {}
+    }
+
+    node.apply(ExecEvent::PollPending);
+
+    match task.as_mut().poll_inner(cx) {
+        Poll::Ready(v) => {
+            node.apply(ExecEvent::PollReady);
+            Poll::Ready(v)
+        }
+        Poll::Pending => {
+            node.apply(ExecEvent::PollPending);
+            Poll::Pending
+        }
+    }
+}
+```
+
+---
+
+# 7️⃣ Fractal Invariance
+
+Work / Phase / Task đều:
+
+```
+ExecNode + poll_inner
+```
+
+State machine giống nhau.
+
+Điều này đảm bảo:
+
+* Nested deterministic behavior
+* Formal reasoning khả thi
+* No hidden state
+
+---
+
+# 8️⃣ Cancellation Semantics
+
+Cancellation không immediate panic.
+
+```rust
+pub fn cancel(node: &mut ExecNode) {
+    node.apply(ExecEvent::Cancel);
+}
+```
+
+Nếu node Cancelled:
+
+* poll_inner không được gọi nữa
+* executor bỏ qua
+
+---
+
+# 9️⃣ Executor Integration
+
+Executor loop chỉ poll khi:
+
+```
+state ∈ {Ready, Running, Pending}
+```
+
+Không poll:
+
+```
+Completed / Failed / Cancelled
+```
+
+---
+
+# 10️⃣ Formal Safety Guarantees
+
+| Guarantee           | Mechanism            |
+| ------------------- | -------------------- |
+| No resurrection     | Forbidden transition |
+| No double-complete  | transition guards    |
+| Deterministic       | pure transition fn   |
+| No heap             | atd constraints      |
+| Cooperative only    | Pending state        |
+| Authority revocable | Cancel event         |
+
+---
+
+# 11️⃣ Compile-Time Static Verification Hooks
+
+Có thể thêm:
+
+```rust
+pub trait AreStateInvariant {
+    fn invariant(&self) -> bool;
+}
+```
+
+Ví dụ:
+
+* Completed ⇒ no internal progress index < max
+* Failed ⇒ error flag set
+
+---
+
+# 12️⃣ ARE State Machine Algebra
+
+Mô hình hình thức:
+
+```
+S = {Idle, Ready, Running, Pending, Completed, Failed, Cancelled}
+E = {Activate, PollReady, PollPending, Error, Cancel}
+
+δ : S × E → S
+```
+
+Với ràng buộc:
+
+* δ(s, e) ∈ S
+* δ(Completed, e≠Cancel) = Completed
+* δ(Failed, e≠Cancel) = Failed
+* δ(Cancelled, *) = Cancelled
+
+---
+
+# 13️⃣ Minimal Memory Footprint
+
+State size:
+
+```
+1 byte (repr u8)
+```
+
+Không thêm overhead.
+
+---
+
+# 14️⃣ Infra/Core/ATD Compliance Checklist
+
+| Rule            | Status |
+| --------------- | ------ |
+| no_std          | ✔      |
+| no_alloc        | ✔      |
+| Pure transition | ✔      |
+| Const fn        | ✔      |
+| Deterministic   | ✔      |
+| Fractal uniform | ✔      |
+
+---
+
+# 15️⃣ Canonical Naming
+
+ARE State Machine v1.0
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms
+**Environment**: no_std, no_alloc, deterministic

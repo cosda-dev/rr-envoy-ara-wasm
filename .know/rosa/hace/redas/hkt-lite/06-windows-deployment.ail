@@ -1,0 +1,242 @@
+---
+header:
+  id: SMF://rda.hkt-lite.windows-deployment.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA→CRD
+  domain: knowledge.platform.windows
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design-v1.2.html"
+  location: "ha:/.know/rda/hkt-lite/06-windows-deployment.ail"
+  created: "2026-02-27"
+  sealed: false
+  tags: [hkt-lite, windows, deployment, msi, portable, embedded-are, phase0]
+---
+
+# HKT Lite Windows Deployment Spec v1.0
+
+HKT lite **hoàn toàn có thể vận hành như Windows desktop program** (Win32/Win64) —
+không phải "app kiểu truyền thống" mà là một **RDA (Actor A3)** chạy trên ARE
+trong ngữ cảnh ROS Era 5. Đây là đặc tả triển khai cho **Phase-0** khi ARE
+chưa được xây dựng hoàn thiện, sử dụng **Embedded ARE-lite** model.
+
+## I. Actor Mapping (ROS Era 5 — Windows)
+
+```
+HI (Device Owner)           → Actor A1 (Authority)
+ARE (Windows-side ROS)      → Actor A2 (Operator System Agent)
+HKT lite RDA                → Actor A3 (Artifact / Software)
+```
+
+Topology trên Windows:
+
+```
+Windows OS
+└── ARE (Rust kernel runtime — background service hoặc embedded)
+     ├── RDA Loader
+     ├── CEP Manager
+     ├── Multi-runtime Host (PY/RU/GO/VM)
+     └── AVS Surface Bridge
+          └── HKT lite UI (Flutter desktop)
+```
+
+## II. Hai Mô Hình Triển Khai
+
+### Model A — Embedded ARE-lite (Phase-0, Simple Mode)
+
+`hkt_lite.exe` chứa toàn bộ:
+
+```
+hkt_lite.exe
+├── are_kernel (Rust lib — statically linked)
+├── hkt_engine
+├── index.db (SQLite)
+├── resource cache
+└── flutter_ui.dll
+```
+
+**Đặc điểm:**
+- Single process, không tách riêng service
+- Phù hợp cho HKT lite bản đầu (Phase-0)
+- Offline-first; HO cloud sync chạy background thread
+- Dễ deploy — không cần admin rights (portable mode)
+
+### Model B — ARE as Windows Service (Full ROS Mode — tương lai)
+
+```
+are_service.exe    ← Windows Service (Actor A2)
+hkt_lite_rda.exe   ← RDA thin client (Actor A3)
+```
+
+Giao tiếp qua: Named Pipe, QUIC loopback, FFI bridge.
+
+**Ưu điểm:** Multi-RDA orchestration, authority isolation, chuẩn ROS.
+**Kích hoạt khi:** Device chạy nhiều RDA, có MDA instances, HA/HO/CO phân tầng.
+
+## III. Windows Deployment Spec v1.0
+
+### 3.1 Scope
+
+```yaml
+target_os: "Windows 10/11 x64"
+mode: "Embedded ARE-lite (single process)"
+artifact_type: "RDA — Actor A3"
+packaging: "MSI (installer) + Portable ZIP"
+build_owner: "T3C Cogen"
+canon_model: "HA-first, HO-sync"
+```
+
+### 3.2 Installation Paths
+
+**MSI Mode (Standard):**
+
+```
+Install path:   C:\Program Files\T3G\HKT Lite\
+User data path: C:\Users\<user>\AppData\Local\T3G\HKT Lite\
+```
+
+User data path chứa: `index.db`, `resource cache`, `logs/`, `drafts/`, `suggest/`, `canon_snapshot/`
+
+Registry entries:
+```
+HKLM\Software\T3G\HKT Lite\
+  InstallDir = <path>
+  Version    = <version>
+```
+
+File association (optional): `.ail → HKT Lite`
+
+**Portable Mode (No installer):**
+
+```
+HKT_Lite_Portable/
+├── hkt_lite.exe
+├── data/
+│   ├── index.db
+│   └── cache/
+├── runtime/
+└── config.toml
+```
+
+Tất cả data lưu relative to executable. Không ghi registry. Không cần admin rights.
+
+### 3.3 Build Artifact Matrix
+
+| Artifact | Type | Description |
+|---|---|---|
+| `hkt_lite.exe` | EXE | Flutter + Rust embedded |
+| `rust_core.dll` | DLL | Kernel-lite (ARE embedded) |
+| `flutter_windows.dll` | DLL | Flutter Windows runtime |
+| `hkt_lite.msi` | MSI | Windows installer (WiX v4) |
+| `HKT_Lite_Portable_*.zip` | ZIP | Portable distribution |
+
+### 3.4 Runtime Configuration (`config.toml`)
+
+```toml
+mode                = "embedded"
+sync_interval_hours = 72
+locale              = "vi-85"
+ha_path             = "%LOCALAPPDATA%/T3G/HKT Lite"
+ho_endpoint         = "https://registry.t3g.ai"
+```
+
+### 3.5 First Boot Behavior
+
+Thứ tự khởi tạo lần đầu:
+
+1. Tạo thư mục user data (`%LOCALAPPDATA%/T3G/HKT Lite/`)
+2. Initialize SQLite `index.db` (run migrations)
+3. Generate `device_id` (UUID v4, persist to config)
+4. Load canon snapshot (nếu có sẵn trong package)
+5. Schedule background HO sync thread (interval: config)
+
+### 3.6 Local Runtime Layers (HA)
+
+```
+HA (device local):
+  ├── index.db       ← SQLite knowledge index
+  ├── resource cache ← canon blob cache
+  ├── CEP cache      ← context particle cache
+  └── canon snapshot ← read-only baseline
+
+HO (cloud sync — async):
+  ├── Canon registry ← source of truth
+  ├── Version ledger ← hash-bound audit
+  └── Auth tokens    ← delegation proofs
+```
+
+### 3.7 Update Strategy (Phase-0)
+
+- MSI major upgrade replaces binaries (MajorUpgrade in WiX)
+- User data (`%LOCALAPPDATA%/...`) **không bị xóa**
+- Schema migration handled by Rust layer khi khởi động
+- Optional: in-app update check (manual trigger)
+
+### 3.8 Security Model (Phase-0)
+
+- Không có kernel-level isolation (single process)
+- Canon snapshot là **read-only**
+- Draft không được ghi đè trực tiếp lên canon
+- HI action bắt buộc cho mọi canon promotion
+- **Transition path:** khi ARE service sẵn sàng → tách `rust_core` thành `are_service.exe` → rebind HKT lite thành thin RDA client
+
+### 3.9 Code Signing
+
+**Strongly recommended** (tránh Windows SmartScreen warning):
+
+```powershell
+signtool sign /tr http://timestamp.digicert.com `
+              /td sha256 `
+              /fd sha256 `
+              /a hkt_lite.msi
+```
+
+Organization: T3G. Sign cả EXE và MSI.
+
+### 3.10 Logging
+
+```
+Path:     %LOCALAPPDATA%/T3G/HKT Lite/logs/
+Rotation: max 10MB/file, giữ 5 files
+Format:   JSON structured log
+```
+
+### 3.11 Transition Plan → Full ARE
+
+```
+Current (Phase-0):    Embedded ARE-lite
+Future  (Phase-1+):   ARE Windows Service + HKT Lite RDA thin client
+```
+
+Migration steps:
+1. Extract `rust_core` into standalone `are_service.exe`
+2. Replace direct FFI calls với Named Pipe IPC
+3. UI (Flutter) không thay đổi
+4. Rebind RDA loader → ARE service endpoint
+
+## IV. Canon Compliance Rules (Windows)
+
+- Canon snapshot là read-only trên HA device
+- Draft lưu tách biệt (`drafts/` folder)
+- HI phải confirm mọi lifecycle transition ≥ E2
+- Version bump rules: v0.x draft → v1.0.0 active (A1 confirm required)
+- Breaking change: require state migration + notify user
+
+## V. MTO Table
+
+| VI | EN | Context |
+|---|---|---|
+| Nhúng ARE | Embedded ARE-lite | Architecture |
+| Trình cài đặt | Installer / MSI | Packaging |
+| Dữ liệu người dùng | User data path | Storage |
+| Khởi động lần đầu | First boot | Lifecycle |
+| Cập nhật | Update / upgrade | Maintenance |
+| Ký mã | Code signing | Security |
+| Giai đoạn | Phase | Roadmap |
+
+## VI. Summary
+
+HKT Lite Windows v1.0 = **Single-process RDA** với embedded kernel-lite,
+packaging MSI + Portable ZIP, HA-first, HO sync async, upgrade-safe,
+và có đường chuyển đổi rõ ràng lên full ARE service khi ARE sẵn sàng.

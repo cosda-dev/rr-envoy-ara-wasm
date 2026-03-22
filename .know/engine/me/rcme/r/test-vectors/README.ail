@@ -1,0 +1,98 @@
+# r/test-vectors/README.ail — Runtime Test Vectors
+
+```yaml
+header:
+  id: AIL://hace.engine.me.rcme.r.test-vectors.readme.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+
+purpose: >
+  Test vectors cho Cogen verify implementation của 3 core RFNs.
+  Deterministic: cùng input → cùng output → PASS.
+
+test_suites:
+  
+  rcme.orch.boot:
+    file: "tv-rcme.orch.boot.json"
+    cases:
+      - id: "TV-BOOT-001"
+        name: "Happy path — single RC, valid ATK"
+        input:
+          boot_request_hash: "BLAKE3(test_request_1)"
+          rc_refs: ["<valid_rc_hash_1>"]
+          authority_token: "<valid_atk_sealed>"
+          execution_epoch: 1000
+          execution_mode: "SINGLE_BRANCH"
+        expected:
+          boot_result: "BOOT_OK"
+          fsm_state: "EnergyAllocating"
+      
+      - id: "TV-BOOT-002"
+        name: "Fail path — invalid ATK scope"
+        input:
+          authority_token: "<atk_without_execute_scope>"
+        expected:
+          boot_result: "BOOT_FAIL"
+          abort_reason: "AUTHORITY_DENIED"
+      
+      - id: "TV-BOOT-003"
+        name: "Fail path — circular dependency"
+        input:
+          rc_refs: ["<rc_a_depends_b>", "<rc_b_depends_a>"]
+        expected:
+          boot_result: "BOOT_FAIL"
+          abort_reason: "CIRCULAR_DEPENDENCY"
+
+  rcme.l1.constitution:
+    file: "tv-rcme.l1.constitution.json"
+    cases:
+      - id: "TV-CONST-001"
+        name: "Happy path — valid lineage chain"
+        expected:
+          constitution_result: "ALL_VALID"
+      
+      - id: "TV-CONST-002"
+        name: "Fail — broken seal mid-chain"
+        expected:
+          constitution_result: "PARTIAL_INVALID"
+          invalid_rc_ids: [{ reason: "BROKEN_SEAL" }]
+      
+      - id: "TV-CONST-003"
+        name: "Critical fail — L1 root mismatch"
+        expected:
+          constitution_result: "ALL_INVALID"
+          abort_reason: "AUTHORITY_DENIED"
+
+  rcme.sdm.hot_cache:
+    file: "tv-rcme.sdm.hot_cache.json"
+    cases:
+      - id: "TV-CACHE-001"
+        name: "WARM then READ HIT"
+        steps:
+          - op: WARM
+            expected: { cache_result: "WARMED", warm_stats: { warmed_count: 1 } }
+          - op: READ
+            expected: { cache_result: "HIT" }
+      
+      - id: "TV-CACHE-002"
+        name: "READ MISS — cache cold"
+        expected: { cache_result: "MISS" }
+      
+      - id: "TV-CACHE-003"
+        name: "Block unverified RC from cache"
+        input:
+          warm_rc_ids: ["<rc_not_in_verified_list>"]
+        expected:
+          warm_stats: { warmed_count: 0, failed_count: 1 }
+      
+      - id: "TV-CACHE-004"
+        name: "LRU eviction determinism"
+        description: "Same cache state + same WARM sequence → same evicted entry"
+
+bench_targets:
+  rcme.sdm.hot_cache:
+    READ_hot: "<100ns"
+    WRITE: "<500ns"
+    WARM_per_rc: "<1ms"
+```

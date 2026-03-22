@@ -1,0 +1,620 @@
+---
+header:
+  id: SMF://infra.core.fan.canon.v1
+  intent: DECLARE_CANON
+  status: CANON_LOCKED
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA + CGE
+  date: 2026-03-15
+---
+
+# FAN (FEATURES ARTIFACT NAME) — CANON KNOWLEDGE v1.0
+
+## 📜 CORE PRINCIPLE
+
+```
+"FAN (Features Artifact Name) là hệ thống đặt tên và tổ chức các đơn vị tính năng 
+nhỏ nhất có thể thực thi độc lập trong Cosda Ecosystem. Mỗi FAN là một particle 
+có thể được compose, dependency-track, và version independently."
+```
+
+## 🎯 CANONICAL DEFINITION
+
+### What IS FAN
+
+**FAN (Features Artifact Name)** là:
+
+1. **Naming Convention** — Quy ước đặt tên hierarchical cho features
+2. **Dependency Unit** — Đơn vị nhỏ nhất để track dependencies
+3. **Composition Particle** — Building block để compose artifacts lớn hơn
+4. **Version Target** — Target cho versioning và evolution
+5. **Testing Boundary** — Ranh giới để viết unit tests
+
+### What IS NOT FAN
+
+```yaml
+not:
+  - Application name (too high-level)
+  - Function name (too low-level)
+  - Module name (can contain multiple FANs)
+  - Package name (deployment unit, not feature unit)
+  - Variable name (code-level, not architecture-level)
+
+is:
+  - Feature identifier at architecture level
+  - Granularity: Between module and function
+  - Scope: Single responsibility
+  - Lifecycle: Independent evolution
+```
+
+---
+
+## 🏗️ FAN STRUCTURE
+
+### Naming Convention (CANONICAL)
+
+```yaml
+pattern: "{scope}.{domain}.{feature}.{variant}"
+
+components:
+  scope:
+    description: "Hệ thống lớn chứa FAN"
+    examples: [atrust, rada, studio, cosda, rosa]
+    
+  domain:
+    description: "Lĩnh vực chức năng"
+    examples: [auth, storage, network, ui, crypto]
+    
+  feature:
+    description: "Tính năng cụ thể"
+    examples: [login, hash, encrypt, render, validate]
+    
+  variant:
+    description: "Biến thể (optional)"
+    examples: [google, apple, sha256, aes256]
+
+examples:
+  full: "atrust.aso.identity_adapter.google"
+  without_variant: "rada.crypto.hash"
+  minimal: "studio.ui.render"
+```
+
+### FAN Hierarchy
+
+```
+SCOPE (System Level)
+└─ DOMAIN (Functional Area)
+   └─ FEATURE (Capability)
+      └─ VARIANT (Implementation)
+```
+
+**Example:**
+
+```
+atrust (System)
+└─ aso (Auth domain)
+   └─ identity_adapter (Feature)
+      ├─ google (Variant)
+      ├─ apple (Variant)
+      └─ email (Variant)
+```
+
+---
+
+## 📊 FAN CHARACTERISTICS
+
+### 1. Single Responsibility
+
+Mỗi FAN chỉ làm **một việc duy nhất**:
+
+```yaml
+good:
+  - atrust.aso.google_oauth
+    purpose: Handle Google OAuth flow
+    
+bad:
+  - atrust.aso.all_social_logins
+    reason: Too broad, multiple responsibilities
+```
+
+### 2. Composability
+
+FANs có thể được compose để tạo features lớn hơn:
+
+```yaml
+composite_feature: atrust.aso.social_login
+composed_of:
+  - atrust.aso.identity_adapter.google
+  - atrust.aso.identity_adapter.apple
+  - atrust.aso.identity_adapter.facebook
+```
+
+### 3. Independent Evolution
+
+Mỗi FAN có version riêng:
+
+```yaml
+atrust.aso.identity_adapter.google:
+  version: 2.1.0
+  
+atrust.aso.identity_adapter.apple:
+  version: 1.5.3
+```
+
+### 4. Testable Unit
+
+Mỗi FAN là boundary cho testing:
+
+```yaml
+test_unit: atrust.aso.identity_adapter.google
+tests:
+  - unit: test_google_oauth_flow()
+  - integration: test_google_token_validation()
+  - e2e: test_full_google_login()
+```
+
+---
+
+## 🔗 DEPENDENCIES MODEL
+
+### Dependency Types
+
+```yaml
+dependency_types:
+  
+  internal:
+    description: "Dependencies trong cùng scope"
+    example: "atrust.avs → atrust.aso"
+    
+  external:
+    description: "Dependencies sang scope khác"
+    example: "atrust.aso → helio.aoc.mapper"
+    
+  platform:
+    description: "Dependencies vào platform APIs"
+    example: "atrust.trust → windows.tpm"
+    
+  library:
+    description: "Dependencies vào third-party libraries"
+    example: "atrust.crypto → libsodium"
+```
+
+### Dependency Declaration
+
+```yaml
+fan_id: atrust.aso.identity_adapter.google
+
+dependencies:
+  internal:
+    - atrust.aso.aoc_mapper
+    - atrust.trust.device_verifier
+    
+  external:
+    - helio.aoc.registry
+    
+  platform:
+    - windows.browser_api (for OAuth redirect)
+    
+  library:
+    - google-auth-library: ^2.0.0
+```
+
+---
+
+## 🎭 FAN LIFECYCLE
+
+### States
+
+```yaml
+lifecycle_states:
+  
+  draft:
+    description: "Đang thiết kế, chưa implement"
+    
+  development:
+    description: "Đang code"
+    
+  testing:
+    description: "Đang test"
+    
+  stable:
+    description: "Production-ready, có tests"
+    
+  deprecated:
+    description: "Sắp bị thay thế"
+    
+  retired:
+    description: "Không còn sử dụng"
+```
+
+### Versioning
+
+```yaml
+versioning_scheme: "Semantic Versioning (SemVer)"
+
+format: "MAJOR.MINOR.PATCH"
+
+rules:
+  major:
+    when: "Breaking changes (incompatible API)"
+    example: "1.5.3 → 2.0.0"
+    
+  minor:
+    when: "New features (backward compatible)"
+    example: "2.0.0 → 2.1.0"
+    
+  patch:
+    when: "Bug fixes"
+    example: "2.1.0 → 2.1.1"
+```
+
+---
+
+## 📐 FAN GRANULARITY
+
+### Too High-Level (NOT FAN)
+
+```yaml
+bad_examples:
+  - "atrust" (entire system)
+  - "atrust.auth" (entire auth subsystem)
+  - "atrust.aso" (entire Sign-On module)
+```
+
+### Right Level (FAN)
+
+```yaml
+good_examples:
+  - "atrust.aso.identity_adapter.google"
+  - "atrust.aso.aoc_mapper"
+  - "atrust.aso.session_manager"
+```
+
+### Too Low-Level (NOT FAN)
+
+```yaml
+bad_examples:
+  - "atrust.aso.hash_password" (single function)
+  - "atrust.aso.validate_email_format" (helper)
+  - "atrust.aso.parse_oauth_callback" (utility)
+```
+
+---
+
+## 🔄 IPO INTEGRATION
+
+Mỗi FAN PHẢI có IPO flow rõ ràng:
+
+```yaml
+fan_id: atrust.aso.identity_adapter.google
+
+ipo:
+  input:
+    - OAuth callback from Google
+    - Auth code
+    - State parameter
+    
+  process:
+    - Validate state (CSRF protection)
+    - Exchange auth code for token
+    - Fetch user profile
+    - Normalize to common format
+    
+  output:
+    - Normalized identity object
+    - Provider metadata
+```
+
+---
+
+## 🗂️ FAN CATEGORIZATION
+
+### By Layer
+
+```yaml
+presentation_layer:
+  - "*.avs.*" (UI components)
+  - "*.surface.*" (Visual elements)
+  
+business_logic_layer:
+  - "*.aso.*" (Auth logic)
+  - "*.ara.*" (Permission logic)
+  - "*.rcs.*" (Contract logic)
+  
+integration_layer:
+  - "*.bridge.*" (Cross-system)
+  - "*.adapter.*" (Protocol adaptation)
+  
+security_layer:
+  - "*.trust.*" (Device trust)
+  - "*.crypto.*" (Cryptography)
+  
+data_layer:
+  - "*.storage.*" (Persistence)
+  - "*.cache.*" (Temporary data)
+```
+
+### By Complexity
+
+```yaml
+complexity_levels:
+  
+  low:
+    description: "Simple, single-function FANs"
+    examples:
+      - "*.validator.*"
+      - "*.formatter.*"
+    
+  medium:
+    description: "Multi-step FANs with some state"
+    examples:
+      - "*.adapter.*"
+      - "*.mapper.*"
+    
+  high:
+    description: "Complex orchestration FANs"
+    examples:
+      - "*.workflow.*"
+      - "*.orchestrator.*"
+```
+
+---
+
+## 📊 FAN METADATA
+
+### Required Metadata
+
+```yaml
+fan_id: atrust.aso.identity_adapter.google
+version: 2.1.0
+status: stable
+type: adapter
+layer: integration
+complexity: medium
+
+description: "Google OAuth 2.0 identity adapter"
+
+ipo:
+  input: [oauth_callback, auth_code]
+  process: [validate, exchange, fetch, normalize]
+  output: [identity_object]
+
+dependencies:
+  internal: [atrust.aso.aoc_mapper]
+  external: [helio.aoc.registry]
+  library: [google-auth-library@^2.0.0]
+
+tests:
+  unit: 15 tests
+  integration: 5 tests
+  coverage: 92%
+
+owner: atrust_team
+maintainer: auth_squad
+```
+
+---
+
+## 🎯 FAN BEST PRACTICES
+
+### 1. Naming
+
+```yaml
+good:
+  - Clear, descriptive names
+  - Follow convention strictly
+  - Use underscore for multi-word
+  - examples:
+    - "identity_adapter" (clear)
+    - "device_fingerprint" (descriptive)
+    
+bad:
+  - "ida" (too cryptic)
+  - "googleLogin" (camelCase, wrong convention)
+  - "handle_google_oauth_2_0_callback" (too detailed)
+```
+
+### 2. Scope
+
+```yaml
+good:
+  - Single responsibility
+  - Clear boundaries
+  - Independent lifecycle
+  
+bad:
+  - Multiple unrelated features
+  - Tight coupling with other FANs
+  - Shared state without clear interface
+```
+
+### 3. Dependencies
+
+```yaml
+good:
+  - Explicit declaration
+  - Version pinning
+  - Minimal dependencies
+  
+bad:
+  - Implicit dependencies
+  - Circular dependencies
+  - Over-dependency (depends on too many FANs)
+```
+
+---
+
+## 🔍 FAN DISCOVERY
+
+### Finding FANs
+
+```yaml
+by_scope:
+  query: "atrust.*"
+  returns: All Atrust FANs
+  
+by_domain:
+  query: "*.aso.*"
+  returns: All Auth Sign-On FANs
+  
+by_feature:
+  query: "*.identity_adapter.*"
+  returns: All Identity Adapter FANs
+  
+by_variant:
+  query: "*.*.google"
+  returns: All Google integration FANs
+```
+
+### FAN Registry
+
+```yaml
+registry_location: T:/hace/.know/infra/core/fan/
+
+structure:
+  c/  # Canon (this file)
+  d/  # Design (FAN specs)
+  r/  # Runtime (FAN implementations)
+  a/  # Architecture (FAN relationships)
+  x/  # Extensions (FAN plugins)
+```
+
+---
+
+## 🚀 FAN EVOLUTION
+
+### Adding New FAN
+
+```yaml
+process:
+  1. Define FAN ID (follow naming convention)
+  2. Write FAN spec (in d/)
+  3. Declare dependencies
+  4. Define IPO flow
+  5. Implement (in r/)
+  6. Test (unit + integration)
+  7. Document (update registry)
+  8. Deploy
+```
+
+### Deprecating FAN
+
+```yaml
+process:
+  1. Mark as deprecated
+  2. Update documentation
+  3. Provide migration path
+  4. Set sunset date
+  5. Monitor usage
+  6. Retire when usage = 0
+```
+
+---
+
+## ⚖️ CANON LAWS
+
+### Law 1: Naming Consistency
+
+```
+ALL FANs MUST follow the canonical naming convention.
+NO exceptions allowed.
+```
+
+### Law 2: Single Responsibility
+
+```
+ONE FAN = ONE feature.
+If a FAN does multiple things, it MUST be split.
+```
+
+### Law 3: Explicit Dependencies
+
+```
+ALL dependencies MUST be declared explicitly.
+Implicit dependencies are FORBIDDEN.
+```
+
+### Law 4: IPO Compliance
+
+```
+EVERY FAN MUST have a clear IPO flow.
+Input, Process, Output must be documented.
+```
+
+### Law 5: Version Independence
+
+```
+EACH FAN evolves independently.
+Version changes do NOT force other FANs to change.
+```
+
+---
+
+## 📝 EXAMPLES
+
+### Example 1: Simple FAN
+
+```yaml
+fan_id: atrust.crypto.hash.sha256
+version: 1.0.0
+type: utility
+complexity: low
+
+ipo:
+  input: [data_string]
+  process: [hash_with_sha256]
+  output: [hash_hex]
+
+dependencies:
+  library: [crypto-js@^4.0.0]
+```
+
+### Example 2: Complex FAN
+
+```yaml
+fan_id: atrust.aso.workflow.full_auth
+version: 3.2.1
+type: orchestrator
+complexity: high
+
+ipo:
+  input: [auth_request]
+  process:
+    - route_to_adapter
+    - verify_identity
+    - check_device_trust
+    - mint_atk
+    - inject_to_runtime
+  output: [authorized_session]
+
+dependencies:
+  internal:
+    - atrust.aso.identity_adapter.*
+    - atrust.trust.device_verifier
+    - atrust.atk.minter
+    - atrust.rada.connector
+```
+
+---
+
+## ✅ CANON VALIDATION
+
+```yaml
+valid_fan_criteria:
+  - [✓] Follows naming convention
+  - [✓] Has single responsibility
+  - [✓] Dependencies declared
+  - [✓] IPO flow documented
+  - [✓] Testable
+  - [✓] Versionable
+  - [✓] Has metadata
+```
+
+---
+
+**CANON STATUS:** 🔒 LOCKED  
+**VERSION:** FAN Canon v1.0  
+**AUTHORITY:** CSA + CGE  
+**DATE:** 2026-03-15  
+**APPLIES TO:** All Cosda Ecosystem artifacts

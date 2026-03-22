@@ -1,0 +1,262 @@
+---
+header:
+  id: COMET://infra.io.rax.control.plane.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  authority: [CTO, CSA]
+  updated_at: "2026-03-17"
+  source_ref:
+    - "user://chat/2026-03-17"
+---
+
+# rax-control-plane — Execution Stream Governance
+
+## Narrative (VI)
+
+Sau khi co `quick-multiplexer` va `rax-streaming`, he thong can **runtime governance** cho moi
+`/fn-teleport` dang chay. RAX Control Plane giai quyet cac van de:
+
+- Qua tai reactor
+- Stream rac van tiep tuc chay
+- Uu tien Actor khong dung (ATP cao)
+
+Ket qua: **live controlled execution graph**, khong con fire-and-forget.
+
+---
+
+## Technical Spec (EN)
+
+```yaml
+control_plane:
+  features:
+    - flow_control
+    - cancellation
+    - priority_scheduling
+
+  scope:
+    - per_stream
+    - per_session
+    - global
+
+  signals:
+    - CANCEL
+    - PAUSE
+    - RESUME
+    - PRIORITY_UPDATE
+```
+
+---
+
+## Module Structure
+
+```
+quick/rax_control/
+├── controller.rs
+├── registry.rs
+├── scheduler.rs
+├── signal.rs
+├── backpressure.rs
+```
+
+---
+
+## 1) Control Signal Model
+
+```rust
+#[derive(Clone)]
+pub enum ControlSignal {
+    Cancel,
+    Pause,
+    Resume,
+    Priority(u8),
+}
+```
+
+---
+
+## 2) Stream Registry
+
+```rust
+use dashmap::DashMap;
+use tokio::sync::Mutex;
+use std::sync::Arc;
+
+pub struct StreamState {
+    pub priority: u8,
+    pub cancelled: bool,
+    pub paused: bool,
+}
+
+pub struct StreamRegistry {
+    inner: DashMap<u64, Arc<Mutex<StreamState>>>,
+}
+```
+
+---
+
+## 3) Control Plane Core
+
+```rust
+use crate::signal::ControlSignal;
+use crate::registry::StreamRegistry;
+
+pub struct ControlPlane {
+    pub registry: StreamRegistry,
+}
+
+impl ControlPlane {
+    pub async fn send_signal(&self, id: u64, signal: ControlSignal) {
+        if let Some(state) = self.registry.get(&id) {
+            let mut s = state.lock().await;
+
+            match signal {
+                ControlSignal::Cancel => s.cancelled = true,
+                ControlSignal::Pause => s.paused = true,
+                ControlSignal::Resume => s.paused = false,
+                ControlSignal::Priority(p) => s.priority = p,
+            }
+        }
+    }
+}
+```
+
+---
+
+## 4) Priority Scheduler
+
+```rust
+use crate::registry::StreamState;
+
+pub fn compute_score(state: &StreamState) -> i32 {
+    let base = state.priority as i32 * 10;
+
+    if state.cancelled {
+        return -1000;
+    }
+
+    if state.paused {
+        return -100;
+    }
+
+    base
+}
+```
+
+---
+
+## 5) Backpressure
+
+```rust
+pub struct Backpressure {
+    pub max_active_streams: usize,
+}
+
+impl Backpressure {
+    pub fn should_throttle(&self, current: usize) -> bool {
+        current > self.max_active_streams
+    }
+}
+```
+
+---
+
+## 6) Stream Execution (Controlled)
+
+```rust
+pub async fn controlled_stream(
+    stream_id: u64,
+    recv: &mut quinn::RecvStream,
+    registry: &StreamRegistry,
+    mut on_data: impl FnMut(Vec<u8>),
+) -> Result<(), anyhow::Error> {
+    loop {
+        let state = registry.get(&stream_id).unwrap();
+        let s = state.lock().await;
+
+        if s.cancelled {
+            return Ok(());
+        }
+
+        if s.paused {
+            drop(s);
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            continue;
+        }
+
+        drop(s);
+
+        let mut buf = [0u8; 4096];
+        let n = recv.read(&mut buf).await?;
+
+        if n == 0 {
+            break;
+        }
+
+        on_data(buf[..n].to_vec());
+    }
+
+    Ok(())
+}
+```
+
+---
+
+## 7) Real-time Control Flow
+
+```yaml
+flow:
+  user:
+    - send control signal
+  control_plane:
+    - update registry
+  scheduler:
+    - reprioritize
+  stream:
+    - react instantly
+```
+
+---
+
+## Priority Model (ATP-aware)
+
+```yaml
+priority_model:
+  base:
+    - user_defined
+  boost:
+    - high_atp_actor: +5
+    - low_latency: +2
+  penalty:
+    - long_running: -3
+    - low_trust: -5
+```
+
+---
+
+## CLI Control Examples
+
+```bash
+cogen-cli comet control --stream 101 --cancel
+cogen-cli comet control --stream 101 --pause
+cogen-cli comet control --stream 101 --resume
+cogen-cli comet control --stream 101 --priority 9
+```
+
+---
+
+## Impact
+
+```yaml
+impact:
+  stability:
+    - prevent overload
+  latency:
+    - prioritize critical streams
+  cost:
+    - kill useless execution early
+```
+
+---
+**Status:** ACTIVE

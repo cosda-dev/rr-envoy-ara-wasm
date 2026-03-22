@@ -1,0 +1,75 @@
+# rcme.l1.constitution — r/ Runtime Test Specs
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.l1.constitution.r.tests.v1.0
+  status: ACTIVE
+  date: 2026-03-10
+```
+
+## Test Cases
+
+```yaml
+test_suite: "rcme.l1.constitution"
+
+cases:
+  TC001_valid_chain:
+    desc: "RC với full lineage về RC-L1 → VALID"
+    input:
+      rc_ref: "rc_with_full_3hop_chain"
+    expected:
+      is_valid: true
+      path_length: 3
+
+  TC002_broken_seal_mid_chain:
+    desc: "Seal bị tamper ở giữa chain → BROKEN_LINEAGE"
+    input:
+      rc_ref: "rc_with_tampered_parent_seal"
+    expected:
+      is_valid: false
+      broken_at: "parent_rc_hash"
+
+  TC003_missing_parent:
+    desc: "parent_rc = null trước khi đến RC-L1 → BROKEN_LINEAGE"
+    expected:
+      is_valid: false
+
+  TC004_expired_temporal:
+    desc: "Authority mask hết hạn → TEMPORAL_EXPIRED"
+    input:
+      current_epoch: 99999
+      rc_valid_until: 1000
+    expected:
+      is_valid: false
+      deny_reason: TEMPORAL_EXPIRED
+
+  TC005_spawn_ceiling:
+    desc: "Child scope > parent scope → SCOPE_NOT_IN_MASK"
+    input:
+      child_scopes: [produce, execute, revoke]
+      parent_scopes: [execute]    # revoke không có trong parent
+    expected:
+      is_permitted: false
+      deny_reason: SCOPE_NOT_IN_MASK
+
+  TC006_max_depth_32:
+    desc: "Chain đúng 32 hops → VALID"
+    input:
+      chain_depth: 32
+    expected:
+      is_valid: true
+
+  TC007_depth_33_overflow:
+    desc: "Chain 33 hops → BROKEN_LINEAGE (max depth exceeded)"
+    input:
+      chain_depth: 33
+    expected:
+      is_valid: false
+
+  TC008_pure_function:
+    desc: "Same input → same output (no side effects)"
+    runs: 5
+    expected:
+      all_results_identical: true
+      no_state_mutation: true
+```

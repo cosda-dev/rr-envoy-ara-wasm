@@ -1,0 +1,61 @@
+# ARA - Actor Resource Authority
+
+```yaml
+header:
+  id: AIL://engine.arme.ara-ownership.canon.v1
+  entity: Actor Resource Authority Ownership Canon
+  layer: artifact_authority
+  parent_engine: ARME
+  status: DRAFT-STABLE
+  location: ha:/ha/engine/me/arme/x/ara-ownership-canon
+```
+
+ARA ap dung ownership model giong Rust vao artifact economy.
+Artifact khong chi la file; artifact la tai san so co chu quyen.
+
+```yaml
+artifact_authority:
+  qca: string
+  creator:
+    aid: ActorID
+    signature: sig
+  owner:
+    aid: ActorID
+  origin:
+    so: SourceOriginID
+  authority:
+    seal: authority_signature
+  rights:
+    - read
+    - execute
+    - derive
+    - transfer
+    - render
+```
+
+```yaml
+ownership_rules:
+  unique_owner:
+    model: T
+    rule: artifact_has_one_primary_owner
+
+  shared_borrow:
+    model: "&T"
+    rule: many_read_or_execute_borrows_allowed_if_no_mutate_borrow
+
+  mutable_borrow:
+    model: "&mut T"
+    rule: only_one_mutate_borrow_and_no_parallel_read_borrow
+
+  transfer:
+    rule: ownership_may_move_with_signed_proof
+```
+
+```yaml
+core_invariants:
+  - artifact_must_have_owner
+  - artifact_must_have_creator
+  - artifact_must_have_origin
+  - artifact_must_have_authority_seal
+  - artifact_must_have_qca
+```

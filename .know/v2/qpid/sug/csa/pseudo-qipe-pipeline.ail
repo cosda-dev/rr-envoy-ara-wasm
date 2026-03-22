@@ -1,0 +1,780 @@
+# QIPE PIPELINE — PSEUDO CODE v1.0
+## State Machine S0→S11 · Parse · Validate · Dispatch
+
+```yaml
+header:
+  id: SMF://hk.qpid.sug.csa.pseudo-qipe.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  author: "CSA"
+  date: "2026-02-28"
+  artifact_type: "pseudo_code"
+  actor: "CSA"
+  location: "t:/hace/.know/v2/qpid/sug/csa/pseudo-qipe-pipeline.ail"
+  depends_on:
+    - "qipe-greenpager.ail v1.0"
+    - "02-qide-engine.ail v1.2"
+  tags: [qpid, qipe, pseudo-code, state-machine, pipeline, algorithm]
+```
+
+---
+
+## 📐 OVERVIEW — QIPE Parse Flow
+
+```
+Input: raw identity string
+Output: QpidObject { field_map, canonical, flags, audit_id }
+       OR Rejection { reason, code }
+
+Pipeline:
+  S0_RECEIVE → S1_EDGE_DETECT → S2_TOKENIZE → S3_SDM_LOAD
+  → S4_VALIDATE_PATTERN → S5_CANONICALIZE → S6_SIGNATURE_VERIFY
+  → S7_DECODE → S8_DISPATCH → S9_AIA_OBSERVE → S10_AUDIT_EMIT
+  → S11_END (return QpidObject)
+
+Any state may transition to S_REJECT on violation.
+```
+
+---
+
+## 🔣 PHẦN 1 — ENTRY POINT & TYPES
+
+```pseudo
+# ─── Types ───────────────────────────────────────────────────────────────
+TYPE QpidResult = Ok(QpidObject) | Err(QipeRejection)
+
+TYPE QipeContext {
+  raw:        string
+  scheme:     Scheme?        # qid | qia | qed
+  prefix:     string?
+  version:    string?
+  tokens:     Token[]
+  schema:     SchemaObject?
+  canonical:  string?
+  field_map:  Map<string, TypedValue>
+  flags:      Set<Flag>
+  audit_id:   UUID?
+}
+
+TYPE SchemaObject {
+  id:              string
+  prefix:          string
+  scheme_allowed:  Scheme[]
+  version:         string
+  fixed_seg_count: int
+  sig_required:    bool
+  segments:        Segment[]        # indexed, fixed position
+  structural:      StructuralSpec
+  template:        string
+  public_key:      PublicKey?
+  collision_neighbors: string[]
+}
+
+TYPE Token {
+  index:    int
+  raw:      string
+  is_placeholder: bool            # value == "~"
+}
+
+TYPE Flag = OPTIONAL_PRESENT | PLACEHOLDER_USED | MULTI_PROOF | SIG_VERIFIED
+
+# ─── Entry Point ──────────────────────────────────────────────────────────
+FUNCTION qipe_parse(raw: string, sdm: SDMHandle) → QpidResult {
+  GUARD len(raw) <= 512    ELSE REJECT(TOO_LONG)
+  GUARD no_control_chars(raw) ELSE REJECT(INVALID_CHARS)
+
+  ctx = QipeContext { raw: raw }
+  RETURN state_s1_edge_detect(ctx, sdm)
+}
+```
+
+---
+
+## 🔣 PHẦN 2 — S1 EDGE DETECTION
+
+```pseudo
+FUNCTION state_s1_edge_detect(ctx, sdm) → QpidResult {
+
+  # Mode 1: Strict — explicit scheme prefix (confidence 1.00)
+  IF raw STARTS_WITH "qid://" {
+    ctx.scheme  = Scheme.QID
+    ctx.prefix  = extract_prefix_after_authority(raw)  # e.g. "gvct"
+    ctx.version = extract_version(raw)                  # e.g. "v1"
+    RETURN state_s2_tokenize(ctx, sdm)
+  }
+  IF raw STARTS_WITH "qia://" {
+    ctx.scheme = Scheme.QIA
+    # path + query parse
+    RETURN state_s2_tokenize(ctx, sdm)
+  }
+  IF raw STARTS_WITH "qed://" {
+    ctx.scheme = Scheme.QED
+    RETURN state_s2_tokenize(ctx, sdm)
+  }
+
+  # Mode 2: Loose prefix — 4-char + ".v" + digit (confidence 0.95)
+  IF raw MATCHES REGEX "^[a-z]{4}\.v[0-9]+\." {
+    ctx.prefix  = raw[0:4]
+    ctx.version = extract_version_from_loose(raw)
+    schema = sdm.lookup(ctx.prefix, ctx.version)
+    IF schema IS None {
+      REJECT(SCHEMA_MISS, prefix=ctx.prefix)
+    }
+    ctx.scheme = infer_scheme_from_schema(schema)
+    ctx.schema = schema
+    RETURN state_s2_tokenize(ctx, sdm)
+  }
+
+  # Mode 3: Loose fingerprint — structural heuristic (confidence 0.80)
+  fingerprint = compute_fingerprint(raw)   # O(n)
+  candidates  = sdm.match_fingerprint(fingerprint)
+  IF candidates IS EMPTY {
+    REJECT(UNKNOWN_PATTERN)
+  }
+  IF len(candidates) == 1 AND candidates[0].confidence >= 0.80 {
+    ctx.schema = candidates[0].schema
+    ctx.scheme = infer_scheme_from_schema(ctx.schema)
+    RETURN state_s2_tokenize(ctx, sdm)
+  }
+  IF len(candidates) > 1 {
+    RETURN state_conflict_resolution(ctx, candidates, sdm)
+  }
+
+  REJECT(DETECT_FAIL)
+}
+
+FUNCTION compute_fingerprint(raw: string) → Fingerprint {
+  RETURN {
+    total_length:   len(raw),
+    char_class:     classify_chars(raw),   # alpha | digit | alnum | mixed
+    separator_map:  count_separators(raw),  # {'.': 4, '-': 0, ...}
+    entropy_score:  shannon_entropy(raw),
+    has_checksum:   detect_checksum_structure(raw),
+    segment_lengths: split_on_separators(raw).map(len)
+  }
+}
+```
+
+---
+
+## 🔣 PHẦN 3 — S2 TOKENIZE
+
+```pseudo
+FUNCTION state_s2_tokenize(ctx, sdm) → QpidResult {
+
+  IF ctx.scheme == Scheme.QID {
+    # Format: qid://<authority>/<prefix>.<ver>.<seg1>...<segN-1>.<alg:sig>
+    parts = split(ctx.raw, "://")            # ["qid", "<rest>"]
+    rest  = parts[1]
+    authority_path = split(rest, "/")        # ["<authority>", "<prefix.v1.segs...>"]
+    segment_str    = authority_path[1]
+    segments_raw   = split(segment_str, ".")  # split on canonical sep
+
+    tokens = []
+    FOR i, seg IN enumerate(segments_raw) {
+      normalized = seg.toLowerCase()
+      IF normalized == "~" {
+        tokens.append(Token { index: i, raw: "~", is_placeholder: true })
+        ctx.flags.add(PLACEHOLDER_USED)
+      } ELSE {
+        tokens.append(Token { index: i, raw: normalized, is_placeholder: false })
+      }
+    }
+
+    # Also check for display form '-' and normalize
+    IF "-" IN segment_str {
+      tokens = re_normalize_display_to_canonical(segment_str)
+    }
+
+    ctx.tokens = tokens
+  }
+
+  ELSE IF ctx.scheme == Scheme.QIA {
+    # Format: qia://<path>[?<key>=<val>[&...]][#<hook>]
+    parts = parse_qia(ctx.raw)   # { path, conditions, hooks }
+    ctx.tokens = build_qia_tokens(parts)
+  }
+
+  ELSE IF ctx.scheme == Scheme.QED {
+    # Format: qed://<mode>/<payload>
+    parts = parse_qed(ctx.raw)   # { mode, payload, sig? }
+    ctx.tokens = build_qed_tokens(parts)
+  }
+
+  RETURN state_s3_sdm_load(ctx, sdm)
+}
+
+FUNCTION re_normalize_display_to_canonical(s: string) → Token[] {
+  # Replace display '-' with canonical '.' only in value segments
+  # (NOT in sig segment alg:value which uses ':')
+  sig_sep_idx = find_last_colon_before_sig(s)
+  value_part  = s[0:sig_sep_idx]
+  sig_part    = s[sig_sep_idx:]
+  canonical   = value_part.replace("-", ".") + sig_part
+  RETURN split_to_tokens(canonical)
+}
+```
+
+---
+
+## 🔣 PHẦN 4 — S3 SDM LOAD
+
+```pseudo
+FUNCTION state_s3_sdm_load(ctx, sdm) → QpidResult {
+
+  IF ctx.schema IS ALREADY_SET {
+    # From loose_prefix detection — skip lookup
+    RETURN state_s4_validate_pattern(ctx, sdm)
+  }
+
+  # O(1) lookup: L1 → L3 → L4 → L2
+  prefix  = ctx.prefix OR infer_prefix_from_tokens(ctx.tokens)
+  version = ctx.version OR "v1"
+
+  schema = sdm.lookup(prefix, version)
+
+  IF schema IS None {
+    # Schema miss — log for AIA proposal tracking
+    AIA_OBSERVER.log_schema_miss(prefix, ctx.raw.hash())
+    REJECT(SCHEMA_MISS, prefix=prefix)
+  }
+
+  # Verify schema is trusted (signed by authority)
+  IF NOT schema.verify_signature() {
+    REJECT(UNTRUSTED_SCHEMA, schema_id=schema.id)
+  }
+
+  # Verify scheme allowed
+  IF ctx.scheme NOT IN schema.scheme_allowed {
+    REJECT(SCHEME_NOT_ALLOWED, scheme=ctx.scheme, schema_id=schema.id)
+  }
+
+  ctx.schema = schema
+  RETURN state_s4_validate_pattern(ctx, sdm)
+}
+```
+
+---
+
+## 🔣 PHẦN 5 — S4 VALIDATE PATTERN
+
+```pseudo
+FUNCTION state_s4_validate_pattern(ctx, sdm) → QpidResult {
+  schema = ctx.schema
+  tokens = ctx.tokens
+
+  # Check 1: Segment count (STRICT — không flexible)
+  IF len(tokens) != schema.fixed_seg_count {
+    REJECT(SEGMENT_COUNT_MISMATCH,
+      expected=schema.fixed_seg_count,
+      got=len(tokens))
+  }
+
+  # Check 2: Each segment
+  FOR seg_def IN schema.segments {
+    token = tokens[seg_def.index]
+
+    IF token.is_placeholder {
+      IF NOT seg_def.optional {
+        REJECT(REQUIRED_FIELD_MISSING, field=seg_def.name, index=seg_def.index)
+      }
+      CONTINUE   # placeholder OK for optional
+    }
+
+    # Length check
+    IF seg_def.fixed_length AND len(token.raw) != seg_def.length {
+      REJECT(FIELD_LENGTH_INVALID,
+        field=seg_def.name,
+        expected=seg_def.length,
+        got=len(token.raw))
+    }
+
+    # Char class check
+    IF NOT matches_char_class(token.raw, seg_def.char_class) {
+      REJECT(FIELD_CHARSET_INVALID, field=seg_def.name, value=token.raw)
+    }
+
+    # Choice set check
+    IF seg_def.type == "choice" AND token.raw NOT IN seg_def.choices {
+      REJECT(FIELD_INVALID_CHOICE, field=seg_def.name, value=token.raw)
+    }
+  }
+
+  # Check 3: Entropy floor for identity segments
+  identity_tokens = tokens.filter(t → schema.segments[t.index].is_identity)
+  IF shannon_entropy(identity_tokens.join()) < ENTROPY_FLOOR_BITS {
+    REJECT(ENTROPY_TOO_LOW)
+  }
+
+  # Check 4: Checksum (if schema has checksum definition)
+  IF schema.structural.checksum IS NOT None {
+    check_value  = tokens[schema.structural.checksum.check_index].raw
+    computed     = compute_checksum(schema.structural.checksum.algorithm, tokens)
+    IF check_value != computed {
+      REJECT(CHECKSUM_INVALID,
+        expected=computed,
+        got=check_value)
+    }
+  }
+
+  RETURN state_s5_canonicalize(ctx, sdm)
+}
+
+CONST ENTROPY_FLOOR_BITS = 30.0   # minimum for identity segments
+```
+
+---
+
+## 🔣 PHẦN 6 — S5 CANONICALIZE
+
+```pseudo
+FUNCTION state_s5_canonicalize(ctx, sdm) → QpidResult {
+  tokens = ctx.tokens
+  schema = ctx.schema
+
+  # Step 1: Join value segments with canonical sep '.'
+  # Exclude sig segment from canonical payload
+  sig_index    = schema.segments.find(s → s.type == "signature").index
+  value_tokens = tokens.filter(t → t.index != sig_index)
+  sig_token    = tokens[sig_index]  # may be None if no sig
+
+  canonical_payload = value_tokens.map(t → t.raw).join(".")
+
+  # Step 2: For QIA — lexicographic sort query keys
+  IF ctx.scheme == Scheme.QIA {
+    ctx.tokens = sort_qia_tokens_lexicographic(ctx.tokens)
+    canonical_payload = rebuild_qia_canonical(ctx.tokens)
+  }
+
+  # Step 3: For multi-proof QED — sort ze proofs ascending hex
+  IF ctx.scheme == Scheme.QED AND ctx.flags.has(MULTI_PROOF) {
+    canonical_payload = sort_ze_proofs(canonical_payload)
+  }
+
+  ctx.canonical = canonical_payload
+  ctx.sig_token = sig_token
+
+  RETURN state_s6_signature_verify(ctx, sdm)
+}
+```
+
+---
+
+## 🔣 PHẦN 7 — S6 SIGNATURE VERIFY
+
+```pseudo
+FUNCTION state_s6_signature_verify(ctx, sdm) → QpidResult {
+
+  # Skip if schema does not require sig
+  IF NOT ctx.schema.sig_required {
+    RETURN state_s7_decode(ctx, sdm)
+  }
+
+  # Skip if no sig segment in tokens
+  IF ctx.sig_token IS None {
+    REJECT(SIGNATURE_REQUIRED_MISSING)
+  }
+
+  # Parse alg:value
+  sig_parts = split(ctx.sig_token.raw, ":")  # ["e7", "3xKpQ9m..."]
+  IF len(sig_parts) != 2 {
+    REJECT(SIGNATURE_FORMAT_INVALID)
+  }
+  alg       = sig_parts[0]
+  sig_value = sig_parts[1]
+
+  # Compute hash of canonical payload (WITHOUT sig segment)
+  hash_input = ctx.canonical   # already excludes sig segment
+  digest     = SHA256(hash_input)
+
+  # Select verify function by alg
+  verifier = MATCH alg {
+    "e7" → ED25519_VERIFY
+    "k7" → FALCON512_VERIFY
+    "e5" → ECDSA_P256_VERIFY
+    _    → REJECT(UNKNOWN_SIG_ALG, alg=alg)
+  }
+
+  public_key = ctx.schema.public_key
+  IF public_key IS None {
+    REJECT(NO_PUBLIC_KEY_IN_SCHEMA)
+  }
+
+  result = verifier(digest, sig_value, public_key)
+
+  IF NOT result.valid {
+    # Security alert — hard reject
+    ERPE.emit_security_alert(
+      type:     "SIG_FAIL",
+      schema:   ctx.schema.id,
+      raw_hash: SHA256(ctx.raw),
+      reason:   result.failure_reason
+    )
+    HRH.notify(SIG_FAIL, ctx.raw.hash())
+    REJECT(SIGNATURE_INVALID, reason=result.failure_reason)
+  }
+
+  ctx.flags.add(SIG_VERIFIED)
+  RETURN state_s7_decode(ctx, sdm)
+}
+```
+
+---
+
+## 🔣 PHẦN 8 — S7 DECODE
+
+```pseudo
+FUNCTION state_s7_decode(ctx, sdm) → QpidResult {
+  schema = ctx.schema
+  tokens = ctx.tokens
+
+  field_map = Map.new()
+
+  FOR seg_def IN schema.segments {
+    IF seg_def.type == "signature" { CONTINUE }  # skip sig
+    token = tokens[seg_def.index]
+
+    IF token.is_placeholder {
+      field_map[seg_def.name] = TypedValue.Absent
+      CONTINUE
+    }
+
+    typed_value = MATCH seg_def.type {
+      "fixed_hex"   → TypedValue.Hex(token.raw)
+      "fixed_alpha" → TypedValue.Alpha(token.raw)
+      "date_ymd"    → TypedValue.Date(parse_date(token.raw))
+      "integer"     → TypedValue.Int(parse_int(token.raw))
+      "choice"      → TypedValue.Enum(token.raw, seg_def.choices)
+      "base58"      → TypedValue.Bytes(base58_decode(token.raw))
+      "trust_score" → TypedValue.TrustScore(parse_int(token.raw))
+      _             → TypedValue.Raw(token.raw)
+    }
+
+    field_map[seg_def.name] = typed_value
+  }
+
+  # Build QpidObject
+  qpid_object = QpidObject {
+    schema_id:  ctx.schema.id,
+    prefix:     ctx.prefix,
+    scheme:     ctx.scheme,
+    field_map:  field_map,
+    flags:      ctx.flags,
+    raw:        ctx.raw,
+    canonical:  ctx.canonical,
+    audit_id:   generate_audit_id()
+  }
+
+  ctx.decoded = qpid_object
+  RETURN state_s8_dispatch(ctx, sdm)
+}
+```
+
+---
+
+## 🔣 PHẦN 9 — S8 DISPATCH (SYNC)
+
+```pseudo
+FUNCTION state_s8_dispatch(ctx, sdm) → QpidResult {
+  obj = ctx.decoded
+
+  # Emit typed events SYNCHRONOUSLY
+  # → consumers receive before pipeline continues
+  MATCH ctx.scheme {
+    Scheme.QID → {
+      event = QpidEvent.QidValid {
+        qpid_object:  obj,
+        canonical:    ctx.canonical,
+        sig_verified: ctx.flags.has(SIG_VERIFIED)
+      }
+      EMIT_SYNC(event, TO: [k_mother, ARE, RCME, ERPE])
+    }
+
+    Scheme.QIA → {
+      resolved = resolve_qia(obj, sdm)   # expand 1:N
+      IF resolved IS Err(ambiguous) {
+        emit_ambiguous_event(obj)
+        REJECT(QIA_RESOLVE_FAIL)
+      }
+      event = QpidEvent.QiaResolved {
+        qid_list:   resolved.qids,
+        conditions: resolved.evaluated,
+        evidence:   resolved.proof
+      }
+      EMIT_SYNC(event, TO: [AIA, ERPE, swarm_coordinator])
+    }
+
+    Scheme.QED → {
+      event = QpidEvent.QedPayload {
+        mode:    obj.field_map["mode"],
+        content: obj.field_map["payload"]
+      }
+      EMIT_SYNC(event, TO: [RCME, ERPE])
+    }
+  }
+
+  # Proceed ASYNC from here
+  SPAWN_ASYNC state_s9_aia_observe(ctx)
+  SPAWN_ASYNC state_s10_audit_emit(ctx)
+
+  RETURN Ok(ctx.decoded)
+}
+
+FUNCTION emit_ambiguous_event(obj: QpidObject) {
+  event = QpidEvent.Ambiguous {
+    candidates: sdm.get_collision_neighbors(obj.prefix),
+    raw_hash:   SHA256(obj.raw)
+  }
+  EMIT_SYNC(event, TO: [ERPE, HRH])
+}
+```
+
+---
+
+## 🔣 PHẦN 10 — S9 AIA OBSERVE (ASYNC)
+
+```pseudo
+FUNCTION state_s9_aia_observe(ctx) {
+  # ASYNC — KHÔNG bao giờ block pipeline
+  # AIA là passive observer — đọc không ghi
+
+  schema_id  = ctx.schema.id
+  prefix     = ctx.prefix
+  confidence = ctx.detect_confidence OR 1.0
+
+  # Stream 1: Schema frequency (for L3 edge optimization)
+  AIA.schema_freq_counter.increment(prefix)
+
+  # Stream 2: Anomaly detection
+  IF ctx.had_structural_anomaly {
+    AIA.anomaly_log.record({
+      prefix:   prefix,
+      raw_hash: SHA256(ctx.raw),
+      anomaly:  ctx.anomaly_detail
+    })
+  }
+
+  # Stream 3: Signature failure stats (for security intel)
+  IF ctx.sig_attempted AND NOT ctx.flags.has(SIG_VERIFIED) {
+    AIA.sig_fail_stats.record({
+      schema_id: schema_id,
+      alg:       ctx.sig_alg,
+      failure:   ctx.sig_failure_reason
+    })
+  }
+
+  # Stream 4: Confidence drift (for tuning detection thresholds)
+  AIA.confidence_tracker.record(prefix, confidence)
+
+  # Stream 5: Unknown prefix (for SDM update proposal)
+  IF ctx.was_schema_miss {
+    AIA.unknown_prefix_log.record({
+      prefix:       ctx.attempted_prefix,
+      context_hash: SHA256(ctx.raw[0:16])
+    })
+    IF AIA.unknown_prefix_log.count_recent_7d(ctx.attempted_prefix) > 100 {
+      SDM_UPDATE_PROPOSER.trigger(ctx.attempted_prefix)
+    }
+  }
+
+  # NOTE: AIA KHÔNG thay đổi SchemaObject, QpidObject, hoặc SDM
+}
+```
+
+---
+
+## 🔣 PHẦN 11 — S10 AUDIT EMIT (ASYNC)
+
+```pseudo
+FUNCTION state_s10_audit_emit(ctx) {
+  # ASYNC — non-blocking
+  # PII protection: hash identity fields, không log plaintext
+
+  schema    = ctx.schema
+  field_map = ctx.decoded.field_map
+
+  # Build audit record with PII hashing
+  audit_fields = Map.new()
+  FOR seg IN schema.segments {
+    value = field_map[seg.name]
+    IF value IS Absent { CONTINUE }
+    IF seg.is_pii {
+      audit_fields[seg.name] = "pii:" + SHA256(value.to_string())
+    } ELSE {
+      audit_fields[seg.name] = value
+    }
+  }
+
+  audit_record = {
+    audit_id:     ctx.decoded.audit_id,
+    schema_id:    schema.id,
+    prefix:       ctx.prefix,
+    scheme:       ctx.scheme,
+    canonical:    ctx.canonical,
+    sig_verified: ctx.flags.has(SIG_VERIFIED),
+    flags:        ctx.flags.list(),
+    fields:       audit_fields,
+    timestamp:    CURRENT_UTC_MS()
+  }
+
+  ERPE.emit(QPID_PARSE_EVENT, audit_record, ahron_bound=true)
+}
+```
+
+---
+
+## 🔣 PHẦN 12 — CONFLICT RESOLUTION (L5)
+
+```pseudo
+FUNCTION state_conflict_resolution(ctx, candidates: Candidate[], sdm) → QpidResult {
+  # Called when multiple schemas match fingerprint
+
+  scored = []
+  FOR candidate IN candidates {
+    score = compute_conflict_score(ctx.raw, candidate.schema)
+    scored.append({ schema: candidate.schema, score: score })
+  }
+
+  # Multi-score weighted formula
+  FUNCTION compute_conflict_score(raw, schema) → float {
+    structural_score     = score_structural_match(raw, schema)    # weight 0.30
+    checksum_score       = score_checksum_presence(raw, schema)   # weight 0.25
+    entropy_score        = score_entropy_match(raw, schema)       # weight 0.20
+    domain_score         = score_domain_context(raw, schema)      # weight 0.15
+    prefix_priority_score = schema.prefix_priority_weight          # weight 0.10
+
+    RETURN (structural_score     * 0.30
+          + checksum_score       * 0.25
+          + entropy_score        * 0.20
+          + domain_score         * 0.15
+          + prefix_priority_score * 0.10)
+  }
+
+  sorted_candidates = scored.sort_by(s → -s.score)
+  best  = sorted_candidates[0]
+  second = sorted_candidates[1]
+
+  # Check if tie (within 0.01 threshold)
+  IF abs(best.score - second.score) < 0.01 {
+    # Tiebreak cascade
+    winner = tiebreak_cascade(best, second, ctx.raw)
+    IF winner IS None {
+      # Still ambiguous after cascade
+      emit_ambiguous_event(ctx)
+      REJECT(AMBIGUOUS)
+    }
+    ctx.schema = winner
+  } ELSE {
+    ctx.schema = best.schema
+  }
+
+  RETURN state_s2_tokenize(ctx, sdm)
+}
+
+FUNCTION tiebreak_cascade(a, b, raw) → SchemaObject? {
+  # 1. Checksum presence
+  IF a.schema.has_checksum AND NOT b.schema.has_checksum { RETURN a.schema }
+  IF b.schema.has_checksum AND NOT a.schema.has_checksum { RETURN b.schema }
+
+  # 2. Stricter template
+  IF a.schema.template_strictness > b.schema.template_strictness { RETURN a.schema }
+  IF b.schema.template_strictness > a.schema.template_strictness { RETURN b.schema }
+
+  # 3. Higher entropy profile
+  IF a.schema.min_entropy > b.schema.min_entropy { RETURN a.schema }
+  IF b.schema.min_entropy > a.schema.min_entropy { RETURN b.schema }
+
+  # 4. Namespace priority (hace.* > gov.* > global.*)
+  a_priority = namespace_priority(a.schema.id)
+  b_priority = namespace_priority(b.schema.id)
+  IF a_priority > b_priority { RETURN a.schema }
+  IF b_priority > a_priority { RETURN b.schema }
+
+  # 5. Alpha sort (deterministic final tiebreak)
+  IF a.schema.id < b.schema.id { RETURN a.schema }
+  RETURN None    # Truly ambiguous after all cascade
+}
+```
+
+---
+
+## 🔣 PHẦN 13 — REJECTION HANDLER
+
+```pseudo
+FUNCTION REJECT(reason: RejectionReason, **details) → QpidResult {
+  rejection = QipeRejection {
+    reason:    reason,
+    details:   details,
+    timestamp: CURRENT_UTC_MS()
+  }
+
+  # Security-sensitive rejections → alert immediately (SYNC)
+  IF reason IN [SIGNATURE_INVALID, UNTRUSTED_SCHEMA, ENTROPY_TOO_LOW] {
+    ERPE.emit_security_alert(rejection)
+    HRH.notify(rejection)
+  }
+
+  # All rejections → audit log (ASYNC)
+  SPAWN_ASYNC ERPE.emit_audit_fail(rejection)
+
+  # KHÔNG partial output — fail completely
+  RETURN Err(rejection)
+}
+```
+
+---
+
+## 📋 PHẦN 14 — COMPLEXITY ANALYSIS
+
+```yaml
+complexity:
+  S0_guard_check:    "O(1)  — fixed checks"
+  S1_strict_detect:  "O(1)  — string prefix"
+  S1_loose_prefix:   "O(1)  — regex on prefix only"
+  S1_fingerprint:    "O(n)  — scan full string"
+  S2_tokenize:       "O(n)  — split string"
+  S3_sdm_lookup:     "O(1)  — hashmap"
+  S4_validate:       "O(k)  — k = segment count (≤32)"
+  S5_canonicalize:   "O(n)  — string ops"
+  S6_sig_verify:     "O(1)  — fixed-size crypto"
+  S7_decode:         "O(k)  — k = segment count"
+  S8_dispatch:       "O(c)  — c = consumer count (≤4)"
+  S9_aia_async:      "O(1)  — async, non-blocking"
+  S10_audit_async:   "O(k)  — async, non-blocking"
+  conflict_resolve:  "O(m log m)  — m = candidates (≤10 in practice)"
+  overall:           "O(n)  — linear in string length, dominated by scan"
+
+  memory:
+    context_size:     "~1 KB per parse call (stack allocated)"
+    no_heap_in_hot:   true
+    tokens_max:       32
+    candidates_max:   10
+
+  latency_targets:
+    schemas_lt_500:   "< 0.5 ms end-to-end"
+    schemas_lt_2000:  "< 1.2 ms end-to-end"
+    embedded_scan:    "< 2.0 ms per 1KB"
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  status:   "SUG v1.0 — ACTIVE"
+  actor:    "CSA"
+  principle: "Quân tử - không vượt quyền HI"
+  note: |
+    Pseudo code này là implementation guide, không phải executable code.
+    Rust reference implementation: xem boilerplate-qide-rust.ail.
+    Mọi divergence từ greenpager spec cần CGE approval.
+```
+
+---
+
+**END OF QIPE PSEUDO CODE v1.0**
+*CSA — 2026-02-28*
+*Hash: {{to_be_sealed}}*

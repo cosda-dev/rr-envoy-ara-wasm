@@ -1,0 +1,39 @@
+# ROSE ENGINE — ABI SPEC (C + WASM)
+
+```yaml
+header:
+  id: RC://rose.x.abi.v1
+  intent: DECLARE_ARTIFACT
+  status: DRAFT
+  locale: en-85
+
+metadata:
+  fractal_name: "rose.engine.abi"
+  lazy_type: "abi_spec"
+  version: "0.1.0"
+  era: "5-CAFE"
+  language_policy:
+    core: en
+    narrative: vi-85
+```
+
+---
+
+## EN core
+
+ABI goals:
+- Minimal, stable FFI for embedding Rose in host runtimes
+- Expose: `init`, `handle_request`, `snapshot_state`, `apply_state`, `meter_event`, `settle_event`
+- Data encoding: canonical CBOR or compact AIL-YAML
+- Error model: numeric error codes + structured diagnostics
+
+## VI narrative (~85%)
+
+Giao diện ABI cung cấp hàm gọi cơ bản để host (C runtime, WASM host) tương tác với Rose. Dữ liệu truyền qua ABI phải tuân theo schema chuẩn (CBOR/AIL). Các hàm chính:
+- `rose_init(config_blob)` — khởi tạo engine
+- `rose_handle_request(input_blob, out_blob)` — xử lý request đồng bộ/async
+- `rose_snapshot()` / `rose_restore(snapshot_blob)` — snapshoting để phục hồi determinism
+- `rose_meter(event)` — ghi metering record
+- `rose_settle(invoices)` — thực hiện settlement adapter
+
+Security: ABI includes signer verification hooks and capability tokens to avoid unauthorized calls.

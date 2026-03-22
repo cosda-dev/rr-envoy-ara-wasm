@@ -1,0 +1,381 @@
+---
+header:
+  id: AR://rr.infra.dna.execution_contract.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  owner: rr
+  layer: infra-dna
+  date: 2026-03-22
+  gap_id: G7
+  seal_target: "T3C_ENABLE_GATE"
+---
+
+# Execution Contract (IPO + PEG) — Infra DNA
+
+## Narrative
+
+```yaml
+narrative: |
+  Execution Contract là "Giấy thông hành" trung tâm của toàn hệ thống:
+  - Viber/L4 chỉ cần quan tâm Input/Output
+  - L3/L2 bảo đảm Process tuân thủ RR Invariants
+  - L1 hace chịu trách nhiệm runtime binding
+  - L0 rr thực hiện Seal cuối cùng
+
+  Mọi RAC call, APE execution, Allia workflow đều phải conform
+  với Execution Contract này.
+  
+  Hai mô hình bổ sung nhau:
+  - IPO (Input → Process → Output + Evidence): semantic execution
+  - PEG (Port → Execute → Gate): physical execution wiring
+```
+
+---
+
+## I. IPO MODEL (Execution Semantics)
+
+```yaml
+ipo:
+
+  input:
+    type: sio
+    description: "Structured Intent Object — đầu vào đã được validate"
+    constraints:
+      - dim_bound:       "phải có DIM position (tọa độ thực tại)"
+      - astc_required:   "phải có ASTC header (Actor Scope Token Context)"
+      - schema_valid:    "phải conform với declared schema"
+      - authority_token: "phải kèm AuthorityToken hợp lệ (hasi.rac model)"
+    fields:
+      - actor_id:        ActorId
+      - intent_hash:     SHA256
+      - payload:         "bytes (domain-specific)"
+      - token:           AuthorityToken
+      - rfn:             "target feature name"
+      - dim_position:    DimPosition
+      - nonce:           u128   # replay prevention
+
+  process:
+    type: "atomic_execution"
+    description: "Thực thi theo RC Ruleset, tất định, không side-effect ngoài scope"
+    constraints:
+      - deterministic:      "same input → same output"
+      - rc_ruleset_bound:   "phải pass RC Frame check"
+      - no_ambient_io:      "mọi IO qua hasi"
+      - energy_metered:     "tiêu hao APA tracked"
+      - cooperative_only:   "không preemption, dùng haceto"
+    sub_stages:
+      - ime_resolve:        "IME resolve execution target trước"
+      - authority_gate:     "ARM check + ACM verdict"
+      - hook_pipeline:      "pre_hooks → core_exec → post_hooks"
+      - rc_binding:         "RC Frame → Ruleset compile"
+      - kernel_execute:     "NKC/CKC materialize + execute"
+
+  output:
+    type: sio
+    description: "Kết quả thực thi dưới dạng SIO"
+    constraints:
+      - schema_valid:    "phải conform output schema"
+      - result_hash:     "hash của output bundle"
+
+  evidence:
+    type: apa_bundle
+    description: "Bắt buộc — execution không có evidence = VOID"
+    components:
+      - pre_evidence:    PreEvidence    # manifest + seal hash trước exec
+      - exec_evidence:   ExecEvidence   # trace + energy + authority checks
+      - post_evidence:   PostEvidence   # exit code + output hash + state delta
+      - alr:             AuthorityLogRecord
+      - caem_datapoint:  CaemDatapoint  # feed vào CAEM observe layer
+    storage: "poly_ledger_anchor (immutable)"
+```
+
+---
+
+## II. PEG MODEL (Physical Wiring)
+
+```yaml
+peg:
+
+  port:
+    description: "Điểm vào/ra — mọi communication đều qua Port"
+    types:
+      abi:
+        description: "Binary ABI packet (struct-level contract)"
+        format:
+          header:  ASTC
+          payload: "Vec<u8>"
+          proof:   APA
+        constraints:
+          - fixed_layout
+          - endian_safe
+          - versioned
+
+      rac:
+        description: "Remote Actor Call (cross-ARE message)"
+        flow:
+          - discover
+          - challenge
+          - apa_proof
+          - tunnel
+        constraints:
+          - identity_verified
+          - encrypted_channel
+          - nonce_replay_forbidden
+
+      rax:
+        description: "Async stream (for AI agent / long-running flows)"
+        properties:
+          - ordered
+          - resumable
+          - backpressure_support
+        use_cases:
+          - ai_agent_stream
+          - market_data
+          - long_caem_flow
+
+  execute:
+    description: "Kernel runtime thực thi trong ARE sandbox"
+    binding:
+      nkc: "event admission + dispatch"
+      ckc: "composite kernel — creates execution envelope"
+      cka: "adapter — bridges engine/runtime/hardware"
+    constraints:
+      - are_bounded:     "execution trong ARE container"
+      - energy_limited:  "EnergyBudget enforced"
+      - no_escape:       "không escape ARE boundary"
+
+  gate:
+    description: "Authority + Ruleset kiểm soát đầu ra"
+    components:
+      authority_gate:
+        actors:    [ARM, ACM, BCA]
+        output:    AuthorityVerdict
+        on_deny:   "QUARANTINE + emit evidence"
+
+      ruleset_gate:
+        actors:    [RCM]
+        contracts: [ownership, governance, trade, service]
+        output:    RuleResolution
+
+      evidence_gate:
+        actor:     hacetime
+        check:     "EvidenceChain complete + signed"
+        on_fail:   "execution treated as VOID"
+```
+
+---
+
+## III. AUTHORITY BINDING (PER LEVEL)
+
+```yaml
+authority_binding:
+  description: |
+    Execution Contract nhúng Authority Ladder constraints.
+    Mỗi level có resource cap + allowed_actions khác nhau.
+    Đây là cơ chế "Giấy thông hành" per-level.
+
+  ladder_ref: "AR://rr.infra.dna.authority_ladder.v1"
+
+  per_level_execution:
+
+    L5_viber:
+      ipo_access:
+        input_types:    [compose_intent, configure_intent]
+        process_scope:  "surface_assembly_only"
+        output_types:   [assembled_artifact]
+      peg_access:
+        port:           [abi_basic]
+        execute:        "surface_sandbox"
+        gate:           "session_bounded"
+      resource_cap:
+        cpu_units:      100
+        memory_mb:      64
+        energy_apa:     10
+
+    L4_partner_ext:
+      ipo_access:
+        input_types:    [hook_intent, extend_intent]
+        process_scope:  "hookpoint_bounded"
+        output_types:   [hook_artifact, adapter_artifact]
+      peg_access:
+        port:           [abi_basic, rac_public]
+        execute:        "plugin_sandbox"
+        gate:           "public_hook_authority"
+      resource_cap:
+        cpu_units:      1000
+        memory_mb:      256
+        energy_apa:     100
+
+    L3_partner_prod:
+      ipo_access:
+        input_types:    [produce_intent, registry_intent]
+        process_scope:  "module_governed"
+        output_types:   [mod_artifact, atom_artifact]
+      peg_access:
+        port:           [abi_standard, rac_governed]
+        execute:        "module_sandbox"
+        gate:           "registered_hook_authority"
+      resource_cap:
+        cpu_units:      10000
+        memory_mb:      1024
+        energy_apa:     1000
+
+    L2_bigtech_stg:
+      ipo_access:
+        input_types:    [orchestrate_intent, system_intent]
+        process_scope:  "system_bounded"
+        output_types:   [system_artifact, engine_mod]
+      peg_access:
+        port:           [abi_system, rac_system, rax_enabled]
+        execute:        "system_sandbox"
+        gate:           "system_authority"
+      resource_cap:
+        cpu_units:      100000
+        memory_mb:      8192
+        energy_apa:     10000
+
+    L1_hace:
+      ipo_access:
+        input_types:    [runtime_intent, strategy_intent, core_intent]
+        process_scope:  "runtime_governed"
+        output_types:   [core_artifact, runtime_binding]
+      peg_access:
+        port:           [abi_full, rac_full, rax_full]
+        execute:        "runtime_full"
+        gate:           "runtime_authority"
+      resource_cap:
+        cpu_units:      unlimited
+        memory_mb:      governed
+        energy_apa:     unlimited
+
+    L0_rr:
+      ipo_access:
+        input_types:    [define_intent, seal_intent, canon_intent]
+        process_scope:  "constitutional"
+        output_types:   [canon_artifact, sealed_invariant]
+      peg_access:
+        port:           [all]
+        execute:        "constitutional"
+        gate:           "full_authority"
+      resource_cap: none
+```
+
+---
+
+## IV. EXECUTION STATES
+
+```yaml
+execution_states:
+  type: "enum ExecutionState"
+  variants:
+    PENDING:
+      description: "Intent received, IME resolving"
+    AUTHORITY_CHECK:
+      description: "ARM + ACM check in progress"
+    HOOK_PIPELINE:
+      description: "Pre-hooks executing"
+    EXECUTING:
+      description: "Kernel executing in ARE"
+    POST_OBSERVE:
+      description: "Hacetime signing evidence"
+    COMMITTED:
+      description: "Output + evidence anchored to poly-ledger"
+    REJECTED:
+      description: "Authority denied or ABI mismatch"
+    QUARANTINED:
+      description: "Anomaly detected during execution"
+
+  transitions:
+    PENDING          → AUTHORITY_CHECK:  "IME resolve success"
+    AUTHORITY_CHECK  → HOOK_PIPELINE:    "ARM verdict = PERMIT"
+    AUTHORITY_CHECK  → REJECTED:         "ARM verdict = DENY"
+    HOOK_PIPELINE    → EXECUTING:        "hooks pass"
+    HOOK_PIPELINE    → REJECTED:         "hook abort"
+    EXECUTING        → POST_OBSERVE:     "kernel success"
+    EXECUTING        → QUARANTINED:      "anomaly detected"
+    POST_OBSERVE     → COMMITTED:        "evidence chain complete"
+    POST_OBSERVE     → QUARANTINED:      "evidence gap detected"
+```
+
+---
+
+## V. FAILURE & RECOVERY
+
+```yaml
+failure_handling:
+
+  authority_denied:
+    trigger: "ARM verdict = DENY"
+    action:
+      - emit_evidence: true
+      - notify_hi: true
+      - retry: false    # không retry authority-denied
+
+  hook_abort:
+    trigger: "hook returns false"
+    action:
+      - rollback_hook_state: true
+      - emit_evidence: true
+      - retry: "idempotent only"
+
+  kernel_error:
+    trigger: "NKC/CKC execution fault"
+    action:
+      - quarantine_are: true
+      - emit_anomaly:   AnomalyEvent
+      - rcm_decision:   required
+
+  abi_mismatch:
+    trigger: "ABI version incompatible"
+    action:
+      - hard_stop: true
+      - emit_evidence: true
+      - suggest_upgrade: true
+
+  evidence_gap:
+    trigger: "EvidenceChain incomplete"
+    action:
+      - execution_void: true
+      - quarantine_are: true
+      - poly_ledger: "no anchor (void execution)"
+```
+
+---
+
+## VI. INTEGRATION REFERENCES
+
+```yaml
+integration:
+  depends_on:
+    - id: "AR://rr.infra.dna.authority_ladder.v1"
+    - id: "AR://rr.infra.dna.evolution_flow.v1"
+    - id: "AR://rr.infra.core.kernel.nkc.v1"
+    - id: "AR://rr.infra.core.kernel.ckc.v1"
+    - id: "AR://rr.infra.core.kernel.cka.v1"
+    - id: "AR://rr.infra.core.authority_boundary.v1"
+    - id: "AR://rr.infra.core.rights.arm.v1"
+    - id: "AR://rr.infra.core.governance.acm.v1"
+    - id: "AR://rr.infra.core.attestation.bca.v1"
+    - id: "AR://rr.infra.core.contracts.rcm.v1"
+    - id: "INFRA://ime.system.v1"
+    - id: "INFRA://io.abi.profile.v1"
+    - id: "INFRA://io.rac.protocol.v1"
+    - id: "INFRA://core.hookpoint.contract.v1"
+
+  used_by:
+    - id: "CAEM://execution.map.v1.0"
+      note: "CAEM wraps every execution node with execution_contract"
+    - id: "ha:/e/rr/infra/dna/"
+      note: "Implementation target (rr/infra/dna/src/)"
+    - id: "ha:/e/hace/infra/dna/"
+      note: "hace inherits + materializes"
+```
+
+---
+
+**END OF EXECUTION CONTRACT v1.0**
+*IPO + PEG — Giấy thông hành trung tâm*
+*owner: rr | authority: CRD | status: ACTIVE | gap_id: G7*

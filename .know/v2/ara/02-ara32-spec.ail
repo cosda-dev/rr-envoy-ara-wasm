@@ -1,0 +1,231 @@
+# ARA-32 SPECIFICATION
+## Đặc tả bitmask authority single-domain (legacy compatibility layer)
+
+```yaml
+header:
+  id: RC://ara.ara32-spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.ara32.spec"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  source: "infra/core/ara/c/02-ara32-spec.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/01-ara-algebra-model.ail"
+```
+
+---
+
+## 1. Tổng quan
+
+ARA-32 là single-domain authority bitmask dùng trong intra-engine và intra-cluster contexts nơi domain multiplexing không được yêu cầu. Nó vẫn valid như một compatibility layer trong ARA-64 (chiếm ACTION field).
+
+ARA-32 là unsigned integer 32-bit:
+
+```
+|31........24|23........16|15.........8|7..........0|
+|  ACTION    |   SCOPE    |   LEVEL    |   FLAGS    |
+```
+
+---
+
+## 2. Layout
+
+```yaml
+ara32_layout:
+  total_bits: 32
+  fields:
+    action:
+      bits: "31-24"
+      width: 8
+      description: "Action rank code"
+    scope:
+      bits: "23-16"
+      width: 8
+      description: "Execution scope"
+    level:
+      bits: "15-8"
+      width: 8
+      description: "Structural severity level"
+    flags:
+      bits: "7-0"
+      width: 8
+      description: "Constraint modifiers (boolean)"
+```
+
+---
+
+## 3. Action Field (bits 31–24)
+
+Actions hình thành ranked escalation hierarchy. Mỗi code là rank indicator, không phải cumulative union bit.
+
+```yaml
+action_codes:
+  0x01: VIEW      # read-only observation
+  0x02: READ      # read internal state
+  0x04: EXECUTE   # trigger deterministic computation
+  0x08: CREATE    # tạo child entity hoặc resource
+  0x10: UPDATE    # mutate actor-local state
+  0x20: DELETE    # xóa entity hoặc resource
+  0x40: STRUCT    # structural cluster-level mutation
+  0x80: RESERVED
+```
+
+Rank ordering (authority tăng dần):
+
+```
+VIEW(0x01) < READ(0x02) < EXECUTE(0x04) < CREATE(0x08)
+          < UPDATE(0x10) < DELETE(0x20) < STRUCT(0x40)
+```
+
+**Rule:** Token với ACTION=UPDATE authorizes UPDATE và tất cả lower-ranked actions trong cùng scope và level. Evaluation dùng numeric comparison, không phải bit union.
+
+---
+
+## 4. Scope Field (bits 23–16)
+
+```yaml
+scope_codes:
+  0x01: ACTOR       # current actor only
+  0x02: ENGINE      # within same engine instance
+  0x04: CLUSTER     # cross-engine within cluster
+  0x08: FEDERATION  # cross-cluster
+  0x10: GLOBAL      # unrestricted (CRD-only)
+```
+
+Rank ordering:
+
+```
+ACTOR(0x01) < ENGINE(0x02) < CLUSTER(0x04) < FEDERATION(0x08) < GLOBAL(0x10)
+```
+
+---
+
+## 5. Level Field (bits 15–8)
+
+```yaml
+level_codes:
+  0x01: LOCAL          # affects only local state
+  0x02: STRUCTURAL     # affects dependency graph
+  0x04: CONSTITUTIONAL # affects authority boundary (CRD-only)
+```
+
+---
+
+## 6. Flags Field (bits 7–0)
+
+Flags là independent boolean modifiers. Chúng không tham gia rank ordering.
+
+```yaml
+flag_bits:
+  0x01: REQUIRES_RAIC    # caller phải present valid RAIC commit token
+  0x02: FREEZE_EXEMPT    # exempt from freeze-window rejection
+  0x04: NON_DELEGABLE    # token này không thể sub-delegated
+  0x08: AUDIT_REQUIRED   # mọi invocation phải được log vào audit trail
+  0x10: TIME_BOUND       # token validity gắn với HLC window
+  0x20: SINGLE_USE       # token tiêu thụ tại first evaluation
+  0x40: SANDBOX_ONLY     # chỉ valid trong sandbox execution context
+  0x80: RESERVED
+```
+
+---
+
+## 7. Canonical String Format
+
+```
+ar-<action>.<scope>.<level>
+```
+
+Lowercase enforced. Dot-separated. Không có wildcards.
+
+Ví dụ:
+
+```
+ar-view.actor.local
+ar-read.engine.local
+ar-update.engine.local
+ar-struct.cluster.structural
+ar-struct.federation.constitutional
+```
+
+---
+
+## 8. Encoding / Decoding Rules
+
+```python
+def encode_ara32(action: int, scope: int, level: int, flags: int) -> int:
+    assert action in [0x01,0x02,0x04,0x08,0x10,0x20,0x40]
+    assert scope  in [0x01,0x02,0x04,0x08,0x10]
+    assert level  in [0x01,0x02,0x04]
+    assert 0x00 <= flags <= 0x7F
+    return (action << 24) | (scope << 16) | (level << 8) | flags
+
+def decode_ara32(mask: int) -> dict:
+    return {
+        "action": (mask >> 24) & 0xFF,
+        "scope":  (mask >> 16) & 0xFF,
+        "level":  (mask >> 8)  & 0xFF,
+        "flags":   mask        & 0xFF,
+    }
+```
+
+---
+
+## 9. Evaluation Algorithm
+
+```python
+ACTION_RANK = {0x01:1, 0x02:2, 0x04:3, 0x08:4, 0x10:5, 0x20:6, 0x40:7}
+SCOPE_RANK  = {0x01:1, 0x02:2, 0x04:3, 0x08:4, 0x10:5}
+LEVEL_RANK  = {0x01:1, 0x02:2, 0x04:3}
+
+def allow_ara32(caller: int, required: int) -> bool:
+    c = decode_ara32(caller)
+    r = decode_ara32(required)
+    if ACTION_RANK[c["action"]] < ACTION_RANK[r["action"]]: return False
+    if SCOPE_RANK[c["scope"]]   < SCOPE_RANK[r["scope"]]:   return False
+    if LEVEL_RANK[c["level"]]   < LEVEL_RANK[r["level"]]:   return False
+    if r["flags"] & 0x01:  # REQUIRES_RAIC
+        if not raic_commit_present(): return False
+    return True
+```
+
+---
+
+## 10. Upgrade Path sang ARA-64
+
+ARA-32 embedded trong ARA-64 như ACTION field chiếm bits 47–16. ARA-32 tokens từ legacy systems là valid ARA-64 tokens với DOMAIN=0x0001 và CONTROL=0x0000.
+
+```python
+def ara32_to_ara64(mask32: int, domain: int = 0x0001) -> int:
+    control = 0x0000
+    return (domain << 48) | (mask32 << 16) | control
+```
+
+**Lưu ý:** Mapping này lossy cho SCOPE và LEVEL fields. Full migration nên dùng explicit ARA-64 encoding (xem `03-ara64-spec.ail`).
+
+---
+
+## 📊 BINARY EXAMPLES
+
+| String canonical          | Hex mask   |
+|---------------------------|------------|
+| ar-view.actor.local       | 0x01010100 |
+| ar-read.actor.local       | 0x02010100 |
+| ar-update.engine.local    | 0x10020100 |
+| ar-delete.cluster.local   | 0x20040100 |
+| ar-struct.cluster.struct  | 0x40040200 |
+| ar-struct.cluster.struct  | 0x40040201 | (+ REQUIRES_RAIC)
+
+---
+
+**END: v2/ara/02-ara32-spec.ail v1.0.0**
+*Source: infra/core/ara/c/02-ara32-spec.ail*

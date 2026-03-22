@@ -1,0 +1,630 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.rfn.dependency.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: RFN-DEPENDENCY
+  authority: CRD / CSA
+  seal_state: CANON
+  version: 1.0.0
+  canon_type: KNOWLEDGE_DOC
+  covers: [RFN_Dependency, RFN_Require, Royal_Standard, Injection_Flow, ME_Mandatory_RFN]
+
+---
+
+# 🔗 RFN Dependency & Requirement Canon v1.0
+
+**Cơ chế Sovereign Governance — "Khuôn đúc và Thước đo" của Royal**
+
+> Partner tự do sáng tạo logic (Lego của họ).
+> Royal nắm giữ **Khuôn đúc** (Mandatory RFN) và **Thước đo** (Energy/Seal/NKC).
+> Thiếu một trong hai → HARD DROP tại Loader.
+
+---
+
+## I. TRIẾT LÝ DEPENDENCY & REQUIRE
+
+```yaml
+philosophy:
+  partner_freedom: "Partner/Vibe tự do implement logic nội bộ"
+  royal_authority: "Royal inject mandatory RFN vào mọi artifact trước execution"
+
+  two_layers:
+    dependency:
+      name: "RFN Dependency"
+      nature: "Phụ thuộc năng lực — RFN A cần RFN B để hoạt động"
+      direction: "Declared bởi RFN author"
+      example: "u.tool.html-clean depends on u.hash.sha256"
+
+    require:
+      name: "RFN Require (Royal Standard)"
+      nature: "Ràng buộc cưỡng chế — Royal inject bất kể Partner muốn hay không"
+      direction: "Declared bởi IME/Royal, enforced bởi Loader"
+      example: "Mọi artifact PHẢI qua u.tool.seal trước khi publish"
+
+  enforcement:
+    loader_check: "Trước khi execute, Loader verify đủ dependency + require"
+    on_missing: "HARD DROP: Missing Royal Requirement"
+    on_version_mismatch: "HARD DROP: Dependency Version Mismatch"
+```
+
+---
+
+## II. RFN DEPENDENCY SCHEMA
+
+### Cấu trúc một Dependency Link
+
+```yaml
+entity:
+  name: RFN_Dependency
+  purpose: "Khai báo RFN nào cần thiết để RFN này hoạt động"
+
+  fields:
+    rfn:
+      type: string
+      label: "RFN phụ thuộc (M.C.A format)"
+      example: "u.hash.sha256"
+
+    version:
+      type: string
+      format: "semver constraint"
+      examples: [">=2.0", "^1.5", "latest", "==3.1.8"]
+
+    provider:
+      type: string
+      values: [auto, royal.official, samsung.ss24, hacetime, generic]
+      default: auto
+      note: "Ép dùng Provider cụ thể nếu cần độ chính xác tuyệt đối"
+
+    critical:
+      type: bool
+      default: true
+      note: "true = HARD DROP nếu thiếu; false = warn only"
+
+    action:
+      type: enum
+      values:
+        ON_LOAD: "Execute trước khi load artifact chính"
+        ON_EXECUTE: "Execute trong suốt quá trình thực thi"
+        ON_GENERATE: "Execute khi tạo output artifact"
+        ON_PUBLISH: "Execute khi publish artifact ra ngoài"
+        ON_COMPLETE: "Execute sau khi artifact hoàn thành"
+      default: ON_EXECUTE
+
+    inject_mode:
+      type: enum
+      values:
+        WRAP: "Bọc quanh execution (pre + post)"
+        PRE: "Chạy trước execution chính"
+        POST: "Chạy sau execution chính"
+        INLINE: "Nhúng vào execution flow"
+      default: WRAP
+```
+
+### Dependency block trong RFN Record
+
+```yaml
+# Bổ sung vào RFN_Record Schema (block thứ 8)
+dependencies_block:
+  dependencies:
+    type: list[RFN_Dependency]
+    label: "Danh sách RFN phụ thuộc tự khai báo"
+    examples:
+      html_cleaner_deps:
+        - rfn: "u.hash.sha256"
+          version: ">=1.0"
+          provider: auto
+          critical: true
+          action: ON_GENERATE
+          inject_mode: POST
+          reason: "Hash output artifact để tạo FAH"
+
+        - rfn: "u.fmt.cbor"
+          version: "latest"
+          provider: auto
+          critical: false
+          action: ON_GENERATE
+          inject_mode: POST
+          reason: "Serialize output sang CBOR format"
+```
+
+---
+
+## III. RFN REQUIRE — ROYAL STANDARD ENFORCEMENT
+
+### Triết lý Royal Standard
+
+```yaml
+royal_standard_philosophy:
+  concept: "Bộ RFN bắt buộc mà Royal inject vào MỌI artifact"
+  who_declares: "IME (Mother Engine) + Royal governance"
+  who_enforces: "Loader (LNP v2) — không thể bypass"
+  when_checked: "Trước khi artifact được phép execute hoặc publish"
+
+  analogy:
+    customs: "Như hải quan — mọi hàng hóa đều phải qua kiểm tra"
+    royal_stamp: "Artifact không có Royal stamp → không được lưu thông"
+```
+
+### Bốn Royal Standard RFN
+
+```yaml
+royal_standard_rfns:
+
+  # ──────────────────────────────────────────────────────────
+  RS-1:
+    rfn: "e.meter.check"
+    name: "Energy Meter"
+    purpose: "Đo lường năng lượng tiêu thụ và tính APA fee"
+    action: ON_LOAD
+    inject_mode: WRAP
+    provider: "samsung.ss24"
+    version: ">=2.0"
+    critical: true
+    output_struct: "RC://k/schema/struct/energy_report"
+    why_samsung: "Cần độ chính xác tuyệt đối cho billing"
+
+    execution:
+      pre: "Đo baseline resource: CPU/RAM/Energy trước khi execute"
+      post: "Compute delta → tính APA fee → ghi energy_report"
+
+    on_missing: "HARD DROP: Missing Energy Meter"
+    on_fail: "Execution suspended, refund caller, alert HI"
+
+  # ──────────────────────────────────────────────────────────
+  RS-2:
+    rfn: "u.tool.seal"
+    name: "Royal Standard Packer"
+    purpose: "Đóng gói và niêm phong artifact theo Royal standard"
+    action: ON_GENERATE
+    inject_mode: POST
+    provider: "royal.official"
+    version: "latest"
+    critical: true
+    input_struct: "RC://k/schema/struct/ail_document"
+    output_struct: "RC://k/schema/struct/sealed_artifact"
+
+    what_seal_adds:
+      royal_header: "Version, author AFN, timestamp, platform"
+      feh_anchor: "FEH của artifact đã sealed"
+      fah_anchor: "FAH = SHA3_256(artifact_dna || capability_flags)"
+      merkle_root: "Root hash của toàn bộ artifact tree"
+      signature: "Royal signature (nếu cần publish)"
+
+    on_missing: "HARD DROP: Missing Royal Seal"
+    on_fail: "Artifact không được publish, alert HI"
+
+  # ──────────────────────────────────────────────────────────
+  RS-3:
+    rfn: "f.nkc.check"
+    name: "NKC Conformance Check"
+    purpose: "Kiểm tra artifact đạt chuẩn NKC (Nano Kernel Core) trước khi cấp FEH"
+    action: ON_PUBLISH
+    inject_mode: PRE
+    provider: royal.official
+    version: ">=1.5"
+    critical: true
+    trial: "NKC-V2"
+    output: "conformance_certificate | REJECT"
+
+    checks:
+      io_contract: "IO Interface đúng chuẩn?"
+      feh_valid: "FEH computed matches declared?"
+      no_escalation: "Không nâng quyền runtime?"
+      determinism: "Output deterministic qua 3 lần chạy?"
+      dependency_complete: "Tất cả dependency hợp lệ?"
+
+    on_pass: "Cấp FEH certificate → artifact sẵn sàng deploy"
+    on_fail: "REJECT artifact, notify author, log to audit"
+
+  # ──────────────────────────────────────────────────────────
+  RS-4:
+    rfn: "g.audit.trail"
+    name: "Immutable Audit Trail"
+    purpose: "Ghi nhật ký thực thi vào DAGE (Distributed Audit Graph Engine)"
+    action: ON_COMPLETE
+    inject_mode: POST
+    provider: auto
+    version: ">=1.0"
+    critical: false
+    note: "critical: false = warn nếu thiếu, không HARD DROP"
+    output_struct: "RC://k/schema/struct/audit_entry"
+
+    records:
+      - "RFN gọi + caller AFN"
+      - "Timestamp + provider"
+      - "Energy consumed (từ RS-1 report)"
+      - "Status: OK/FAIL/REJECT"
+      - "Output hash"
+
+    storage: "s.pl.write → Poly-Ledger (immutable)"
+    on_missing: "WARN: Audit trail not recorded"
+```
+
+---
+
+## IV. ME MANDATORY RFN TABLE
+
+### Bảng ràng buộc theo Mother Engine
+
+```yaml
+me_mandatory_rfns:
+  # Format: ME | Mandatory RFN | Trigger | Reason
+
+  as:
+    name: "Authority Surface"
+    mandatory:
+      - rfn: "i.auth.verify"
+        trigger: ON_EXECUTE
+        reason: "Mọi request qua AS phải xác thực identity trước"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "Authority events phải có audit record"
+
+  i:
+    name: "Identity"
+    mandatory:
+      - rfn: "f.nkc.check"
+        trigger: ON_PUBLISH
+        reason: "Identity engine phải pass NKC trước khi cấp DID"
+      - rfn: "s.pl.write"
+        trigger: ON_GENERATE
+        reason: "DID/credential phải anchor vào Poly-Ledger"
+
+  a:
+    name: "Authority"
+    mandatory:
+      - rfn: "g.acm.validate"
+        trigger: ON_EXECUTE
+        reason: "Phán quyết phải qua ACM 3.0 consensus"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "Mọi enforcement phải có immutable record"
+
+  e:
+    name: "Economy"
+    mandatory:
+      - rfn: "e.meter.check"    # RS-1
+        trigger: ON_LOAD
+        reason: "Mọi giao dịch kinh tế phải đo năng lượng + tính APA"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "Mọi transaction phải có audit trail"
+
+  k:
+    name: "Kernel"
+    mandatory:
+      - rfn: "r.rmb.create"
+        trigger: ON_LOAD
+        reason: "Kernel execution phải trong RMB container"
+      - rfn: "f.nkc.check"
+        trigger: ON_PUBLISH
+        reason: "Kernel features phải pass NKC-V2"
+
+  rc:
+    name: "Constitution"
+    mandatory:
+      - rfn: "u.tool.seal"      # RS-2
+        trigger: ON_GENERATE
+        reason: "Rule template phải có Royal seal"
+      - rfn: "s.pl.write"
+        trigger: ON_PUBLISH
+        reason: "Constitution rules phải anchor vào Poly-Ledger"
+
+  c:
+    name: "Connectivity"
+    mandatory:
+      - rfn: "e.meter.check"    # RS-1
+        trigger: ON_LOAD
+        reason: "Transport phải báo cáo energy/bandwidth cost"
+
+  b:
+    name: "Bridge"
+    mandatory:
+      - rfn: "b.amo.verify"
+        trigger: ON_LOAD
+        reason: "Mọi vendor/alien code phải verify FAH trước khi load"
+      - rfn: "r.rmb.create"
+        trigger: ON_LOAD
+        reason: "Alien code phải chạy trong RMB containment"
+
+  u:
+    name: "Utility"
+    mandatory:
+      - rfn: "u.tool.seal"      # RS-2
+        trigger: ON_GENERATE
+        reason: "Artifact output của Utility phải có Royal seal"
+      - rfn: "f.nkc.check"
+        trigger: ON_PUBLISH
+        reason: "Utility tools phải pass NKC conformance"
+
+  m:
+    name: "Manifest"
+    mandatory:
+      - rfn: "u.tool.seal"      # RS-2
+        trigger: ON_GENERATE
+        reason: "AMO declaration phải sealed"
+      - rfn: "s.pl.write"
+        trigger: ON_PUBLISH
+        reason: "Manifest phải persist vào Poly-Ledger"
+
+  g:
+    name: "Governance"
+    mandatory:
+      - rfn: "g.audit.trail"    # RS-4
+        trigger: ON_COMPLETE
+        reason: "Mọi governance action phải có immutable log"
+      - rfn: "g.acm.validate"
+        trigger: ON_EXECUTE
+        reason: "Governance decision phải qua ACM"
+
+  r:
+    name: "Resource"
+    mandatory:
+      - rfn: "e.meter.check"    # RS-1
+        trigger: ON_LOAD
+        reason: "Resource allocation phải báo cáo energy cost"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "Resource allocation/deallocation phải logged"
+
+  p:
+    name: "Particle"
+    mandatory:
+      - rfn: "f.nkc.check"
+        trigger: ON_PUBLISH
+        reason: "CEP particle phải pass NKC trước khi crystallize"
+      - rfn: "u.tool.seal"      # RS-2
+        trigger: ON_GENERATE
+        reason: "Crystallized particle (.wasm/.so) phải sealed"
+
+  v:
+    name: "Virtualization"
+    mandatory:
+      - rfn: "r.rmb.create"
+        trigger: ON_LOAD
+        reason: "Virtual environment phải trong RMB"
+      - rfn: "e.meter.check"    # RS-1
+        trigger: ON_LOAD
+        reason: "Virtual execution phải track energy"
+
+  s:
+    name: "Storage / Poly-Ledger"
+    mandatory:
+      - rfn: "u.tool.seal"      # RS-2
+        trigger: ON_GENERATE
+        reason: "Data trước khi persist phải sealed"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "Storage ops phải có audit"
+
+  f:
+    name: "Fixer"
+    mandatory:
+      - rfn: "f.nkc.check"      # RS-3
+        trigger: ON_PUBLISH
+        reason: "Fixer tools phải pass NKC"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "Recovery actions phải documented"
+
+  io:
+    name: "IO / PEG"
+    mandatory:
+      - rfn: "e.meter.check"    # RS-1
+        trigger: ON_LOAD
+        reason: "Mọi IO event phải đo energy cost"
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+        reason: "IO events phải audit"
+      - rfn: "io.gate.validate"
+        trigger: ON_EXECUTE
+        reason: "Gate phải validate output trước khi pass"
+```
+
+---
+
+## V. PARTNER/VIBE INJECTION FLOW
+
+### Luồng inject Royal Standard vào Partner Artifact
+
+```yaml
+partner_inject_flow:
+  name: "Royal Standard Injection cho Partner/Vibe Artifact"
+
+  step_1_declare:
+    action: "Partner khai báo RFN của họ"
+    example: "p.vibe.camera-filter"
+    partner_declares:
+      rfn_id: "p.vibe.camera-filter"
+      io_spec: {interface_id: "media.v1.image_raw"}
+      dependencies: []  # Partner tự khai báo
+      # Royal Standard KHÔNG cần partner khai báo — tự inject
+
+  step_2_registry_lookup:
+    action: "Loader lookup ME của RFN → lấy mandatory_rfns"
+    logic: |
+      me = get_mother_engine("p.vibe.camera-filter")  # → "p" (Particle)
+      mandatory = me_mandatory_rfns["p"]
+      # → [f.nkc.check (ON_PUBLISH), u.tool.seal (ON_GENERATE)]
+
+  step_3_inject:
+    action: "Loader auto-inject Royal Standard vào execution plan"
+    before_inject:
+      plan: ["p.vibe.camera-filter"]
+    after_inject:
+      plan:
+        ON_LOAD:    ["r.rmb.create"]
+        ON_EXECUTE: ["p.vibe.camera-filter"]
+        ON_GENERATE: ["u.tool.seal"]      # RS-2 injected
+        ON_PUBLISH:  ["f.nkc.check"]     # RS-3 injected
+        ON_COMPLETE: ["g.audit.trail", "r.rmb.release"]  # RS-4 injected
+    note: "e.meter.check WRAP toàn bộ flow"
+
+  step_4_assemble:
+    action: "Build final execution pipeline"
+    final_pipeline:
+      - "e.meter.check [PRE]"            # RS-1 pre-measure
+      - "r.rmb.create"                   # containment
+      - "p.vibe.camera-filter"           # partner logic
+      - "u.tool.seal"                    # RS-2 seal output
+      - "f.nkc.check"                    # RS-3 conformance
+      - "g.audit.trail"                  # RS-4 log
+      - "e.meter.check [POST]"           # RS-1 post-compute fee
+      - "r.rmb.release"                  # release resources
+
+  step_5_execute_or_drop:
+    check: "Tất cả mandatory RFN verified + FEH match?"
+    on_pass: "Execute pipeline"
+    on_fail: "HARD DROP: Missing Royal Requirement + alert HI"
+```
+
+### Complete RFN Record cho Partner Tool
+
+```yaml
+partner_rfn_record_example:
+  rfn_id: "p.vibe.camera-filter"
+  feature_group: "media_processing"
+
+  soul:
+    feh: "SHA3_256:FEH-CAMERA-FILTER-..."
+    fah: "SHA3_256:FAH-CAMERA-FILTER-..."
+    afh: "SHA3_256:AFH-PARTNER-VIBE-..."
+
+  io_spec:
+    interface_id: "media.v1.image_raw"
+    input:
+      mime: ["image/jpeg", "image/png"]
+      max_size: "50MB"
+    output:
+      mime: ["image/jpeg"]
+      on_failure: "error_envelope"
+    chainable: true
+
+  registry:
+    provider_group: "generic"
+    rrp_strategy: "select_first"
+
+  hooks:
+    pre_load: "g.hrh.apply"
+    on_selection: "e.bid_orchestrator"
+    post_exec: "g.audit.log"
+
+  # Partner self-declared dependencies
+  dependencies:
+    - rfn: "u.fmt.base64"
+      version: ">=1.0"
+      action: ON_GENERATE
+      critical: false
+      reason: "Encode output image"
+
+  # Royal Standard Requirements (auto-injected, shown for documentation)
+  royal_requirements:
+    - rfn: "e.meter.check"      # RS-1
+      version: ">=2.0"
+      provider: "samsung.ss24"
+      action: ON_LOAD
+      inject_mode: WRAP
+    - rfn: "u.tool.seal"        # RS-2
+      version: latest
+      provider: "royal.official"
+      action: ON_GENERATE
+    - rfn: "f.nkc.check"        # RS-3
+      version: ">=1.5"
+      action: ON_PUBLISH
+    - rfn: "g.audit.trail"      # RS-4
+      version: ">=1.0"
+      action: ON_COMPLETE
+
+  execution_hint:
+    runtime: wasm
+    base_platform: "hacetime-wasm"
+    entry_point: "payload://main"
+
+  policy:
+    require_feh: true
+    artifact_hash: "SHA256:0xCAMERA..."
+    conformance_trial: "NKC-V2"
+```
+
+---
+
+## VI. DEPENDENCY VALIDATION RULES
+
+```yaml
+validation_rules:
+
+  rule_1_version_check:
+    name: "Version Constraint Validation"
+    check: "installed_version satisfies constraint"
+    example: "installed: 2.3.1, required: >=2.0 → PASS"
+    on_fail: "HARD DROP: Dependency Version Mismatch"
+
+  rule_2_critical_check:
+    name: "Critical Dependency Check"
+    check: "All critical:true dependencies must be available"
+    on_fail: "HARD DROP: Missing Critical Dependency"
+
+  rule_3_circular_check:
+    name: "Circular Dependency Check"
+    check: "No A→B→A cycles in dependency graph"
+    on_fail: "HARD DROP: Circular Dependency Detected"
+
+  rule_4_royal_require:
+    name: "Royal Requirement Enforcement"
+    check: "All ME mandatory RFNs injected và verified"
+    bypass: "IMPOSSIBLE — Royal requirements không thể bypass"
+    on_fail: "HARD DROP: Missing Royal Requirement"
+
+  rule_5_provider_lock:
+    name: "Provider Lock Check"
+    check: "If provider != auto, must use exact provider"
+    example: "e.meter.check requires samsung.ss24"
+    on_fail: "HARD DROP: Provider Lock Violated"
+```
+
+---
+
+## VII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  four_royal_standards:
+    RS-1: "e.meter.check — Energy metering (ON_LOAD, samsung.ss24)"
+    RS-2: "u.tool.seal — Royal seal (ON_GENERATE, royal.official)"
+    RS-3: "f.nkc.check — NKC conformance (ON_PUBLISH, royal.official)"
+    RS-4: "g.audit.trail — Immutable log (ON_COMPLETE, auto)"
+
+  dependency_vs_require:
+    dependency: "Author khai báo — optional hoặc critical"
+    require: "Royal inject — không thể bypass"
+
+  injection_triggers:
+    ON_LOAD: "Trước khi artifact được load"
+    ON_EXECUTE: "Trong quá trình execute"
+    ON_GENERATE: "Khi tạo output artifact"
+    ON_PUBLISH: "Khi publish ra ngoài vương quốc"
+    ON_COMPLETE: "Sau khi hoàn thành"
+
+  hard_drop_codes:
+    - "HARD_DROP: Missing Royal Requirement"
+    - "HARD_DROP: Missing Critical Dependency"
+    - "HARD_DROP: Dependency Version Mismatch"
+    - "HARD_DROP: Provider Lock Violated"
+    - "HARD_DROP: Circular Dependency Detected"
+    - "HARD_DROP: IO_INTERFACE_MISMATCH"
+
+  partner_assemble_flow:
+    1: "Partner khai báo RFN"
+    2: "Loader lookup ME → lấy mandatory_rfns"
+    3: "Auto-inject Royal Standard"
+    4: "Verify FEH/FAH + dependencies"
+    5: "Execute hoặc HARD DROP"
+```
+
+---
+
+**END OF RFN DEPENDENCY & REQUIREMENT CANON v1.0**
+*CSA compilation — Era 5 CAFE*
+*Authority: CRD / CGE approval pending*

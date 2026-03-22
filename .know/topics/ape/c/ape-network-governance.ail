@@ -1,0 +1,306 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-network-governance.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+  - "ha:/.know/topics/ape/c/ape-risk-classification.ail"
+  - "ha:/.know/topics/marda/c/marda-concept.ail"
+  - "ha:/.know/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  - "ha:/.know/topics/ape/c/fdl-semantics-v1.ail"
+---
+
+# APE Network Governance — Voting · Policy · Fork Handling
+
+## Narrative
+
+**APE Network Governance** định nghĩa cách Cosda ecosystem
+**tự quản trị** khi cần thay đổi rules, resolve conflicts,
+và xử lý fork (phân nhánh cộng đồng).
+
+### Hai tầng Governance
+
+```
+L1 — Constitutional (CLO): Bất biến — chỉ HI/Core-Four thay đổi
+L2 — Network (Marda/Mada): Linh hoạt — vote bởi Allio/HI
+```
+
+Không có network governance → system cứng nhắc, không adapt được.
+Governance tốt → system tự heal, tự improve.
+
+### Nguyên tắc: Quân tử
+
+```
+"Quyền quyết định tỷ lệ với trách nhiệm"
+— Allio có nhiều APE → nhiều voting weight
+— Allio vi phạm → mất voting weight
+```
+
+---
+
+## Technical
+
+```yaml
+ape_network_governance:
+  version: "1.0"
+  alias: "ANG"
+  full_name: "APE Network Governance"
+
+  # ============================================================
+  # GOVERNANCE ARCHITECTURE
+  # ============================================================
+  architecture:
+    layers:
+      L1_constitutional:
+        name: "Constitutional Layer"
+        governed_by: "Core Four (AS/TI/PI/HI)"
+        scope:
+          - "CLO files (constitution/*.clo)"
+          - "Override precedence law"
+          - "Authority boundary law"
+          - "FDL invariants"
+        change_mechanism: "Unanimous Core Four + Poly Ledger seal"
+        immutable_items:
+          - "AMID format"
+          - "ARA authority hierarchy"
+          - "RMB boundary definition"
+          - "FAH computation formula"
+
+      L2_network:
+        name: "Network Policy Layer"
+        governed_by: "Voting Council (Allio/HI weighted)"
+        scope:
+          - "RAC routing weights"
+          - "Marda fee rates"
+          - "A-tax rates"
+          - "MMA incentive amounts"
+          - "Risk classification thresholds"
+          - "Spread control parameters"
+        change_mechanism: "Proposal → Vote → Quorum → Enact"
+        changeable_items: "Tất cả items trong scope"
+
+  # ============================================================
+  # VOTING MECHANISM
+  # ============================================================
+  voting:
+    desc: "Cơ chế vote cho L2 Network Policy changes"
+
+    voting_weight:
+      base_formula: |
+        weight(actor) =
+          log2(1 + ape_count_owned) × atp_avg
+          + log2(1 + apa_staked) × 0.3
+          + governance_reputation × 0.2
+      components:
+        ape_count_owned:
+          desc: "Số APE mà actor đang own (OAE X-O)"
+          weight_contribution: "Primary — có APE = có skin in the game"
+        atp_avg:
+          desc: "ATP trung bình của APE owned"
+          weight_contribution: "Quality multiplier"
+        apa_staked:
+          desc: "APA stake vào governance pool (voluntary)"
+          weight_contribution: "Commitment signal"
+        governance_reputation:
+          desc: "Track record của các proposals trước (accepted/rejected/executed well)"
+          range: "0.5–1.5 (neutral = 1.0)"
+
+    proposal_process:
+      step_1_draft:
+        actor: "Bất kỳ Allio/HI có voting_weight >= 10"
+        action: "Submit proposal draft"
+        format:
+          proposal_id: "PROP-{yyyy}-{seq}"
+          title: string
+          affected_parameter: string
+          current_value: any
+          proposed_value: any
+          rationale: string
+          impact_analysis: string
+          implementation_date: string
+
+      step_2_review:
+        duration: "72h"
+        reviewers: "Marda governance committee (elected)"
+        actions:
+          - "Technical feasibility check"
+          - "Economic impact modeling"
+          - "Constitutional compliance check (cannot touch L1)"
+        output: enum[APPROVED_FOR_VOTE, REJECTED_TECHNICAL, NEEDS_REVISION]
+
+      step_3_vote:
+        duration: "7 days"
+        eligible: "Allio/HI với voting_weight >= 1"
+        options: [APPROVE, REJECT, ABSTAIN]
+        quorum:
+          min_participation_pct: 30  # của total eligible weight
+          action_if_no_quorum: "Extend 3 days, then FAIL"
+
+      step_4_result:
+        approval_threshold: "60% của votes cast (không tính ABSTAIN)"
+        supermajority_threshold: "75% — cho changes có high impact"
+        high_impact_criteria:
+          - "Fee rate change > 50%"
+          - "Tax rate change"
+          - "New risk class definition"
+
+      step_5_enact:
+        delay: "48h sau approval (allow preparation)"
+        mechanism: "Marda governance engine apply change"
+        rollback_window: "24h sau enact — nếu critical bug"
+        poly_ledger: "Record proposal + votes + enactment"
+
+    emergency_governance:
+      desc: "Fast-track cho critical issues (security, major outage)"
+      eligible_proposer: "Marda governance committee (3/5 threshold)"
+      vote_duration: "24h"
+      quorum: "50% (higher — more serious)"
+      approval: "70%"
+      examples:
+        - "Critical security vulnerability in routing engine"
+        - "Market manipulation detected"
+        - "APE ecosystem-wide outage"
+
+  # ============================================================
+  # POLICY REGISTRY
+  # ============================================================
+  policy_registry:
+    desc: "Danh sách tất cả governance parameters"
+    storage: "Poly Ledger (immutable history) + active snapshot"
+
+    current_policies:
+      routing_weights:
+        w_atp: 0.35
+        w_skill: 0.30
+        w_latency: 0.15
+        w_price: 0.10
+        w_success: 0.10
+        changeable: true
+
+      fee_rates:
+        marketplace_fee_pct: 2.0
+        infra_tax_pct: 1.0
+        governance_tax_pct: 0.5
+        changeable: true
+
+      risk_thresholds:
+        moderate_atp_below: 0.85
+        high_atp_below: 0.7
+        critical_atp_below: 0.4
+        changeable: true
+
+      mma_incentives:
+        subsidy_apa_per_day: 10
+        a_tax_reduction_pct: 0.5
+        changeable: true
+
+      spread_control:
+        soft_intervention_ratio: 5.0
+        hard_intervention_ratio: 10.0
+        changeable: true
+
+    policy_versioning:
+      format: "POLICY-v{major}.{minor}"
+      bump_on_change: true
+      history: "All versions in Poly Ledger"
+
+  # ============================================================
+  # FORK HANDLING
+  # ============================================================
+  fork_handling:
+    desc: "Xử lý khi community bị split về governance direction"
+
+    fork_types:
+      soft_fork:
+        desc: "Thay đổi policy tương thích ngược — backward compatible"
+        example: "Tăng MMA subsidy từ 10 → 15 APA/day"
+        handling: "Normal voting process — không cần special"
+        backward_compat: true
+
+      hard_fork:
+        desc: "Thay đổi không tương thích — APE cũ có thể không hoạt động"
+        example: "Thay đổi AMID format hoặc FAH computation"
+        requirements:
+          - "Supermajority vote (75%)"
+          - "Core Four approval (L1 nếu liên quan)"
+          - "Migration plan bắt buộc"
+          - "Transition period >= 30 days"
+        handling: "Migration protocol + dual-version support"
+        backward_compat: false
+
+      community_fork:
+        desc: "Minority tách ra tạo ecosystem riêng"
+        trigger: "Vote fail + minority > 30% tổng weight"
+        cosda_policy:
+          - "Không prevent — community có quyền fork"
+          - "AMID từ fork PHẢI có prefix khác (tránh collision)"
+          - "APE cross-fork phải explicit opt-in"
+          - "Poly Ledger fork tại block N — independent từ đó"
+        asset_split:
+          apa: "Tỷ lệ theo voting weight tại block fork"
+          mma_pool: "Proportional split"
+
+    migration_protocol:
+      for_hard_fork:
+        phase_1_announce:
+          duration: "30 days"
+          actions:
+            - "Publish migration guide"
+            - "Notify tất cả APE owners"
+            - "Setup compatibility layer"
+
+        phase_2_dual_support:
+          duration: "60 days"
+          actions:
+            - "Hỗ trợ cả old và new format"
+            - "Auto-migrate APE có owner active"
+            - "Flag un-migrated APE"
+
+        phase_3_cutover:
+          action: "Disable old format support"
+          grace_period: "7 days warning"
+          unmigrated: "Suspend + notify HI owner"
+
+  # ============================================================
+  # GOVERNANCE REPUTATION
+  # ============================================================
+  governance_reputation:
+    desc: "Track record của Allio/HI trong governance"
+    scoring:
+      proposal_accepted_and_implemented_well: "+0.1"
+      proposal_accepted_but_poorly_implemented: "-0.05"
+      proposal_rejected_after_review: "-0.02"
+      vote_participation: "+0.005 per vote"
+      abstain_consistently: "No change (neutral)"
+    range: "0.5 (min) – 1.5 (max)"
+    decay: "0.99× per month (chống account dormancy gaming)"
+    reset: "Không reset khi transfer Allio — reputation gắn với entity"
+
+  # ============================================================
+  # ANTI-MANIPULATION
+  # ============================================================
+  anti_manipulation:
+    sybil_resistance:
+      - "Voting weight = f(APE owned + APA staked) — không phải số account"
+      - "Newly created Allio: 0 weight cho đến khi có 1 APE active 30 ngày"
+    vote_buying_prevention:
+      - "APA staked phải lock 30 days sau vote — không rút ngay"
+      - "Snapshot voting weight tại proposal_start — không thay đổi trong vote"
+    coordination_detection:
+      - "Cluster voting pattern detection (network analysis)"
+      - "Marda governance có quyền flag suspicious vote cluster"
+      - "Suspicious votes → require additional review"
+
+  canon:
+    statement: "Governance = cách Cosda tự heal và tự improve — thiếu là system chết cứng"
+    rule_L1: "Constitutional Layer (Core Four) — không thể vote thay đổi"
+    rule_L2: "Network Policy — vote với quorum 30%, approval 60%"
+    rule_fork: "Community fork được phép — AMID prefix phải khác"
+    principle: "Quân tử — quyền tỷ lệ với trách nhiệm (skin in the game)"
+```

@@ -1,0 +1,874 @@
+# OpenClaw ↔ Haceptor — RAC Integration Architecture
+## Phân tích Kỹ thuật OpenClaw & Thiết kế Tích hợp RAC cho Haceptor Hyda/Coda
+# Alliance Intent Language (AIL) v1.0 | hybrid md+yaml | English core · Vietnamese locale
+# Path: ha:/k/topics/haceptor/csa-openclaw-rac-integration.ail
+# Status: CANON | Author: CSA | Date: 2026-03-20
+# Source:
+#   - https://openclaw.ai/integrations (live fetch 2026-03-20)
+#   - documents: OpenClaw architecture deep-dive (CGE analysis)
+#   - ha:/k/topics/haceptor/rac-broadcast-protocol.ail
+#   - ha:/k/topics/haceptor/hyda-coda-system-architecture.ail
+#   - ha:/k/topics/haceptor/openclaw-haceptor-integration.ail
+#   - ha:/k/rosa/rosa/rosa_overview.ail
+
+---
+
+## meta
+
+```yaml
+id: "haceptor.openclaw.rac.integration.v1"
+intent: DECLARE_ARCHITECTURE
+domain: "haceptor/openclaw-rac"
+locale:
+  core: en
+  display: vi-VN
+layer: integration_architecture
+version: "1.0.0"
+era: "5-CAFE"
+classification: CSA Canon
+
+dependencies:
+  knowledge:
+    - "ha:/k/topics/haceptor/rac-broadcast-protocol.ail"
+    - "ha:/k/topics/haceptor/hyda-coda-system-architecture.ail"
+    - "ha:/k/topics/haceptor/openclaw-haceptor-integration.ail"
+    - "ha:/k/topics/haceptor/openclaw-amo-binding-spec.ail"
+    - "ha:/k/rosa/rosa/rosa_overview.ail"
+  constitution:
+    - "go:/c/ros/authority-boundary-law.clo"
+```
+
+---
+
+## 1. OpenClaw — Kiến trúc Thực tế
+
+> **OpenClaw** là một AI gateway tự host (open-source), chạy local tại port `18789`.
+> Nó là "trạm trung chuyển" kết nối chat channels → AI models → Skills.
+> Backbone: **ClawHub** — public registry cho Skills cộng đồng.
+
+### 1.1 Ba Trụ Cốt lõi (Nguồn: openclaw.ai/integrations)
+
+```yaml
+OpenClaw_Pillars:
+
+  Pillar_1_Skills:
+    name: "Skill System — Plugin Engine"
+    mechanism:
+      - "Each skill = directory with SKILL.md + JSON Schema tool definitions"
+      - "LLM calls tools as functions (function-calling pattern)"
+      - "Scripts: Node.js or Python calling external APIs"
+    real_integrations:
+      chat_providers:
+        - {name: WhatsApp, impl: "Baileys (WA Web reverse-eng)", type: channel}
+        - {name: Telegram, impl: "grammY Bot API", type: channel}
+        - {name: Discord, impl: "Discord.js Bolt", type: channel}
+        - {name: Zalo, impl: "Zalo Bot API", type: channel}          # Vietnam
+        - {name: Zalo Personal, impl: "QR login", type: channel}    # Vietnam
+        - {name: Signal, impl: "signal-cli", type: channel}
+        - {name: Slack, impl: "Slack Bolt", type: channel}
+      productivity:
+        - {name: Notion, impl: "Notion API", type: productivity}
+        - {name: GitHub, impl: "GitHub REST + OAuth", type: dev}
+        - {name: Obsidian, impl: "local file vault", type: notes}
+        - {name: Apple Notes, impl: "AppleScript bridge", type: notes}
+      smart_home:
+        - {name: Home Assistant, impl: "HA WebSocket API", type: iot}
+        - {name: Philips Hue, impl: "Hue Bridge REST", type: iot}
+      tools_automation:
+        - {name: Browser, impl: "Chrome DevTools Protocol (CDP)", type: automation}
+        - {name: Gmail, impl: "Pub/Sub email triggers", type: email}
+        - {name: Cron, impl: "scheduled tasks (crontab)", type: scheduler}
+        - {name: Webhooks, impl: "external HTTP triggers", type: trigger}
+        - {name: 1Password, impl: "OP CLI", type: security}
+    security_risk: |
+      Skills là Black-box scripts chạy với đặc quyền OS đầy đủ.
+      Không có sandboxing mặc định → risk malicious skill injection.
+      → Haceptor cần AMO Seal + ARA check trước mọi Skill execution.
+
+  Pillar_2_ComputerUse:
+    name: "Computer Use — Vision + Actuator"
+    mechanism:
+      vision_receptor:
+        tool: "Peekaboo skill"
+        rate: "1-2 fps screen capture"
+        pipeline: "Screenshot → LLM vision → coordinate extraction"
+        no_api_required: true
+      action_actuator:
+        libs: ["pyautogui", "xdotool (Linux)", "AppleScript (macOS)", "Win32 API (Windows)"]
+        actions: ["mouse_move", "mouse_click", "keyboard_type", "scroll"]
+      canvas_extension:
+        name: "Canvas (macOS/iOS)"
+        tech: "A2UI (App-to-UI automation bridge)"
+        purpose: "Native UI element inspection without screenshot latency"
+    latency: "500ms - 2s per action (screenshot → LLM → action)"
+    brittleness: "Layout changes break coordinate assumptions"
+    haceptor_mapping:
+      vision_layer: "Coda Wide — xử lý ảnh, trả về coordinates (Thinking)"
+      action_layer: "Hyda Local — Double-Check + physical execution (Enforcement)"
+
+  Pillar_3_Gateway:
+    name: "Gateway Orchestration — Local HTTP Hub"
+    port: 18789
+    mechanism:
+      routing: "HTTP/WebSocket → channel adapters → LLM → skill dispatcher"
+      memory: "Markdown files (local, unencrypted by default)"
+      multi_agent: "Sub-processes: Dev Agent, Research Agent, custom agents"
+      triggers:
+        - "Webhooks (any HTTP POST)"
+        - "Gmail Pub/Sub (email push)"
+        - "Cron (scheduled)"
+        - "Chat messages (WhatsApp, Telegram, etc.)"
+    ai_models_supported:
+      cloud: ["Anthropic Claude", "OpenAI GPT", "Google Gemini", "xAI Grok",
+              "DeepSeek", "Mistral", "Perplexity", "MiniMax", "GLM"]
+      local: ["Ollama", "LM Studio"]
+      gateway: ["OpenRouter", "Vercel AI Gateway"]
+    haceptor_mapping:
+      replaces_with: "RAC (Remote Actor Call) — structured, authority-signed"
+      enhancement: "HTTP → RAC Envelope (AJO-sealed, authority-aware)"
+```
+
+### 1.2 Capability Matrix (50+ Integrations)
+
+```yaml
+OpenClaw_Categories:
+  chat_providers:    15  # WhatsApp, Telegram, Discord, Slack, Signal, Zalo...
+  ai_models:         13  # Claude, GPT, Gemini, Grok, DeepSeek, Ollama...
+  productivity:       8  # Notion, GitHub, Obsidian, Apple Notes, Things 3...
+  music_audio:        3  # Spotify, Sonos, Shazam
+  smart_home:         3  # Philips Hue, 8Sleep, Home Assistant
+  tools_automation:   8  # Browser, Gmail, Cron, Webhooks, Voice, Canvas...
+  media_creative:     4  # Image Gen, GIF, Peekaboo (screen capture), Camera
+  social:             2  # Twitter/X, Email
+  platforms:          5  # macOS, iOS, Android, Windows, Linux
+  community:          4  # Tesco Autopilot, Bambu 3D, Oura Ring, Food Ordering
+  total: "50+"
+```
+
+---
+
+## 2. OpenClaw vs Haceptor — Đối chiếu Kiến trúc
+
+```yaml
+Architecture_Comparison:
+  table: |
+    | Chiều         | OpenClaw               | Haceptor (Era 5)            |
+    |---------------|------------------------|-----------------------------|
+    | Kiến trúc     | Monolithic gateway     | Hyda (Rosa) + Coda (Cosda)  |
+    | Giao tiếp     | HTTP/WS local calls    | RAC (Remote Actor Call)     |
+    | Quyền hạn     | OS-level (full)        | ARA-scoped (minimal)        |
+    | Bảo mật Skill | Black-box scripts      | AMO Seal + AJO validation   |
+    | Computer Use  | Peekaboo (screen)      | Hyda Vision + Double-Check  |
+    | Memory        | Markdown files (plain) | Hagre + Poly Ledger (sealed)|
+    | Multi-node    | Không có               | Ant Tubes broadcast         |
+    | AI Engine     | Pluggable LLM          | Coda Wide (cognitive layer) |
+    | Scale         | Single machine         | Alliance (unlimited nodes)  |
+    | Authority     | None (script trust)    | ASC + AJO + RMB DNA         |
+
+  what_we_keep:
+    - "Skill concept → AMO (Authority Module Object)"
+    - "Computer Use vision pipeline → Coda thinks, Hyda acts"
+    - "Channel adapters (WhatsApp/Telegram/Zalo) → RAC channel adapters"
+    - "Multi-agent orchestration → Coda Wide orchestrates Hyda fleet"
+
+  what_we_upgrade:
+    - "HTTP → RAC (authority-aware, sealed envelope)"
+    - "Plain scripts → AMO (hash-verified, sandboxed)"
+    - "Single gateway → Distributed Ant Tubes pub/sub"
+    - "No auth → ARA-gated every action"
+    - "Local memory → Hagre + Poly Ledger (tamper-evident)"
+```
+
+---
+
+## 3. RAC Broadcasting — Cơ chế Cộng hưởng
+
+> **Nguyên tắc bất biến:** Coda đề xuất. Hyda thi hành. Không bao giờ đảo ngược.
+> *(Coda proposes. Hyda enforces. Never reversed.)*
+
+### 3.1 Kiến trúc Tổng thể
+
+```yaml
+RAC_Broadcasting_Architecture:
+
+  topology:
+    Coda_Wide:
+      layer: "Cosda (Cloud / Mirror World)"
+      role: "Soul — Cognitive Authority"
+      cannot: "Touch hardware directly, execute OS commands"
+      can: "Broadcast IntentAtron, process LLM, aggregate results"
+
+    Ant_Tubes:
+      layer: "Global pub/sub bus"
+      tech: "Authority-aware message bus (RAC-based)"
+      model: "Authority-based Pub/Sub (NOT traditional Kafka/Redis)"
+      key_difference: |
+        Ant Tubes là RAC channel, không phải plain message queue.
+        Mỗi message là RacEnvelope có ASC signature.
+        Carrier không parse nội dung — opaque envelope sovereignty.
+
+    Hyda_Local:
+      layer: "Rosa (On-Device / Real World)"
+      role: "Body — Execution Authority"
+      state: "Always listening (LISTEN state)"
+      can: "Drive mouse, keyboard, sensors, local APIs, file system"
+      must: "Re-validate every intent independently"
+
+  flow_diagram: |
+    Sodina (HI)
+        │ Intent
+        ▼
+    Coda Wide [Cosda]
+        │ ASC-sign → build IntentAtron
+        │ ARME resolves target nodes
+        ▼
+    Ant Tubes (RAC broadcast)
+        │ Pub/Sub — fire-and-forget
+        │ IntentAtron flies to all Rosa nodes
+        ▼
+    Hyda @ Node A    Hyda @ Node B    Hyda @ Node C
+    [3-filter check] [busy → skip]    [skill missing → skip]
+        │
+    Pick-up → Execute → Commit-Log
+        │
+    Evidence Bundle (ZE-Proof)
+        │
+    AntRelay Aggregation
+        │
+    Coda Wide Reception
+        │
+    Hagre injection → Sodina sees refined report
+```
+
+### 3.2 IntentAtron — Cấu trúc Hạt Intent
+
+```yaml
+IntentAtron_Schema:
+  entity: "IntentAtron"
+  description: "Signed broadcast packet from Coda Wide"
+
+  fields:
+    broadcast_id:
+      type: "UUID"
+      description: "Unique intent identifier — replay protection"
+
+    target_spec:
+      type: "object"
+      description: "Who should pick up this intent"
+      fields:
+        region: "string — e.g. 'VN', 'APAC', '*'"
+        role: "string — e.g. 'Accounting_Node', 'Vision_Node'"
+        skill_affinity: "Vec<string> — required skills"
+        node_ids: "optional Vec<DID> — explicit targeting"
+
+    authority_hash:
+      type: "SHA256"
+      description: "ASC signature — Hyda verifies against RMB DNA"
+      format: "ED25519:..."
+      required: true
+
+    instruction_payload:
+      type: "Envelope (opaque to Ant Tubes carrier)"
+      description: "The actual task — only Hyda decrypts"
+      fields:
+        action: "string — e.g. 'scan_tax_documents', 'capture_screen'"
+        params: "Map<string, Value>"
+        openclaw_skill_ref: "optional FAP — legacy skill compatibility"
+        amo_ref: "optional AMO FAP — preferred secure execution"
+
+    priority:
+      type: "enum"
+      values:
+        NORMAL: "Background task — yields to HI activity"
+        HIGH: "Priority task — does not yield"
+        ASC_PRIORITY_MAX: "Emergency from Sodina — preempts all"
+
+    ttl_seconds:
+      type: "u64"
+      description: "Intent expires if not picked up — prevent zombie tasks"
+      default: 300
+
+    aggregation_endpoint:
+      type: "optional FAP"
+      description: "Where Hyda sends results (Coda aggregator endpoint)"
+```
+
+### 3.3 Hyda 3-Filter Pipeline — Bộ Lọc Tự chọn
+
+```yaml
+Hyda_Filter_Pipeline:
+  principle: "Self-selection — not command-receive"
+  description: |
+    Hyda không nhận lệnh thụ động.
+    Hyda tự lọc và tự chọn intent phù hợp với khả năng + điều kiện hiện tại.
+    Đây là "Chính danh - Quân tử" trong thực thi.
+
+  Filter_1_Authority:
+    name: "Authority Match — Thẩm quyền"
+    check: "Verify ASC signature against local RMB DNA"
+    logic: |
+      authority_valid = verify_ed25519(
+        intent.authority_hash,
+        rmb.asc_public_key
+      )
+    on_fail: "Silent drop — no response, no log"
+    on_pass: "Continue to Filter 2"
+
+  Filter_2_Resources:
+    name: "Resource Availability — Tài nguyên"
+    checks:
+      cpu_idle: "CPU utilization < threshold (default 80%)"
+      memory_free: "Available RAM > minimum required"
+      battery_level: "Battery > 20% (or plugged in)"
+      hi_active: "Human (Sodina) not actively using device"
+      priority_override: "ASC_PRIORITY_MAX bypasses this filter"
+    on_fail: "Postpone or skip — pick up when resources free"
+    on_pass: "Continue to Filter 3"
+
+  Filter_3_Skills:
+    name: "Skill Affinity — Chuyên môn"
+    check: |
+      has_required_skills = all(
+        skill in local_skill_registry
+        for skill in intent.target_spec.skill_affinity
+      )
+    skill_types:
+      ocr: "Tesseract / Vision LLM available"
+      vision: "GPU + model available for screen analysis"
+      browser: "Chrome + CDP driver available"
+      zalo: "Zalo credentials configured"
+      home_assistant: "HA endpoint reachable"
+    on_fail: "Silent skip — another node will pick up"
+    on_pass: "PICK-UP → Execute"
+```
+
+### 3.4 Aggregation — Thu gom Kết quả
+
+```yaml
+Haceptor_Aggregation:
+  model: "Hierarchical Aggregation (Fractal Harvest)"
+  description: |
+    Không để 1000 nodes đồng loạt gửi 1000 requests về Coda.
+    Thu gom theo tầng: Node → AntRelay → Coda Wide.
+
+  Stage_1_LocalSealing:
+    actor: "Hyda @ Node"
+    actions:
+      - "Complete execution"
+      - "Create Evidence Bundle: {result, log, screenshot_hash}"
+      - "Compute ZE-Proof (compact proof of completion)"
+      - "Mark status: COMPLETED with Task_Hash"
+      - "Write Commit-Log → RockDB local"
+    output: "Sealed Evidence Packet (SEP)"
+
+  Stage_2_AntRelayBatching:
+    actor: "AntRelay (regional aggregator)"
+    actions:
+      - "Collect SEPs from nearby nodes (same zone/cluster)"
+      - "HACETO Batching: compress 100 SEPs → 1 Aggregation Blob"
+      - "Deduplication: merge identical errors"
+      - "Verify each Hyda's ZE-Proof"
+    output: "Aggregation Blob (AB)"
+    dedup_example: |
+      10 nodes report: "Zalo API timeout"
+      → Merge to: "10/50 nodes: Zalo API unavailable in zone VN-HCM"
+
+  Stage_3_CodaReception:
+    actor: "Coda Wide"
+    actions:
+      - "Receive Aggregation Blobs"
+      - "Integrity check: verify Hyda signatures in each blob"
+      - "Inject metadata → Hagre (PostgreSQL)"
+      - "Visual Synthesis: reconstruct reality view from evidence fragments"
+      - "Present to Sodina: refined single-line report"
+    output: "Sodina sees: '37/50 nodes completed. 10 failed (Zalo timeout). 3 skipped.'"
+
+  Priority_Inversion:
+    trigger: "Sodina issues emergency command (ASC_PRIORITY_MAX)"
+    effects:
+      - "Preempts all NORMAL Ant Tube bandwidth"
+      - "Hyda pauses ongoing aggregation"
+      - "Shifts to emergency task immediately"
+      - "Resumes pending reports after emergency completes"
+
+  Cascade_Killswitch:
+    trigger: "Sodina presses Emergency Cut-off in Hace Studio"
+    propagation: "Ant Tubes broadcast (~ms)"
+    effect: "ALL Rosa Nodes → safe_state (freeze)"
+    intent_type: "KILLSWITCH with ASC_PRIORITY_MAX"
+```
+
+---
+
+## 4. OpenClaw Skill → AMO Teleport Strategy
+
+> Không để Skill là các file script trần trụi.
+> Bọc chúng vào **AMO (Authority Module Object)** — sealed, hash-verified, sandboxed.
+
+### 4.1 Skill → AMO Conversion
+
+```yaml
+Skill_to_AMO_Conversion:
+  principle: "Every OpenClaw Skill becomes an AMO before Haceptor can run it"
+
+  input_openclaw_skill:
+    structure: |
+      skill_dir/
+        SKILL.md              # Tool definitions (JSON Schema)
+        index.js / index.py   # Implementation scripts
+        package.json          # Dependencies (Node.js)
+    trust_level: "ZERO — untrusted by default"
+
+  output_haceptor_amo:
+    structure: |
+      skill_name.amo          # Sealed binary artifact
+    properties:
+      sealed: true
+      hash_verified: true     # SHA256 of all source files
+      ara_required: true      # Which ARA rights needed
+      resource_limits:        # CPU/memory/network bounds
+        max_cpu_pct: 20
+        max_memory_mb: 256
+        allowed_domains: []   # network whitelist
+      sandbox: "WASM or process isolation"
+    trust_level: "AJO-verified"
+
+  conversion_steps:
+    1: "Parse SKILL.md → extract tool definitions"
+    2: "Analyze script → identify required permissions"
+    3: "Map permissions → ARA bitmask"
+    4: "Set resource limits based on skill category"
+    5: "Package → hash → seal with AJO"
+    6: "Register in AMO Registry with FAP"
+
+  ara_mapping:
+    channel_skills:
+      ara: ["network.send", "network.receive"]
+      example: "WhatsApp, Telegram, Zalo"
+    file_skills:
+      ara: ["fs.read", "fs.write"]
+      example: "Obsidian, Apple Notes"
+    automation_skills:
+      ara: ["ui.control", "keyboard.input", "mouse.control"]
+      example: "Browser CDP, Peekaboo"
+    iot_skills:
+      ara: ["network.local", "device.control"]
+      example: "Home Assistant, Philips Hue"
+```
+
+### 4.2 Computer Use — Vision/Action Split
+
+```yaml
+ComputerUse_Haceptor_Architecture:
+  openclaw_model: "Single process: screenshot → LLM → pyautogui"
+  haceptor_model: "Separated: Coda thinks → Hyda acts"
+
+  Coda_Vision_Layer:
+    where: "Cosda cloud"
+    input: "Screenshot bytes from Hyda"
+    process: "LLM vision → coordinate extraction → action plan"
+    output: "ActionPlan { element: 'Submit button', coord: {x:450, y:320}, action: 'click' }"
+    cannot: "Execute the click directly"
+
+  Hyda_Action_Layer:
+    where: "Rosa local node"
+    input: "ActionPlan from Coda"
+    process:
+      double_check:
+        - "Re-capture current screenshot"
+        - "Verify element still at expected coordinates"
+        - "Verify element type matches (button, not text field)"
+        - "ARA check: ui.control permission"
+      execute:
+        - "pyautogui.click(coord) or OS-native driver"
+    output: "ExecutionResult + screenshot_hash as evidence"
+    rationale: |
+      Double-Check tại Hyda bảo vệ khỏi tấn công TOCTOU:
+      Coda thấy nút "OK" → gửi plan → Hyda kiểm tra lại trước khi bấm.
+      Nếu nút đã đổi thành "DELETE ALL DATA" → Hyda từ chối.
+```
+
+---
+
+## 5. Tích hợp RAC vào Haceptor — Implementation
+
+### 5.1 Haceptor Hyda (Rosa Node) — Rust Implementation
+
+```yaml
+Hyda_RAC_Implementation:
+  location: "Rosa/hace/Hyda/haceptor/"
+  language: "Rust (no_std preferred for core)"
+
+  components:
+    AntBusSubscriber:
+      file: "authority/ant_bus_subscriber.rs"
+      role: "Subscribe to Ant Tubes, apply 3-filter pipeline"
+      interface: |
+        pub trait AntBusSubscriber: Send + Sync {
+            // Register subscription to Ant Tubes
+            async fn subscribe(&self, filter: IntentFilter) -> Result<(), SubError>;
+            // Called on each received IntentAtron
+            async fn on_intent(&self, intent: IntentAtron) -> PickupDecision;
+        }
+        pub enum PickupDecision {
+            PickUp,          // Accept and execute
+            Postpone(u64),   // Retry after N seconds
+            Skip,            // Not applicable to this node
+        }
+
+    IntentExecutor:
+      file: "executor/intent_executor.rs"
+      role: "Execute picked-up intent via AMO or direct action"
+      interface: |
+        pub trait IntentExecutor: Send + Sync {
+            async fn execute(
+                &self,
+                intent: IntentAtron,
+                amo_ref: Option<AmoRef>,
+            ) -> ExecutionResult;
+        }
+
+    DoubleCheck:
+      file: "vision/double_check.rs"
+      role: "Re-verify before any UI action (Computer Use safety)"
+      interface: |
+        pub trait DoubleCheck: Send + Sync {
+            async fn verify_before_action(
+                &self,
+                plan: &ActionPlan,
+                current_screenshot: &[u8],
+            ) -> VerifyResult;
+        }
+
+    CommitLog:
+      file: "authority/commit_log.rs"
+      role: "Immutable local log of all Pick-ups and results"
+      storage: "RockDB (local, append-only)"
+      record: |
+        pub struct CommitRecord {
+            broadcast_id: Uuid,
+            timestamp: u64,
+            intent_hash: [u8; 32],
+            result: ExecutionResult,
+            ze_proof: ZeProof,
+        }
+
+    HydaSealer:
+      file: "sealer/hyda_sealer.rs"
+      role: "Create ZE-Proof for aggregation reporting"
+      output: "SealedEvidencePacket (SEP)"
+
+  openclaw_channel_adapters:
+    description: "Thin wrappers converting OpenClaw channels to RAC"
+    adapters:
+      - file: "channels/zalo_rac_adapter.rs"
+        converts: "Zalo Bot API message → RacEnvelope → Hyda intent"
+      - file: "channels/whatsapp_rac_adapter.rs"
+        converts: "Baileys WA message → RacEnvelope → Hyda intent"
+      - file: "channels/telegram_rac_adapter.rs"
+        converts: "grammY message → RacEnvelope → Hyda intent"
+    principle: "Adapters are THIN — only convert format, no business logic"
+```
+
+### 5.2 Haceptor Coda (Cosda Cloud) — Python Implementation
+
+```yaml
+Coda_RAC_Implementation:
+  location: "Cosda/hace/Coda/haceptor/"
+  language: "Python (AIA Soul runtime)"
+
+  components:
+    IntentBroadcaster:
+      file: "mirror_sync/intent_broadcaster.py"
+      role: "Build IntentAtron, sign with ASC, publish to Ant Tubes"
+      interface: |
+        class IntentBroadcaster:
+            def broadcast(
+                self,
+                action: str,
+                target_spec: TargetSpec,
+                params: dict,
+                priority: Priority = Priority.NORMAL,
+                ttl: int = 300,
+            ) -> BroadcastId:
+                intent = IntentAtron(
+                    action=action,
+                    target_spec=target_spec,
+                    params=params,
+                    priority=priority,
+                    ttl_seconds=ttl,
+                )
+                signed = self.asc_signer.sign(intent)
+                return self.ant_tubes.publish(signed)
+
+    AntRelay:
+      file: "mirror_sync/ant_relay.py"
+      role: "Aggregate results from Hyda nodes, deduplicate, batch"
+      interface: |
+        class AntRelay:
+            def collect_seps(self, broadcast_id: str) -> List[SEP]: ...
+            def batch_and_compress(self, seps: List[SEP]) -> AggregationBlob: ...
+            def deduplicate_errors(self, errors: List[Error]) -> List[Error]: ...
+
+    VisionProcessor:
+      file: "vision/vision_processor.py"
+      role: "Process screenshots from Hyda, extract coordinates"
+      interface: |
+        class VisionProcessor:
+            async def analyze_screenshot(
+                self,
+                screenshot: bytes,
+                task_description: str,
+            ) -> ActionPlan:
+                # Call vision LLM (Claude vision / GPT-4V)
+                ...
+
+    OpenClawSkillBridge:
+      file: "skills/openclaw_skill_bridge.py"
+      role: "Legacy compatibility — wrap OpenClaw Skills as AMO calls"
+      note: |
+        Tạm thời dùng trong migration period.
+        Target: 100% AMO sau Phase 3 của migration roadmap.
+
+  cognitive_orchestration:
+    arme:
+      description: "ARME resolves which Hyda nodes match target_spec"
+      logic: |
+        def resolve_targets(target_spec: TargetSpec) -> List[NodeDID]:
+            # Query node registry (RMB DNA of each node)
+            # Filter by region, role, skill_affinity
+            # Return matching DID list for targeted broadcast
+    llm_routing:
+      description: "Route to appropriate AI model based on task type"
+      models:
+        vision_task: "Claude claude-sonnet-4-6 (vision capable)"
+        text_reasoning: "Configured model (user choice)"
+        local_fallback: "Ollama (if Cosda cloud unavailable)"
+```
+
+---
+
+## 6. Haceptor Integration Patterns — Mẫu Tích hợp
+
+### 6.1 Pattern A — Channel to Action (Chat → Physical)
+
+```yaml
+Pattern_A_ChannelToAction:
+  description: "Sodina nhắn tin Telegram → Hyda thực hiện hành động vật lý"
+  example: "Sodina: 'Hãy chụp màn hình và báo cáo trạng thái ứng dụng kế toán'"
+
+  flow:
+    1: "Telegram message → Zalo/Telegram channel adapter → Coda Wide"
+    2: "Coda LLM: parse intent → build IntentAtron {action: capture_and_report}"
+    3: "Broadcast to Ant Tubes (target: Accounting_Node, skill: vision)"
+    4: "Hyda @ AccountingPC: filter check → Pick-up"
+    5: "Hyda captures screenshot → sends to Coda Vision"
+    6: "Coda Vision: analyze screenshot → identify app state"
+    7: "Coda generates report → Hyda confirms no action needed"
+    8: "Hyda seals evidence → AntRelay → Coda"
+    9: "Coda sends report back via Telegram to Sodina"
+```
+
+### 6.2 Pattern B — Smart Home Alliance (Multi-Node IoT)
+
+```yaml
+Pattern_B_SmartHomeAlliance:
+  description: "Coda broadcasts to all IoT Hydas simultaneously"
+  example: "Sodina: 'Tắt đèn toàn bộ văn phòng khi hết giờ làm việc'"
+
+  flow:
+    1: "Cron trigger (Coda Cron) at 18:00"
+    2: "Coda builds IntentAtron {action: lights_off, target: {role: Lighting_Node}}"
+    3: "Broadcast to Ant Tubes"
+    4: "Hyda @ Office Floor 1: filter → Pick-up → Philips Hue API → off"
+    5: "Hyda @ Office Floor 2: filter → Pick-up → Home Assistant → off"
+    6: "Both nodes: CommitLog + SEP"
+    7: "AntRelay aggregates → Coda receives: 'All 12 lighting nodes confirmed'"
+```
+
+### 6.3 Pattern C — Legacy App Automation (No API)
+
+```yaml
+Pattern_C_LegacyAppAutomation:
+  description: "Tự động hóa phần mềm kế toán cũ không có API"
+  example: "Xuất báo cáo Q1 từ phần mềm MISA / Fast Accounting"
+
+  flow:
+    1: "Sodina broadcasts: {action: export_q1_report, target: MISA_Node}"
+    2: "Hyda @ AccountingPC: filter → Pick-up"
+    3: "Hyda captures screenshot → sends to Coda Vision"
+    4: "Coda Vision identifies: 'MISA main screen, Export button at (450, 320)'"
+    5: "Coda returns ActionPlan to Hyda"
+    6: "Hyda Double-Check: re-captures → verifies button still at (450, 320)"
+    7: "Hyda executes: mouse_click(450, 320)"
+    8: "Repeat for each UI step in export flow"
+    9: "Hyda seals evidence (screenshots hash) → AntRelay → Coda"
+    10: "Coda reports: 'Q1 export completed, file at //server/reports/q1.xlsx'"
+  
+  security_advantage_over_openclaw: |
+    OpenClaw: LLM directly controls pyautogui (no re-verification)
+    Haceptor: Coda thinks → Hyda Double-Checks → then acts
+    Result: TOCTOU attack surface eliminated
+```
+
+---
+
+## 7. Security Model — Mô hình Bảo mật
+
+```yaml
+Security_Model:
+  layers:
+    Transport:
+      mechanism: "RacEnvelope (opaque to Ant Tubes carriers)"
+      note: "Carrier chỉ thấy call_id + message_type, không thấy payload"
+
+    Authority:
+      mechanism: "ASC ED25519 signature on every IntentAtron"
+      verification: "Hyda verifies against immutable RMB DNA"
+      on_fail: "Silent drop — no acknowledgment (prevents enumeration)"
+
+    Execution:
+      mechanism: "AMO sandboxing (WASM or process isolation)"
+      ara_gating: "Every action checked against ARA bitmask"
+      double_check: "Re-verify before any UI action"
+
+    Audit:
+      mechanism: "CommitLog (RockDB, append-only)"
+      scope: "Every Pick-up logged with intent_hash + result"
+      retention: "Poly Ledger for permanent audit trail"
+
+  threat_model:
+    compromised_coda:
+      risk: "Attacker controls Coda → sends malicious IntentAtron"
+      mitigation: |
+        Hyda verifies ASC signature independently.
+        Compromised Coda cannot generate valid ASC signature.
+        Even if signature forged: ARA limits blast radius.
+
+    malicious_skill:
+      risk: "Attacker publishes malicious OpenClaw skill"
+      mitigation: |
+        All skills converted to AMO before execution.
+        AMO hash-verified against ClawHub registry signature.
+        Resource limits prevent data exfiltration.
+        ARA restricts network access to whitelist domains.
+
+    toctou_ui_attack:
+      risk: "UI changes between LLM analysis and action execution"
+      mitigation: "Hyda Double-Check re-verifies before every click"
+
+    node_compromise:
+      risk: "Single Hyda node compromised"
+      mitigation: |
+        Regional Isolation: revoke ASC trust entry for that node.
+        Other nodes continue unaffected.
+        CommitLog shows anomalous behavior for forensics.
+
+  constitutional_invariants:
+    - "Coda KHÔNG BAO GIỜ trực tiếp điều khiển phần cứng"
+    - "Hyda KHÔNG BAO GIỜ nghe lệnh thiếu ASC signature"
+    - "Mọi action phải có ARA check"
+    - "Mọi Pick-up phải có CommitLog"
+    - "Emergency Killswitch luôn được ưu tiên tuyệt đối"
+```
+
+---
+
+## 8. Implementation Roadmap — Lộ trình Triển khai
+
+```yaml
+Implementation_Roadmap:
+
+  Phase_1_Foundation:
+    title: "Nền tảng RAC Channel"
+    tasks:
+      HACEPTOR-INT-001:
+        title: "Implement AntBusSubscriber (Hyda)"
+        file: "Rosa/hace/Hyda/haceptor/authority/ant_bus_subscriber.rs"
+        priority: P0
+
+      HACEPTOR-INT-002:
+        title: "Implement IntentBroadcaster (Coda)"
+        file: "Cosda/hace/Coda/haceptor/mirror_sync/intent_broadcaster.py"
+        priority: P0
+
+      HACEPTOR-INT-003:
+        title: "Zalo RAC Adapter (Vietnam priority)"
+        file: "Rosa/hace/Hyda/haceptor/channels/zalo_rac_adapter.rs"
+        priority: P0
+        rationale: "Zalo là PRIMARY channel cho deployment Việt Nam"
+
+  Phase_2_SkillAMO:
+    title: "Chuyển đổi Skill → AMO"
+    tasks:
+      HACEPTOR-INT-004:
+        title: "AMO conversion pipeline for OpenClaw Skills"
+        priority: P1
+
+      HACEPTOR-INT-005:
+        title: "Implement 3-Filter Pipeline in Hyda"
+        priority: P1
+
+      HACEPTOR-INT-006:
+        title: "CommitLog + HydaSealer + ZE-Proof"
+        priority: P1
+
+  Phase_3_Aggregation:
+    title: "Thu gom kết quả đa Node"
+    tasks:
+      HACEPTOR-INT-007:
+        title: "AntRelay aggregator (HACETO Batching)"
+        priority: P2
+
+      HACEPTOR-INT-008:
+        title: "Hagre injection from aggregated results"
+        priority: P2
+
+  Phase_4_ComputerUse:
+    title: "Computer Use (Vision/Action Split)"
+    tasks:
+      HACEPTOR-INT-009:
+        title: "Coda VisionProcessor (LLM screenshot analysis)"
+        priority: P2
+
+      HACEPTOR-INT-010:
+        title: "Hyda DoubleCheck before UI actions"
+        priority: P2
+
+      HACEPTOR-INT-011:
+        title: "Legacy app automation (MISA, Fast Accounting)"
+        priority: P3
+```
+
+---
+
+## 9. Glossary — Bảng Thuật ngữ
+
+```yaml
+glossary:
+  IntentAtron: {vi: "Hạt Intent", en: "Signed broadcast packet from Coda Wide"}
+  AntTubes: {vi: "Ống Kiến", en: "Authority-aware RAC pub/sub bus"}
+  PickUp: {vi: "Tiếp nhận", en: "Hyda self-selects an intent it can handle"}
+  ASC: {vi: "Hội đồng Thẩm quyền", en: "Authority Signing Council"}
+  AJO_Seal: {vi: "Con dấu AJO", en: "Local authority binding on Rosa nodes"}
+  RMB: {vi: "Ký ức nền", en: "Resident Memory Base — node's DNA/constitution"}
+  AMO: {vi: "Module Thẩm quyền", en: "Authority Module Object — sealed skill"}
+  ZE_Proof: {vi: "Bằng chứng gọn", en: "Zero-Knowledge Evidence (compact proof)"}
+  HACETO: {vi: "Gói hàng", en: "Hierarchical Aggregation Compression Tool"}
+  SEP: {vi: "Gói niêm phong", en: "Sealed Evidence Packet from Hyda"}
+  AggregationBlob: {vi: "Khối tổng hợp", en: "Batched + compressed SEPs from AntRelay"}
+  DoubleCheck: {vi: "Kiểm tra kép", en: "Re-verify before any UI action"}
+  CommitLog: {vi: "Nhật ký cam kết", en: "Immutable local log of Pick-ups"}
+  ARME: {vi: "Bộ ánh xạ liên minh", en: "Association Mapping Engine"}
+  Hagre: {vi: "Kho tri thức", en: "PostgreSQL knowledge store on Cosda"}
+  TOCTOU: {en: "Time-of-check to time-of-use attack (UI security threat)"}
+  Coda_Wide: {vi: "Coda Rộng", en: "Cosda cloud cognitive layer — Soul"}
+  Hyda_Local: {vi: "Hyda Cục bộ", en: "Rosa node execution layer — Body"}
+```
+
+---
+
+**END: csa-openclaw-rac-integration.ail v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-20*
+*Source: openclaw.ai/integrations (live) + CGE architecture documents*
+*"Coda đề xuất. Hyda thi hành. Không bao giờ đảo ngược."*

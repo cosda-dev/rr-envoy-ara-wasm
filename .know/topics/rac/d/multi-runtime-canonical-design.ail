@@ -1,0 +1,453 @@
+---
+id: AIL://hace.k.topics.rac.multi-runtime-canonical-design.v1
+intent: EXPLAIN_MULTI_RUNTIME_STRATEGY
+status: DRAFT
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "Multi-Runtime Canonical Design"
+  vi: "Thiết kế canon đa runtime"
+canon:
+  level: d
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/determinism-matrix-verification.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# Multi-Runtime Canonical Design
+
+## The ROS (RAC Operational Stack) Architecture
+
+ROS is a phased approach to implementing RAC across multiple programming languages while maintaining byte-for-byte determinism. The core principle: **Rust is the canonical reference. All other runtimes must match Rust output exactly.**
+
+## The Four Phases
+
+### Phase 1: Python (Exploration & Audit)
+
+**Purpose**: Rapid prototyping, algorithm development, human-readable audit trail
+
+**Location**: `ha:/ext/rac/py-rac-server`
+
+**Use Cases**:
+- Algorithm exploration
+- Human-understandable logic flow
+- Detailed logging and audit trail
+- Development and testing
+- Fuzzing and test vector generation
+- Educational material
+
+**Constraints**:
+- MUST implement canonical encoding exactly per spec
+- CANNOT rely on dict ordering (use explicit field serialization)
+- MUST have test vector verification
+- MUST match Rust output byte-for-byte
+- NOT for production fee-critical paths
+- NOT for high-throughput scenarios
+
+**Example: Python Canonical Encoding**
+
+```python
+def build_canonical_envelope(
+    call_id, correlation_id, rc_hash, schema_hash, profile_hash,
+    federation_flag, federation_merkle, authority_bytes, payload_bytes
+):
+    """Build envelope matching Rust byte-for-byte."""
+    
+    # WRONG: Don't use json.dumps with dict
+    # envelope = json.dumps({...})  # Dict order varies!
+    
+    # CORRECT: Explicit byte-level encoding
+    envelope = bytearray()
+    
+    # Field 1: call_id (16 bytes)
+    envelope.extend(call_id[:16])
+    
+    # Field 2: correlation_id (16 bytes)
+    envelope.extend(correlation_id[:16])
+    
+    # Field 3-5: rc_hash, schema_hash, profile_hash (32 bytes each)
+    envelope.extend(rc_hash[:32])
+    envelope.extend(schema_hash[:32])
+    envelope.extend(profile_hash[:32])
+    
+    # Field 6: federation_flag (1 byte)
+    envelope.extend(bytes([federation_flag]))
+    
+    # Field 7: federation_merkle (conditional, 32 bytes)
+    if federation_flag == 0x01:
+        envelope.extend(federation_merkle[:32])
+    
+    # Field 8: authority_length (8 bytes, little-endian)
+    authority_length = len(authority_bytes)
+    envelope.extend(authority_length.to_bytes(8, byteorder='little'))
+    
+    # Field 9: authority_bytes (variable)
+    envelope.extend(authority_bytes)
+    
+    # Field 10: payload_length (8 bytes, little-endian)
+    payload_length = len(payload_bytes)
+    envelope.extend(payload_length.to_bytes(8, byteorder='little'))
+    
+    # Field 11: payload_bytes (variable)
+    envelope.extend(payload_bytes)
+    
+    return bytes(envelope)
+
+def test_vector_validation():
+    """Validate against Rust canonical output."""
+    # Load test vector from canonical source (Rust)
+    expected = {
+        "actor": "...",
+        "scope": "...",
+        "call_id": "0x...",
+        "canonical_bytes": "0x...",
+        "signature": "0x..."
+    }
+    
+    # Compute in Python
+    computed_bytes = build_canonical_envelope(...)
+    
+    # Compare with Rust output
+    assert computed_bytes == bytes.fromhex(expected["canonical_bytes"])
+    assert computed_signature == bytes.fromhex(expected["signature"])
+```
+
+**Validation**: Python implementation is correct only if test vectors match Rust exactly.
+
+### Phase 2: Rust (Production Canon Core)
+
+**Purpose**: Source of truth for determinism, canonical reference for all other runtimes
+
+**Location**: `co:/e/ru/rac/server`
+
+**Use Cases**:
+- Gateway-side verification
+- High-load caller scenarios
+- Fee-critical paths
+- Production deployment
+- Canonical reference for all runtimes
+- Determinism source of truth
+
+**Constraints - ABSOLUTE**:
+- NO heap non-determinism affecting field order
+- NO HashMap for canonical fields (use BTreeMap or explicit ordering)
+- NO floating-point in signing path
+- NO system clock in deterministic material
+- NO thread scheduling affecting serialization
+- NO allocator variations
+
+**Key Responsibilities**:
+- Generate canonical test vectors
+- Verify all other runtimes match byte-for-byte
+- Serve as reference implementation
+- Reject outputs that don't match Rust
+
+**Example: Rust Canonical Encoding**
+
+```rust
+#[derive(Serialize)]
+pub struct CanonicalEnvelope {
+    // Use explicit type to enforce order
+    call_id: [u8; 16],
+    correlation_id: [u8; 16],
+    rc_hash: [u8; 32],
+    schema_hash: [u8; 32],
+    profile_hash: [u8; 32],
+    federation_flag: u8,
+    federation_merkle: Option<[u8; 32]>,
+    authority_length: u64,
+    authority_bytes: Vec<u8>,
+    payload_length: u64,
+    payload_bytes: Vec<u8>,
+}
+
+impl CanonicalEnvelope {
+    pub fn to_canonical_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        
+        // Field order: FIXED
+        bytes.extend_from_slice(&self.call_id);
+        bytes.extend_from_slice(&self.correlation_id);
+        bytes.extend_from_slice(&self.rc_hash);
+        bytes.extend_from_slice(&self.schema_hash);
+        bytes.extend_from_slice(&self.profile_hash);
+        bytes.push(self.federation_flag);
+        
+        // Conditional federation merkle
+        if self.federation_flag == 0x01 {
+            bytes.extend_from_slice(&self.federation_merkle.unwrap());
+        }
+        
+        // Authority
+        bytes.extend_from_slice(&self.authority_length.to_le_bytes());
+        bytes.extend_from_slice(&self.authority_bytes);
+        
+        // Payload
+        bytes.extend_from_slice(&self.payload_length.to_le_bytes());
+        bytes.extend_from_slice(&self.payload_bytes);
+        
+        bytes
+    }
+    
+    pub fn sign_deterministic(&self, private_key: &[u8; 32]) -> [u8; 64] {
+        let canonical = self.to_canonical_bytes();
+        ed25519::sign(&canonical, private_key)  // Deterministic signing
+    }
+}
+
+pub fn generate_test_vectors() -> Vec<TestVector> {
+    // Rust generates canonical test vectors that all other
+    // runtimes must match
+    vec![
+        TestVector {
+            name: "simple-call".to_string(),
+            input: TestInput {
+                actor_id: "...",
+                scope: "...",
+                ..
+            },
+            expected: TestExpected {
+                call_id: "0x...",
+                canonical_bytes: "0x...",
+                signature: "0x..."
+            }
+        }
+    ]
+}
+```
+
+**Status**: Rust is the production-grade reference. All deployments at gateway and high-security nodes use Rust.
+
+### Phase 3: Wasm (Portable Sandbox)
+
+**Purpose**: Cross-platform deterministic embedding in untrusted environments
+
+**Location**: Built from Rust sources via `wasm32-unknown-unknown` target
+
+**Use Cases**:
+- Embed in trading engines
+- Plugin for code editors (Trae, Cursor, etc.)
+- Untrusted host runtime execution
+- Multi-language FFI bridges
+- Portable library distribution
+
+**Compilation**:
+```bash
+# Compile Rust to Wasm
+cargo build --target wasm32-unknown-unknown --release
+
+# Result: target/wasm32-unknown-unknown/release/rac_server.wasm
+```
+
+**Guarantees**:
+- Logic unchanged from Rust original
+- Signature invariants preserved
+- Deterministic hashing maintained
+- Natural sandbox isolation
+- Host cannot observe private keys
+- Host cannot modify envelope
+
+**Host Interface**:
+```wasm
+// WASM exports (called from host runtime)
+export function build_envelope(
+    actor_id_ptr: i32,
+    scope_ptr: i32,
+    intent_ptr: i32,
+    nonce_ptr: i32
+) -> i32  // Returns pointer to canonical bytes in WASM memory
+
+export function sign_envelope(
+    envelope_ptr: i32,
+    envelope_len: i32,
+    private_key_ptr: i32
+) -> i32  // Returns pointer to signature in WASM memory
+
+// WASM imports (from host)
+import function alloc(size: i32) -> i32
+import function free(ptr: i32)
+import function get_time() -> i64
+```
+
+**Example Usage**:
+```javascript
+// JavaScript embedding Wasm RAC
+const rac = await WebAssembly.instantiate(wasm_binary, {
+    env: {
+        alloc: (size) => memory.buffer.byteLength,
+        free: (ptr) => { /* optional cleanup */ }
+    }
+});
+
+// Call WASM function
+const envelopePtr = rac.build_envelope(
+    actor_offset, // In WASM linear memory
+    scope_offset,
+    intent_offset,
+    nonce_offset
+);
+
+// Read result from WASM memory
+const envelope = new Uint8Array(
+    rac.memory.buffer,
+    envelopePtr,
+    envelope_size
+);
+```
+
+### Phase 4: Dart/Flutter (Optional UI Surface)
+
+**Purpose**: User interface and workflow orchestration (NOT core RAC logic)
+
+**Location**: Optional, not required for core RAC
+
+**Use Cases**:
+- Mobile/desktop UI
+- User-facing orchestration
+- Workflow coordination
+- Local admin (HA) interface
+- Display verified results
+
+**Constraints**:
+- NOT responsible for cryptography
+- CALLS Rust core via FFI
+- Receives pre-signed envelopes
+- Displays verified results only
+- No authority keys in Dart
+
+**Architecture**:
+```
+Flutter UI Layer
+    ↓ FFI
+Rust Core (RAC Logic)
+    ↓ Carrier
+    ↓
+Gateway/Client
+```
+
+**Flutter Example**:
+```dart
+// Flutter does NOT implement RAC logic
+import 'ffi.dart';  // FFI bindings to Rust
+
+class RacClient {
+  final RustFFI _rust;
+  
+  Future<Envelope> buildEnvelope({
+    required String actorId,
+    required String scope,
+    required List<int> intent,
+  }) async {
+    // Call Rust - don't reimplement logic
+    final envelopeBytes = await _rust.buildEnvelope(
+      actor_id: actorId,
+      scope: scope,
+      intent: intent,
+    );
+    
+    return Envelope.fromBytes(envelopeBytes);
+  }
+  
+  Future<void> displayResult(Envelope result) async {
+    // Flutter is responsible for UI only
+    // Rust verified signature, Flutter just displays
+    _showResultDialog(result);
+  }
+}
+```
+
+**Critical Rule**: Dart/Flutter is NOT part of the security-critical path. It calls Rust for logic.
+
+## The Determinism Matrix
+
+| Component | Python | Rust | Wasm | Dart |
+|-----------|--------|------|------|------|
+| RC Resolve | Simulated | Production | Production | Calls Rust |
+| Authority Bind | Mock/Real | Real | Real | Calls Rust |
+| Canonical Encoding | Must match spec | Canon source | Byte-identical | Calls Rust |
+| Signature | Test keys | Real keys | Real keys | Calls Rust |
+| Federation Merkle | Basic | Deterministic | Deterministic | Calls Rust |
+| Fee Proof | Simulated | Deterministic | Deterministic | Calls Rust |
+| Test Vectors | ✓ Validate | ✓ Generate | ✓ Pass | N/A (no crypto) |
+
+**Key Rule**: All runtimes must produce identical output for identical input. Rust is the reference. Others verify against Rust.
+
+## Cross-Runtime Test Validation
+
+### Test Vector Generation (Rust)
+
+```rust
+pub fn generate_determinism_test_vectors() -> Vec<TestVector> {
+    vec![
+        TestVector {
+            name: "basic-call",
+            input: {
+                actor: "actor_abc",
+                scope: "payment",
+                intent: b"transfer 100 USD",
+                nonce: "nonce_123"
+            },
+            expected: {
+                call_id: "0x550e8400e29b41d4a716...",
+                canonical_bytes: "0x550e8400e29b41d4...",
+                signature: "0xabcd1234..."
+            }
+        },
+        TestVector {
+            name: "federation-path",
+            input: { /* ... */ },
+            expected: { /* ... */ }
+        },
+        // 10-20 more vectors covering edge cases
+    ]
+}
+```
+
+### Test Vector Validation (All Runtimes)
+
+```
+For each test_vector in test_vectors:
+    1. Parse input
+    2. Compute canonical_bytes
+    3. Compute signature
+    4. Assert: computed_bytes == expected_bytes
+    5. Assert: computed_sig == expected_sig
+    
+If ANY assertion fails:
+    Runtime is not RAC-compliant!
+```
+
+## Build Pipeline
+
+```
+Rust Implementation
+    ↓ Generate test vectors
+    ↓
+test_vectors.json
+    ↓
+    ├→ Python validate_against(test_vectors.json)
+    ├→ Wasm compile-from-rust, validate_against(test_vectors.json)
+    ├→ Go implement, validate_against(test_vectors.json)
+    └→ All must pass
+    
+Final: Deployed binaries guarantee determinism
+```
+
+## Implementation Checklist
+
+- [ ] Rust implementation complete and tested
+- [ ] Test vectors generated from Rust
+- [ ] Python implements canonical encoding (no JSON shortcuts)
+- [ ] Python validates all test vectors
+- [ ] Wasm compiled from Rust, not reimplemented
+- [ ] Wasm validates all test vectors
+- [ ] All runtimes produce identical bytes for test inputs
+- [ ] Federation merkles match across runtimes
+- [ ] Signatures match across runtimes
+- [ ] Go/other languages also validated
+- [ ] CI/CD tests all runtimes together
+- [ ] Documentation specifies Rust as canonical
+- [ ] Deployment uses Rust for gate/security nodes

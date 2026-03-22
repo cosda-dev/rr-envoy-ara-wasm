@@ -1,0 +1,88 @@
+---
+id: AIL://hace.k.engine.infra.core.rac.core-infra-canon.v1
+intent: DECLARE_CANON
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RAC Core Infrastructure Canon (Engine Core)"
+  vi: "Canon RAC Core Infrastructure (Engine Core)"
+canon:
+  sealed: true
+  level: c
+dependencies:
+  related:
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+    - "ha:/k/engine/me/race/c/race-core-engine-architecture.ail"
+---
+
+# RAC Core Infrastructure Canon (Engine Core)
+
+`ha:/k/engine/infra/core/rac/` defines the **core deterministic primitives** required to implement RAC protocol logic in production engines.
+
+> vi: Đây là “DNA/core” của RACE (macro engine). Mọi runtime muốn chạy RAC phải dùng các primitive ở đây để đảm bảo deterministic + zero-trust.
+
+## 1) Position in runtime (canon)
+
+- **COMET layer** transports Intent → Reality Event.
+- **RACE** is the macro engine implementing COMET logic.
+- `infra/core/rac` supplies the deterministic **protocol core** used by RACE.
+
+```text
+APE/Actors → COMET (RAC/RAB/RAM/RAX) → Kernel IO → RR/Engines/State
+                 ▲
+                 │
+          infra/core/rac (this)
+```
+
+## 2) Hard boundaries
+
+`infra/core/rac` MUST:
+- implement canonical envelope primitives as pure/deterministic logic
+- avoid transport coupling (no MCP/HTTP specifics)
+- avoid business logic execution
+
+`infra/core/rac` MUST NOT:
+- parse/interpret payload semantics in a way that affects signature/canon
+- introduce nondeterminism (clock, HashMap order, floating point in fee paths)
+
+## 3) Core contracts (must exist in implementations)
+
+1. **Identifiers**
+   - deterministic `call_id` derivation
+   - `correlation_id` as correlator (trace), not an idempotency key
+
+2. **Canonical envelope**
+   - manual byte-level encoding/decoding per spec v1
+   - signature coverage over canonical bytes only
+
+3. **Crypto**
+   - sign/verify canonical bytes (deterministic signatures)
+
+4. **Federation commitment**
+   - Merkle root computation (deterministic)
+   - proof types + verification contract
+
+5. **Fee model**
+   - integers only in fee-critical paths (minor units + basis points)
+
+6. **Ledger/WAL hooks**
+   - outbound/inbound idempotency ledger contracts
+   - crash-recovery friendly interface surface
+
+7. **Errors**
+   - stable error taxonomy for protocol failures (no ad-hoc strings)
+
+8. **Test vectors**
+   - multi-runtime byte-identical verification vectors for envelope/signature/merkle/fee
+
+## 4) Implementation mapping (build targets)
+
+This canon is intended to be implemented at:
+- `ha:/e/rr/infra/core/rac/` (`engine/rr/infra/core/rac/`)
+- `ha:/e/hace/infra/core/rac/` (`engine/hace/infra/core/rac/`)
+

@@ -1,0 +1,330 @@
+# ROSA: Data Types & Structures
+# SMF://csa.rosa-datatypes.v1.0
+# LOCALE: vi-85
+
+---
+
+## Primitive Types
+
+```rust
+// Identity types
+type ActorID = String;              // "alice@alliance.ai" (FID format)
+type EntityID = u64;                // Numeric entity identifier
+type ObjectID = u64;                // Resource identifier
+
+// Hash types
+type Hash256 = [u8; 32];            // Cryptographic hash
+type Signature = [u8; 64];          // Ed25519 signature
+
+// Resource types  
+type LeaseID = u32;                 // Resource lease identifier
+type ReactorID = u64;               // Execution reactor instance
+type EventID = u64;                 // Event identifier
+
+// Time types
+type Timestamp = u64;               // Unix timestamp (milliseconds)
+type Duration = u64;                // Duration (milliseconds)
+type Epoch = u32;                   // Era/Generation number
+```
+
+---
+
+## Layer 1: Actor Envelope
+
+```rust
+struct ActorEnvelope {
+    /// Unique hash of the entire intent  
+    intent_hash: Hash256,
+    
+    /// Actor identity (FID / HIE / HIA)
+    actor_id: ActorID,
+    
+    /// Ed25519 signature over intent
+    signature: Signature,
+    
+    /// Intent payload (polymorphic)
+    payload: ActorPayload,
+    
+    /// Timestamp of intent creation
+    timestamp: Timestamp,
+}
+
+enum ActorPayload {
+    /// Human actor intent
+    Human {
+        action: String,
+        context: SessionContext,
+    },
+    
+    /// AI agent intent  
+    Agent {
+        goal: String,
+        parameters: Map<String, Value>,
+    },
+    
+    /// Technical actor (service)
+    Technical {
+        operation: OperationType,
+        target: String,
+    },
+}
+
+struct SessionContext {
+    session_id: String,
+    device_id: String,
+    ip_address: String,
+    user_agent: String,
+}
+```
+
+---
+
+## Layer 3: AAGA State
+
+```rust
+enum AAGAState {
+    Received,           // Initial state
+    MatrixChecked,      // Right matrix verified
+    LeaseBound,         // Resource lease assigned
+    ExecutionGuarded,   // Ready for execution
+    Mutating,           // In-flight execution
+    Completed,          // Successfully completed
+    Rejected,           // Authority denied
+    Frozen,             // Frozen for investigation
+}
+```
+
+---
+
+## Layer 4: Authority Verdict
+
+```rust
+struct AuthorityVerdict {
+    /// Verdict type
+    verdict: VerdictType,
+    
+    /// Authority level (0.0 to 1.0)
+    authority_level: f32,
+    
+    /// Applied constraints
+    constraints: Vec<Constraint>,
+    
+    /// Component verdicts
+    ace_verdict: bool,              // Constitutional
+    hkcs_verdict: bool,             // Capability
+    arm_verdict: bool,              // Right
+}
+
+enum VerdictType {
+    Approved,
+    Approved WithConstraints,
+    Conditional,
+    Denied(ReasonCode),
+}
+
+enum ReasonCode {
+    InvalidActor,
+    InsufficientCapability,
+    NoOwnership,
+    ConstitutionalViolation,
+    OutOfScope,
+    RateLimitExceeded,
+}
+
+struct Constraint {
+    constraint_type: ConstraintType,
+    value: Value,
+}
+
+enum ConstraintType {
+    TimeLimit(Duration),
+    ResourceLimit(u64),
+    ActorLimit(ActorID),
+    FrequencyLimit(u32),
+}
+```
+
+---
+
+## Layer 5: Governance Decision
+
+```rust
+struct GovernanceDecision {
+    /// Combined governance verdict
+    verdict: bool,
+    
+    /// Consensus score
+    consensus_score: f32,
+    
+    /// Contract resolution result
+    contract_verdict: bool,
+    
+    /// Causality attestation
+    causality_proof: CausalityChain,
+}
+
+struct CausalityChain {
+    /// Lineage of actors
+    actor_lineage: Vec<ActorID>,
+    
+    /// Event causality links
+    causality_links: Vec<(EventID, EventID)>,
+    
+    /// TEE attestation
+    tee_attestation: Signature,
+}
+```
+
+---
+
+## Layer 6: Reality Result
+
+```rust
+struct RealityResult {
+    /// Unique reactor instance ID
+    reactor_id: ReactorID,
+    
+    /// Execution outcome (success/error code)
+    execution_outcome: ExecutionOutcome,
+    
+    /// State snapshot (before/after)
+    state_snapshot: StateSnapshot,
+    
+    /// Causality proof bundle
+    causality_proof: EvidenceBundle,
+}
+
+enum ExecutionOutcome {
+    Success,
+    Partial(ErrorCode),
+    Failed(ErrorCode),
+    Reverted,
+}
+
+struct StateSnapshot {
+    /// Before state hash
+    before_hash: Hash256,
+    
+    /// After state hash
+    after_hash: Hash256,
+    
+    /// Mutations applied
+    mutations: Vec<Mutation>,
+    
+    /// Timestamp of state change
+    changed_at: Timestamp,
+}
+
+struct Mutation {
+    object_id: ObjectID,
+    field_name: String,
+    before_value: Value,
+    after_value: Value,
+}
+```
+
+---
+
+## Evidence Bundle (Critical)
+
+```rust
+struct EvidenceBundle {
+    /// Unique bundle ID
+    bundle_id: Hash256,
+    
+    /// Actor envelope (original intent)
+    actor_envelope: ActorEnvelope,
+    
+    /// All verdicts
+    authority_verdict: AuthorityVerdict,
+    governance_decision: GovernanceDecision,
+    
+    /// Reality result
+    reality_result: RealityResult,
+    
+    /// Causality lineage
+    causality_lineage: Vec<EventID>,
+    
+    /// Seals
+    seal_timestamp: Timestamp,
+    seal_signature: Signature,       // Signed by ROSA runtime
+}
+
+impl EvidenceBundle {
+    /// Immutable invariant
+    fn is_sealed(&self) -> bool {
+        // Once sealed, cannot be modified
+        self.seal_signature != [0u8; 64]
+    }
+}
+```
+
+---
+
+## Serialization Formats
+
+### JSON (ActorEnvelope)
+
+```json
+{
+  "intent_hash": "a1b2c3d4e5f6...",
+  "actor_id": "alice@alliance.ai",
+  "signature": "e5f6g7h8i9j0...",
+  "payload": {
+    "Human": {
+      "action": "transfer 100 APA to bob",
+      "context": {
+        "session_id": "sess_123",
+        "device_id": "device_abc",
+        "ip_address": "203.0.113.1",
+        "user_agent": "Mozilla/5.0"
+      }
+    }
+  },
+  "timestamp": 1709740800000
+}
+```
+
+### Protocol Buffer (for efficiency)
+
+```protobuf
+message ActorEnvelope {
+  bytes intent_hash = 1;
+  string actor_id = 2;
+  bytes signature = 3;
+  ActorPayload payload = 4;
+  int64 timestamp = 5;
+}
+
+message AuthorityVerdict {
+  VerdictType verdict = 1;
+  float authority_level = 2;
+  repeated Constraint constraints = 3;
+  bool ace_verdict = 4;
+  bool hkcs_verdict = 5;
+  bool arm_verdict = 6;
+}
+```
+
+---
+
+## Type Invariants
+
+| Type | Constraint |
+|------|-----------|
+| ActorID | Must match `[a-z0-9_]+@[a-z0-9.-]+` |
+| Hash256 | Always 32 bytes, cryptographic |
+| Signature | Always 64 bytes (Ed25519) |
+| authority_level | Range [0.0, 1.0], float32 |
+| consensus_score | Range [0.0, 1.0], float32 |
+| LeaseID | Non-zero, unique per session |
+| ReactorID | Non-zero, unique per execution |
+| Timestamp | Monotonically increasing |
+
+---
+
+## Cross-References
+
+- [Evidence Bundle Details](./csa-evidence-bundle.ail)
+- [Reality Reactor Output](../x/csa-executor-design.ail)
+- [Governance Data](../g/csa-governance-decision.ail)

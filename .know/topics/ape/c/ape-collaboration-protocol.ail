@@ -1,0 +1,136 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-collaboration-protocol.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+source_ref:
+  - "https://chatgpt.com/share/69bf4841-80f8-800a-9cee-189263a8ad20"
+---
+
+# APE Collaboration Protocol (ACP) — Canon
+
+## Narrative
+
+ACP định nghĩa "Nghi thức Cộng sinh" giữa các APE trong Cosda Ecosystem.
+
+Khi APE A (Claude + Rust) cộng tác với APE B (Gemini + Python), đây không phải
+là hai chương trình trao đổi data — đây là hai **thực thể số cộng sinh**
+trao đổi Intent, tin cậy nhau qua CVID, và cùng tiến hóa sau mỗi collaboration.
+
+### 3 Nguyên tắc Vàng của ACP
+
+1. **Intent-Driven**: Giao tiếp bằng Ý đồ, không giao tiếp bằng dòng lệnh
+2. **Authority-First**: Kiểm tra CVID-GOV + CVID-ATP trước khi bắt đầu
+3. **Evolutionary-Output**: Kết quả phải làm giàu Skills của cả hai bên
+
+---
+
+## Technical
+
+```yaml
+ape_collaboration_protocol:
+  version: "1.0"
+  alias: "ACP"
+  full_name: "APE Collaboration Protocol"
+
+  doctrine:
+    intent_driven:
+      rule: "Trao đổi Ý đồ (Intent), không trao đổi Instruction"
+      example: "APE A không bảo B 'chạy code này', mà bảo 'tôi cần kết quả X'"
+    authority_first:
+      rule: "CVID-GOV và CVID-ATP phải verify trước mọi collaboration"
+    evolutionary_output:
+      rule: "Sau mỗi collaboration, Skills của cả hai APE phải được cập nhật"
+
+  # --- Collaboration Lifecycle (5 stages) ---
+  collaboration_lifecycle:
+    stage_1_discovery:
+      name: "Discovery — Khám phá đối tác"
+      actor: "APE A (Requester)"
+      action: "Phát QIA query tới QIDE để tìm APE có Skill phù hợp"
+      qia_syntax: "qia:/cosda/qide/find_skill?type={skill_type}&lang={lang}"
+      example: "qia:/cosda/qide/find_skill?type=code_refinement&lang=python"
+      output: "Danh sách APE candidate"
+
+    stage_2_handshake:
+      name: "Handshake — Bắt tay & Lộ diện tin cậy"
+      transport: "RAC tunnel giữa hai RNA"
+      actions:
+        - "APE A gọi rac.reveal(ATP_KEY)"
+        - "APE B gọi rac.reveal(ATP_KEY)"
+        - "Hai bên so sánh điểm ATP"
+      gate:
+        min_atp: 0.8
+        action_if_below: "Hủy collaboration — bảo vệ HI"
+
+    stage_3_intent_exchange:
+      name: "Intent Exchange — Trao đổi Ý đồ"
+      requester:
+        action: "Gửi Intent Capsule"
+        capsule_fields:
+          action: "semantic action label"
+          objective: "final goal"
+          constraint: "RC / Era rule binding"
+      provider:
+        alliag_action: "Phân tích Intent Capsule bằng reasoning"
+        alliat_action: "Mô phỏng kết quả trước khi commit"
+        output: "Execution plan"
+
+    stage_4_refinement_loop:
+      name: "Refinement Loop — Vòng lặp tiến hóa"
+      trigger: "Kết quả chưa tối ưu theo Era5-RC"
+      flow:
+        - "APE A phân tích kết quả từ APE B"
+        - "APE A gửi Correction Vector"
+        - "APE B Alliag dùng CV để fix Alliat"
+        - "APE B thực thi lại"
+        - "Lặp tối đa max_iterations lần"
+      max_iterations: 3
+      no_hi_needed: true
+      condition: "Chỉ cần HI nếu vượt max_iterations hoặc authority zone"
+
+    stage_5_settlement:
+      name: "Settlement & Memory — Kết toán & Ghi nhớ"
+      payment:
+        engine: "Payoda"
+        unit: "APA (Allia Payment Asset)"
+        basis: "Giá trị đóng góp của APE B"
+      memory_update:
+        both_apes: true
+        fields:
+          - "FAH (Feature Artifact Hash) mới"
+          - "Skill vector cập nhật"
+          - "Task pattern ghi nhận"
+      poly_ledger: "Ghi bằng chứng collaboration"
+
+  # --- Interaction Schema ---
+  interaction_schema:
+    interaction_id: "A2A-{uuid}"
+    requester: "rna://{region}.{sodina}/{node_hash}"
+    provider:  "rna://{region}.{sodina}/{node_hash}"
+    intent:
+      action: string
+      target_artifact: string
+      constraint: string
+    trust_gate:
+      min_atp: float
+      reveal_segments: ["ATP", "GOV", "RY"]
+
+  # --- Multi-language Support ---
+  language_agnostic:
+    note: |
+      APE A có thể dùng Rust, APE B dùng Python.
+      Chúng giao tiếp qua Intent Capsule — không phụ thuộc implementation.
+    wrapper_pattern: "Legacy code (Python) có thể wrap trong APE Adapter"
+
+  # --- Canon ---
+  canon:
+    statement: "ACP là Luật dân sự của các thực thể AI trong Cosda"
+    rule: "Mọi collaboration giữa APE phải qua 5 stages ACP"
+    principle: "Cộng sinh tiến hóa — hai APE cùng giỏi hơn sau mỗi task"
+```

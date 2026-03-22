@@ -1,0 +1,141 @@
+---
+id: AIL://ha.engine.ape.hace-cli-assembly-recipes.canon.v1
+intent: DECLARE_CANON
+status: CANON
+entity: Hace CLI Assembly Recipes
+language: en-core_vi-85
+---
+
+# Hace CLI Assembly Recipes
+
+This canon defines practical Hace CLI recipes for assembling APE, engine, and parts with optional or mandatory RC binding.  
+Canon nay dinh nghia cac recipe thuc tien cho Hace CLI de lap rap APE, engine, va parts voi RC binding tuy chon hoac bat buoc.
+
+## RC Reference
+
+```yaml
+rc_reference:
+  path: ha:/ha/rc/240/*
+  physical: T:/hace/.hace/rc/240/*
+  key_docs:
+    - RC-FRAMEWORK-v2.4.0-GREENPAPER.ail
+    - RC-INTEGRATION-SPEC-v1.0.ail
+    - RC-CAPABILITY-MATRIX-v1.1.md
+    - IPO-FES-RULE-v1.0.ail
+```
+
+## Recipe Model
+
+```yaml
+recipe_shape:
+  - discover
+  - resolve_rfn
+  - verify_compatibility
+  - bind_rc_if_required
+  - assemble
+  - seal_if_required
+  - execute_or_publish
+```
+
+## Recipes
+
+### 1. Local Draft Assembly
+
+```yaml
+purpose:
+  en: Assemble a local draft engine for exploration without trade publication.
+  vi_85: Lap rap engine draft local de tham do ma chua publish giao dich.
+rc_mode: optional
+command:
+  - "hace ape:assemble rfn:u.str.slug --core Slugengine --part T3C.fix:utf8.v1-RefineX --draft"
+result:
+  - local_assembled_engine
+  - draft_manifest
+```
+
+### 2. Shared Capability Assembly
+
+```yaml
+purpose:
+  en: Assemble a shared capability for cross-actor use inside Cosda.
+  vi_85: Lap rap capability dung chung cho nhieu actor trong Cosda.
+rc_mode: required
+command:
+  - "hace ape:verify rfn:u.str.slug --rc ha:/ha/rc/240/RC-INTEGRATION-SPEC-v1.0.ail"
+  - "hace ape:assemble rfn:u.str.slug --core Slugengine --part T3C.fix:utf8.v1-RefineX --rc-bind"
+  - "hace ape:seal rfn:u.str.slug --grade A"
+result:
+  - AMO_sealed_capability
+  - RC_bound_execution_contract
+```
+
+### 3. Trade-Ready Engine Product
+
+```yaml
+purpose:
+  en: Prepare an engine for Helio market or other trade surfaces.
+  vi_85: Chuan bi engine de dua len Helio market hoac be mat giao dich khac.
+rc_mode: required
+command:
+  - "hace ape:inspect rfn:u.str.slug"
+  - "hace ape:verify rfn:u.str.slug --rc ha:/ha/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  - "hace ape:assemble rfn:u.str.slug --bundle security-pack --rc-bind"
+  - "hace ape:seal rfn:u.str.slug --amo --publish-ready"
+result:
+  - tradeable_AMO
+  - RC_frame_bundle
+  - evidence_ready_metadata
+```
+
+### 4. Operator Execution Recipe
+
+```yaml
+purpose:
+  en: Execute an already assembled capability under runtime authority.
+  vi_85: Execute capability da lap rap duoi runtime authority.
+rc_mode: required_for_PI_or_public_AI
+command:
+  - "hace ape:verify rfn:u.str.slug --authority-check"
+  - "hace ape:run rfn:u.str.slug --input payload.json --trace"
+result:
+  - execution_output
+  - evidence_lineage
+  - ALR_or_runtime_log
+```
+
+### 5. Enduser Voice-to-Assembly Recipe
+
+```yaml
+purpose:
+  en: Normalize voice or natural-language intent into an assembly action.
+  vi_85: Chuan hoa voice hoac ngon ngu tu nhien thanh hanh dong assembly.
+rc_mode: context_dependent
+command:
+  - "hace intent:parse \"build a slug engine from this folder and save to raw\""
+  - "hace ape:assemble --from-intent intent-spec.yaml"
+result:
+  - assembly_spec
+  - resolved_RFN
+  - assembled_APE_or_engine
+```
+
+## RC Binding Rules
+
+```yaml
+rc_binding_rules:
+  local_draft:
+    rc: optional
+  shared_capability:
+    rc: required
+  market_trade:
+    rc: required
+  PI_actuation:
+    rc_p2: required
+  public_or_cross_actor_AI:
+    rc: recommended_or_required_by_policy
+```
+
+## Final Principle
+
+Hace CLI recipes are lawful assembly patterns, not just shell shortcuts.  
+Recipe cua Hace CLI la pattern assembly hop phap, khong chi la shell shortcut.

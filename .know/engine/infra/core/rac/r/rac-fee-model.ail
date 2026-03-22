@@ -1,0 +1,43 @@
+---
+id: AIL://hace.k.engine.infra.core.rac.fee-model.v1
+intent: SPECIFY_FEE_MODEL
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RAC Deterministic Fee Model (Core)"
+  vi: "Mô hình phí deterministic RAC (Core)"
+canon:
+  level: r
+  sealed: false
+---
+
+# RAC deterministic fee model (core)
+
+## Rule
+
+Fee-critical computation MUST use **integers only**:
+
+- fee in **minor units** (`u64`, e.g. cents)
+- multipliers as **basis points** (`bps`, `u32`, e.g. `10000 = 1.0x`)
+
+> vi: Không dùng float trong đường phí (fee path). Dùng minor units + basis points.
+
+## Suggested formula (example)
+
+```text
+hop_fee_minor =
+  base_fee_minor
+  * rc_t_multiplier_bps
+  * priority_bps
+  / 10000 / 10000
+```
+
+## Determinism guards
+
+- no floating point
+- no system clock dependence
+- no hashmap ordering dependence
+- overflow-safe arithmetic (checked ops)
+

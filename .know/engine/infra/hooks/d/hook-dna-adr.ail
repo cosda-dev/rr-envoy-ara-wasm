@@ -1,0 +1,167 @@
+# HOOK DNA — ARCHITECTURE DECISION RECORD
+## ADR: Thiết kế 5 Tiền tố Hook và Thứ tự Thực thi
+
+```yaml
+header:
+  id: RC://hace.engine.infra.hooks.hook-dna-adr.v1
+  intent: DECLARE_SCHEMA
+  status: ACCEPTED
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2026-03-16"
+  author: "CSA"
+  decision_authority: "CGE → CSA"
+```
+
+---
+
+## ADR-HOOK-001: Hệ thống 5 Tiền tố
+
+```yaml
+adr_hook_001:
+  title: "Dùng 5 tiền tố riêng biệt thay vì hook_type enum"
+  status: "ACCEPTED"
+
+  context: |
+    Rosa Node cần hệ thống hook đa tầng phản ánh architecture:
+    Surface → Execute → Authority → Knowledge → Government.
+    Câu hỏi: dùng enum hook_type hay dùng tiền tố định danh?
+
+  decision: "Dùng tiền tố (shook/hook/ahook/khook/ghook)"
+
+  rationale:
+    - "Tiền tố cho phép phân loại ngay từ tên — không cần runtime check"
+    - "IDE autocomplete tự phân nhóm theo prefix"
+    - "CHG-v1 address schema tương thích: hook:<prefix>.*"
+    - "Phản ánh trực tiếp layer architecture trong naming"
+    - "Dễ filter trong logs: grep shook / grep ghook"
+
+  consequences:
+    positive:
+      - "Zero-cost abstraction — prefix là compile-time"
+      - "Log filtering trivial"
+      - "Layer isolation rõ ràng"
+    negative:
+      - "Naming convention phải được enforce — lint rule needed"
+      - "5 trait/abstract class thay vì 1"
+```
+
+---
+
+## ADR-HOOK-002: ghook trước khook
+
+```yaml
+adr_hook_002:
+  title: "ghook (Government) chạy TRƯỚC khook (Knowledge)"
+  status: "ACCEPTED"
+
+  context: |
+    Câu hỏi: Thứ tự nào đúng — Law check trước hay Knowledge advise trước?
+
+  decision: "ghook priority 900-999 > khook priority 400-599"
+
+  rationale:
+    - "Pháp luật cao hơn tư vấn — không cần AI advise nếu vi phạm Canon"
+    - "Tiết kiệm compute: nếu ghook DENY → không cần khook consult"
+    - "Security: khook là Python/AI — có thể bị adversarial"
+    - "ghook là deterministic PDAC — không thể bị manipulate"
+    - "Analogy: Thẩm phán không hỏi tư vấn trước khi đọc luật"
+
+  consequences:
+    positive:
+      - "Fail-fast khi vi phạm Canon — tiết kiệm compute"
+      - "khook không thể bypass ghook dù circuit_break"
+    negative:
+      - "khook không có cơ hội advise trước khi ghook reject"
+      - "Mitigation: khook có thể chạy pre-check async trước cả ghook"
+```
+
+---
+
+## ADR-HOOK-003: khook là Non-blocking Advisory
+
+```yaml
+adr_hook_003:
+  title: "khook mặc định non-blocking — timeout = Proceed"
+  status: "ACCEPTED"
+
+  context: |
+    AI Knowledge hook có thể timeout/fail. Nếu blocking → UX tệ.
+    Nếu non-blocking → có thể bỏ qua tư vấn quan trọng.
+
+  decision: "khook non-blocking. Timeout/error → Proceed (safe default). Only Stop → CircuitBreak."
+
+  rationale:
+    - "AIA tư vấn viên, không phải thẩm phán — không có authority veto"
+    - "UX: 500ms khook timeout không chấp nhận được cho real-time action"
+    - "Anomaly detection (Stop) vẫn có giá trị — chỉ khi rất chắc chắn"
+    - "CGE insight: khook biến cỗ máy thành expert, không phải bottleneck"
+
+  khook_stop_criteria: |
+    khook chỉ emit Stop khi:
+    - anomaly_confidence > 0.95 (rất chắc chắn)
+    - anomaly_type = soul_conflict hoặc intent_drift nghiêm trọng
+    - Không phải business-as-usual warning
+```
+
+---
+
+## ADR-HOOK-004: ahook trong TEE/HSM bắt buộc
+
+```yaml
+adr_hook_004:
+  title: "ahook PHẢI chạy trong Trusted Execution Environment"
+  status: "ACCEPTED"
+
+  context: |
+    ATK là credential tối quan trọng. Nếu bị extract từ memory → toàn hệ thống compromised.
+
+  decision: "ahook + ghook chạy trong TEE/HSM isolated process"
+
+  platforms:
+    windows: "TPM 2.0 + Windows Hello + DPAPI"
+    android: "Android StrongBox (Keymaster ≥ 4.1)"
+    ios:     "Secure Enclave Processor"
+    linux:   "TPM 2.0 + kernel keyring + OP-TEE"
+    server:  "AWS Nitro Enclave / Azure Confidential"
+
+  rationale:
+    - "ATK trong TEE → không thể extract dù root access"
+    - "Biometric data không rời secure enclave"
+    - "PDAC rules trong isolated process → không thể tamper"
+    - "Compliance: nhiều jurisdiction yêu cầu HSM cho tài chính"
+```
+
+---
+
+## ADR-HOOK-005: ghook SOVEREIGN — tuyệt đối không override
+
+```yaml
+adr_hook_005:
+  title: "ghook.CircuitBreak = unconditional — không exception"
+  status: "ACCEPTED"
+
+  context: |
+    Có nên cho HI override ghook trong một số trường hợp khẩn cấp không?
+
+  decision: "ghook SOVEREIGN — không exception. HI override yêu cầu HRH log + separate process."
+
+  rationale:
+    - "Rosa Kingdom bảo vệ: nếu ghook có exception → logic ngoại lai có thể exploit exception"
+    - "Emergency: HI có thể tạo special transaction qua separate HRH-logged path"
+    - "Auditability: mọi ghook decision đều immutable trong PL"
+    - "CGE principle: 'Pháp luật không có ngoại lệ im lặng'"
+
+  hi_emergency_override_path: |
+    Nếu HI cần override trong trường hợp thực sự khẩn cấp:
+    1. HI tạo EmergencyOverrideRequest với explicit justification
+    2. HRH logs với timestamp + actor_id + reason
+    3. Separate privileged transaction (không bypass ghook, mà là special canon rule)
+    4. Post-fact audit mandatory
+```
+
+---
+
+**END OF HOOK DNA ADR v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

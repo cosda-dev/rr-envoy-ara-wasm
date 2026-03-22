@@ -1,0 +1,489 @@
+# CSA Pseudo — Full Gate Enforcement Pipeline
+# Actor: csa (Chief System Architect)
+# Type: pseudo | Intent: gate-enforcement-full
+# Ref: AR://authority.ara64.canon.v1
+
+---
+
+## Overview
+
+Full gate enforcement pipeline. Covers:
+- Token structural validation
+- Signature verification
+- Expiry check
+- ARA-64 subset comparison (core)
+- Control flag post-checks
+- Freeze window state check
+- Delegation chain check
+- Audit emission
+
+---
+
+## Constants
+
+```python
+# ─── Field masks ───────────────────────────────────────────────────────────────
+DOMAIN_MASK  = 0xFFFF_0000_0000_0000  # bits 63–48
+ACTION_MASK  = 0x0000_FFFF_FFFF_0000  # bits 47–16
+CONTROL_MASK = 0x0000_0000_0000_FFFF  # bits 15–0
+
+# ─── Action bit constants ───────────────────────────────────────────────────────
+ACTION_VIEW      = 0x00000001 << 16
+ACTION_READ      = 0x00000002 << 16
+ACTION_CREATE    = 0x00000004 << 16
+ACTION_UPDATE    = 0x00000008 << 16
+ACTION_DELETE    = 0x00000010 << 16
+ACTION_EXECUTE   = 0x00000020 << 16
+ACTION_TRANSFER  = 0x00000040 << 16
+ACTION_LOCK      = 0x00000080 << 16
+ACTION_UNLOCK    = 0x00000100 << 16
+ACTION_APPROVE   = 0x00000200 << 16
+ACTION_REVOKE    = 0x00000400 << 16
+ACTION_DELEGATE  = 0x00000800 << 16
+ACTION_BIND      = 0x00001000 << 16
+ACTION_UNBIND    = 0x00002000 << 16
+ACTION_SIGN      = 0x00004000 << 16
+ACTION_MINT      = 0x00008000 << 16
+ACTION_BURN      = 0x00010000 << 16
+ACTION_FREEZE    = 0x00020000 << 16
+ACTION_UNFREEZE  = 0x00040000 << 16
+ACTION_AUDIT     = 0x00080000 << 16
+ACTION_CONFIGURE = 0x00100000 << 16
+ACTION_REGISTER  = 0x00200000 << 16
+ACTION_EMIT      = 0x00400000 << 16
+ACTION_SETTLE    = 0x00800000 << 16
+ACTION_RESERVED  = 0xFF000000 << 16  # bits A24–A31, must be 0
+
+# ─── Control bit constants ──────────────────────────────────────────────────────
+CTRL_REQUIRE_TEE          = 0x0001
+CTRL_REQUIRE_HSM          = 0x0002
+CTRL_REQUIRE_POLY_LEDGER  = 0x0004
+CTRL_REQUIRE_BARRIER      = 0x0008
+CTRL_OFFLINE_ALLOWED      = 0x0010
+CTRL_DETERMINISTIC_ONLY   = 0x0020
+CTRL_HIGH_VALUE_ONLY      = 0x0040
+CTRL_HUMAN_VALIDATION     = 0x0080
+CTRL_LEASE_BOUND          = 0x0100
+CTRL_TEMPORAL_LIMIT       = 0x0200
+CTRL_AUDIT_MANDATORY      = 0x0400
+CTRL_RESERVED             = 0xF800  # bits C11–C15, must be 0
+
+# ─── Domain bit constants ───────────────────────────────────────────────────────
+DOMAIN_AS  = 0x0001 << 48   # Sovereign Gate
+DOMAIN_I   = 0x0002 << 48   # Identity
+DOMAIN_A   = 0x0004 << 48   # Auth
+DOMAIN_E   = 0x0008 << 48   # Economy
+DOMAIN_K   = 0x0010 << 48   # Kernel
+DOMAIN_RC  = 0x0020 << 48   # Constitution
+DOMAIN_C   = 0x0040 << 48   # Connectivity
+DOMAIN_B   = 0x0080 << 48   # Bridge
+DOMAIN_U   = 0x0100 << 48   # Utility
+DOMAIN_M   = 0x0200 << 48   # Manifest
+DOMAIN_G   = 0x0400 << 48   # Governance
+DOMAIN_R   = 0x0800 << 48   # Resource
+DOMAIN_P   = 0x1000 << 48   # Particle
+DOMAIN_V   = 0x2000 << 48   # Virtualization
+DOMAIN_S   = 0x4000 << 48   # Storage / Poly Ledger
+DOMAIN_F   = 0x8000 << 48   # Fixer
+
+# ─── Mutation bits (actions that mutate state) ──────────────────────────────────
+ACTION_MUTATING_BITS = (
+    ACTION_CREATE | ACTION_UPDATE | ACTION_DELETE |
+    ACTION_TRANSFER | ACTION_LOCK | ACTION_UNLOCK |
+    ACTION_APPROVE | ACTION_REVOKE | ACTION_DELEGATE |
+    ACTION_BIND | ACTION_UNBIND | ACTION_MINT | ACTION_BURN |
+    ACTION_FREEZE | ACTION_UNFREEZE | ACTION_CONFIGURE |
+    ACTION_REGISTER | ACTION_SETTLE
+)
+```
+
+---
+
+## Core Data Structures
+
+```python
+@dataclass
+class CapabilityToken:
+    issuer_raid:      str       # "raid:CRD" or domain lead
+    subject_raid:     str       # whose authority
+    acting_as_raid:   str       # who is acting (may differ from subject)
+    ara_mask:         int       # 64-bit ARA mask
+    expiry_hlc:       int       # HLC timestamp
+    issued_at_hlc:    int       # HLC timestamp
+    nonce:            bytes     # 16-byte random nonce
+    delegation_chain: List[str] # ["raid:CRD", "raid:A", "raid:B"]
+    signature:        bytes     # ed25519 or HSM-backed
+
+@dataclass
+class PortRegistration:
+    raid:              str       # port owner RAID
+    feature_code:      str       # "FRZ", "TRF", etc.
+    endpoint:          str       # "request", "query", etc.
+    required_ara_mask: int       # 64-bit required mask
+    idempotent:        bool
+    max_delegation_depth: int    # default: 3
+
+@dataclass
+class RACEnvelope:
+    version:          str
+    source_raid:      str
+    target_afc:       str       # "raid:X#FEAT@endpoint"
+    hlc:              int
+    nonce:            bytes
+    capability_token: CapabilityToken
+    payload_hash:     bytes     # sha256 of actual payload
+
+@dataclass
+class GateResult:
+    allowed:   bool
+    reason:    str              # "OK" or specific error code
+    latency_ns: int             # for monitoring
+    audit_id:  str              # correlation ID for audit trail
+```
+
+---
+
+## Main Gate Enforcement Function
+
+```python
+def enforce_gate(rac: RACEnvelope, port: PortRegistration) -> GateResult:
+    """
+    Full ARA-64 gate enforcement pipeline.
+    Single entry point for all transport adapters.
+    Returns GateResult — never throws (all errors → GateResult(allowed=False)).
+    """
+    start_ns = monotonic_ns()
+    audit_id = generate_audit_id(rac.nonce, rac.hlc)
+
+    try:
+        result = _enforce_gate_inner(rac, port, audit_id)
+    except Exception as e:
+        # Unexpected error → DENY, never silently allow
+        result = GateResult(False, f"INTERNAL_ERROR:{type(e).__name__}", 0, audit_id)
+        log_error(e, rac, port, audit_id)
+
+    result.latency_ns = monotonic_ns() - start_ns
+    _emit_audit(rac, port, result, audit_id)
+    return result
+
+
+def _enforce_gate_inner(
+    rac:      RACEnvelope,
+    port:     PortRegistration,
+    audit_id: str
+) -> GateResult:
+
+    token = rac.capability_token
+
+    # ── STAGE 1: Structural Validation ─────────────────────────────────────────
+    if not _validate_token_structure(token):
+        return GateResult(False, "INVALID_TOKEN_STRUCTURE", 0, audit_id)
+
+    # ── STAGE 2: Signature Verification ────────────────────────────────────────
+    if not _verify_signature(token):
+        return GateResult(False, "INVALID_SIGNATURE", 0, audit_id)
+
+    # ── STAGE 3: Expiry Check ───────────────────────────────────────────────────
+    if rac.hlc > token.expiry_hlc:
+        return GateResult(False, "TOKEN_EXPIRED", 0, audit_id)
+
+    # ── STAGE 4: Revocation Check ───────────────────────────────────────────────
+    if _is_token_revoked(token):
+        return GateResult(False, "TOKEN_REVOKED", 0, audit_id)
+
+    # ── STAGE 5: Delegation Chain Check ────────────────────────────────────────
+    chain_result = _check_delegation_chain(token, port)
+    if not chain_result.ok:
+        return GateResult(False, f"DELEGATION_CHAIN:{chain_result.reason}", 0, audit_id)
+
+    # ── STAGE 6: ARA-64 Subset Comparison (CORE ALGEBRAIC CHECK) ───────────────
+    caller_mask   = token.ara_mask
+    required_mask = port.required_ara_mask
+
+    if not _ara64_allows(caller_mask, required_mask):
+        return GateResult(False, "ARA_INSUFFICIENT", 0, audit_id)
+
+    # ── STAGE 7: Control Flag Post-Checks ──────────────────────────────────────
+    ctrl_result = _check_control_flags(rac, port, required_mask)
+    if not ctrl_result.ok:
+        return GateResult(False, f"CONTROL_VIOLATION:{ctrl_result.reason}", 0, audit_id)
+
+    # ── STAGE 8: Freeze Window Check ───────────────────────────────────────────
+    freeze_result = _check_freeze_window(rac, caller_mask, required_mask)
+    if not freeze_result.ok:
+        return GateResult(False, f"FREEZE_VIOLATION:{freeze_result.reason}", 0, audit_id)
+
+    # ── STAGE 9: Subject/Acting Binding Check ──────────────────────────────────
+    if not _check_subject_binding(token, rac.source_raid):
+        return GateResult(False, "SUBJECT_BINDING_INVALID", 0, audit_id)
+
+    return GateResult(True, "OK", 0, audit_id)
+```
+
+---
+
+## Stage Implementations
+
+```python
+def _validate_token_structure(token: CapabilityToken) -> bool:
+    """Structural invariants — pure logic, no I/O."""
+    if token.ara_mask == 0:
+        return False                             # INS-005: zero-mask invalid
+    if token.ara_mask & (ACTION_RESERVED >> 16) << 16:
+        return False                             # Reserved action bits set
+    if token.ara_mask & CTRL_RESERVED:
+        return False                             # Reserved control bits set
+    if token.expiry_hlc <= token.issued_at_hlc:
+        return False                             # Expiry before issuance
+    if len(token.nonce) != 16:
+        return False
+    if not token.issuer_raid.startswith("raid:"):
+        return False
+    if not token.subject_raid.startswith("raid:"):
+        return False
+    return True
+
+
+def _ara64_allows(caller_mask: int, required_mask: int) -> bool:
+    """
+    Core ARA-64 evaluation. O(1). No external state.
+    Returns True iff caller_mask ⊒ required_mask (caller covers requirement).
+    """
+    return (caller_mask & required_mask) == required_mask
+
+
+def _check_control_flags(
+    rac:           RACEnvelope,
+    port:          PortRegistration,
+    required_mask: int
+) -> CheckResult:
+    """
+    Post-algebraic control constraint checks.
+    These are semantic rules layered above the algebra.
+    """
+    ctrl = required_mask & CONTROL_MASK
+
+    if ctrl & CTRL_REQUIRE_HSM:
+        if not _token_has_hsm_attestation(rac.capability_token):
+            return CheckResult(False, "HSM_ATTESTATION_MISSING")
+
+    if ctrl & CTRL_REQUIRE_TEE:
+        if not _tee_attestation_valid(rac):
+            return CheckResult(False, "TEE_ATTESTATION_INVALID")
+
+    if ctrl & CTRL_REQUIRE_BARRIER:
+        if not _barrier_crossed(rac.source_raid, port.raid):
+            return CheckResult(False, "BARRIER_NOT_CROSSED")
+
+    if ctrl & CTRL_HUMAN_VALIDATION:
+        if not _human_approval_present(rac):
+            return CheckResult(False, "HUMAN_APPROVAL_MISSING")
+
+    if ctrl & CTRL_TEMPORAL_LIMIT:
+        if not _temporal_window_valid(rac.capability_token, rac.hlc):
+            return CheckResult(False, "TEMPORAL_WINDOW_EXPIRED")
+
+    if ctrl & CTRL_LEASE_BOUND:
+        if not _active_lease_exists(rac.capability_token.subject_raid):
+            return CheckResult(False, "NO_ACTIVE_LEASE")
+
+    if ctrl & CTRL_HIGH_VALUE_ONLY:
+        if not _is_high_value_context(rac):
+            return CheckResult(False, "NOT_HIGH_VALUE_CONTEXT")
+
+    if ctrl & CTRL_REQUIRE_POLY_LEDGER:
+        # Not a rejection condition; schedule post-execution write
+        _schedule_poly_ledger_write(rac)
+
+    if ctrl & CTRL_DETERMINISTIC_ONLY:
+        if not _execution_context_deterministic():
+            return CheckResult(False, "NON_DETERMINISTIC_CONTEXT")
+
+    return CheckResult(True, "OK")
+
+
+def _check_freeze_window(
+    rac:           RACEnvelope,
+    caller_mask:   int,
+    required_mask: int
+) -> CheckResult:
+    """
+    Freeze window enforcement.
+    Mutating actions rejected during freeze unless:
+    - Action is freeze/unfreeze itself (structural, requires commit)
+    - Valid RAIC commit token present
+    """
+    if not freeze_window_active():
+        return CheckResult(True, "OK")
+
+    action_bits = (caller_mask >> 16) & 0xFFFFFFFF
+
+    # Non-mutating actions always allowed during freeze
+    if not (action_bits & (ACTION_MUTATING_BITS >> 16)):
+        return CheckResult(True, "OK")
+
+    # freeze/unfreeze allowed WITH commit token (structural operations)
+    is_structural_freeze = bool(
+        action_bits & ((ACTION_FREEZE | ACTION_UNFREEZE) >> 16)
+    )
+
+    if is_structural_freeze and _raic_commit_token_present(rac):
+        return CheckResult(True, "OK")
+
+    # Token predates freeze — must recheck
+    freeze_start = get_freeze_window_start_hlc()
+    if rac.capability_token.issued_at_hlc < freeze_start:
+        return CheckResult(False, "TOKEN_PREDATES_FREEZE_RECHECK_FAILED")
+
+    return CheckResult(False, "MUTATING_ACTION_DURING_FREEZE")
+
+
+def _check_delegation_chain(
+    token: CapabilityToken,
+    port:  PortRegistration
+) -> CheckResult:
+    """
+    Validate delegation chain:
+    - No circular delegation
+    - Chain depth within limit
+    - Each hop used AND (anti-escalation preserved)
+    """
+    chain = token.delegation_chain
+
+    # Circular check
+    if len(chain) != len(set(chain)):
+        return CheckResult(False, "CIRCULAR_DELEGATION")
+
+    # Depth check
+    if len(chain) > port.max_delegation_depth:
+        return CheckResult(False, "DELEGATION_DEPTH_EXCEEDED")
+
+    # Each delegator must be in registry as valid issuer
+    for delegator_raid in chain[:-1]:  # all except final subject
+        if not _is_registered_issuer(delegator_raid):
+            return CheckResult(False, f"UNKNOWN_DELEGATOR:{delegator_raid}")
+
+    return CheckResult(True, "OK")
+
+
+def _check_subject_binding(token: CapabilityToken, caller_raid: str) -> bool:
+    """
+    Token's acting_as_raid must match the actual caller.
+    Prevents confused deputy: Service A cannot use token issued for Service B.
+    """
+    return token.acting_as_raid == caller_raid
+```
+
+---
+
+## Audit Emission
+
+```python
+def _emit_audit(
+    rac:      RACEnvelope,
+    port:     PortRegistration,
+    result:   GateResult,
+    audit_id: str
+) -> None:
+    """
+    Emit structured audit event.
+    Non-blocking: write to audit stream asynchronously.
+    Never allow audit failure to affect gate result.
+    """
+    event = {
+        "audit_id":        audit_id,
+        "timestamp_hlc":   rac.hlc,
+        "source_raid":     rac.source_raid,
+        "target_afc":      rac.target_afc,
+        "caller_mask":     hex(rac.capability_token.ara_mask).upper(),
+        "required_mask":   hex(port.required_ara_mask).upper(),
+        "result":          "ALLOW" if result.allowed else "DENY",
+        "reason":          result.reason,
+        "latency_ns":      result.latency_ns,
+        "delegation_depth": len(rac.capability_token.delegation_chain),
+    }
+
+    try:
+        audit_stream.emit_async(event)
+    except Exception:
+        # Audit stream failure must NEVER affect enforcement result
+        # Log locally, alert ops, but do not block
+        local_fallback_log(event)
+```
+
+---
+
+## Delegation Token Issuance
+
+```python
+def issue_delegated_token(
+    parent_token:    CapabilityToken,
+    grant_mask:      int,
+    new_subject:     str,
+    new_expiry_hlc:  int,
+    issuer_raid:     str,
+    issuer_sign_key: SignKey,
+) -> CapabilityToken:
+    """
+    Issue a delegated token.
+    Delegated mask = parent_mask AND grant_mask (anti-escalation guaranteed).
+    New expiry must be <= parent expiry.
+    """
+    # Anti-escalation: use AND (meet operation)
+    delegated_mask = parent_token.ara_mask & grant_mask
+
+    # Zero-mask check
+    if delegated_mask == 0:
+        raise ValueError("Delegation produces zero-mask — nothing to delegate")
+
+    # Expiry constraint
+    if new_expiry_hlc > parent_token.expiry_hlc:
+        raise ValueError("Delegated token cannot outlive parent token")
+
+    # Build delegation chain
+    new_chain = parent_token.delegation_chain + [issuer_raid]
+
+    new_token = CapabilityToken(
+        issuer_raid      = issuer_raid,
+        subject_raid     = new_subject,
+        acting_as_raid   = new_subject,
+        ara_mask         = delegated_mask,
+        expiry_hlc       = new_expiry_hlc,
+        issued_at_hlc    = hlc_now(),
+        nonce            = generate_nonce(16),
+        delegation_chain = new_chain,
+        signature        = b""  # filled below
+    )
+
+    new_token.signature = sign_token(new_token, issuer_sign_key)
+    return new_token
+```
+
+---
+
+## Helper Stubs (to be implemented per runtime)
+
+```python
+# ─── Must be implemented by runtime ────────────────────────────────────────────
+def freeze_window_active() -> bool: ...
+def get_freeze_window_start_hlc() -> int: ...
+def hlc_now() -> int: ...
+def generate_nonce(n: int) -> bytes: ...
+def generate_audit_id(nonce: bytes, hlc: int) -> str: ...
+
+def _verify_signature(token: CapabilityToken) -> bool: ...
+def _is_token_revoked(token: CapabilityToken) -> bool: ...
+def _is_registered_issuer(raid: str) -> bool: ...
+def _token_has_hsm_attestation(token: CapabilityToken) -> bool: ...
+def _tee_attestation_valid(rac: RACEnvelope) -> bool: ...
+def _barrier_crossed(source_raid: str, target_raid: str) -> bool: ...
+def _human_approval_present(rac: RACEnvelope) -> bool: ...
+def _temporal_window_valid(token: CapabilityToken, current_hlc: int) -> bool: ...
+def _active_lease_exists(subject_raid: str) -> bool: ...
+def _is_high_value_context(rac: RACEnvelope) -> bool: ...
+def _execution_context_deterministic() -> bool: ...
+def _raic_commit_token_present(rac: RACEnvelope) -> bool: ...
+def _schedule_poly_ledger_write(rac: RACEnvelope) -> None: ...
+def sign_token(token: CapabilityToken, key: SignKey) -> bytes: ...
+def local_fallback_log(event: dict) -> None: ...
+```

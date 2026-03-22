@@ -1,0 +1,373 @@
+---
+id: AIL://hace.k.topics.rac.federation-sealing-protocol.v1
+intent: EXPLAIN_PROTOCOL
+status: DRAFT
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "Federation Sealing Protocol"
+  vi: "Giao thức niêm phong (sealing) federation"
+canon:
+  level: d
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# Federation Sealing Protocol
+
+## Purpose
+
+Federation Sealing ensures that when a RAC call routes through multiple intermediaries (federation), the path cannot be tampered with or modified. This is achieved by hashing the federation path before signing, then including the merkle root in the signed envelope.
+
+## The Federation Problem
+
+In distributed systems, calls often need to traverse multiple intermediaries:
+
+```
+Caller → Intermediary1 → Intermediary2 → ... → Final Executor
+```
+
+**Vulnerability Without Sealing:**
+If the path is not sealed during signing, a malicious carrier could reorder hops:
+- Original: [Intermediary1, Intermediary2, Intermediary3]
+- Malicious: [Intermediary3, Intermediary1, Intermediary2]
+
+The signature would still be valid because the path wasn't part of the signed material!
+
+**Solution: Federation Sealing**
+Hash the federation path into a merkle root, include the root in the envelope, and sign everything. Now any path change breaks the signature.
+
+## Federation Sealing Workflow
+
+### Step 1: Route Planning
+
+When a call needs federation, the RAC Server determines the path:
+
+```
+Input: destination, RC requirements
+Output: federation_path (ordered list of hops)
+
+The server queries its routing policy to determine which intermediaries
+should handle the call. The order matters because the merkle tree
+will be computed over this sequence.
+
+Example:
+  Caller (ROS) 
+    ↓
+  corporate-gateway (intermediary)
+    ↓
+  region-router (intermediary)
+    ↓
+  executor-b (final)
+
+Path = [corporate-gateway, region-router, executor-b]
+```
+
+### Step 2: Merkle Tree Construction
+
+The federation path is converted to a merkle tree:
+
+```
+For each hop in path:
+  hash_i = SHA256(hop_address || route_params || tier)
+
+Then build merkle tree:
+  leaf_0 = hash_0
+  leaf_1 = hash_1
+  leaf_2 = hash_2
+  
+  node_01 = SHA256(leaf_0 || leaf_1)
+  node_2 = leaf_2  (if odd number of leaves)
+  
+  root = SHA256(node_01 || node_2)
+
+federation_merkle = root
+```
+
+**Properties:**
+- Each hop is hashed with its metadata (address, params, tier)
+- Tree nodes are deterministically combined
+- Root represents entire path in compressed form
+- Any single hop change changes the root completely (avalanche effect)
+
+### Step 3: Pre-Signature Sealing
+
+The server now seals the path by including the merkle root in the envelope:
+
+```
+envelope {
+  call_id: [16 bytes]
+  correlation_id: [16 bytes]
+  rc_hash: [32 bytes]
+  schema_hash: [32 bytes]
+  profile_hash: [32 bytes]
+  federation_flag: 0x01        // ← Indicates federation present
+  federation_merkle: [32 bytes] // ← Root of path merkle tree
+  authority_length: [8 bytes]
+  authority_bytes: [n bytes]
+  payload_length: [8 bytes]
+  payload_bytes: [m bytes]
+  // NO SIGNATURE YET - just envelope bytes
+}
+```
+
+**Critical**: The federation_merkle root is now part of the unsigned envelope, ready to be signed.
+
+### Step 4: Signature Computation
+
+The entire envelope (including federation_merkle) is now signed:
+
+```
+envelope_bytes = serialize(envelope)  // Includes federation_merkle
+
+signature = Ed25519_Sign(envelope_bytes, server_private_key)
+
+complete_envelope = envelope_bytes || signature
+```
+
+**Key Property**: The signature covers the federation_merkle. If the merkle root changes, the signature becomes invalid.
+
+**Coverage:**
+- ✓ call_id
+- ✓ correlation_id
+- ✓ rc_hash, schema_hash, profile_hash
+- ✓ federation_flag
+- ✓ federation_merkle ← **This includes the sealed path**
+- ✓ authority_bytes
+- ✓ payload_bytes
+- ✗ signature itself (not covered)
+
+### Step 5: Dispatch
+
+The signed envelope (with merkle root) is sent to the carrier:
+
+```
+Carrier receives: complete_envelope
+  - Can see: call_id, correlation_id, hashes, federation_flag
+  - Cannot parse: federation_merkle internals, authority, payload
+  - Cannot modify: anything (would break signature)
+  - Can forward: opaque bytes to gateway
+```
+
+### Step 6: Gateway Verification
+
+The gateway receives the envelope and verifies the signature:
+
+```
+Gateway receives: complete_envelope
+
+1. Extract signature from end (last 64 bytes)
+2. Compute: expected_sig = Ed25519_Verify(
+     envelope_bytes[:-64], 
+     signature, 
+     server_public_key
+   )
+3. If verification succeeds:
+   - Path is intact (merkle root wasn't touched)
+   - Envelope wasn't modified in transit
+   - Authority is authentic
+4. If verification fails:
+   - Merkle root was changed
+   - Envelope was tampered
+   - Reject the call
+```
+
+**Federation Validation:**
+The gateway can also re-validate the federation path constraints:
+
+```
+federation_merkle_from_envelope = envelope.federation_merkle
+
+// Compute expected merkle root from policy database
+allowed_paths = get_allowed_paths(actor_id, rc_id)
+expected_merkle = compute_merkle(allowed_paths[0])  // Based on policy
+
+if federation_merkle_from_envelope != expected_merkle:
+    return PolicyViolationError
+```
+
+## Example: Path Tampering Detection
+
+### Legitimate Call Path
+
+```
+Sender → [Gateway1, Router, Executor] → Server verifies signature
+
+envelope federation_merkle = SHA256(
+  SHA256(
+    SHA256(gateway1_addr || params) ||
+    SHA256(router_addr || params)
+  ) ||
+  SHA256(executor_addr || params)
+)
+
+Gateway receives this merkle, verifies signature with it.
+Signature is VALID.
+```
+
+### Tampered Path
+
+```
+Malicious carrier changes path: [Router, Gateway1, Executor]
+  (reorders first two hops)
+
+New merkle = SHA256(
+  SHA256(
+    SHA256(router_addr || params) ||        // ← Different order
+    SHA256(gateway1_addr || params)
+  ) ||
+  SHA256(executor_addr || params)
+)
+
+Original signature was computed with different merkle_root.
+Gateway tries to verify: Ed25519_Verify(..., old_signature, new_merkle)
+Verification FAILS.
+Call is rejected as tampered.
+```
+
+## Anti-Patterns to Avoid
+
+### ❌ Anti-Pattern 1: Computing Merkle After Signing
+
+```rust
+// WRONG
+let envelope = build_envelope(...);
+let signature = sign(envelope);  // Doesn't include merkle
+let merkle = compute_federation_merkle(path);
+let envelope_with_merkle = envelope.add_federation_merkle(merkle);
+// Too late! Signature doesn't cover merkle
+```
+
+**Fix**: Compute merkle BEFORE building envelope
+```rust
+// CORRECT
+let merkle = compute_federation_merkle(path);
+let envelope = build_envelope(..., federation_merkle: merkle);
+let signature = sign(envelope);  // Now signature covers merkle
+```
+
+### ❌ Anti-Pattern 2: Trusting Carrier's Federation Claim
+
+```rust
+// WRONG
+if let Some(federation_claim) = carrier.get_federation_route() {
+    // Use carrier's claim about the path
+    let path = federation_claim.reconstruct();
+}
+```
+
+**Fix**: Trust signature, not carrier
+```rust
+// CORRECT
+// Verify signature first
+verify_signature(envelope)?;
+
+// Gateway reads merkle from envelope (which is signed)
+let federation_merkle = envelope.federation_merkle;
+
+// Gateway validates against policy
+validate_federation_against_policy(federation_merkle)?;
+```
+
+### ❌ Anti-Pattern 3: Optional Federation
+
+```rust
+// WRONG
+if federation_flag == Some(true) {
+    federation_merkle = compute_merkle();
+} else {
+    federation_merkle = null;  // Optional!
+}
+```
+
+**Fix**: Federation flag is required field
+```rust
+// CORRECT
+federation_flag: u8 = if needs_federation { 0x01 } else { 0x00 };
+
+if federation_flag == 0x01 {
+    federation_merkle = [32 bytes];  // Always present if flag=1
+} else {
+    federation_merkle = NOT IN ENVELOPE  // Skip entirely
+}
+```
+
+### ❌ Anti-Pattern 4: Mutable Federation Path
+
+```rust
+// WRONG
+let mut federation_path = plan_federation(dest);
+// ... later ...
+federation_path.reorder_for_optimization();  // Modified path!
+let merkle = compute_merkle(&federation_path);
+```
+
+**Fix**: Path is immutable after planning
+```rust
+// CORRECT
+let federation_path = plan_federation(dest);
+federation_path.seal();  // Mark immutable
+let merkle = compute_merkle(&federation_path);
+// Path cannot be modified now
+```
+
+## Federation vs. Direct (Non-Federation)
+
+### Direct Call (federation_flag = 0x00)
+
+```
+Sender → Gateway → Executor
+(no intermediaries)
+
+envelope {
+  ...
+  federation_flag: 0x00
+  // federation_merkle field NOT PRESENT
+  ...
+}
+
+Signature covers everything except the non-existent merkle.
+```
+
+### Federated Call (federation_flag = 0x01)
+
+```
+Sender → Gateway1 → Router → Executor
+(multiple intermediaries)
+
+envelope {
+  ...
+  federation_flag: 0x01
+  federation_merkle: [32 bytes]  // Root of path through intermediaries
+  ...
+}
+
+Signature covers everything INCLUDING merkle.
+```
+
+## Security Guarantees
+
+| Guarantee | Mechanism | Evidence |
+|-----------|-----------|----------|
+| Path Integrity | Merkle root in signature | Any path change breaks signature |
+| Hop Order Immutability | Tree structure from ordered list | Reordering changes root completely |
+| Carrier Cannot Modify | Signature covers merkle | Modified merkle fails verification |
+| Policy Enforcement | Gateway validates merkle against policy | Only approved paths pass |
+| Deterministic Fee | Merkle is part of envelope | Same path, different fee impossible |
+
+## Implementation Checklist
+
+- [ ] Plan federation path before building envelope
+- [ ] Compute merkle tree from path (deterministically)
+- [ ] Include merkle root in envelope
+- [ ] Sign entire envelope (including merkle)
+- [ ] Verify signature before trusting path
+- [ ] Validate merkle against policy database
+- [ ] Mark path immutable after sealing
+- [ ] Handle direct (non-federation) case (federation_flag = 0x00)
+- [ ] Test with reordered hops (should fail)
+- [ ] Test with modified hops (should fail)
+- [ ] Validate all test vectors with and without federation

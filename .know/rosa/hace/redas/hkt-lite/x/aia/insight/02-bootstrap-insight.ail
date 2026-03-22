@@ -1,0 +1,213 @@
+---
+header:
+  id: SMF://hkt.lite.x.aia.insight.bootstrap.v0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  version: "0.0.1"
+  authority: AIA
+  domain: hkt.lite.bootstrap
+  source_ref: "T:/docs/rda/hkt-lite/HKT-Lite Engine Bootstrap.html"
+  created: "2026-03-01"
+  tags: [insight, bootstrap, engine, ME-Template, T3C, sovereign]
+---
+
+# Insight: HKT-Lite Engine Bootstrap
+
+## Bối cảnh tài liệu
+
+Tài liệu Bootstrap là bước tiến chiến lược quan trọng: HKT-lite không chỉ là
+knowledge store — nó trở thành **Sovereign Builder** xuất `EngineBootstrapBundle`
+để feed vào `ME-Template-L0`. Đây là điểm chưa được formal hóa trong v1.2.
+
+---
+
+## Insight 1 — Vị trí chiến lược mới của HKT-lite
+
+Tài liệu Bootstrap định vị lại:
+
+```
+HKT-lite = Knowledge → Canonical Artifact → Engine Bootstrap Input
+```
+
+Không phải chỉ là knowledge store. Đây là **sovereign builder** nhưng với giới hạn rõ:
+- HKT **không build engine trực tiếp**
+- HKT **xuất bootstrap bundle** → ME-Template-L0 mới generate engine
+
+**Architectural flow:**
+```
+Infra ✔ → EC ✔ → ARME ✔
+  ↓
+HKT-lite Stabilized
+  ↓
+ME-Template-L0 Activation
+  ↓
+Mass Engine Build (T3C: Trae, Claude, Cursor, Cogen)
+```
+
+---
+
+## Insight 2 — HKTArtifact Schema (mới, chưa có trong v1.2)
+
+Tài liệu Bootstrap định nghĩa entity mới:
+
+```yaml
+entity:
+  name: HKTArtifact
+  fields:
+    kid:
+      type: hash256
+      invariant: deterministic
+    title:
+      type: string
+      normalized: true
+    content_hash:
+      type: hash256
+    tags:
+      type: list<string>
+      sorted: true
+    created_at:
+      type: logical_time        # KHÔNG phải wallclock
+    parent:
+      type: hash256
+      nullable: true
+    seal:
+      type: hash256
+      invariant: one_time_seal
+```
+
+**Key:** `created_at` dùng `logical_time`, không `wallclock` — đây là determinism guarantee.
+`parent` cho phép tạo artifact chain (lineage tracking).
+
+**Gap v1.2:** `KnowObject` schema (file 04) chưa có `parent` field và `content_hash` riêng.
+
+---
+
+## Insight 3 — EngineBootstrapBundle Schema (hoàn toàn mới)
+
+```yaml
+entity:
+  name: EngineBootstrapBundle
+  fields:
+    bundle_id:
+      type: hash256
+      invariant: deterministic
+    artifact_hashes:
+      type: list<hash256>
+      sorted: true
+    artifact_merkle_root:
+      type: hash256
+      invariant: deterministic
+    dna_reference:
+      type: hash256
+      required: true
+    template_level:
+      type: enum<L0|L1|L2>
+      required: true
+    rac_profile_stub:
+      type: hash256
+      required: true
+    refine_session_id:
+      type: hash256
+    seal:
+      type: hash256
+      invariant: one_time_seal
+```
+
+**Đây là schema hoàn toàn mới**, chưa tồn tại trong bộ file 00-10 (v1.2).
+Cần formal hóa thành file AIL riêng.
+
+---
+
+## Insight 4 — Protocol Bootstrap 5 bước
+
+```
+L1  Artifact Freeze   → verify seal + compute Merkle root
+L2  DNA Binding       → resolve từ ARE DNA Registry (không network, không mutate)
+L3  Template Binding  → hash(merkle_root + dna_ref + template_level)
+L4  RAC Stub Gen      → generate minimal stub (ME Generator sẽ finalize)
+L5  Seal & Emit       → bundle_id = hash(bootstrap_hash + rac_stub)
+```
+
+**Determinism contract:**
+```
+Same Artifact Set ∧ Same DNA ∧ Same Template Level
+⇒ Same Bundle ID
+⇒ Same Engine Binary (via ME-L0)
+```
+
+---
+
+## Insight 5 — Refine Pipeline (Input Layer)
+
+Bootstrap xác định HKT xử lý input theo chuẩn:
+
+```yaml
+input:
+  html_file_upload: supported
+  url_fetch: deterministic_mode_only
+  textarea_manual: supported
+  size_limit: bounded
+```
+
+Extraction rules:
+- Script removed, style removed
+- DOM canonicalized (không phải raw HTML)
+- Topic split: deterministic heading-based algorithm
+
+**Create Know rules:**
+- `kid = deterministic_hash(title + content)`
+- Tags: model suggested nhưng **sorted** (để deterministic)
+- `index_update: append_only` — không update in-place
+
+---
+
+## Insight 6 — ARE ExecutionContext Boundary
+
+Bootstrap xác nhận mọi operation trong isolated `ExecutionContext`:
+
+```yaml
+authority:
+  write: bootstrap_bundle
+  read: knowledge_artifact
+  read: dna_registry
+  network: false
+  engine_build: false   # ← HKT KHÔNG được build engine
+```
+
+Đặc biệt: `engine_build: false` — HKT chỉ xuất input, không execute build.
+
+---
+
+## Insight 7 — Completion Gate (Production Ready)
+
+```
+Refine deterministic verified
+∧ Artifact seal verified
+∧ Replay test stable
+∧ Bootstrap bundle stable
+```
+
+Đây là acceptance criteria rõ ràng cho HKT-lite v1.0.
+
+---
+
+## Điểm cần formal hóa (chưa có trong v1.2)
+
+| Item | Priority | Ghi chú |
+|------|----------|---------|
+| HKTArtifact schema (with parent, logical_time) | HIGH | Mở rộng KnowObject |
+| EngineBootstrapBundle schema | HIGH | File mới hoàn toàn |
+| Bootstrap Protocol 5-step spec | HIGH | File mới |
+| ARE EC authority mask for bootstrap | MEDIUM | Mở rộng 09-rac-mcp-binding |
+| Completion Gate spec | MEDIUM | Acceptance test spec |
+| LiveRootSeal vs CanonRootSeal distinction | MEDIUM | Từ insight v1.5 |
+| DNA Registry binding contract | LOW | Phụ thuộc ARE spec |
+
+---
+
+## Kết luận
+
+Bootstrap document nâng HKT-lite lên tầm **sovereign engine builder**,
+tạo ra một lớp trách nhiệm mới chưa được v1.2 formal hóa.
+Cần ít nhất 2-3 file AIL mới (11, 12, 13) để cover phần này đầy đủ.

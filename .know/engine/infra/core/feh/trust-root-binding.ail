@@ -1,0 +1,144 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.feh.trust_root_binding.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: FEH-CANON-03-TRUST-ROOT
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# FEH — Trust Root Binding
+
+## Khái niệm Trust Root
+
+Trust Root trong context FEH là **anchor point** mà từ đó mọi FEH derivation được prove là valid. Trust Root không phải một giá trị đơn — đây là tổ hợp của:
+
+1. **SRM Global Root** tại epoch E (BFT-certified Merkle root)
+2. **ACME Authority Signature** xác nhận epoch E là canonical
+3. **Poly Ledger Timestamp** anchor (nếu Target 2 từ SRM roadmap đã enable)
+
+Proof chain:
+```
+Engine FEH claim
+  → SRM shard_root (Merkle proof)
+  → SRM global_root (BFT certificate)
+  → ACME signature on global_root
+  → Poly Ledger timestamp (optional, for cross-ecosystem verify)
+```
+
+## Binding Protocol
+
+Trust Root binding diễn ra theo 5 bước:
+
+**Step 1: Fetch Trust Root**
+Engine lấy `trust_root_bundle` từ SRM — bao gồm global_root, BFT certificate, và epoch.
+
+**Step 2: Verify BFT Certificate**
+Verify rằng `global_root` tại epoch E có BFT certificate hợp lệ với ≥ 2f+1 validator signatures.
+
+**Step 3: Verify shard_root in global_root**
+Compute Merkle proof: `shard_root_A` → `global_root`. Verify proof valid.
+
+**Step 4: Compute FEH locally**
+Engine compute `FEH_local = SHA3_256(schema_bytes || shard_root_A || epoch_le_u64)`.
+
+**Step 5: Compare và bind**
+So sánh `FEH_local` với `FEH_claimed`. Match → bind thành công. Mismatch → `FEH_TRUST_ROOT_VIOLATION`.
+
+## Hot-Swap Guarantee
+
+Trust Root binding là nền tảng cho hot-swap implementation:
+- Hai implementations A và B đều compute cùng FEH từ cùng schema → có thể swap
+- Swap không cần SRM update, không cần epoch advance
+- Chỉ cần: implementation mới pass Trust Root binding với FEH đã exist
+
+Điều này enable "Version-Free Evolution" trong FEH ecosystem.
+
+## Expiry và Re-binding
+
+Trust Root binding expire khi:
+- Epoch advance (SRM update) → shard_root thay đổi → FEH thay đổi → cần re-bind
+- ACME revoke epoch → binding immediately invalid
+- Engine session timeout (per ARA grant expires_epoch)
+
+Re-binding phải lặp lại toàn bộ 5-step protocol — không có shortcut.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: TrustRootBundle
+  fields:
+    global_root:
+      type: bytes32
+      label: "SRM Global Merkle Root tại epoch"
+    epoch:
+      type: u64
+      label: "Epoch của global_root"
+    bft_certificate:
+      type: bytes
+      label: "BFT certificate (≥2f+1 validator sigs)"
+    acme_signature:
+      type: bytes64
+      label: "ACME authority signature trên global_root || epoch"
+    poly_ledger_anchor:
+      type: bytes32
+      label: "Poly Ledger timestamp hash (optional)"
+      nullable: true
+    trust_root_hash:
+      type: bytes32
+      label: "SHA3_256(global_root || bft_certificate || epoch_le) — stable identifier"
+
+entity:
+  name: TrustRootBinding
+  fields:
+    engine_rfn:
+      type: string
+      label: "RFN của Engine thực hiện binding"
+    feh_claimed:
+      type: bytes32
+      label: "FEH Engine claim"
+    feh_verified:
+      type: bytes32
+      label: "FEH được compute từ Trust Root (phải match feh_claimed)"
+    trust_root_bundle_hash:
+      type: bytes32
+      label: "Hash của TrustRootBundle dùng trong binding"
+    binding_result:
+      type: string
+      label: "Kết quả binding"
+      values: [SUCCESS, FEH_MISMATCH, BFT_CERT_INVALID, SHARD_PROOF_FAILED, ACME_SIG_INVALID]
+    bound_until_epoch:
+      type: u64
+      label: "Epoch tối đa binding còn valid"
+
+cross_links:
+  srm_global_root:
+    doc: "t:/hace/.know/infra/core/srm/04-sharding-merkle.ail"
+    relationship: "global_root loaded from SRM Merkle Layer"
+  feh_binding_layer:
+    doc: "t:/hace/.know/infra/core/srm/03-feh-binding-layer.ail"
+    relationship: "Trust Root Binding is the proof mechanism for FEH Binding Layer"
+  ara:
+    doc: "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+    relationship: "ARA grant validated after Trust Root Binding succeeds"
+
+validation:
+  bft_certificate:
+    rule: "MUST have >= 2f+1 valid validator signatures"
+    failure: INSUFFICIENT_BFT_VOTES
+  feh_verified:
+    rule: "MUST equal feh_claimed — no tolerance"
+    failure: FEH_TRUST_ROOT_VIOLATION
+  bound_until_epoch:
+    rule: "MUST be >= current epoch when Engine executes"
+    failure: EXPIRED_TRUST_ROOT_BINDING
+```

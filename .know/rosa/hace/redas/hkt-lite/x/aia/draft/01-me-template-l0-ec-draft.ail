@@ -1,0 +1,250 @@
+---
+header:
+  id: SMF://hkt.lite.draft.me-template-l0-ec.v0.1.0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  version: "0.1.0"
+  domain: hkt-lite.draft
+  source_docs:
+    - "T:/docs/rda/hkt-lite/HKT-Lite Engine Bootstrap.html"
+  tags: [hkt-lite, me-template-l0, ec, execution-context, draft]
+  created: "2026-03-01"
+---
+
+# Draft: ME-Template-L0 Execution Context Schema
+
+## Bối Cảnh
+
+ME-Template-L0 là **level thấp nhất** của ME (Micro Engine) template hierarchy.
+Nó nhận EngineBootstrapBundle từ HKT-Lite và tạo ra engine binary deterministic.
+
+Draft này định nghĩa schema cho **Execution Context (EC)** của ME-Template-L0 —
+bao gồm scope, authority mask, và runtime constraints.
+
+## ME-Template Hierarchy (Tham Khảo)
+
+```
+ME-Template-L0   ← Bootstrap từ HKT-Lite (file này)
+ME-Template-L1   ← Extend L0 với domain-specific logic
+ME-Template-L2   ← Full production engine template
+```
+
+L0 là foundation. L1 và L2 kế thừa L0 EC constraints.
+
+## ExecutionContext Schema (L0)
+
+```yaml
+entity:
+  name: ME_Template_L0_EC
+  fields:
+    ec_id:
+      type: hash256
+      invariant: deterministic
+      derivation: SHA3-256(bundle_id + template_level + timestamp_logical)
+      label: "EC Identifier"
+
+    bundle_ref:
+      type: hash256
+      required: true
+      note: "reference đến EngineBootstrapBundle.bundle_id"
+      label: "Bundle Reference"
+
+    template_level:
+      type: enum<L0>
+      fixed: L0
+      label: "Template Level"
+
+    authority_mask:
+      type: AuthorityMask
+      label: "Quyền hạn EC"
+
+    scope:
+      type: EC_Scope
+      label: "Phạm vi EC"
+
+    lifecycle:
+      type: EC_Lifecycle
+      label: "Vòng đời EC"
+
+    dna_snapshot:
+      type: hash256
+      required: true
+      note: "snapshot DNA tại thời điểm bundle seal"
+      label: "DNA Snapshot"
+
+    build_output_ref:
+      type: hash256
+      nullable: true
+      note: "populated sau khi build hoàn thành"
+      label: "Build Output Reference"
+```
+
+## AuthorityMask Schema
+
+```yaml
+entity:
+  name: AuthorityMask
+  note: "L0 có authority mask tối thiểu — least privilege"
+  fields:
+    read_bundle_store:
+      type: bool
+      default: true
+      label: "Đọc bundle store"
+
+    read_dna_registry:
+      type: bool
+      default: true
+      label: "Đọc DNA registry"
+
+    write_build_output:
+      type: bool
+      default: true
+      label: "Ghi build output"
+
+    network_access:
+      type: bool
+      fixed: false
+      label: "Truy cập mạng"
+
+    cross_ec_mutation:
+      type: bool
+      fixed: false
+      label: "Mutation cross-EC"
+
+    write_artifact_store:
+      type: bool
+      fixed: false
+      label: "Ghi artifact store (bị cấm)"
+
+    spawn_child_ec:
+      type: bool
+      default: false
+      note: "L0 không spawn child EC — chỉ L1/L2 có thể"
+      label: "Tạo child EC"
+```
+
+## EC_Scope Schema
+
+```yaml
+entity:
+  name: EC_Scope
+  fields:
+    isolation_mode:
+      type: enum<STRICT|RELAXED>
+      default: STRICT
+      note: "L0 luôn STRICT"
+      label: "Chế độ isolation"
+
+    artifact_access:
+      type: list<hash256>
+      note: "chỉ những artifact trong bundle được phép truy cập"
+      label: "Artifacts được phép truy cập"
+
+    max_build_duration_seconds:
+      type: int
+      default: 300
+      label: "Thời gian build tối đa (giây)"
+
+    determinism_mode:
+      type: enum<STRICT_DETERMINISTIC>
+      fixed: STRICT_DETERMINISTIC
+      note: "L0 không cho phép non-deterministic build"
+      label: "Chế độ determinism"
+```
+
+## EC_Lifecycle Schema
+
+```yaml
+entity:
+  name: EC_Lifecycle
+  fields:
+    state:
+      type: enum<PENDING|ACTIVE|BUILD_RUNNING|BUILD_COMPLETE|SEALED|TERMINATED>
+      initial: PENDING
+      label: "Trạng thái"
+
+    created_at:
+      type: logical_time
+      invariant: monotonic
+      label: "Thời điểm tạo"
+
+    activated_at:
+      type: logical_time
+      nullable: true
+      label: "Thời điểm kích hoạt"
+
+    terminated_at:
+      type: logical_time
+      nullable: true
+      label: "Thời điểm kết thúc"
+
+    termination_reason:
+      type: enum<BUILD_COMPLETE|TIMEOUT|AUTHORITY_REVOKED|ERROR>
+      nullable: true
+      label: "Lý do kết thúc"
+
+    auto_terminate_on_timeout:
+      type: bool
+      fixed: true
+      label: "Tự động terminate khi timeout"
+```
+
+## EC Lifecycle Transitions
+
+```yaml
+transitions:
+  - from: PENDING
+    to: ACTIVE
+    guard: "bundle_ref verified + ARA approved"
+
+  - from: ACTIVE
+    to: BUILD_RUNNING
+    guard: "all artifacts accessible in scope"
+
+  - from: BUILD_RUNNING
+    to: BUILD_COMPLETE
+    guard: "build output hash computed"
+
+  - from: BUILD_COMPLETE
+    to: SEALED
+    guard: "build_output_ref written"
+
+  - from: SEALED
+    to: TERMINATED
+    action: "auto-revoke authority mask, release leases"
+
+  - from: [ACTIVE, BUILD_RUNNING]
+    to: TERMINATED
+    guard: "timeout OR authority_revoked OR error"
+    action: "auto-revoke all leases, log reason"
+```
+
+## Ghi Chú Thiết Kế
+
+```yaml
+design_notes:
+  note_01:
+    topic: "Tại sao L0 không có network_access?"
+    rationale: >
+      Build determinism đòi hỏi input phải sealed trước khi build.
+      Network access tại build-time phá vỡ invariant này.
+      Input phải đến từ bundle (sealed) — không từ runtime fetch.
+
+  note_02:
+    topic: "Tại sao spawn_child_ec = false tại L0?"
+    rationale: >
+      L0 là leaf executor. Child EC là L1/L2 concern.
+      Nếu L0 spawn child, sẽ tạo ra dependency chain không
+      kiểm soát được tại bootstrap phase.
+
+  note_03:
+    topic: "Relationship với ARA"
+    rationale: >
+      EC activation phải qua ARA_REVIEW. EC không thể tự activate.
+      ARA là judicial envelope — không có ARA approval → EC = PENDING mãi.
+```
+
+---
+
+*AIA Draft — schema đề xuất, chưa canonical. Chờ HI review.*

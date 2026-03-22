@@ -1,0 +1,90 @@
+# HACETO RAX Runtime Binding v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.haceto.rax_runtime_binding.v1.0.0
+  intent: DEFINE_RUNTIME_BINDING
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.haceto.v1.0.0
+  updated_at: "2026-03-17"
+  source_ref:
+    - "user://chat/2026-03-17"
+    - "artifact://are-distributed-rax-runtime.v1.0.0.ail"
+```
+
+---
+
+## I. Purpose
+
+haceto (tokio-refine runtime) duoc dung lam runtime engine cho RAX distributed stream,
+bao dam execution stream co determinism + authority-aware scheduling.
+
+```yaml
+binding:
+  runtime_engine: haceto_tokio
+  target: rax_distributed_runtime
+  mode: edge | cluster | hybrid
+```
+
+---
+
+## II. Core Runtime Build
+
+```rust
+use tokio::runtime::Builder;
+
+pub fn build_haceto_runtime() -> tokio::runtime::Runtime {
+    Builder::new_multi_thread()
+        .worker_threads(num_cpus::get())
+        .enable_all()
+        .thread_name("haceto-rax")
+        .build()
+        .unwrap()
+}
+```
+
+---
+
+## III. RAX Stream Scheduler Binding
+
+```rust
+pub async fn rax_scheduler(
+    mut stream: impl RaxStream + Send + 'static,
+    executor: Arc<dyn RaxExecutor>,
+) {
+    tokio::spawn(async move {
+        for packet in stream.subscribe() {
+            let exec = executor.clone();
+            tokio::spawn(async move {
+                let _ = exec.execute(&packet);
+            });
+        }
+    });
+}
+```
+
+---
+
+## IV. Deterministic Constraints
+
+```yaml
+constraints:
+  - no_spontaneous_spawn
+  - authority_bound_task
+  - deterministic_wake_order
+  - energy_budget_fairness
+```
+
+---
+
+## V. Integration Points
+
+```yaml
+integration:
+  - RAX_Stream_Fabric
+  - APE_Executor
+  - ARE_Kernel
+  - Observation_Feedback
+```

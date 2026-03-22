@@ -1,0 +1,282 @@
+---
+# 🔑 ros/infra/loader/* — Canon Xác thực Royal
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-loader-royal"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-LOADER-2026-0220"
+  physical_path: "t:/aa/infra/loader/*"
+  crd_verdict: "Loader/Royal triển khai TRƯỚC Seal"
+  principle: "Cổng phải xây trước Xưởng đúc"
+
+---
+
+## I. Triết lý Loader
+
+> **Verification defines legitimacy.**
+> **Production must obey verification rules.**
+
+Cổng xác thực phải được xây dựng trước khi xưởng đúc artifact.
+Lý do: Loader là **Canon của format** — Seal phải là **Producer của format**.
+Nếu Seal được triển khai trước Loader, chúng ta có Royal Artifact nhưng
+**chưa có cơ chế chặn hàng giả** → Authority illusion.
+
+---
+
+## II. CRD Verdict: Tại sao Loader trước Seal?
+
+```yaml
+loader_first_rationale:
+  scenario_A_seal_before_loader:
+    problem: "Có thể tạo Royal Artifact"
+    missing: "Chưa có cơ chế verify"
+    result: "Authority illusion — giả mạo không bị phát hiện"
+  
+  scenario_B_loader_before_seal:
+    advantage: "Loader định nghĩa format verify"
+    consequence: "Seal PHẢI tuân theo chuẩn này"
+    result: "Đúng thứ tự — Verification → Production"
+  
+  verdict: "loader/royal triển khai TRƯỚC target/seal"
+```
+
+---
+
+## III. Luồng Royal Chuẩn
+
+```
+Refine → Core (ACM approve) → DAGE evidence
+        ↓
+Target/Seal (gắn evidence)
+        ↓
+Target/Package (.royal file)
+        ↓
+Loader/Royal (verify signature + schema + dna)
+        ↓
+Refine execution (nếu verify pass)
+```
+
+---
+
+## IV. Royal Container Format Spec v1.0
+
+### Binary Layout (Canonical Format)
+
+#### 1. File Header (Fixed 64 bytes)
+
+```rust
+struct RoyalMagic {
+    magic: [u8; 8],        // b"HACE-RYL" → 48 41 43 45 2D 52 59 4C
+    version: u16,          // 0x0001
+    flags: u16,            // dành cho tương lai
+    header_len: u32,       // offset tới payload
+    reserved: [u8; 44],
+}
+```
+
+#### 2. Royal Header (Authority Binding)
+
+```rust
+struct RoyalHeader {
+    schema_id: [u8; 32],       // SRM Canon ID
+    artifact_type: u16,        // AMO / DESIGN / MODEL / LOGIC
+    realm_id: u16,             // Execution realm
+    actor_aid_hash: [u8; 32],  // Hash(AID) — không lưu full AID
+    evidence_root: [u8; 32],   // Merkle root từ DAGE
+    payload_hash: [u8; 32],    // SHA256(payload)
+}
+```
+
+#### 3. Payload Section
+```yaml
+payload_section:
+  content: "Raw bytes"
+  supported_types:
+    - "Wasm module"
+    - "Model weights"
+    - "Design artifact"
+    - "Packed AMO bundle"
+  encryption: "Không ở spec level — xử lý bởi target/crypto"
+```
+
+#### 4. Evidence Section
+
+```rust
+struct EvidenceBundle {
+    event_count: u32,
+    events_merkle_proof: Vec<u8>,  // phải match evidence_root
+}
+```
+
+#### 5. Signature Section
+
+```rust
+struct RoyalSignature {
+    algo: u16,             // 0x01 = Ed25519
+    signature_len: u16,
+    signature: Vec<u8>,
+}
+```
+
+Signature được tính trên:
+```
+hash( RoyalHeader || Payload || EvidenceBundle )
+```
+
+---
+
+## V. Royal Trust Equation
+
+Royal Artifact hợp lệ khi và chỉ khi:
+
+```
+SignatureValid
+AND SchemaValid
+AND EvidenceValid
+AND ActorAuthorized
+```
+
+Thiếu 1 điều kiện → **không Royal** → **HARD DROP**.
+
+---
+
+## VI. Verification Pipeline (8 bước — thứ tự tuyệt đối)
+
+```yaml
+loader_verification_pipeline:
+  step_1:
+    name: "Check magic"
+    check: "bytes[0..8] == b'HACE-RYL'"
+    fail_action: "HARD DROP — magic mismatch"
+  
+  step_2:
+    name: "Check version"
+    check: "version == 0x0001"
+    fail_action: "HARD DROP — unsupported version"
+  
+  step_3:
+    name: "Validate payload_hash"
+    check: "SHA256(payload) == header.payload_hash"
+    fail_action: "HARD DROP — payload corrupted"
+  
+  step_4:
+    name: "Validate evidence_root"
+    check: "Merkle(evidence_events) == header.evidence_root"
+    fail_action: "HARD DROP — evidence tampered"
+  
+  step_5:
+    name: "Verify signature with AID"
+    check: "Ed25519.verify(sig, hash(header||payload||evidence), aid_pubkey)"
+    fail_action: "HARD DROP — signature invalid"
+  
+  step_6:
+    name: "Cross-check DNA registry"
+    check: "actor_aid_hash trong DNA registry hợp lệ"
+    fail_action: "HARD DROP — actor không được đăng ký"
+  
+  step_7:
+    name: "Validate schema via SRM"
+    check: "schema_id trong SRM registry tồn tại và khớp"
+    fail_action: "HARD DROP — schema không chính danh"
+  
+  step_8:
+    name: "Emit DAGE verification event"
+    action: "Sinh DAGE event — Royal verified hoặc Royal rejected"
+    note: "Bước này phải xảy ra dù pass hay fail"
+
+hard_drop_rules:
+  - "Fail ở bất kỳ bước nào → HARD DROP"
+  - "Không soft fallback"
+  - "Không warning mode"
+  - "Không silent ignore"
+```
+
+---
+
+## VII. Hard Drop Matrix
+
+```yaml
+hard_drop_matrix:
+  NBG_D1: "Structural boundary violation"
+  NBG_D2: "Authority boundary violation"
+  NBG_D3: "Evidence boundary violation"
+  ROYAL_MAGIC: "Magic bytes mismatch"
+  ROYAL_VERSION: "Unsupported version"
+  ROYAL_PAYLOAD: "Payload hash mismatch"
+  ROYAL_EVIDENCE: "Evidence root mismatch"
+  ROYAL_SIGNATURE: "Signature verification failed"
+  ROYAL_ACTOR: "Actor not in DNA registry"
+  ROYAL_SCHEMA: "Schema not in SRM"
+```
+
+---
+
+## VIII. Cấu trúc File Loader
+
+```
+infra/loader/
+└── royal/
+    ├── src/
+    │   ├── lib.rs
+    │   ├── magic.rs        # Magic bytes check
+    │   ├── header.rs       # RoyalMagic + RoyalHeader parsing
+    │   ├── payload.rs      # Payload hash verification
+    │   ├── evidence.rs     # EvidenceBundle + Merkle proof
+    │   ├── signature.rs    # Ed25519 signature verification
+    │   ├── registry.rs     # DNA registry cross-check
+    │   ├── schema.rs       # SRM schema validation
+    │   ├── emit.rs         # DAGE event emission
+    │   └── error.rs        # LoaderError taxonomy
+    └── Cargo.toml
+```
+
+---
+
+## IX. Integration với NKC Boot Sequence
+
+```yaml
+nkc_boot_integration:
+  loader_in_boot:
+    phase: "Phase A — Reception"
+    task: "A1: FapValidate includes Royal validation"
+    action: "Mọi Royal artifact được load phải qua Loader/Royal trước"
+  
+  bridge_constraint:
+    rule: "Bridge KHÔNG được load .royal trực tiếp"
+    correct_flow: "Dart → ZeusFacade → Loader → NKC"
+    forbidden_flow: "Dart → Loader → Refine"
+```
+
+---
+
+## X. Loader vs Seal — Phân biệt vai trò
+
+```yaml
+loader_vs_seal:
+  loader:
+    role: "Cổng xác thực (Verification Gate)"
+    metaphor: "Biên phòng — kiểm tra giấy tờ"
+    xây_khi: "Phase 2 — NGAY BÂY GIỜ"
+    defines: "Format chuẩn .royal"
+  
+  seal:
+    role: "Xưởng đúc (Production Mint)"
+    metaphor: "Nhà máy đúc — tạo giấy tờ đúng chuẩn"
+    xây_khi: "Phase 3 — SAU KHI Loader stable"
+    must_follow: "Loader format spec"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/loader-royal`
+**Relates-to:** `ros:/infra/v2/index`, `ros:/infra/v2/royal-container-spec`
+**CRD-Verdict:** Loader trước Seal — MANDATORY
+**Status:** CANONICAL DRAFT
+

@@ -1,0 +1,258 @@
+# RFN: rcme.l1.constitution — Identity & Blueprint
+# Canon Spec | CSA-sealed | RCME Constitutional Root Subsystem
+
+```yaml
+header:
+  id: RFN://rcme.l1.constitution.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  layer: engine.me.rcme
+  authority: CSA → CGE → RC-L1
+  seal_required: true
+  date: 2026-03-10
+  criticality: ABSOLUTE  # Sai ở đây = toàn hệ thống vô hiệu
+```
+
+---
+
+## I. IDENTITY
+
+```yaml
+rfn_identity:
+  name: "rcme.l1.constitution"
+  type: rfn
+  role: "Gốc hiến pháp — RC-L1 Constitutional Root Enforcer"
+  
+  tagline: >
+    Là cổng chặn tối cao: mọi RC execution phải vượt qua
+    kiểm tra hiến pháp tại đây trước khi được phép tiếp tục.
+    Đây là nơi duy nhất trong RCME biết về RC-L1 và
+    authority lineage topology.
+  
+  slot_binding: "ha/e/rr/me/rcme/core/constitution"
+  authority_mode: "asc"       # Authority-Security Critical — tuyệt đối P0
+  priority: "P0"
+  execution_class: "deterministic"
+  complexity_class: "C1"      # Simple — chỉ verify, không compute
+  energy_limit: 1000          # AEP units — thấp vì C1 deterministic
+  
+  constitutional_invariant: >
+    ∀ RC: valid(RC) ⟺ ∃ path(RC → RC-L1) ∧ no_broken_seal(path)
+    Vi phạm invariant này → ABORTED ngay lập tức, không exception.
+```
+
+---
+
+## II. IPO CONTRACT
+
+```yaml
+ipo_contract:
+
+  input_schema:
+    rc_artifact:
+      type: "LoadedRC"
+      desc: "RC artifact đã load từ rcme.orch.boot (seal đã verify sơ bộ)"
+      required: true
+    
+    lineage_chain:
+      type: "List<RCRef>"
+      desc: "Chuỗi hash từ RC này ngược về RC-L1"
+      required: true
+    
+    authority_context:
+      type: "AuthorityContext"
+      fields:
+        composite_mask: "AuthorityMask — ceiling không thể vượt"
+        caller_did: "DID của actor yêu cầu"
+        epoch: "uint64"
+      required: true
+    
+    action_scope:
+      type: "AoPScope"
+      allowed_values: [produce, execute, endorse, revoke, federate, read, delegate]
+      required: true
+
+  output_schema:
+    constitution_verdict:
+      type: "ConstitutionVerdict"
+      fields:
+        verdict: "PASS | FAIL"
+        fail_reason: "ConstitutionFailReason | null"
+        
+        lineage_proof:
+          chain_length: uint8
+          root_hash: "Hash256 — phải là RC-L1 root"
+          chain_valid: bool
+        
+        authority_projection:
+          effective_scopes: "Set<AoPScope>"
+          ceiling_applied: bool
+          escalation_detected: bool
+        
+        spawn_ceiling_check:
+          child_mask_within_parent: bool
+          violation_detail: "string | null"
+```
+
+---
+
+## III. PEG CONTRACT
+
+```yaml
+peg_contract:
+  port:
+    accepts: "LoadedRC + lineage_chain + authority_context + action_scope"
+    source: "rcme.orch.boot (sau phase 2_authority)"
+  
+  execute:
+    checks_in_order:
+      1_lineage_walk:
+        desc: "Walk toàn bộ lineage_chain"
+        rule: "Mọi node trong chain phải có seal VALID"
+        on_fail: "FAIL(LINEAGE_BROKEN)"
+      
+      2_root_verify:
+        desc: "Node cuối cùng trong chain phải là RC-L1"
+        rule: "chain[-1].domain == 'RC://did:era5:sovereign/gov/l1/*'"
+        on_fail: "FAIL(ROOT_NOT_L1)"
+      
+      3_scope_project:
+        desc: "Project authority_mask xuống action dimension"
+        formula: "effective_scopes = projection(composite_mask, action_dimension)"
+        rule: "action_scope ∈ effective_scopes"
+        on_fail: "FAIL(SCOPE_NOT_AUTHORIZED)"
+      
+      4_spawn_ceiling:
+        desc: "Kiểm tra child RC không vượt authority của parent"
+        rule: "child.authority_mask ⊆ parent.authority_mask"
+        on_fail: "FAIL(AUTHORITY_ESCALATION)"
+      
+      5_ttl_check:
+        desc: "RC chưa expired"
+        rule: "current_epoch ≤ rc.hard_expiry"
+        on_fail: "FAIL(RC_EXPIRED) → ABORTED(EXPIRED)"
+      
+      6_emit_verdict:
+        desc: "Emit ConstitutionVerdict"
+        on_all_pass: "PASS → continue pipeline"
+        on_any_fail: "FAIL → ABORTED + evidence emit ngay"
+  
+  gate:
+    on_PASS: "→ Tiếp tục BoundaryCheck (phase 3 trong orch.boot)"
+    on_FAIL: "→ ABORTED(AUTHORITY_DENIED) + emit constitutional_violation_alr"
+```
+
+---
+
+## IV. PARTICLES REQUIRED
+
+```yaml
+particles:
+  
+  cep:
+    - id: "cep:rcme.l1.constitution.verify.v1"
+      desc: "Core constitutional verification (.wasm)"
+      critical: ABSOLUTE       # Không thể chạy không có CEP này
+      target: ".wasm"
+      status: SPEC_ONLY
+      rust_requirement: "no_std, no dynamic alloc, formally verifiable"
+  
+  lip:
+    - id: "lip:rcme.l1.constitution.lineage.v1"
+      desc: "Lineage walk algorithm — O(n) chain verification"
+      algorithm: "Sequential hash chain walk với Ed25519 verify per node"
+      status: SPEC_ONLY
+  
+  lip:
+    - id: "lip:rcme.l1.constitution.projection.v1"
+      desc: "Authority projection formula"
+      formula: "projection(mask, dimension) = {scope ∈ mask | scope ∈ dim_scope_map[dim]}"
+      source_ref: "RCME-V2-SPEC.md — Section III.3"
+      status: SPEC_ONLY
+```
+
+---
+
+## V. AUTHORITY & BOUNDARY
+
+```yaml
+authority:
+  special_note: >
+    rcme.l1.constitution là RFN DUY NHẤT trong RCME
+    được phép đọc và interpret RC-L1 root hash.
+    Không RFN nào khác được truy cập RC-L1 trực tiếp.
+  
+  aop_scope: [read, endorse]   # Chỉ đọc và chứng thực — không execute
+  
+  cannot:
+    - "Execute bất kỳ business logic nào"
+    - "Thay đổi lineage chain"
+    - "Grant authority mới"
+    - "Bypass bất kỳ check nào dù emergency"
+
+boundary:
+  absolute:
+    - "Không PASS nào được emit nếu lineage không trace về RC-L1"
+    - "Không PASS nào được emit nếu bất kỳ seal nào trong chain INVALID"
+    - "Không authority escalation nào được cho phép"
+    - "TTL expired = FAIL ngay, không negotiate"
+  
+  emergency_exception: NONE   # Không có exception, kể cả emergency
+  violation_consequence: "ABORTED(AUTHORITY_DENIED) + constitutional_violation_alr"
+```
+
+---
+
+## VI. CONSTITUTIONAL FAIL REASONS
+
+```yaml
+constitution_fail_reasons:
+  LINEAGE_BROKEN:        "Một node trong chain có seal INVALID hoặc bị revoke"
+  ROOT_NOT_L1:           "Chain không kết thúc tại RC-L1"
+  SCOPE_NOT_AUTHORIZED:  "action_scope nằm ngoài effective_scopes"
+  AUTHORITY_ESCALATION:  "child.authority_mask ⊄ parent.authority_mask"
+  RC_EXPIRED:            "current_epoch > rc.hard_expiry"
+  CHAIN_TOO_SHORT:       "lineage_chain.len < 2 (phải có ít nhất RC + L1)"
+  CIRCULAR_LINEAGE:      "Phát hiện cycle trong lineage chain"
+```
+
+---
+
+## VII. DEPENDENCIES
+
+```yaml
+dependencies:
+  upstream:
+    - "RC-L1 root hash (read-only, via sealed registry)"
+    - "Seal Verifier (Ed25519 / ML-DSA)"
+    - "Poly Ledger writer (emit constitutional_violation_alr)"
+  
+  downstream:
+    on_pass:
+      - "rcme.orch.boot phase 3_boundary (BoundaryCheck)"
+  
+  called_by:
+    - "rcme.orch.boot (phase 2_authority)"
+
+refs:
+  rc_framework: "SMF://era5.rc-framework.greenpaper.v2.4.0"
+  rc_root_spec: "RC://model.rc.root.v1.1"
+  rcme_spec: "SMF://era5.rcme-rcvm.spec.v1.0"
+  authority_law: "authority_lineage_law — v2.4.0 constitutional law"
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  sealed: false
+  spec_author: CSA
+  build_owner: "Alliance Cogen (ha:/e/<partner>/me/rcme/)"
+  build_note: >
+    SPECS ONLY. CEP build tại ha:/e/<partner>/me/rcme/core/constitution/.
+    Yêu cầu formal verification (Kani model checker) trước khi seal.
+    Đây là CEP quan trọng nhất — lỗi ở đây = toàn bộ RC authority sụp đổ.
+```

@@ -1,0 +1,95 @@
+# schema.json — I/O Law cho rcme.l1.constitution
+
+{
+  "$schema": "https://cosda.era5/rcme/schema/v1",
+  "rfn_id": "RFN://rcme.l1.constitution.v1",
+  "schema_version": "1.0.0",
+
+  "input": {
+    "type": "object",
+    "required": ["composite_rc_id", "rc_lineage_proofs", "execution_epoch"],
+    "properties": {
+      "composite_rc_id": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Composite RC ID từ rcme.orch.boot — đã seal"
+      },
+      "rc_lineage_proofs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["rc_id", "lineage_chain"],
+          "properties": {
+            "rc_id": { "type": "string", "format": "blake3-hex-64" },
+            "lineage_chain": {
+              "type": "array",
+              "items": { "type": "string", "format": "blake3-hex-64" },
+              "minItems": 1,
+              "description": "Chain hashes từ RC này → RC-L1 root, ordered top-down"
+            }
+          }
+        },
+        "description": "Proof chain cho mỗi RC trong composite"
+      },
+      "l1_root_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash của RC-L1 canonical — hard-coded trong ATE, không nhận từ input động"
+      },
+      "execution_epoch": {
+        "type": "integer",
+        "minimum": 1
+      }
+    },
+    "additionalProperties": false
+  },
+
+  "output": {
+    "type": "object",
+    "required": ["constitution_result", "verified_rc_ids", "invalid_rc_ids", "evidence_hash"],
+    "properties": {
+      "constitution_result": {
+        "type": "string",
+        "enum": ["ALL_VALID", "PARTIAL_INVALID", "ALL_INVALID"],
+        "description": "Kết quả tổng hợp verification"
+      },
+      "verified_rc_ids": {
+        "type": "array",
+        "items": { "type": "string", "format": "blake3-hex-64" },
+        "description": "Các RC có lineage hợp lệ về RC-L1"
+      },
+      "invalid_rc_ids": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["rc_id", "reason"],
+          "properties": {
+            "rc_id": { "type": "string", "format": "blake3-hex-64" },
+            "reason": {
+              "type": "string",
+              "enum": ["BROKEN_SEAL", "CHAIN_BROKEN", "L1_ROOT_MISMATCH", "CHAIN_EXPIRED"]
+            }
+          }
+        }
+      },
+      "constitution_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash của verified state — input cho các RFN tiếp theo"
+      },
+      "evidence_hash": {
+        "type": "string",
+        "format": "blake3-hex-64"
+      }
+    },
+    "additionalProperties": false
+  },
+
+  "boundary": {
+    "critical": "l1_root_hash PHẢI được ATE cung cấp — KHÔNG được inject từ input động",
+    "forbidden_inputs": ["dynamic_l1_root", "wall_clock_time", "random_seed"],
+    "forbidden_outputs": ["raw_lineage_chain", "private_key_material"],
+    "on_l1_root_mismatch": "ABORT_ENTIRE_SESSION — không partial",
+    "note": "Broken lineage = RC đó INVALID, không thể thực thi"
+  }
+}

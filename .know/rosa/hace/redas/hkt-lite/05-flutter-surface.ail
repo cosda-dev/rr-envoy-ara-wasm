@@ -1,0 +1,639 @@
+---
+header:
+  id: SMF://rda.hkt-lite.flutter.v1.0
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA → CRD
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rda/hkt-lite/05-flutter-surface.ail
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design.html"
+---
+
+# HKT-lite — Dart/Flutter Surface Specification
+## Widget Architecture · State Management · IPC Binding · UI Patterns
+
+---
+
+## I. Tổng quan Flutter Surface
+
+Flutter/Dart layer là **AVS surface implementation** cho HKT-lite trên Hace device. Nó render knowledge UI và bridge mọi HI Intent qua IPC pipe tới Rust core. Flutter KHÔNG thực thi business logic — chỉ render state và capture intent.
+
+```yaml
+flutter_surface:
+  framework: Flutter (Dart)
+  arch_pattern: "Bloc + Repository pattern"
+  state_binding: "Rust → Dart via IPC stream"
+  ipc_lib: "dart:ffi → Named Pipe / Unix Socket"
+  authority_model: "AVS binding_mode (không tự enforce)"
+  platform_targets: [android, ios, linux, windows, macos]
+  min_sdk:
+    android: 24
+    ios: "14.0"
+    desktop: "latest stable"
+```
+
+---
+
+## II. Package Structure
+
+```
+hkt_lite_app/
+  lib/
+    main.dart
+    app.dart                    ← MaterialApp / HktLiteApp widget
+    core/
+      ipc/
+        hkt_ipc_client.dart     ← IPC client (Dart ↔ Rust)
+        messages.dart           ← Request/Response types
+      models/
+        knowledge_artifact.dart
+        hkt_state.dart
+        sync_event.dart
+      constants.dart
+    blocs/
+      artifact/
+        artifact_bloc.dart      ← Artifact CRUD + lifecycle
+        artifact_event.dart
+        artifact_state.dart
+      sync/
+        sync_bloc.dart          ← HO sync management
+        sync_event.dart
+        sync_state.dart
+      search/
+        search_bloc.dart
+    repositories/
+      artifact_repository.dart  ← Calls IPC client
+      sync_repository.dart
+    ui/
+      screens/
+        home_screen.dart        ← Main knowledge navigator
+        editor_screen.dart      ← YAML artifact editor
+        search_screen.dart      ← Universal search
+      widgets/
+        artifact_card.dart
+        yaml_editor.dart        ← YAML-aware code editor
+        sync_indicator.dart
+        domain_tree.dart
+        status_chip.dart
+        publish_overlay.dart    ← E2 escalation confirm overlay
+        hash_preview.dart
+      theme/
+        hkt_theme.dart
+```
+
+---
+
+## III. IPC Client (Dart)
+
+```dart
+// lib/core/ipc/hkt_ipc_client.dart
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+class HktIpcClient {
+  static const String _pipeName = r'\\.\pipe\hkt_lite_avs';   // Windows
+  static const String _socketPath = '/var/run/hkt_lite.sock'; // Unix
+
+  Socket? _socket;
+  final _incoming = StreamController<Map<String, dynamic>>.broadcast();
+
+  Stream<Map<String, dynamic>> get events => _incoming.stream;
+
+  Future<void> connect() async {
+    if (Platform.isWindows) {
+      // Windows named pipe via dart:io RawSocket
+      // Implementation: connect to pipe server exposed by Rust
+      throw UnimplementedError('Windows pipe TBD');
+    } else {
+      _socket = await Socket.connect(
+        InternetAddress(_socketPath, type: InternetAddressType.unix),
+        0,
+      );
+      _socket!.listen(_onData, onError: _onError, onDone: _onDone);
+    }
+  }
+
+  void _onData(List<int> bytes) {
+    // Length-prefixed framing: 4-byte LE length + JSON payload
+    final json = utf8.decode(bytes.sublist(4));
+    final msg = jsonDecode(json) as Map<String, dynamic>;
+    _incoming.add(msg);
+  }
+
+  Future<Map<String, dynamic>> sendRequest(Map<String, dynamic> msg) async {
+    final requestId = msg['request_id'] as String;
+    final payload = utf8.encode(jsonEncode(msg));
+    final frame = _frame(payload);
+    _socket!.add(frame);
+
+    // Wait for response matching request_id
+    return await _incoming.stream
+        .firstWhere((r) => r['request_id'] == requestId)
+        .timeout(const Duration(seconds: 10));
+  }
+
+  List<int> _frame(List<int> payload) {
+    final len = payload.length;
+    return [
+      len & 0xFF, (len >> 8) & 0xFF, (len >> 16) & 0xFF, (len >> 24) & 0xFF,
+      ...payload,
+    ];
+  }
+
+  void _onError(Object error) => debugPrint('HKT IPC error: $error');
+  void _onDone() => _incoming.close();
+
+  void dispose() {
+    _socket?.close();
+    _incoming.close();
+  }
+}
+```
+
+---
+
+## IV. State Models (Dart)
+
+```dart
+// lib/core/models/knowledge_artifact.dart
+
+enum ArtifactType { canon, rule, spec, glossary, standard, draft }
+enum ArtifactStatus { draft, review, active, archived, revoked }
+enum SyncStatus { synced, pending, unsynced, syncing }
+
+class KnowledgeArtifact {
+  final String artifactId;
+  final ArtifactType type;
+  final String version;
+  final String domain;
+  final String objectHash;    // hex
+  final List<String> tags;
+  final ArtifactStatus status;
+  final int updatedEpoch;
+  final SyncStatus syncStatus;
+
+  const KnowledgeArtifact({
+    required this.artifactId,
+    required this.type,
+    required this.version,
+    required this.domain,
+    required this.objectHash,
+    required this.tags,
+    required this.status,
+    required this.updatedEpoch,
+    this.syncStatus = SyncStatus.unsynced,
+  });
+
+  String get shortId => objectHash.substring(0, 8).toUpperCase();
+
+  String get relativeTime {
+    final dt = DateTime.fromMillisecondsSinceEpoch(updatedEpoch * 1000);
+    final diff = DateTime.now().difference(dt);
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inHours < 24) return '${diff.inHours}h ago';
+    return '${diff.inDays}d ago';
+  }
+
+  KnowledgeArtifact copyWith({
+    ArtifactStatus? status,
+    SyncStatus? syncStatus,
+  }) => KnowledgeArtifact(
+    artifactId: artifactId, type: type, version: version,
+    domain: domain, objectHash: objectHash, tags: tags,
+    status: status ?? this.status,
+    updatedEpoch: updatedEpoch,
+    syncStatus: syncStatus ?? this.syncStatus,
+  );
+}
+```
+
+---
+
+## V. Bloc Architecture
+
+### 5.1 ArtifactBloc
+
+```dart
+// lib/blocs/artifact/artifact_bloc.dart
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+// --- Events ---
+abstract class ArtifactEvent {}
+
+class LoadArtifacts    extends ArtifactEvent { final String? domain; LoadArtifacts([this.domain]); }
+class CreateDraft      extends ArtifactEvent { final String domain; CreateDraft(this.domain); }
+class SaveDraft        extends ArtifactEvent { final String artifactId; final String yamlContent; SaveDraft(this.artifactId, this.yamlContent); }
+class RequestReview    extends ArtifactEvent { final String artifactId; RequestReview(this.artifactId); }
+class PublishArtifact  extends ArtifactEvent { final String artifactId; PublishArtifact(this.artifactId); }
+class RevokeArtifact   extends ArtifactEvent { final String artifactId; RevokeArtifact(this.artifactId); }
+class SelectArtifact   extends ArtifactEvent { final String artifactId; SelectArtifact(this.artifactId); }
+
+// --- States ---
+abstract class ArtifactState {}
+
+class ArtifactInitial  extends ArtifactState {}
+class ArtifactLoading  extends ArtifactState {}
+class ArtifactsLoaded  extends ArtifactState {
+  final List<KnowledgeArtifact> artifacts;
+  final KnowledgeArtifact? selected;
+  ArtifactsLoaded(this.artifacts, [this.selected]);
+}
+class ArtifactError    extends ArtifactState { final String message; ArtifactError(this.message); }
+class PublishPending   extends ArtifactState {
+  // Waiting for E2 overlay confirm
+  final KnowledgeArtifact artifact;
+  final String hashPreview;
+  PublishPending(this.artifact, this.hashPreview);
+}
+
+// --- Bloc ---
+class ArtifactBloc extends Bloc<ArtifactEvent, ArtifactState> {
+  final ArtifactRepository _repo;
+
+  ArtifactBloc(this._repo) : super(ArtifactInitial()) {
+    on<LoadArtifacts>(_onLoad);
+    on<SaveDraft>(_onSaveDraft);
+    on<PublishArtifact>(_onPublish);
+    on<RevokeArtifact>(_onRevoke);
+  }
+
+  Future<void> _onLoad(LoadArtifacts e, Emitter<ArtifactState> emit) async {
+    emit(ArtifactLoading());
+    try {
+      final artifacts = await _repo.loadByDomain(e.domain);
+      emit(ArtifactsLoaded(artifacts));
+    } catch (err) {
+      emit(ArtifactError(err.toString()));
+    }
+  }
+
+  Future<void> _onSaveDraft(SaveDraft e, Emitter<ArtifactState> emit) async {
+    // No ARE round-trip needed for draft save (E1 local)
+    await _repo.saveDraft(e.artifactId, e.yamlContent);
+    add(LoadArtifacts()); // Reload
+  }
+
+  Future<void> _onPublish(PublishArtifact e, Emitter<ArtifactState> emit) async {
+    // 1. Compute hash preview
+    final hashPreview = await _repo.computeHashPreview(e.artifactId);
+    // 2. Show E2 overlay — wait for HI confirm via AVS → HRH → ARE → HKT-lite pipeline
+    final artifact = await _repo.getById(e.artifactId);
+    emit(PublishPending(artifact!, hashPreview));
+    // Overlay will send MutationRequest { hook_id: 'knowledge.artifact.publish' }
+    // Response comes back via SyncBloc.StateUpdateEvent
+  }
+
+  Future<void> _onRevoke(RevokeArtifact e, Emitter<ArtifactState> emit) async {
+    // E3 — handled via ARE escalation, overlay shown by AVS Portal
+    await _repo.requestRevoke(e.artifactId);
+  }
+}
+```
+
+### 5.2 SyncBloc
+
+```dart
+// lib/blocs/sync/sync_bloc.dart
+
+abstract class SyncEvent {}
+class TriggerPull   extends SyncEvent {}
+class TriggerPush   extends SyncEvent { final String artifactId; TriggerPush(this.artifactId); }
+
+abstract class SyncState {}
+class SyncIdle      extends SyncState {}
+class Syncing       extends SyncState {}
+class SyncComplete  extends SyncState { final int count; SyncComplete(this.count); }
+class SyncError     extends SyncState { final String message; SyncError(this.message); }
+
+class SyncBloc extends Bloc<SyncEvent, SyncState> {
+  final SyncRepository _repo;
+  final HktIpcClient _ipc;
+
+  SyncBloc(this._repo, this._ipc) : super(SyncIdle()) {
+    on<TriggerPull>(_onPull);
+    on<TriggerPush>(_onPush);
+    // Listen for StateUpdateEvent from Rust core
+    _ipc.events
+        .where((e) => e['type'] == 'StateUpdateEvent')
+        .listen(_handleStateUpdate);
+  }
+
+  Future<void> _onPull(TriggerPull e, Emitter<SyncState> emit) async {
+    emit(Syncing());
+    try {
+      final count = await _repo.pull();
+      emit(SyncComplete(count));
+    } catch (err) {
+      emit(SyncError(err.toString()));
+    }
+  }
+
+  void _handleStateUpdate(Map<String, dynamic> event) {
+    // Update artifact in-memory state; trigger ArtifactBloc reload if needed
+  }
+
+  Future<void> _onPush(TriggerPush e, Emitter<SyncState> emit) async {
+    emit(Syncing());
+    try {
+      await _repo.pushDraft(e.artifactId);
+      emit(SyncComplete(1));
+    } catch (err) {
+      emit(SyncError(err.toString()));
+    }
+  }
+}
+```
+
+---
+
+## VI. Key Widgets
+
+### 6.1 ArtifactCard
+
+```dart
+// lib/ui/widgets/artifact_card.dart
+class ArtifactCard extends StatelessWidget {
+  final KnowledgeArtifact artifact;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  const ArtifactCard({
+    super.key, required this.artifact,
+    required this.onTap, this.onLongPress,
+  });
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    onLongPress: onLongPress,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            _DomainBadge(domain: artifact.domain),
+            const Spacer(),
+            _VersionBadge(version: artifact.version),
+            const SizedBox(width: 8),
+            SyncIndicator(status: artifact.syncStatus),
+          ]),
+          const SizedBox(height: 8),
+          Text(artifact.artifactId,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontFamily: 'monospace', overflow: TextOverflow.ellipsis)),
+          const SizedBox(height: 4),
+          Row(children: [
+            _StatusChip(status: artifact.status),
+            const Spacer(),
+            Text('${artifact.shortId} · ${artifact.relativeTime}',
+              style: Theme.of(context).textTheme.labelSmall),
+          ]),
+        ]),
+      ),
+    ),
+  );
+}
+```
+
+### 6.2 SyncIndicator
+
+```dart
+// lib/ui/widgets/sync_indicator.dart
+class SyncIndicator extends StatelessWidget {
+  final SyncStatus status;
+  const SyncIndicator({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, color, label) = switch (status) {
+      SyncStatus.synced   => (Icons.check_circle, Colors.green, 'Synced'),
+      SyncStatus.pending  => (Icons.sync, Colors.amber, 'Pending'),
+      SyncStatus.unsynced => (Icons.cancel, Colors.red, 'Not synced'),
+      SyncStatus.syncing  => (Icons.sync_outlined, Colors.blue, 'Syncing...'),
+    };
+    return Tooltip(
+      message: label,
+      child: Icon(icon, color: color, size: 16),
+    );
+  }
+}
+```
+
+### 6.3 PublishOverlay (E2 Escalation)
+
+```dart
+// lib/ui/widgets/publish_overlay.dart
+// Rendered ONLY when HRH emits EscalationSignal E2
+// AVS does NOT self-trigger this overlay
+
+class PublishOverlay extends StatelessWidget {
+  final KnowledgeArtifact artifact;
+  final String hashPreview;
+  final VoidCallback onConfirm;
+  final VoidCallback onCancel;
+
+  const PublishOverlay({
+    super.key, required this.artifact,
+    required this.hashPreview,
+    required this.onConfirm, required this.onCancel,
+  });
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Publish Artifact'),
+    content: Column(mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _InfoRow('Artifact', artifact.artifactId),
+      _InfoRow('Version', artifact.version),
+      _InfoRow('Hash', hashPreview.substring(0, 16) + '...'),
+      _InfoRow('HO Sync', artifact.syncStatus == SyncStatus.synced ? '✓' : '⚠ Required'),
+      const Divider(),
+      const Text('This action requires authority confirmation.',
+        style: TextStyle(fontSize: 12)),
+    ]),
+    actions: [
+      TextButton(onPressed: onCancel, child: const Text('Cancel')),
+      // Bio confirm handled by ARE layer — this just fires AAT
+      ElevatedButton(onPressed: onConfirm, child: const Text('Confirm & Publish')),
+    ],
+  );
+}
+```
+
+### 6.4 YAML Editor
+
+```dart
+// lib/ui/widgets/yaml_editor.dart
+// Uses 'code_text_field' or 're_editor' package for syntax highlighting
+
+class YamlEditor extends StatefulWidget {
+  final String initialContent;
+  final String artifactId;
+  final ValueChanged<String> onChanged;
+
+  const YamlEditor({
+    super.key, required this.initialContent,
+    required this.artifactId, required this.onChanged,
+  });
+
+  @override
+  State<YamlEditor> createState() => _YamlEditorState();
+}
+
+class _YamlEditorState extends State<YamlEditor> {
+  late final TextEditingController _controller;
+  List<ValidationError> _errors = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialContent);
+    _controller.addListener(_onTextChanged);
+  }
+
+  void _onTextChanged() {
+    widget.onChanged(_controller.text);
+    _validateDebounced(_controller.text);
+  }
+
+  final _debounce = Debounce(const Duration(milliseconds: 300));
+
+  void _validateDebounced(String content) {
+    _debounce.run(() async {
+      // Call IPC: validate_partial(content) → Rust AilValidator
+      // Update _errors
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    _EditorToolbar(
+      onSave: () => context.read<ArtifactBloc>().add(
+        SaveDraft(widget.artifactId, _controller.text)),
+      onValidate: () => _validateDebounced(_controller.text),
+    ),
+    Expanded(child: _CodeEditor(controller: _controller)),
+    if (_errors.isNotEmpty) _ErrorPanel(errors: _errors),
+  ]);
+
+  @override
+  void dispose() { _controller.dispose(); super.dispose(); }
+}
+```
+
+---
+
+## VII. Authority Hooks (AVS Rules)
+
+```yaml
+avs_authority_rules:
+  # All hooks below follow AVS invariants from avs-ape-are-connection-spec
+  # HKT-lite Flutter NEVER self-enforces authority
+
+  read_hooks:           # E1 — local, no ARE round-trip needed for query
+    - "knowledge.navigate.*"
+    - "knowledge.search.*"
+    allowed_direct: true
+    note: "Query goes directly to IPC → Rust → local index.db"
+
+  write_hooks:          # E1 — local draft save, no escalation
+    - "knowledge.artifact.create"
+    - "knowledge.artifact.edit"
+    - "knowledge.artifact.save_draft"
+    allowed_direct: true
+    note: "Draft mutations local only — no HO sync required"
+
+  domain_hooks:         # E2 — must go via ARE
+    - "knowledge.artifact.request_review"
+    - "knowledge.artifact.publish"
+    - "knowledge.sync.push_draft"
+    avs_action: "Compose AAT → POST /hrh/assert"
+    overlay_if_bio_required: true
+
+  kernel_hooks:         # E3 — must go via ARE, dual seal
+    - "knowledge.artifact.revoke"
+    avs_action: "Compose AAT → POST /hrh/assert (E3 profile)"
+    overlay: "ARE triggers AVS Portal overlay (Strict_Royal)"
+
+  canon_hooks:          # E4 — Desktop only, multi-party
+    - "knowledge.canon.major_release"
+    mobile_forbidden: false     # Hace device allowed if A1 bio-verified
+    overlay: "Full multi-party confirm"
+
+  forbidden_patterns:
+    - "useRawAction: bypass HRH"
+    - "useSelfEscalate: self-promote EscalationLevel"
+    - "useCachedToken: cache AAT"
+    - "useDirectIpcMutation: mutate active canon via IPC only"
+```
+
+---
+
+## VIII. Navigation & Routing
+
+```dart
+// lib/app.dart (GoRouter)
+final router = GoRouter(routes: [
+  GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
+  GoRoute(path: '/editor/:id', builder: (_, state) =>
+    EditorScreen(artifactId: state.pathParameters['id']!)),
+  GoRoute(path: '/search', builder: (_, __) => const SearchScreen()),
+  GoRoute(path: '/sync', builder: (_, __) => const SyncScreen()),
+]);
+```
+
+```yaml
+screens:
+  HomeScreen:
+    widgets: [DomainTree, ArtifactList, SyncIndicatorBar]
+    blocs: [ArtifactBloc, SyncBloc]
+
+  EditorScreen:
+    widgets: [YamlEditor, StatusBar, ActionPanel]
+    blocs: [ArtifactBloc]
+
+  SearchScreen:
+    widgets: [SearchInput, FilterSidebar, ResultList]
+    blocs: [SearchBloc]
+```
+
+---
+
+## IX. pubspec.yaml (Core Dependencies)
+
+```yaml
+name: hkt_lite_app
+description: HKT-lite — Knowledge RDA Flutter Surface
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_bloc: "^8.1"
+  go_router: "^14.0"
+  equatable: "^2.0"
+  serde_json:               # Dart equivalent: dart:convert built-in
+  code_text_field: "^1.1"   # YAML syntax editor
+  # OR: re_editor: "^0.3"
+  flutter_highlight: "^0.7"
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  bloc_test: "^9.1"
+  mocktail: "^1.0"
+```
+
+---
+
+*END OF FLUTTER SURFACE SPEC*
+*ha:/.know/rda/hkt-lite/05-flutter-surface.ail*
+*Authority: CSA → CRD · Status: ACTIVE DRAFT*

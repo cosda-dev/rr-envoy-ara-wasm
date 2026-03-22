@@ -1,0 +1,198 @@
+# TARGET MATRIX CRD: ROS Space Coverage v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.matrix.v1.0.0
+  intent: DEFINE_TARGET_MATRIX
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+Target Matrix CRD định nghĩa mapping giữa ARE targets và ROS 8 Spaces, đảm bảo multi-space coverage mà không vi phạm Sovereignty.
+
+---
+
+## II. ROS Space Coverage Matrix
+
+### 2.1 HO (Human/Headquarter Cloud & Mirror)
+
+```yaml
+HO_space:
+  role: cloud_mirror
+  targets:
+    - triple: wasm32-are-web
+      role: ui_mirror
+      status: COMPLETE
+    - triple: x86_64-are-linux-gnu
+      role: ho_cloud_node
+      status: COMPLETE
+    - triple: x86_64-are-linux-musl
+      role: container_ho
+      status: COMPLETE
+    - triple: x86_64-are-kvm
+      role: ho_vm
+      status: COMPLETE
+  gaps:
+    - triple: wasm32-are-hace
+      purpose: cloud_sovereign_replay_node
+      status: PROPOSED
+```
+
+### 2.2 HA (Hace Device / Edge)
+
+```yaml
+HA_space:
+  role: device_edge
+  targets:
+    - triple: aarch64-are-android
+      role: mobile_edge
+      status: COMPLETE
+    - triple: aarch64-are-ios
+      role: apple_edge
+      status: COMPLETE
+    - triple: armv7-are-freertos
+      role: iot_sensor
+      status: COMPLETE
+    - triple: riscv32-are-zephyr
+      role: wearable
+      status: COMPLETE
+  gaps:
+    - triple: aarch64-are-linux-edge
+      purpose: industrial_arm_gateway
+      status: PROPOSED
+```
+
+### 2.3 CO (Connectivity / Network Space)
+
+```yaml
+CO_space:
+  role: network_enforcement
+  targets:
+    - triple: x86_64-are-linux-gnu
+      role: generic_co
+      status: COMPLETE
+    - triple: x86_64-are-freebsd
+      role: bsd_co
+      status: COMPLETE
+  gaps:
+    - triple: x86_64-are-linux-net
+      purpose: dpdk_ebpf_integration
+      status: REQUIRED
+  note: CO should not depend on generic gnu target
+```
+
+### 2.4 GO (Govern / Legal / Sovereign)
+
+```yaml
+GO_space:
+  role: governance_hardened
+  targets:
+    - triple: x86_64-are-linux-tee
+      role: generic_tee
+      status: COMPLETE
+  gaps:
+    - triple: x86_64-are-linux-sev
+      purpose: amd_sev_enclave
+      status: REQUIRED
+    - triple: x86_64-are-linux-sgx
+      purpose: intel_sgx_enclave
+      status: REQUIRED
+    - triple: aarch64-are-linux-trustzone
+      purpose: arm_trustzone
+      status: REQUIRED
+  note: TEE must be silicon-specific for remote attestation
+```
+
+### 2.5 AS (Surface / UI / Interaction Layer)
+
+```yaml
+AS_space:
+  role: ui_interaction
+  targets:
+    - triple: wasm32-are-web
+      role: browser_ui
+      status: COMPLETE
+    - triple: wasm32-are-web-worker
+      role: background_compute
+      status: COMPLETE
+    - triple: aarch64-are-ios
+      role: native_ui
+      status: COMPLETE
+    - triple: aarch64-are-android
+      role: native_ui
+      status: COMPLETE
+  coverage: COMPLETE
+```
+
+---
+
+## III. Missing Spaces
+
+### 3.1 Audit Space
+
+```yaml
+audit_space:
+  role: deterministic_replay
+  targets: []
+  gaps:
+    - triple: wasm32-are-audit
+      purpose: audit_only_runtime
+      restrictions:
+        - rac_disabled
+        - rb_read_only
+        - hacetime_mandatory
+      use_cases:
+        - alr_verification
+        - canon_replay
+        - evidence_court_submission
+      status: REQUIRED
+```
+
+### 3.2 Alliance Federation Space
+
+```yaml
+alliance_space:
+  role: federation_node
+  targets: []
+  gaps:
+    - triple: x86_64-are-alliance
+      purpose: alliance_consensus_node
+      capabilities:
+        - acme_consensus_enabled
+        - multi_asc_weighted_scheduler
+        - rac_federation_mode
+      status: REQUIRED
+```
+
+---
+
+## IV. Coverage Assessment
+
+```yaml
+coverage_summary:
+  HO_cloud: COMPLETE
+  HA_device: COMPLETE
+  CO_network: NEEDS_NET_PROFILE
+  GO_govern: NEEDS_EXPLICIT_SGX_SEV_TRUSTZONE
+  AS_surface: COMPLETE
+  audit_space: MISSING_wasm32-are-audit
+  alliance_federation: MISSING_alliance_target
+  overall_coverage: 80_percent
+```
+
+---
+
+## V. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.v1.0.0
+  enforced_by: Target Matrix Authority
+  canon_status: CONFIRMED
+```

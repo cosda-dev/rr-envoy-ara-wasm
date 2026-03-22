@@ -1,0 +1,573 @@
+---
+id: AIL://hace.k.engine.infra.io.rac.production-deployment-guide.v1
+intent: GUIDE_DEPLOYMENT
+status: DRAFT
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "Production Deployment Guide (RAC I/O Infra)"
+  vi: "Hướng dẫn triển khai Production (hạ tầng I/O RAC)"
+canon:
+  level: d
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/c/rac-core-architecture.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+---
+
+# Production Deployment Guide
+
+## Purpose
+
+This guide specifies how to deploy RAC servers, gateways, and clients in production environments. It covers three deployment modes: Development, Production, and Embedded.
+
+## Deployment Modes
+
+### Mode 1: Development (Python RAC Server)
+
+**Target Environment**: Local development, testing, integration
+
+**Architecture**:
+```
+Developer's Machine
+    ↓
+Python RAC Server (py-rac-server)
+    ↓
+MCP or Direct Transport
+    ↓
+Local Gateway (Dev Mode)
+    ↓
+Test Client
+```
+
+**Configuration**:
+
+```yaml
+# dev-config.yaml
+server:
+  runtime: python
+  host: "127.0.0.1"
+  port: 8000
+  log_level: DEBUG
+  
+security:
+  private_key: "./dev-keys/private.key"  # Test key
+  public_key: "./dev-keys/public.key"
+  authority_mode: mock  # Mock authority
+  
+ledger:
+  type: sqlite
+  path: "./dev-ledger.db"
+  
+transport:
+  carrier: direct  # Direct socket, no MCP
+  gateway_url: "127.0.0.1:9000"
+  timeout_ms: 10000
+  retry_count: 3
+```
+
+**Startup**:
+
+```bash
+python -m hacer.racserver --config dev-config.yaml
+```
+
+**Characteristics**:
+- ✓ Human-readable logging
+- ✓ Fast iteration cycle
+- ✓ Mock authority (no real keys)
+- ✓ In-memory caching (when acceptable)
+- ✗ NO production-grade encryption
+- ✗ NO distributed ledger persistence
+- ✗ Test keys only
+
+**Use When**:
+- Local testing
+- Algorithm exploration
+- CI/CD testing pipelines
+- Team development
+
+**Never Use When**:
+- Handling real money
+- Accessing production APIs
+- Real authority keys involved
+- Distributed multi-service setup
+
+### Mode 2: Production (Rust RAC Server)
+
+**Target Environment**: Production systems, high-volume, security-critical
+
+**Architecture**:
+```
+Caller Service
+    ↓
+Rust RAC Server (ru-rac-server cluster)
+    ├─ HAProxy / Load Balancer
+    ├─ Multiple instances (N >= 3)
+    ├─ Persistent ledger (PostgreSQL)
+    └─ Secure key vault (AWS KMS / Vault)
+    ↓
+MCP Carrier (encrypted)
+    ↓
+RAC Gateway (policy enforcer)
+    ↓
+RAC Client (RC executor)
+```
+
+**Configuration**:
+
+```yaml
+# prod-config.yaml
+server:
+  runtime: rust
+  host: "0.0.0.0"
+  port: 8443
+  instances: 5  # Minimum 3, recommend 5+
+  log_level: INFO
+  metrics_enabled: true
+  
+security:
+  private_key_vault: "aws-kms://arn:aws:kms:us-east-1:123456789:key/abc123"
+  public_key: "./prod-keys/public.key"
+  authority_mode: cryptographic  # Real authority
+  tls_enabled: true
+  tls_cert: "./certs/server.crt"
+  tls_key: "./certs/server.key"
+  
+ledger:
+  type: postgresql
+  connection_string: "postgresql://user:pass@ledger-cluster.internal:5432/rac_ledger"
+  pool_size: 20
+  replica_hosts:
+    - "ledger-replica1.internal:5432"
+    - "ledger-replica2.internal:5432"
+  backup_enabled: true
+  backup_interval_hours: 6
+  
+transport:
+  carrier: mcp
+  gateway_urls:
+    - "gateway1.internal:8443"
+    - "gateway2.internal:8443"
+    - "gateway3.internal:8443"
+  timeout_ms: 30000
+  retry_count: 3
+  circuit_breaker_enabled: true
+  
+monitoring:
+  metrics_endpoint: "0.0.0.0:9090"
+  logs_to_cloudwatch: true
+  alerts:
+    - alert_invalid_signature_rate > 0.1%
+    - alert_timeout_rate > 5%
+    - alert_ledger_latency_p99 > 100ms
+```
+
+**Startup**:
+
+```bash
+# Start single instance
+./ru-rac-server --config prod-config.yaml
+
+# Or via Docker
+docker run -v ./prod-keys:/keys:ro \
+           -v ./prod-config.yaml:/etc/rac/config.yaml:ro \
+           -p 8443:8443 \
+           hace:rac-server-prod:latest
+```
+
+**Requirements Checklist**:
+
+- [ ] TLS enabled (self-signed in dev, CA-signed in prod)
+- [ ] Private keys in key vault (NOT in config files)
+- [ ] Persistent ledger (PostgreSQL minimum)
+- [ ] Ledger replicas for failover
+- [ ] Automatic backups (at least daily)
+- [ ] Metrics and monitoring (Prometheus/CloudWatch)
+- [ ] Alert thresholds configured
+- [ ] Rate limiting enabled
+- [ ] Circuit breaker for carrier timeouts
+- [ ] Graceful shutdown timeout (30-60 seconds)
+- [ ] Health check endpoint (`/health`)
+- [ ] Readiness probe (`/ready`)
+
+**Production Support**:
+
+```bash
+# Health check
+curl https://server:8443/health
+
+# Readiness (available for traffic)
+curl https://server:8443/ready
+
+# Metrics (Prometheus format)
+curl http://server:9090/metrics
+
+# Logs (structured JSON)
+docker logs rac-server | jq '.level, .component, .message'
+```
+
+**Scaling**:
+
+```
+1 Instance = ~1,000 calls/sec
+5 Instances = ~5,000 calls/sec
+10 Instances = ~10,000 calls/sec
+
+Ledger bottleneck at ~50,000 calls/sec (for single DB)
+Use Postgres-XL or sharding beyond that
+```
+
+### Mode 3: Embedded (Wasm RAC Server)
+
+**Target Environment**: Inside untrusted applications, trading engines, plugins
+
+**Architecture**:
+```
+Host Application (Python, Rust, JavaScript, etc.)
+    ↓
+Wasm RAC Server (librac_core.wasm)
+    ├─ Sandboxed memory (linear page)
+    ├─ Deterministic execution
+    └─ Private keys never exposed
+    ↓
+FFI Calls (Host → Wasm)
+    ↓
+Returns Signed Envelope
+    ↓
+Host Application sends to gateway
+```
+
+**Initialization**:
+
+```python
+# Python host
+import asyncio
+from hacer.wasm import RacWasm
+
+# Load Wasm module
+rac = await RacWasm.load("./librac_core.wasm")
+
+# OR JavaScript host
+import init, { build_envelope } from 'hacer-rac-wasm';
+
+async function startRac() {
+  await init();
+  const envelope = build_envelope(
+    actor_id_ptr,
+    scope_ptr,
+    rc_id_ptr,
+    intent_ptr
+  );
+}
+```
+
+**Configuration**:
+
+```json
+{
+  "mode": "embedded",
+  "runtime": "wasm",
+  "memory_pages": 256,
+  "private_key": "0xabcd1234...",
+  "authority_mode": "cryptographic",
+  "ledger": {
+    "type": "sqlite",
+    "path": ":memory:",
+    "ttl_seconds": 3600
+  }
+}
+```
+
+**Security Properties**:
+
+- ✓ Private keys never leave Wasm sandbox
+- ✓ Host cannot observe key material
+- ✓ Deterministic execution (same bytes every time)
+- ✓ Signatures computed in sandbox
+- ✗ Host can still modify Wasm memory (at its own peril)
+- ✗ No external network access (host transports)
+
+**Use When**:
+- Embedding in trading systems
+- Plugin architecture (Trae, Cursor, etc.)
+- Cross-platform distribution
+- Untrusted host environment
+
+**Performance**:
+- ~1-5ms per envelope (depending on host and Wasm runtime)
+- Memory overhead: ~50MB per instance
+- Can run 100+ instances on single machine
+
+## Deployment Checklist
+
+### Phase 1: Setup (1-2 weeks)
+
+- [ ] Choose deployment mode (Dev/Prod/Embedded)
+- [ ] Provision infrastructure
+  - [ ] Compute (EC2, GKE, etc.)
+  - [ ] Database (PostgreSQL, replicas)
+  - [ ] Key management (KMS, Vault)
+  - [ ] Load balancer (HAProxy, ALB)
+- [ ] Configure TLS certificates
+- [ ] Set up monitoring (Prometheus, CloudWatch)
+- [ ] Configure alerting (PagerDuty, Opsgenie)
+
+### Phase 2: Testing (2-3 weeks)
+
+- [ ] Unit tests (all languages)
+- [ ] Integration tests (across components)
+- [ ] Load tests (target 1000+ calls/sec)
+- [ ] Failure scenario tests
+  - [ ] Ledger down
+  - [ ] Carrier timeout
+  - [ ] Gateway unavailable
+  - [ ] Key rotation
+- [ ] Security audit (third-party recommended)
+
+### Phase 3: Canary Deployment (1 week)
+
+- [ ] Deploy to canary (1-5% of traffic)
+- [ ] Monitor metrics
+  - [ ] Request rate
+  - [ ] Error rate
+  - [ ] Latency (p50, p95, p99)
+  - [ ] Ledger write latency
+- [ ] Run test vectors
+- [ ] Verify determinism across instances
+
+### Phase 4: Full Production (ongoing)
+
+- [ ] Gradual rollout (10% → 25% → 50% → 100%)
+- [ ] Monitor continuously
+- [ ] On-call rotation
+- [ ] Runbooks for common issues
+
+## Failure Scenarios and Recovery
+
+### Scenario 1: Ledger Database Down
+
+**Impact**: Cannot write ledger, duplicates possible
+
+**Recovery**:
+```bash
+# Check replica
+SELECT call_id FROM outbound_ledger ORDER BY timestamp DESC LIMIT 10;
+
+# If replica is up, failover
+# 1. Update config to point to replica
+# 2. Restart servers
+# 3. Investigate primary
+#docker logs postgres-primary | tail -100
+
+# Restore from backup if necessary
+```
+
+**Prevention**:
+- ✓ Ledger replicas (minimum 2)
+- ✓ Automated failover
+- ✓ Regular backups (daily)
+- ✓ Test restore procedure monthly
+
+### Scenario 2: Carrier Timeout (Gateway Unavailable)
+
+**Impact**: Calls not reaching executor
+
+**Recovery**:
+```bash
+# Circuit breaker should kick in (stop sending)
+# Metrics:
+curl http://server:9090/metrics | grep "circuit_breaker_"
+
+# If gateway restarts:
+# 1. Re-enable circuit breaker
+# 2. Gradual traffic increase
+# 3. Monitor response times
+```
+
+**Prevention**:
+- ✓ Gateway health checks
+- ✓ Circuit breaker (60-second window)
+- ✓ Gradual traffic ramp-up on recovery
+
+### Scenario 3: Key Rotation
+
+**Impact**: New signatures don't match old key
+
+**Recovery**:
+```bash
+# Key rotation procedure:
+# 1. Generate new key pair
+# 2. Store in KMS
+# 3. Update config (key_version: 2)
+# 4. Restart servers (rolling restart)
+# 5. Old calls can still be verified (use old key)
+# 6. New calls use new key
+
+# Verify:
+curl http://server:9090/metrics | grep "signing_key_version"
+```
+
+**Prevention**:
+- ✓ Key versioning in envelope metadata
+- ✓ Rolling restart (no downtime)
+- ✓ Gradual key migration (old key still valid for 7 days)
+
+### Scenario 4: Ledger Disk Full
+
+**Impact**: Cannot write new ledger entries
+
+**Recovery**:
+```bash
+# Emergency cleanup (use carefully!)
+# 1. Identify old entries (older than 30 days)
+DELETE FROM inbound_ledger WHERE timestamp < (NOW() - INTERVAL 30 DAY);
+DELETE FROM outbound_ledger WHERE timestamp < (NOW() - INTERVAL 7 DAY);
+
+# 2. Vacuum database
+VACUUM FULL;
+
+# 3. Monitor disk
+du -sh /var/lib/postgresql/
+
+# 4. Add disk capacity
+# (Depends on cloud provider)
+```
+
+**Prevention**:
+- ✓ Monitoring of disk usage
+- ✓ Alerts at 80% capacity
+- ✓ Automated cleanup of old entries
+- ✓ Overflow strategy (archive old data)
+
+## Performance Tuning
+
+### Bottleneck 1: Ledger Writes
+
+**Problem**: PostgreSQL write latency >100ms
+
+**Solution**:
+```yaml
+# Batch writes
+ledger:
+  batch_size: 100
+  batch_timeout_ms: 10
+  # Every 100 writes or 10ms (whichever comes first)
+```
+
+### Bottleneck 2: Signature Computation
+
+**Problem**: Ed25519 signing takes >5ms
+
+**Solution**:
+```rust
+// Use hardware crypto (if available)
+use ring::signature::Ed25519_SIGN;  // Optimized
+
+// Or pre-compute for known parameters
+let cache = SigningCache::new();
+```
+
+### Bottleneck 3: Network (Carrier Timeout)
+
+**Problem**: Gateway latency > timeout
+
+**Solution**:
+```yaml
+timeout_ms: 30000  # Increase if needed
+retry_count: 5     # More retries
+circuit_breaker_threshold: 50%  # Trigger sooner
+```
+
+## Monitoring Dashboard
+
+Recommended Prometheus queries:
+
+```
+# Request rate
+rate(rac_requests_total[1m])
+
+# Error rate
+rate(rac_errors_total[1m]) / rate(rac_requests_total[1m])
+
+# Ledger write latency (p99)
+histogram_quantile(0.99, rac_ledger_write_duration_seconds)
+
+# Carrier timeout rate
+rate(rac_carrier_timeout_total[1m])
+
+# Key rotation status
+rac_signing_key_version
+
+# Memory usage
+rac_memory_usage_bytes
+```
+
+## Runbook: Emergency Procedures
+
+### Runbook 1: Server Under Attack (High Error Rate)
+
+```
+1. Check metrics:
+   - Error rate >10%?
+   - Invalid signature rate >1%?
+
+2. If invalid signatures:
+   - Attacker trying different keys
+   - Action: Nothing (signatures won't match)
+   - Monitor and log all attempts
+
+3. If high error rate:
+   - Possible DDoS
+   - List errors: curl http://server:9090/metrics | grep "errors_"
+
+4. If ledger errors:
+   - Database under load
+   - Check database replication lag
+   
+5. Recovery:
+   - Rate limit at load balancer
+   - Temporarily disable non-essential features
+```
+
+### Runbook 2: Determinism Failure (Signature Mismatch)
+
+```
+1. Alert: "Wasm signature doesn't match Rust"
+
+2. Check version mismatch:
+   - Rust version: curl http://server:9090/metrics | grep "version"
+   - Wasm version: same
+   - If different versions, update Wasm build
+
+3. Check test vector:
+   - Run: rac_test_determinism_matrix()
+   - All runtimes must match
+
+4. If test fails:
+   - Find which runtime is wrong
+   - Rebuild that runtime against Rust source
+   - Redeploy
+
+5. Prevention:
+   - Always update all runtimes together
+   - Run test vectors in CI/CD
+```
+
+## Implementation Checklist
+
+- [ ] Choose deployment mode
+- [ ] Configure runtime (Python, Rust, or Wasm)
+- [ ] Set up persistent ledger
+- [ ] Configure TLS
+- [ ] Set up key management
+- [ ] Configure monitoring/alerts
+- [ ] Test failure scenarios
+- [ ] Create runbooks
+- [ ] Set up on-call rotation
+- [ ] Document deployment procedure
+- [ ] Automate deployment (CI/CD)
+- [ ] Practice disaster recovery
+- [ ] Get security audit done

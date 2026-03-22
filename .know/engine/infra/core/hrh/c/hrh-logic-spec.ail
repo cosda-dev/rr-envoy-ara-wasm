@@ -1,0 +1,88 @@
+---
+id: AIL://hace.k.engine.infra.core.hrh.hrh-logic-spec.v1
+intent: DECLARE_CANON
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "HRH Logic Spec v1.0 (Hook Registry Hub)"
+  vi: "HRH Logic Spec v1.0 (Hook Registry Hub)"
+canon:
+  sealed: true
+  level: c
+dependencies:
+  sources:
+    - "ha:/k/engine/infra/hooks/c/hooks-system-canon.ail"
+    - "ha:/k/engine/infra/hooks/c/hook-dna-spec.ail"
+    - "ha:/.hace/rules/avs-ape-are-connection-spec.v1.0.ail"
+    - "ha:/.hace/officers/csa/CSA-ACM-ACME-SYNTHESIS.md"
+  related:
+    - "ha:/k/engine/infra/core/hrh/c/blueprint.ail"
+    - "ha:/k/engine/infra/core/hrh/r/registration-contract.ail"
+    - "ha:/k/engine/infra/core/hrh/r/conflict-resolution.ail"
+---
+
+# HRH Logic Spec v1.0
+
+HRH (Hook Registry Hub) is the **nervous hub** that controls admission and ordering of all hooks (`shook`, `hook`, `ahook`, `khook`, `ghook`) before any execution path can be touched.
+
+> vi: HRH là trạm trung chuyển thần kinh — mọi hook phải đăng ký danh tính trước khi chạm vào mạch thực thi.
+
+## 1) Core model (Weighted Priority Queue)
+
+HRH is a **Weighted Priority Queue** with deterministic ordering:
+
+```yaml
+queue_order:
+  primary: "authority_weight (desc)"
+  secondary: "priority (asc, 0..255)"
+  tie_breaker: "hook_id (lexicographic asc)"
+```
+
+**Registration rule**:
+- Every hook MUST declare `origin` and `authority_weight`.
+- Registration is rejected if `hook_id` is not unique.
+
+## 2) Execution flow (G → A → K → E → S)
+
+```yaml
+flow:
+  G: "Government (ghook) — canon protection"
+  A: "Authority (ahook) — gate/verify"
+  K: "Knowledge (khook) — blueprint/skill load"
+  E: "Execute (hook/shook) — deterministic execution path"
+  S: "Surface (shook) — UI/feedback"
+```
+
+> vi: HRH điều phối theo chuỗi **Gov → Authority → Knowledge → Execute → Surface**.
+
+## 3) Hook types (canonical)
+
+```yaml
+hook_types:
+  ghook: "Government — canon protection, supreme tie-breaker"
+  ahook: "Authority — verify/gate, binding to HRH"
+  khook: "Knowledge — AIL blueprint/skill load"
+  hook: "Execution — deterministic pipeline touch"
+  shook: "Surface — UI/feedback or external surface output"
+```
+
+## 4) Admission & latency
+
+```yaml
+admission:
+  required_fields: ["hook_id", "type", "origin", "authority_weight", "priority", "latency_bound_ms"]
+  latency_bound_ms: "Must be <= declared bound"
+  audit: "Every admit/deny emits evidence anchor"
+```
+
+## 5) Circuit-break conditions
+
+```yaml
+circuit_break:
+  - "ghook denies"
+  - "ahook denies (authority violation)"
+  - "royda/rr returns Violation"
+```
+

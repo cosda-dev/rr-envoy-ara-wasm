@@ -1,0 +1,75 @@
+# RFN: rcme.orch.boot — Runtime Resources (r/)
+# Test cases, simulation data, benchmark targets
+
+```yaml
+header:
+  id: RFN://rcme.orch.boot.r.v1
+  status: RUNTIME
+  purpose: "Test fixtures, benchmark data, dry-run profiles"
+```
+
+---
+
+## Test Scenarios
+
+```yaml
+test_scenarios:
+  
+  T01_single_branch_happy_path:
+    desc: "Single RC, valid seal, sufficient energy"
+    input:
+      rc_refs: ["RC://test.single.v1"]
+      execution_mode: SINGLE_BRANCH
+      energy_budget: 1000
+    expected:
+      status: READY
+      groups: 1
+      total_branches: 1
+    priority: P0
+  
+  T02_multi_branch_parallel:
+    desc: "3 RC không phụ thuộc nhau → 1 parallel group"
+    input:
+      rc_refs: ["RC://test.a.v1", "RC://test.b.v1", "RC://test.c.v1"]
+      execution_mode: MULTI_BRANCH
+      energy_budget: 3000
+    expected:
+      status: READY
+      groups: 1
+      parallel_in_group_0: 3
+    priority: P0
+  
+  T03_circular_dependency:
+    desc: "RC-A phụ thuộc RC-B, RC-B phụ thuộc RC-A → abort"
+    expected:
+      status: ABORTED
+      abort_reason: INVARIANT_VIOLATED
+      detail: "CIRCULAR_DEPENDENCY"
+    priority: P0
+  
+  T04_invalid_seal:
+    desc: "1 trong N RC bị tamper seal"
+    expected:
+      status: ABORTED
+      abort_reason: SEAL_INVALID
+    priority: P0
+  
+  T05_energy_budget_exceeded:
+    desc: "sum(branch_limits) > composite_limit"
+    expected:
+      status: ABORTED
+      abort_reason: ENERGY_LIMIT
+    priority: P1
+  
+  T06_broken_lineage:
+    desc: "RC lineage chain không trace về RC-L1"
+    expected:
+      status: ABORTED
+      abort_reason: AUTHORITY_DENIED
+    priority: P0
+
+benchmark_targets:
+  boot_latency_p99: "< 10ms (single branch, warm)"
+  dag_build_1000_nodes: "< 50ms"
+  seal_verify_batch_100: "< 5ms"
+```

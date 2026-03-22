@@ -1,0 +1,199 @@
+# HASI: WASI Refined & Extended Core v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.hasi.v1.0.0
+  intent: DEFINE_HASI_CORE
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+hasi (HACE Authority System Interface) thay thế WASI thuần I/O bằng **Authority-aware system interface**. 
+
+```yaml
+hasi:
+  purpose: authority_aware_system_interface
+  replaces: WASI
+  principle: zero_ambient_authority
+```
+
+---
+
+## II. Module Taxonomy
+
+```yaml
+modules:
+  - id: rb
+    name: Resource Base
+    role: authority_bound_resource_registry
+  - id: rac
+    name: Remote Actor Call
+    role: authority_safe_ipc
+  - id: moment
+    name: Time Abstraction
+    role: logical_clock_interface
+  - id: tube
+    name: Message Transport
+    role: deterministic_messaging
+```
+
+---
+
+## III. Layer Position
+
+```
++--------------------------------------+
+| Host OS (Windows / Android / Linux) |
++--------------------------------------+
+| ARE (NKC + CKC + ARA + DIM + RCM)   |
++--------------------------------------+
+| hasi (rb, rac, moment, tube)        |  <-- THIS LAYER
++--------------------------------------+
+| haceto (async runtime)              |
++--------------------------------------+
+| atd (atomic std)                    |
++--------------------------------------+
+| WASM Module (RC-bound RDA)          |
++--------------------------------------+
+| hacetime (verification + metering)  |
++--------------------------------------+
+```
+
+---
+
+## IV. Core Principles
+
+### 4.1 Authority-Bound
+
+```yaml
+authority_bound:
+  - no_raw_fd: true
+  - capability_token_required: true
+  - dim_snapshot_binding: true
+```
+
+### 4.2 Deterministic
+
+```yaml
+deterministic:
+  - same_input_same_output: true
+  - no_hidden_state: true
+  - logical_time_only: true
+```
+
+### 4.3 Zero Ambient Authority
+
+```yaml
+zero_ambient:
+  - explicit_capability_required: true
+  - no_implicit_access: true
+  - scope_limited: true
+```
+
+---
+
+## V. WASI Comparison
+
+| WASI | hasi |
+|------|------|
+| fd (file descriptor) | Capability Token |
+| Raw syscall | Authority-mediated call |
+| Environment time | Logical moment |
+| TCP/UDP | tube (policy-enforced) |
+| No authority | Authority chain |
+
+---
+
+## VI. Module Overview
+
+### 6.1 rb — Resource Base
+
+```yaml
+rb:
+  purpose: authority_bound_resource_registry
+  functions:
+    - open_resource(handle_id)
+    - bind_dim(snapshot)
+    - attest_capability(p1|p2)
+  mapping:
+    - DIM_Snapshot → CVED
+    - Trust_threshold_check
+  principle: no_raw_fd_exposure
+```
+
+### 6.2 rac — Remote Actor Call
+
+```yaml
+rac:
+  purpose: authority_safe_ipc_network_bridge
+  functions:
+    - resolve_fan()
+    - verify_authority_chain()
+    - produce_alr_stub()
+  requirements:
+    - bind_AID (Actor Identity)
+    - enforce_Ruleset_before_transport
+  role: RC-N + RC-A glue layer
+```
+
+### 6.3 moment — Time Abstraction
+
+```yaml
+moment:
+  purpose: logical_time_interface
+  functions:
+    - now_utc()
+    - validity_window_check()
+    - causal_stamp(ahr_on)
+  mapping:
+    - DIM_Overlay_Time_Context
+    - Ahron (Authority Chron)
+  principle: no_direct_system_clock
+```
+
+### 6.4 tube — Message Transport
+
+```yaml
+tube:
+  purpose: deterministic_message_transport
+  functions:
+    - send(msg, policy)
+    - recv()
+    - throttle()
+    - quarantine()
+  lifecycle: Observe → Warn → Throttle → Suspend → Quarantine → Escalate
+  principle: not_TCP_wrapper
+```
+
+---
+
+## VII. Integration Points
+
+```yaml
+integration:
+  - component: haceto
+    interface: task_registration_via_rb
+  - component: atd
+    interface: memory_pools_via_rb
+  - component: hacetime
+    interface: pre_execution_validation
+  - component: DIM
+    interface: snapshot_binding
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.v2.0.0
+  enforced_by: HASI Authority Engine
+  canon_status: CONFIRMED
+```

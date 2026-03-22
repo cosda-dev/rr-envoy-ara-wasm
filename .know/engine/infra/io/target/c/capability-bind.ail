@@ -1,0 +1,285 @@
+# CAPABILITY BIND: Profile-Driven Resolution v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.capability.v1.0.0
+  intent: DEFINE_CAPABILITY_BINDING
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.resolver.v1.0.0
+```
+
+---
+
+## I. Phase Contract
+
+```yaml
+capability_bind:
+  phase: 4
+  input: validated_target
+  output: target_dna
+  deterministic: true
+  side_effect_free: true
+```
+
+---
+
+## II. Binding Order
+
+Capability resolution is profile-driven, then variant-modified, then host-enforced.
+
+```yaml
+binding_order:
+  - profile_base
+  - variant_override
+  - host_final_enforcement
+```
+
+This guarantees deterministic override hierarchy.
+
+---
+
+## III. Profile Base Matrix
+
+### 3.1 Core Profile
+
+```yaml
+core_profile:
+  hasi:
+    rb: sealed
+    rac: attested
+    secure: software
+    moment: standard
+    tube: local
+  haceto:
+    scheduler: multi_thread
+  atd:
+    memory: flat
+    unsafe_allowed: false
+  hacetime:
+    verification: standard
+```
+
+### 3.2 Governed Profile
+
+```yaml
+gov_profile:
+  hasi:
+    rb: sealed
+    rac: attested
+    secure: hardware
+    moment: enclave
+    tube: federated
+  haceto:
+    scheduler: single_thread
+  atd:
+    memory: enclave
+    unsafe_allowed: false
+  hacetime:
+    verification: enhanced
+```
+
+### 3.3 Edge Profile
+
+```yaml
+edge_profile:
+  hasi:
+    rb: minimal
+    rac: local
+    secure: none
+    moment: minimal
+    tube: local
+  haceto:
+    scheduler: none
+  atd:
+    memory: bounded
+    unsafe_allowed: false
+  hacetime:
+    verification: none
+```
+
+### 3.4 Audit Profile
+
+```yaml
+audit_profile:
+  hasi:
+    rb: sealed
+    rac: attested
+    secure: software
+    moment: standard
+    tube: local
+  haceto:
+    scheduler: multi_thread
+  atd:
+    memory: flat
+    unsafe_allowed: false
+  hacetime:
+    verification: enhanced
+```
+
+---
+
+## IV. Variant Overrides
+
+### 4.1 SGX Variant
+
+```yaml
+sgx_variant:
+  overrides:
+    hasi:
+      secure: hardware
+    atd:
+      memory: enclave
+    hacetime:
+      verification: enhanced
+  requires:
+    host: linux
+    profile: gov
+```
+
+### 4.2 Musl Variant
+
+```yaml
+musl_variant:
+  overrides:
+    atd:
+      link_mode: static
+```
+
+### 4.3 GNU Variant
+
+```yaml
+gnu_variant:
+  overrides:
+    atd:
+      link_mode: dynamic
+```
+
+---
+
+## V. Host-Based Adjustments
+
+### 5.1 Web Host
+
+```yaml
+web_host:
+  adjustments:
+    atd:
+      memory: bounded
+    haceto:
+      scheduler: single_thread
+```
+
+### 5.2 Bare Host
+
+```yaml
+bare_host:
+  adjustments:
+    haceto:
+      scheduler: none
+    hasi:
+      rb: none
+```
+
+---
+
+## VI. Binding Algorithm
+
+```pseudo
+function bind_capabilities(triple):
+    cap = PROFILE_MATRIX[triple.profile]
+    
+    if triple.variant != null:
+        cap = apply_variant(cap, triple.variant)
+    
+    cap = apply_host_adjustments(cap, triple.host)
+    
+    return cap
+```
+
+### Apply Variant
+
+```pseudo
+function apply_variant(cap, variant):
+    if variant == "sgx":
+        cap.hasi.secure = "hardware"
+        cap.atd.memory = "enclave"
+        cap.hacetime.verification = "enhanced"
+    
+    if variant == "musl":
+        cap.atd.link_mode = "static"
+    
+    if variant == "gnu":
+        cap.atd.link_mode = "dynamic"
+    
+    return cap
+```
+
+### Apply Host Adjustments
+
+```pseudo
+function apply_host_adjustments(cap, host):
+    if host == "web":
+        cap.atd.memory = "bounded"
+        cap.haceto.scheduler = "single_thread"
+    
+    if host == "bare":
+        cap.haceto.scheduler = "none"
+        cap.hasi.rb = "none"
+    
+    return cap
+```
+
+---
+
+## VII. Output Structure
+
+```yaml
+resolved_target:
+  triple: "x86_64-are-linux-gov-sgx"
+  
+  sysroot: "/usr/lib/are/sysroots/x86_64-are-linux-gov-sgx"
+  
+  capabilities:
+    hasi:
+      rb: sealed
+      rac: attested
+      secure: hardware
+      moment: enclave
+      tube: federated
+    haceto:
+      scheduler: single_thread
+    atd:
+      memory: enclave
+      unsafe_allowed: false
+    hacetime:
+      verification: enhanced
+  
+  runtime_flags:
+    deterministic_exec: true
+    black_box_invariant: true
+    evidence_mode: required
+```
+
+---
+
+## VIII. Deterministic Guarantee
+
+```yaml
+deterministic_guarantee:
+  same_input_same_output: true
+  config_hash: SHA3(resolved_target_yaml)
+  reproducibility: VERIFIED_BY_NKC
+```
+
+---
+
+## IX. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.resolver.v1.0.0
+  enforced_by: Capability Binding Engine
+  canon_status: CONFIRMED
+```

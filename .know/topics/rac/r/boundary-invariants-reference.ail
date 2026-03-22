@@ -1,0 +1,588 @@
+---
+id: AIL://hace.k.topics.rac.boundary-invariants-reference.v1
+intent: SPECIFY_SECURITY_BOUNDARIES
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "Boundary Invariants Reference"
+  vi: "Tham chiếu bất biến ranh giới (Boundary Invariants)"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  sources:
+    - "t:/docs/gpt/rac/RACE, MCP Adapter.html"
+  related:
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# Boundary Invariants Reference
+
+## Purpose
+
+This document specifies the exact allowed and forbidden operations for each component in the RAC stack. These invariants are security-critical. Violating them can compromise authority binding, enable tampering, or expose federation paths.
+
+## Server Boundary (RAC Server)
+
+**Role**: Authority holder, envelope builder, signer
+
+### Server MUST DO (Required Operations)
+
+✓ **Resolve RC**
+- Load Reality Contract specification
+- Validate schema compatibility
+- Compute rc_hash and schema_hash
+- Authority needed: None (RC is public policy)
+
+✓ **Bind Authority**
+- Load authority keys for actor
+- Serialize authority credentials (public key, attestation, delegation chains)
+- Encode deterministically into authority_bytes
+- Authority needed: Private key of actor
+
+✓ **Bind RC-T (Transport Profile)**
+- Determine transport requirements from RC
+- Select compatible communication profile (MCP, HTTP, etc.)
+- Compute profile_hash
+- Authority needed: None (profile is public)
+
+✓ **Plan Federation (If Needed)**
+- Determine routing path
+- Compute merkle tree of hops
+- Validate path compliance with policy
+- Produce federation_merkle root
+- Authority needed: None (path is deterministic based on policy)
+
+✓ **Build Canonical Envelope**
+- Construct 13-field envelope
+- Set call_id deterministically
+- Include all metadata hashes
+- Serialize in exact byte order
+- Authority needed: None (data already prepared)
+
+✓ **Sign Envelope**
+- Compute signature over all envelope fields
+- Include federation_merkle in signed region
+- Produce deterministic signature
+- Authority needed: Private key (must be kept secret)
+
+✓ **Dispatch to Carrier**
+- Send signed envelope to carrier
+- Log in outbound ledger
+- Correlate with correlation_id
+- Authority needed: None (envelope already signed)
+
+✓ **Verify Return Envelope**
+- Receive response from gateway
+- Verify client signature
+- Validate returned metadata
+- Confirm fees computed correctly
+- Authority needed: Client's public key (for verification)
+
+✓ **Enforce Outbound Idempotency**
+- Maintain persistent ledger
+- Check call_id before sending
+- Reject duplicates
+- Persist ledger to disk
+- Authority needed: Admin access to ledger
+
+### Server MUST NOT DO (Forbidden Operations)
+
+✗ **Parse Federation Path After Sealing**
+
+**Wrong**:
+```rust
+let merkle = federation_planner.compute_merkle(&path);
+let envelope = build_envelope(..., federation_merkle: merkle);
+
+// Later - WRONG
+let (hop1, hop2, hop3) = parse_federation_merkle(merkle);
+// Can't and shouldn't - merkle is sealed
+```
+
+**Why**: Federation merkle is a cryptographic hash. Breaking it open compromises sealing.
+
+**Correct**: Keep federation path metadata out of envelope:
+- Plan path → compute merkle
+- Put merkle in envelope
+- Seal it (don't touch direct path data again)
+- Client receives only merkle (via signature), not actual hops
+
+✗ **Trust Carrier's Response**
+
+**Wrong**:
+```rust
+let response = await carrier.send(envelope);
+return response.result;  // Trust carrier!
+```
+
+**Why**: Carrier is untrusted. Could inject false results, modify data, or impersonate.
+
+**Correct**: Always verify:
+```rust
+let response = await carrier.send(envelope);
+verify_signature(response)?;  // Verify with client key
+verify_metadata(response)?;   // Check correlators
+return response.result;
+```
+
+✗ **Skip Return Verification**
+
+**Wrong**:
+```rust
+if should_verify {
+    verify_signature(response)?;
+} else {
+    // Skip verification!
+    return response.result;
+}
+```
+
+**Why**: Skipping verification lets gateway/carrier inject false results.
+
+**Correct**: Always verify, no exceptions:
+```rust
+verify_signature(response)?;  // Always
+verify_fees(response)?;       // Always
+ensure_ledger_contains(call_id)?;  // Always
+return response.result;
+```
+
+✗ **Mutate Envelope After Signing**
+
+**Wrong**:
+```rust
+let envelope = build_envelope(...);
+let signature = sign(envelope);
+complete_envelope = envelope || signature;
+
+// Later - WRONG
+complete_envelope.federation_merkle = new_merkle;  // Modified!
+carrier.send(complete_envelope);  // Invalid envelope!
+```
+
+**Why**: Modifying an envelope invalidates its signature.
+
+**Correct**: Build once, sign once, send once:
+```rust
+let final_envelope = build_envelope(...);
+let signature = sign(&final_envelope);
+let complete = final_envelope.clone();
+carrier.send(complete);  // Never modify
+```
+
+## Carrier Boundary (RAC Carrier)
+
+**Role**: Opaque byte forwarder, no parsing or modification
+
+### Carrier MUST DO (Required Operations)
+
+✓ **Forward Bytes Unchanged**
+- Receive complete envelope from server
+- Transmit to gateway without modification
+- Preserve all bytes identically
+- No parsing, no decoding
+- Authority needed: None (just forwarding)
+
+✓ **Replay Guard**
+- Filter duplicate envelope types
+- Detect if same envelope appears twice (in quick succession)
+- Log attempt timestamp
+- Authority needed: Basic logging
+
+✓ **Type Filtering**
+- Allow: RAC envelope messages
+- Block: Non-envelope message types
+- Filter by message type field (not by decoding)
+- Authority needed: None (simple type check)
+
+### Carrier MUST NOT DO (Forbidden Operations)
+
+✗ **Resolve RC (Understand the Contract)**
+
+**Wrong**:
+```rust
+fn carrier_process(envelope: &Envelope) {
+    let rc_id = envelope.rc_hash;  // Try to understand intent
+    let policy = load_policy(rc_id);  // Nope!
+    if policy.requires_fee {
+        // Reject by understanding meaning
+    }
+}
+```
+
+**Why**: Carrier doesn't have visibility into RC. Envelope is opaque bytes.
+
+**Correct**: Carrier knows nothing about the intent:
+```rust
+fn carrier_process(envelope: &Envelope) {
+    forward(envelope);  // That's all!
+}
+```
+
+✗ **Bind Authority (Add Authority to Envelope)**
+
+**Wrong**:
+```rust
+fn carrier_enhance_auth(envelope: &Envelope) {
+    // Add an authority field
+    local_authority = derive_my_authority();
+    envelope.authority = local_authority;
+    return modified_envelope;
+}
+```
+
+**Why**: Authority is bound at server. Carrier adding anything breaks server's signature.
+
+**Correct**: Carrier never touches authority:
+```rust
+fn carrier_forward(envelope: &Envelope) {
+    // Don't touch envelope
+    gateway.receive(envelope);
+}
+```
+
+✗ **Verify Signature (Pretend to Validate)**
+
+**Wrong**:
+```rust
+fn carrier_validate(envelope: &Envelope) {
+    if verify_signature(envelope) == Success {
+        forward(envelope);
+    } else {
+        drop(envelope);  // Carrier deciding validity!
+    }
+}
+```
+
+**Why**: Carrier doesn't have keys. Gateway verifies signatures.
+
+**Correct**: Forward without verifying:
+```rust
+fn carrier_forward(envelope: &Envelope) {
+    gateway.receive(envelope);  // Gateway verifies
+}
+```
+
+✗ **Inspect Fee Information**
+
+**Wrong**:
+```rust
+fn carrier_check_affordability(envelope: &Envelope) {
+    if envelope.fee > some_limit {
+        drop(envelope);  // Carrier rejecting by fee!
+    }
+}
+```
+
+**Why**: Carrier can't see fees. Fees are computed at gateway, not in envelope.
+
+**Correct**: Carrier doesn't care about fees:
+```rust
+fn carrier_forward(envelope: &Envelope) {
+    gateway.receive(envelope);  // Gateway handles fees
+}
+```
+
+✗ **Inspect or Modify Federation Path**
+
+**Wrong**:
+```rust
+fn carrier_optimize_federation(envelope: &Envelope) {
+    let merkle = envelope.federation_merkle;
+    let optimized_path = reorder_path(parse_merkle(merkle));
+    envelope.federation_merkle = compute_new_merkle(optimized_path);
+    forward(envelope);
+}
+```
+
+**Why**: Carrier can't (and shouldn't) understand federation internals. Merkle is sealed.
+
+**Correct**: Carrier forwards merkle unchanged:
+```rust
+fn carrier_forward(envelope: &Envelope) {
+    // Don't touch federation_merkle
+    gateway.receive(envelope);  // Gateway validates merkle
+}
+```
+
+✗ **Decode or Parse the Envelope**
+
+**Wrong**:
+```rust
+fn carrier_inspect(bytes: &[u8]) {
+    let envelope = Envelope::decode(bytes);  // Decoding!
+    if envelope.rc_id == "dangerous_rc" {
+        drop(envelope);  // Parsing to decide
+    }
+}
+```
+
+**Why**: Carrier must treat envelope as opaque bytes. Parsing enables decisions that shouldn't be made.
+
+**Correct**: Treat as bytes only:
+```rust
+fn carrier_forward(bytes: &[u8]) {
+    gateway.receive(bytes);  // Raw bytes, no parsing
+}
+```
+
+## Gateway Boundary (RAC Gateway)
+
+**Role**: Policy enforcer, signature verifier, fee calculator
+
+### Gateway MUST DO (Required Operations)
+
+✓ **Verify Server Signature**
+- Extract signature from envelope
+- Compute expected signature using server's public key
+- Compare computed vs. received signature
+- Reject if mismatch
+- Authority needed: Server's public key (public, not private)
+
+✓ **Validate RC Against Policy**
+- Load RC specification
+- Check if actor is authorized to use this RC
+- Validate RC requirements met by infrastructure
+- Authority needed: Policy database (read-only)
+
+✓ **Enforce Federation Path Constraints**
+- Receive federation_merkle from envelope
+- Validate merkle against approved paths
+- Check that hop order is policy-compliant
+- Reject if path violates policy
+- Authority needed: Federation policy database
+
+✓ **Validate Fee Proof**
+- Compute expected fee for call
+- Compare with provided fee proof
+- Ensure ledger has sufficient funds
+- Authority needed: Ledger access (read-only)
+
+✓ **Commit Call to Ledger**
+- Add call_id to inbound ledger
+- Record timestamp
+- Record actor ID
+- Authority needed: Ledger access (write)
+
+✓ **Return Verified Calls to Client**
+- Forward call to client for execution
+- Receive response with client signature
+- Verify client signature
+- Authority needed: Client's public key
+
+### Gateway MUST NOT DO (Forbidden Operations)
+
+✗ **Rebuild or Reconstruct Envelope**
+
+**Wrong**:
+```rust
+fn gateway_fix_envelope(envelope: &Envelope) {
+    // Try to "fix" bad envelope
+    new_envelope = Envelope {
+        call_id: envelope.call_id,
+        // ... reformat fields ...
+    };
+    let new_bytes = serialize(new_envelope);
+    // Signature doesn't match new bytes!
+}
+```
+
+**Why**: Envelope is already built by server. Gateway can't rebuild without invalidating signature.
+
+**Correct**: Forward envelope as-is:
+```rust
+fn gateway_verify(envelope: &Envelope) {
+    verify_signature(envelope)?;  // Verify as-is
+    forward_to_client(envelope);  // Don't rebuild
+}
+```
+
+✗ **Inject Authority into Call**
+
+**Wrong**:
+```rust
+fn gateway_add_authority(envelope: &Envelope) {
+    // Try to add authority
+    new_authority = derive_gateway_authority();
+    envelope.authority_bytes = merge(
+        envelope.authority_bytes,
+        new_authority
+    );
+    // Signature doesn't cover modified authority!
+}
+```
+
+**Why**: Authority is bound at server. Gateway injecting authority breaks server's trust model.
+
+**Correct**: Verify existing authority only:
+```rust
+fn gateway_verify(envelope: &Envelope) {
+    // Don't inject, just verify server's authority
+    verify_signature(envelope)?;  // Server signed authority
+    extract_actor_from_signature(envelope)?;
+}
+```
+
+✗ **Rewrite RC-T After Signature**
+
+**Wrong**:
+```rust
+fn gateway_change_transport(envelope: &Envelope) {
+    // Try to change transport profile
+    let old_profile_hash = envelope.profile_hash;
+    let new_profile = change_to_different_transport();
+    envelope.profile_hash = sha256(new_profile);
+    // Signature doesn't match new hash!
+}
+```
+
+**Why**: profile_hash is part of signed envelope. Changing it invalidates signature.
+
+**Correct**: Use existing RC-T:
+```rust
+fn gateway_forward(envelope: &Envelope) {
+    // Use RC-T that server chose
+    let profile_hash = envelope.profile_hash;
+    // Don't change it
+    forward_to_client(envelope);
+}
+```
+
+✗ **Modify Envelope Fields**
+
+**Wrong**:
+```rust
+fn gateway_adjust(envelope: &Envelope) {
+    envelope.payload_bytes = add_gateway_metadata(envelope.payload_bytes);
+    envelope.payload_length += extra_bytes;
+    // Payload part of signature!
+}
+```
+
+**Why**: Payload is signed. Modifying it breaks signature.
+
+**Correct**: Forward payload unchanged:
+```rust
+fn gateway_forward(envelope: &Envelope) {
+    // Don't modify payload or any signed fields
+    client.execute(envelope);
+}
+```
+
+## Client Boundary (RAC Client)
+
+**Role**: RC executor, return signer
+
+### Client MUST DO (Required Operations)
+
+✓ **Execute RC Logic**
+- Receive envelope from gateway
+- Extract intent from payload_bytes
+- Execute RC logic
+- Compute results
+- Authority needed: None (execution only)
+
+✓ **Sign Return Envelope**
+- Create return envelope with results
+- Sign with client key
+- Produce return signature
+- Authority needed: Client's private key
+
+✓ **Attach Cumulative Fee**
+- Track fees incurred during execution
+- Include in return envelope
+- Authority needed: Fee tracker (read-only)
+
+### Client MUST NOT DO (Forbidden Operations)
+
+✗ **Keep Authority Keys**
+
+**Wrong**:
+```rust
+// Client should NOT have this
+let server_private_key = some_client_has();
+```
+
+**Why**: Authority keys are server-only. Client has no use for them.
+
+**Correct**: Client has its own keys only:
+```rust
+let client_private_key = load_client_key();  // OK
+execute_rc(...);
+sign_return_with(client_private_key);  // OK
+```
+
+✗ **Modify Received Envelope**
+
+**Wrong**:
+```rust
+fn client_process(envelope: &Envelope) {
+    envelope.payload_bytes = reformat_input(envelope.payload_bytes);
+    // Payload is signed result, don't modify!
+}
+```
+
+**Why**: Envelope from server is signed. Client can't modify.
+
+**Correct**: Use envelope as-is:
+```rust
+fn client_process(envelope: &Envelope) {
+    let intent = deserialize(envelope.payload_bytes);  // Read-only
+    execute(intent);
+}
+```
+
+✗ **Rebuild Authority**
+
+**Wrong**:
+```rust
+fn client_extract_and_rebuild(envelope: &Envelope) {
+    let extracted_auth = parse_authority(envelope.authority_bytes);
+    let rebuilt_auth = rebuild_authority(extracted_auth);
+    // Compare signatures - mismatch!
+}
+```
+
+**Why**: Authority is bound at server, not rebuilt at client.
+
+**Correct**: Client verifies only:
+```rust
+fn client_verify(envelope: &Envelope) {
+    // Gateway already verified signature
+    // Client just uses the intent
+    execute_rc(envelope.payload_bytes);
+}
+```
+
+## Summary Boundary Table
+
+| Component | Can Resolve RC | Can Bind Authority | Can Sign | Can Verify Sig | Can Rebuild |
+|-----------|---|---|---|---|---|
+| **Server** | ✓ Yes | ✓ Yes | ✓ Yes | ✓ Yes | ✓ Yes (before sign) |
+| **Carrier** | ✗ No | ✗ No | ✗ No | ✗ No | ✗ No |
+| **Gateway** | ✓ Yes (verify) | ✗ No | ✗ No | ✓ Yes | ✗ No |
+| **Client** | ✗ No | ✗ No | ✓ (for return) | ✗ No | ✗ No |
+
+| Component | Can Include Federation | Can Modify Envelope | Can Reject by Policy | Can Cache Results |
+|-----------|---|---|---|---|
+| **Server** | ✓ Yes | ✗ After signing | ✗ No (builds) | ✗ No |
+| **Carrier** | ✗ No | ✗ No | ✗ No | ✗ No |
+| **Gateway** | ✗ No | ✗ No | ✓ Yes | ✓ Yes |
+| **Client** | ✗ No | ✗ No | ✗ No | ✗ No |
+
+## Implementation Checklist
+
+- [ ] Server resolves RC, binds authority, signs
+- [ ] Carrier forwards bytes only, no parsing
+- [ ] Gateway verifies signature, enforces policy
+- [ ] Client executes RC, returns result
+- [ ] No component crosses its boundary
+- [ ] No envelope modifications after signing
+- [ ] No authority injection at gateway
+- [ ] No federation parsing at carrier
+- [ ] Tests verify boundary constraints
+- [ ] Boundary violations detected in testing

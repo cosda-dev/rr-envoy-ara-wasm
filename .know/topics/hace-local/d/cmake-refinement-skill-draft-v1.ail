@@ -1,0 +1,67 @@
+---
+id: "AIL://ha.know.topics.hace-local.d.cmake-refinement-skill.v1"
+intent: DECLARE_SPEC
+type: build_remediation
+status: DRAFT
+topic: "hace-local"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+author: "CTO"
+source: "T:/hace/.codex/skills/skill_cmake_master.ail"
+promote_to: c
+---
+
+# CMake Refinement — Build Blocker Guard (Codex Skill)
+
+> Guardrail cho Windows build khi gặp lỗi `Policy CMP0175` hoặc keyword `DEPENDS`.
+> Mục tiêu: giữ pipeline `flutter run` không bị ngắt bởi hạ tầng CMake/NuGet.
+
+---
+
+## 1. Trigger
+
+```yaml
+trigger:
+  - "CMake Policy CMP0175"
+  - "Error: DEPENDS keyword"
+```
+
+---
+
+## 2. Actions
+
+```yaml
+actions:
+  - name: insert_cmake_policy
+    detail: "Chèn 'cmake_policy(SET CMP0175 NEW)' vào đầu CMakeLists.txt nếu chưa có"
+
+  - name: ensure_nuget
+    check_path: "T:/hace/.hace/bin/nuget.exe"
+    on_missing:
+      - "Invoke-WebRequest để tải nuget.exe"
+      - "Lưu về .hace/bin/"
+```
+
+---
+
+## 3. Safety & Authority
+
+```yaml
+safety:
+  - "Chỉ chèn policy khi thiếu để tránh duplicate"
+  - "Ghi log vị trí chỉnh sửa"
+  - "Network download phải tuân thủ authority gate (HI/CSA)"
+```
+
+---
+
+## 4. Output
+
+```yaml
+result:
+  goal: "flutter run không bị ngắt bởi CMP0175/DEPENDS"
+  artifacts:
+    - "Updated CMakeLists.txt"
+    - "nuget.exe (nếu thiếu)"
+```

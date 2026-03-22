@@ -1,0 +1,640 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.rfn.io_interface.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: RFN-IO-INTERFACE
+  authority: CRD / CSA
+  seal_state: CANON
+  version: 1.0.0
+  canon_type: KNOWLEDGE_DOC
+  covers: [IO_Interface, Struct_Registry, Runtime_Adapter, Assembly_Rules, Pipeline_Chain]
+
+---
+
+# 🔌 RFN IO Interface Canon v1.0
+
+**Chuẩn hóa "Hình dạng phích cắm" (Socket Shape) cho toàn hệ RFN Era 5**
+
+> Nếu RFN là **DNS** (địa chỉ), FEH là **Contract** (hợp đồng),
+> thì IO Interface là **Socket Shape** (hình dạng phích cắm).
+> Dù Allia chạy Rust hay Partner chạy Python, cùng interface_id → lắp được.
+
+---
+
+## I. TRIẾT LÝ IO INTERFACE
+
+```yaml
+philosophy:
+  problem: "Mỗi runtime (Rust/Python/WASM) có kiểu dữ liệu khác nhau"
+  solution: "IO Interface = ngôn ngữ chung, runtime chỉ là phương ngữ"
+
+  three_benefits:
+    cross_runtime_assembly:
+      desc: "Rust ME gọi Python tool vì cùng interface_id"
+      mechanism: "Loader tự mapping data giữa các runtime"
+
+    adaptable_scale:
+      desc: "Thay Engine nhẹ bằng Engine khủng cùng interface_id — zero rewrite"
+      mechanism: "Registry lookup theo interface_id, không phụ thuộc impl"
+
+    reuse_and_chain:
+      desc: "Partner tìm RFN có output_spec == input_spec → chain thành pipeline"
+      mechanism: "Assembly compatibility check tại Loader"
+```
+
+---
+
+## II. IO INTERFACE ENTITY SCHEMA
+
+### Schema chuẩn cho một Interface
+
+```yaml
+entity:
+  name: IO_Interface
+  id_format: "<domain>.<version>.<capability>"
+  examples:
+    - "sys.v1.text_cleaner"
+    - "sys.v1.ail_document"
+    - "media.v1.image_raw"
+    - "data.v1.json_payload"
+    - "stream.v1.byte_chunk"
+
+  fields:
+
+    # 1. Interface Identity
+    interface_id:
+      type: string
+      format: "<domain>.<version>.<capability>"
+      label: "Định danh Interface — unique across Registry"
+      example: "sys.v1.text_cleaner"
+
+    # 2. Input Socket
+    input_spec:
+      struct_ref:
+        type: string
+        label: "Trỏ tới Struct/Trait đã đăng ký"
+        example: "RC://k/schema/struct/html_input"
+      encoding:
+        type: list
+        values: [UTF-8, Protobuf, CBOR, JSON, RAW_BYTES]
+        default: [UTF-8, CBOR]
+        label: "Encoding được chấp nhận"
+      constraints:
+        max_size:
+          type: string
+          default: "10MB"
+        required_fields:
+          type: list
+          example: ["raw_content", "origin_url"]
+        optional_fields:
+          type: list
+          example: ["meta_tags", "encoding_hint"]
+      mime_types:
+        type: list
+        example: ["text/html", "application/xhtml+xml"]
+
+    # 3. Process Mode (IPO: Process/Pass)
+    process_mode:
+      type: enum
+      values:
+        TRANSFORM: "Biến đổi input → output khác format"
+        FILTER: "Lọc/loại bỏ nội dung"
+        ENRICH: "Làm phong phú thêm dữ liệu"
+        PASS_THROUGH: "Chuyển tiếp không thay đổi"
+        AGGREGATE: "Gom nhiều input thành một output"
+        SPLIT: "Tách một input thành nhiều output"
+      label: "Chế độ xử lý — ảnh hưởng đến IO shape"
+
+    # 4. Output Socket
+    output_spec:
+      struct_ref:
+        type: string
+        label: "Trỏ tới Struct/Trait đầu ra"
+        example: "RC://k/schema/struct/ail_document"
+      encoding:
+        type: list
+        default: [UTF-8, CBOR]
+      on_success:
+        type: string
+        example: "format:ail-v1 | schema:RC://k/topics/schema"
+      on_failure:
+        type: string
+        default: "ERROR_ARTIFACT"
+        note: "Trả về chuẩn hóa thay vì crash/panic"
+        format: "RC://k/schema/struct/error_envelope"
+
+    # 5. Runtime Adapters (Cross-Runtime Support)
+    runtime_adapters:
+      rust:
+        mechanism: "trait RoyalIO"
+        declaration: |
+          pub trait RoyalIO {
+              type Input: Deserialize + Validate;
+              type Output: Serialize;
+              fn process(input: Self::Input) -> Result<Self::Output, ErrorArtifact>;
+          }
+      python:
+        mechanism: "class BaseIO"
+        declaration: |
+          class BaseIO(ABC):
+              @abstractmethod
+              def process(self, input: InputStruct) -> OutputStruct: ...
+              def validate(self, input: dict) -> InputStruct: ...
+      wasm:
+        mechanism: "WIT (WebAssembly Interface Types)"
+        declaration: |
+          interface royal-io {
+            type input-data = record { raw-content: string, ... }
+            type output-data = record { ail-content: string, ... }
+            process: func(input: input-data) -> result<output-data, error-envelope>
+          }
+      rac:
+        mechanism: "RAC schema binding"
+        declaration: "JSON Schema trong registry entry"
+
+    # 6. Compatibility Rules
+    compatibility:
+      assemble_rule:
+        condition: "A.output_spec.struct_ref == B.input_spec.struct_ref"
+        action: "ASSEMBLE_OK"
+        note: "Loader cho phép chain A → B"
+      mismatch_rule:
+        condition: "struct_ref không khớp"
+        action: "HARD_DROP: Interface Mismatch"
+        error: "ErrorCode: IO_INTERFACE_MISMATCH"
+      adapter_rule:
+        condition: "struct_ref khớp nhưng encoding khác"
+        action: "AUTO_TRANSCODE"
+        note: "Loader tự convert CBOR ↔ UTF-8 nếu có thể"
+```
+
+---
+
+## III. STRUCT REGISTRY — CÁC STRUCT CHUẨN HÓA
+
+### Danh mục Struct đã đăng ký
+
+```yaml
+struct_registry:
+  # ── INPUT STRUCTS ─────────────────────────────────────────
+  html_input:
+    id: "RC://k/schema/struct/html_input"
+    fields:
+      raw_content: {type: string, required: true}
+      origin_url:  {type: string, required: true}
+      encoding_hint: {type: string, default: "UTF-8"}
+      meta_tags:   {type: map, required: false}
+    used_by: ["sys.v1.text_cleaner", "media.v1.html_processor"]
+
+  json_payload:
+    id: "RC://k/schema/struct/json_payload"
+    fields:
+      data: {type: json_object, required: true}
+      schema_ref: {type: string, required: false}
+      version: {type: string, default: "1.0"}
+    used_by: ["data.v1.json_payload", "sys.v1.data_transform"]
+
+  raw_bytes:
+    id: "RC://k/schema/struct/raw_bytes"
+    fields:
+      bytes: {type: bytes, required: true}
+      size:  {type: integer, required: true}
+      hash:  {type: string, note: "SHA256 pre-computed"}
+    used_by: ["media.v1.image_raw", "stream.v1.byte_chunk"]
+
+  media_asset:
+    id: "RC://k/schema/struct/media_asset"
+    fields:
+      content: {type: bytes, required: true}
+      mime_type: {type: string, required: true}
+      dimensions: {type: map, required: false}
+      origin_hash: {type: string, required: true}
+    used_by: ["media.v1.image_raw", "media.v1.video_segment"]
+
+  actor_request:
+    id: "RC://k/schema/struct/actor_request"
+    fields:
+      caller_afn: {type: string, required: true}
+      intent: {type: string, required: true}
+      payload: {type: bytes, required: false}
+      context_map: {type: map, required: false}
+    used_by: ["allia.v1.actor_call"]
+
+  # ── OUTPUT STRUCTS ────────────────────────────────────────
+  ail_document:
+    id: "RC://k/schema/struct/ail_document"
+    fields:
+      header: {type: map, required: true, note: "AIL header block"}
+      content: {type: string, required: true}
+      schema_version: {type: string, default: "ail-v1"}
+      fah: {type: string, note: "FAH của output artifact"}
+    used_by: ["sys.v1.text_cleaner", "sys.v1.ail_document"]
+
+  sealed_artifact:
+    id: "RC://k/schema/struct/sealed_artifact"
+    fields:
+      payload: {type: bytes, required: true}
+      royal_header: {type: map, required: true}
+      feh: {type: string, required: true}
+      fah: {type: string, required: true}
+      seal_timestamp: {type: string, required: true}
+      merkle_root: {type: string, required: true}
+    used_by: ["sys.v1.sealed_output", "u.tool.seal"]
+
+  energy_report:
+    id: "RC://k/schema/struct/energy_report"
+    fields:
+      rfn_called: {type: string, required: true}
+      cpu_cycles: {type: integer, required: true}
+      memory_bytes: {type: integer, required: true}
+      apa_fee: {type: float, required: true}
+      provider_id: {type: string, required: true}
+    used_by: ["sys.v1.energy_report", "e.meter.check"]
+
+  audit_entry:
+    id: "RC://k/schema/struct/audit_entry"
+    fields:
+      event_id: {type: string, required: true}
+      rfn: {type: string, required: true}
+      caller_afn: {type: string, required: true}
+      timestamp: {type: string, required: true}
+      status: {type: enum, values: [OK, FAIL, REJECT]}
+      metadata: {type: map, required: false}
+    used_by: ["sys.v1.audit_entry", "g.audit.trail"]
+
+  # ── ERROR STRUCT ──────────────────────────────────────────
+  error_envelope:
+    id: "RC://k/schema/struct/error_envelope"
+    fields:
+      error_code: {type: string, required: true}
+      error_type: {type: enum, values: [IO_MISMATCH, FEH_FAIL, FAH_FAIL, TIMEOUT, REJECT]}
+      message: {type: string, required: true}
+      rfn_context: {type: string, required: false}
+      timestamp: {type: string, required: true}
+    note: "Mọi RFN failure phải trả về error_envelope thay vì panic"
+```
+
+---
+
+## IV. INTERFACE REGISTRY — DANH MỤC INTERFACE CHUẨN
+
+```yaml
+interface_registry:
+
+  # ── SYSTEM INTERFACES ──────────────────────────────────────
+  sys.v1.text_cleaner:
+    input: "RC://k/schema/struct/html_input"
+    process_mode: TRANSFORM
+    output: "RC://k/schema/struct/ail_document"
+    encoding: [UTF-8]
+    used_by_rfn: ["u.tool.html-clean", "u.tool.html-extract"]
+    desc: "HTML/text content → cleaned AIL document"
+
+  sys.v1.ail_document:
+    input: "RC://k/schema/struct/json_payload"
+    process_mode: TRANSFORM
+    output: "RC://k/schema/struct/ail_document"
+    encoding: [UTF-8, CBOR]
+    desc: "Generic data → AIL document format"
+
+  sys.v1.sealed_output:
+    input: "RC://k/schema/struct/ail_document"
+    process_mode: ENRICH
+    output: "RC://k/schema/struct/sealed_artifact"
+    encoding: [CBOR]
+    used_by_rfn: ["u.tool.seal"]
+    desc: "Raw artifact → Royal sealed artifact với FEH/FAH"
+
+  sys.v1.energy_report:
+    input: "RC://k/schema/struct/actor_request"
+    process_mode: AGGREGATE
+    output: "RC://k/schema/struct/energy_report"
+    used_by_rfn: ["e.meter.check"]
+    desc: "Execution metrics → APA fee report"
+
+  sys.v1.audit_entry:
+    input: "RC://k/schema/struct/actor_request"
+    process_mode: ENRICH
+    output: "RC://k/schema/struct/audit_entry"
+    used_by_rfn: ["g.audit.trail"]
+    desc: "Execution event → immutable audit record"
+
+  # ── DATA INTERFACES ────────────────────────────────────────
+  data.v1.json_payload:
+    input: "RC://k/schema/struct/raw_bytes"
+    process_mode: TRANSFORM
+    output: "RC://k/schema/struct/json_payload"
+    encoding: [UTF-8, CBOR]
+    desc: "Raw bytes → parsed JSON payload"
+
+  data.v1.json_transform:
+    input: "RC://k/schema/struct/json_payload"
+    process_mode: TRANSFORM
+    output: "RC://k/schema/struct/json_payload"
+    desc: "JSON → transformed JSON (mapping/filter)"
+
+  # ── MEDIA INTERFACES ───────────────────────────────────────
+  media.v1.image_raw:
+    input: "RC://k/schema/struct/raw_bytes"
+    process_mode: PASS_THROUGH
+    output: "RC://k/schema/struct/media_asset"
+    encoding: [RAW_BYTES]
+    desc: "Raw bytes → typed media asset"
+
+  # ── ALLIA INTERFACES ───────────────────────────────────────
+  allia.v1.actor_call:
+    input: "RC://k/schema/struct/actor_request"
+    process_mode: TRANSFORM
+    output: "RC://k/schema/struct/ail_document"
+    desc: "Actor intent → executed result"
+
+  # ── STREAM INTERFACES ──────────────────────────────────────
+  stream.v1.byte_chunk:
+    input: "RC://k/schema/struct/raw_bytes"
+    process_mode: SPLIT
+    output: "RC://k/schema/struct/raw_bytes"
+    note: "Output là stream của nhiều raw_bytes chunks"
+    desc: "Large payload → chunked stream"
+```
+
+---
+
+## V. RUNTIME ADAPTER PATTERNS
+
+### Rust Trait Pattern
+
+```rust
+// Trait chuẩn mọi RFN feature phải implement
+pub trait RoyalIO {
+    type Input: DeserializeOwned + Validate;
+    type Output: Serialize;
+
+    fn process(input: Self::Input) -> Result<Self::Output, ErrorEnvelope>;
+    fn validate(raw: &[u8]) -> Result<Self::Input, ErrorEnvelope>;
+    fn interface_id() -> &'static str;  // "sys.v1.text_cleaner"
+}
+
+// Ví dụ implementation cho HtmlCleaner
+impl RoyalIO for HtmlCleanerEngine {
+    type Input = HtmlInput;
+    type Output = AilDocument;
+
+    fn interface_id() -> &'static str { "sys.v1.text_cleaner" }
+
+    fn process(input: HtmlInput) -> Result<AilDocument, ErrorEnvelope> {
+        // Implementation
+    }
+}
+```
+
+### Python BaseIO Pattern
+
+```python
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+class BaseIO(ABC):
+    """Chuẩn IO cho mọi Python-based RFN tool"""
+
+    INTERFACE_ID: str = ""  # "sys.v1.text_cleaner"
+
+    @abstractmethod
+    def process(self, input_data: dict) -> dict:
+        """Core processing logic"""
+        ...
+
+    def validate_input(self, raw: dict) -> dict:
+        """Validate against input struct schema"""
+        required = self._get_required_fields()
+        for field in required:
+            if field not in raw:
+                raise IOError(f"Missing required field: {field}")
+        return raw
+
+    def wrap_error(self, err: Exception) -> dict:
+        """Luôn trả về error_envelope thay vì raise"""
+        return {
+            "error_code": type(err).__name__,
+            "error_type": "TRANSFORM_FAIL",
+            "message": str(err),
+            "timestamp": now_iso()
+        }
+
+# Ví dụ
+class HtmlCleanerIO(BaseIO):
+    INTERFACE_ID = "sys.v1.text_cleaner"
+
+    def process(self, input_data: dict) -> dict:
+        html = input_data["raw_content"]
+        # ... clean logic
+        return {"header": {...}, "content": cleaned_ail}
+```
+
+### WASM WIT Pattern
+
+```wit
+// WebAssembly Interface Types definition
+package royal:io@1.0.0;
+
+interface sys-text-cleaner {
+    // Input struct
+    record html-input {
+        raw-content: string,
+        origin-url: string,
+        encoding-hint: option<string>,
+    }
+
+    // Output struct
+    record ail-document {
+        header: list<tuple<string, string>>,
+        content: string,
+        schema-version: string,
+    }
+
+    // Error envelope
+    record error-envelope {
+        error-code: string,
+        error-type: string,
+        message: string,
+        timestamp: string,
+    }
+
+    // Process function
+    process: func(
+        input: html-input
+    ) -> result<ail-document, error-envelope>;
+}
+```
+
+---
+
+## VI. ASSEMBLY COMPATIBILITY RULES
+
+### Loader Assembly Check
+
+```yaml
+assembly_rules:
+
+  rule_1_chain_check:
+    name: "IO Chain Compatibility"
+    condition: "A.output_spec.struct_ref == B.input_spec.struct_ref"
+    action: ASSEMBLE_OK
+    example:
+      rfn_a: "u.tool.html-clean"
+      a_output: "RC://k/schema/struct/ail_document"
+      rfn_b: "u.tool.seal"
+      b_input: "RC://k/schema/struct/ail_document"
+      result: "ASSEMBLE_OK → pipeline u.tool.html-clean | u.tool.seal"
+
+  rule_2_mismatch:
+    name: "Hard Drop on Mismatch"
+    condition: "struct_ref không khớp"
+    action: "HARD_DROP: IO_INTERFACE_MISMATCH"
+    example:
+      rfn_a: "u.tool.html-clean"
+      a_output: "RC://k/schema/struct/ail_document"
+      rfn_b: "media.v1.image_raw"
+      b_input: "RC://k/schema/struct/raw_bytes"
+      result: "HARD_DROP — ail_document ≠ raw_bytes"
+
+  rule_3_auto_transcode:
+    name: "Auto Encoding Transcode"
+    condition: "struct_ref khớp, encoding khác"
+    action: AUTO_TRANSCODE
+    supported: [UTF-8 ↔ CBOR, JSON ↔ CBOR]
+    example:
+      rfn_a_output_encoding: CBOR
+      rfn_b_input_encoding: UTF-8
+      result: "AUTO_TRANSCODE CBOR → UTF-8 before feed to B"
+
+  rule_4_version_compat:
+    name: "Interface Version Compatibility"
+    rule: "Minor version tương thích: sys.v1.x == sys.v1.y"
+    rule_major: "Major version khác phải explicit adapter: v1 ≠ v2"
+```
+
+### Pipeline Chain Example
+
+```yaml
+pipeline_example:
+  name: "HTML → Cleaned AIL → Sealed Royal Artifact"
+  steps:
+    step_1:
+      rfn: "u.tool.html-clean"
+      interface: "sys.v1.text_cleaner"
+      input: "html_input{raw_content, origin_url}"
+      output: "ail_document"
+
+    step_2:
+      rfn: "u.tool.seal"
+      interface: "sys.v1.sealed_output"
+      input: "ail_document"           # ← khớp step_1 output
+      output: "sealed_artifact"
+      requires_dependency: "u.tool.seal (Royal Standard)"
+
+    step_3:
+      rfn: "s.pl.write"
+      interface: "sys.v1.pl_writer"
+      input: "sealed_artifact"        # ← khớp step_2 output
+      output: "audit_entry"
+
+  chain_command: |
+    call u.tool.html-clean --input page.html \
+      | call u.tool.seal \
+      | call s.pl.write
+
+  loader_check:
+    - "u.tool.html-clean.output == u.tool.seal.input → OK"
+    - "u.tool.seal.output == s.pl.write.input → OK"
+    - "Chain assembled — execute in sequence"
+```
+
+---
+
+## VII. IO INTERFACE TRONG RFN RECORD
+
+### io_spec block trong RFN Registry Entry
+
+```yaml
+# Bổ sung vào RFN_Record Schema (block thứ 7)
+io_spec_block:
+  io_spec:
+    interface_id:
+      type: string
+      label: "Interface đã đăng ký trong Interface Registry"
+      example: "sys.v1.text_cleaner"
+    input:
+      mime: {type: list, example: ["text/html"]}
+      stream_mode: {type: bool, default: false}
+      max_size: {type: string, default: "10MB"}
+    output:
+      mime: {type: list, example: ["application/ail"]}
+      on_failure: {type: string, default: "error_envelope"}
+    chainable:
+      type: bool
+      default: true
+      note: "Nếu true, Loader cho phép pipe output sang RFN khác"
+
+# Ví dụ trong u.tool.html-clean registry entry
+rfn_record_with_io:
+  rfn_id: "u.tool.html-clean"
+  io_spec:
+    interface_id: "sys.v1.text_cleaner"
+    input:
+      mime: ["text/html", "application/xhtml+xml"]
+      stream_mode: false
+      max_size: "10MB"
+    output:
+      mime: ["application/ail"]
+      on_failure: "error_envelope"
+    chainable: true
+```
+
+---
+
+## VIII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  interface_format: "<domain>.<version>.<capability>"
+  assembly_rule: "A.output_spec == B.input_spec → CHAIN OK"
+  mismatch_action: "HARD_DROP: IO_INTERFACE_MISMATCH"
+
+  runtime_adapters:
+    Rust: "trait RoyalIO { type Input; type Output; fn process() }"
+    Python: "class BaseIO(ABC): def process(input) -> output"
+    WASM: "WIT interface with process: func(input) -> result<output, error>"
+    RAC: "JSON Schema binding in registry"
+
+  key_structs:
+    input:
+      - "RC://k/schema/struct/html_input"
+      - "RC://k/schema/struct/json_payload"
+      - "RC://k/schema/struct/raw_bytes"
+      - "RC://k/schema/struct/media_asset"
+      - "RC://k/schema/struct/actor_request"
+    output:
+      - "RC://k/schema/struct/ail_document"
+      - "RC://k/schema/struct/sealed_artifact"
+      - "RC://k/schema/struct/energy_report"
+      - "RC://k/schema/struct/audit_entry"
+    error:
+      - "RC://k/schema/struct/error_envelope"
+
+  standard_interfaces:
+    - "sys.v1.text_cleaner     → html_input → ail_document"
+    - "sys.v1.sealed_output    → ail_document → sealed_artifact"
+    - "sys.v1.energy_report    → actor_request → energy_report"
+    - "sys.v1.audit_entry      → actor_request → audit_entry"
+    - "data.v1.json_payload    → raw_bytes → json_payload"
+    - "media.v1.image_raw      → raw_bytes → media_asset"
+    - "allia.v1.actor_call     → actor_request → ail_document"
+```
+
+---
+
+**END OF RFN IO INTERFACE CANON v1.0**
+*CSA compilation — Era 5 CAFE*
+*Authority: CRD / CGE approval pending*

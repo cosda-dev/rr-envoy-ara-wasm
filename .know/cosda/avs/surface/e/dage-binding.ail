@@ -1,0 +1,72 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.dage-binding.v3
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# DAGE BINDING — Surface to Execution Engine
+
+## DAGE Pipeline (Canonical)
+
+```
+pre_dispatch -> inject_authority -> verify -> execute -> commit
+   [SYSTEM]       [HI]           [POLICY]   [NODE]    [SUCCESS]
+```
+
+## Sequential Enforcement
+
+```dart
+bool canAdvance(List<ExecutionEvent> events, ExecutionStage next) {
+  final index = ExecutionStage.values.indexOf(next);
+  if (index == 0) return true;  // pre_dispatch always allowed
+  final prev = ExecutionStage.values[index - 1];
+  return events.any(
+    (e) => e.stage == prev && e.status == ExecutionStatus.success);
+}
+```
+
+## Stream Binding Architecture
+
+```yaml
+binding:
+  source: "DAGE real event stream (via QPI Adapter)"
+  consumer: ExecutionNotifier.push(event)
+  reactive: pipelineStateProvider (derived from events)
+  display: CosdaTimeline (watch pipelineStateProvider)
+
+flow:
+  DAGE stream event
+    -> QPI Adapter
+      -> ExecutionNotifier.push()
+        -> pipelineStateProvider rebuild
+          -> CosdaTimeline repaint
+```
+
+## Debug Capabilities
+
+```yaml
+debug_features:
+  simulate_pipeline:
+    method: executionProvider.simulatePipeline()
+    behavior: "Stage-by-stage with 400ms delay between stages"
+
+  replay:
+    status: planned (x/ai-auto-layout.ail Phase 3)
+    desc: "Replay historical DAGE events for audit"
+
+  time_travel:
+    status: research
+    desc: "Step backward through execution history"
+```
+
+## Error Handling
+
+```yaml
+failure_propagation:
+  rule: "If status = failed at any stage, pipeline halts"
+  display: "Failed node shows red glow, connector turns red"
+  action: "Alert overlay can be triggered to notify HI"
+  recovery: "reset() -> simulatePipeline() for retry"
+```

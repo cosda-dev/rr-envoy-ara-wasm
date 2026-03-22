@@ -1,0 +1,57 @@
+---
+id: AIL://ha.specs.avs.runtime.v1
+intent: DECLARE_SPEC
+status: DRAFT-STABLE
+entity: AVS Runtime Specification
+language: en-core_vi-85
+---
+
+# AVS Runtime Specification
+
+```yaml
+runtime_root: ha:/e/<partner>/avs/runtime
+modules:
+  renderer:
+    responsibility:
+      - render panel and widget tree
+      - support web, flutter, and wasm-ui targets
+      - expose deterministic render profile for audited surfaces
+  state:
+    responsibility:
+      - store session-local UI state
+      - sync engine snapshots into surface projections
+      - maintain cache without becoming authority source
+    submodules: [store, session, cache]
+  layout:
+    responsibility:
+      - resolve grid, stack, dock, workspace layout DSL
+      - compute responsive placements for desktop and mobile
+  event:
+    responsibility:
+      - normalize ui_event, engine_event, actor_event, system_event
+      - route surface events into binding layer
+  binding:
+    responsibility:
+      - map widget actions into ape commands, atom queries, cap invocations
+      - enforce binding manifest and capability checks
+  theme:
+    responsibility:
+      - resolve theme tokens, branding, and accessibility contrast profiles
+contracts:
+  input:
+    - workspace_manifest
+    - layout_dsl
+    - widget_manifest[]
+    - theme_tokens
+    - binding_manifest[]
+  output:
+    - render_tree
+    - event_contract
+    - state_snapshot
+    - cap_bundle
+constraints:
+  - Runtime must reject undeclared widget-to-engine bindings.
+  - Renderer must support read_only and governed modes.
+  - Event delivery must preserve source, actor_scope, and correlation_id.
+  - State cache expiry must never extend authority TTL from engine side.
+```

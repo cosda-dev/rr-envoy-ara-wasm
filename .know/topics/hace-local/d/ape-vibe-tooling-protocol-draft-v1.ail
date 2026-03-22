@@ -1,0 +1,90 @@
+---
+id: "AIL://ha.know.topics.hace-local.d.ape-vibe-tooling-protocol.v1"
+intent: DECLARE_PROTOCOL
+type: workflow_spec
+status: DRAFT
+topic: "hace-local"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+author: "CTO"
+source: "T:/hace/.codex/skills/skill_ape_vibe_tooling.ail"
+promote_to: c
+---
+
+# APE Vibe Tooling Protocol (Codex Skill)
+
+> Nghi thức chuẩn hóa việc **APE tự tạo tool** khi gặp rào cản quyền truy cập hoặc thiếu protocol.
+> Mục tiêu: biến failure thành tool tái sử dụng, có audit & authority rõ ràng.
+
+---
+
+## 1. Scope & Trigger
+
+```yaml
+scope:
+  actors: [APE, Alliag, Alliat]
+  context: [permission_obstacles, protocol_unsupported, resource_access_failures]
+
+trigger:
+  - "ON_RESOURCE_ACCESS_FAILURE"
+  - "PermissionDenied"
+  - "ProtocolUnsupported"
+```
+
+---
+
+## 2. Core Flow
+
+```yaml
+phases:
+  - name: observe
+    intent: "Ghi nhận lỗi truy cập"
+    output: "Error snapshot + target resource"
+
+  - name: vibe
+    intent: "Tự viết tool tối giản"
+    constraints:
+      - "Guard rails + logging"
+      - "No authority bypass"
+
+  - name: deploy
+    intent: "Đặt tool vào kho chuẩn"
+    storage_path: "ha:/partners/codex/engine/vibe/<tool_name>/"
+    required_docs:
+      - "README: mục tiêu, input/output, quyền cần thiết"
+
+  - name: execute
+    intent: "Run tool để unblock task"
+    rule: "Nếu cần quyền HI → dừng + gửi Alert (Chinh danh - Quan tu)"
+
+  - name: crystallize
+    intent: "Băm kết quả thành Skill Vector"
+    outputs:
+      - "CVID update"
+      - "AFC registration"
+```
+
+---
+
+## 3. Compliance Rules
+
+```yaml
+compliance:
+  - "Tool mới phải audit trước khi execute"
+  - "Không bypass authority boundary"
+  - "Ưu tiên nâng năng lực (skill) hơn workaround tạm thời"
+  - "Mọi tool phải có AFC để tái sử dụng"
+```
+
+---
+
+## 4. Deliverables
+
+```yaml
+deliverables:
+  - tool_source
+  - README
+  - AFC_registration
+  - CVID_skill_vector
+```

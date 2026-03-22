@@ -1,0 +1,90 @@
+# schema.json — I/O Law cho rcme.orch.boot
+# Ranh giới dữ liệu hợp hiến — bất biến
+
+{
+  "$schema": "https://cosda.era5/rcme/schema/v1",
+  "rfn_id": "RFN://rcme.orch.boot.v1",
+  "schema_version": "1.0.0",
+
+  "input": {
+    "type": "object",
+    "required": ["boot_request_hash", "rc_refs", "authority_token", "execution_epoch"],
+    "properties": {
+      "boot_request_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash của toàn bộ boot request — immutable sau khi submit"
+      },
+      "rc_refs": {
+        "type": "array",
+        "items": { "type": "string", "format": "blake3-hex-64" },
+        "minItems": 1,
+        "maxItems": 64,
+        "description": "List RC artifact hashes cần load và execute"
+      },
+      "authority_token": {
+        "type": "string",
+        "format": "atk-sealed",
+        "description": "ATK (Authority Token) từ atrust.aso — đã sealed"
+      },
+      "execution_epoch": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Monotonic epoch counter — KHÔNG phải wall clock"
+      },
+      "execution_mode": {
+        "type": "string",
+        "enum": ["SINGLE_BRANCH", "MULTI_BRANCH"],
+        "default": "SINGLE_BRANCH",
+        "description": "Chế độ thực thi — MULTI_BRANCH yêu cầu RCME v2"
+      }
+    },
+    "additionalProperties": false
+  },
+
+  "output": {
+    "type": "object",
+    "required": ["boot_result", "composite_rc_id", "fsm_state", "evidence_hash"],
+    "properties": {
+      "boot_result": {
+        "type": "string",
+        "enum": ["BOOT_OK", "BOOT_FAIL"],
+        "description": "Kết quả bootstrap"
+      },
+      "composite_rc_id": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Composite RC ID sau khi graph built và sorted"
+      },
+      "fsm_state": {
+        "type": "string",
+        "enum": ["Idle", "Loading", "GraphBuilding", "ConflictScan", "EnergyAllocating", "Executing", "Sealing", "Emitting", "Completed", "Failed"],
+        "description": "Trạng thái FSM hiện tại của RCME"
+      },
+      "execution_plan_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash của execution plan sau topological sort"
+      },
+      "evidence_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash của boot evidence — emit lên Poly Ledger"
+      },
+      "abort_reason": {
+        "type": "string",
+        "enum": ["SEAL_INVALID", "AUTHORITY_DENIED", "CIRCULAR_DEPENDENCY", "ENERGY_LIMIT", "AMBIGUOUS_CONFLICT", null],
+        "description": "Lý do abort nếu BOOT_FAIL"
+      }
+    },
+    "additionalProperties": false
+  },
+
+  "boundary": {
+    "forbidden_inputs": ["wall_clock_time", "random_seed", "external_url", "raw_file_path"],
+    "forbidden_outputs": ["private_key", "plaintext_secret", "raw_authority_graph"],
+    "max_rc_refs": 64,
+    "max_input_bytes": 65536,
+    "note": "Vi phạm boundary → RCME NULLIFICATION tức thì"
+  }
+}

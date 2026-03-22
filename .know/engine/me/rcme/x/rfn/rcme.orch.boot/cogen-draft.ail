@@ -1,0 +1,77 @@
+# RFN: rcme.orch.boot — Draft Zone (x/)
+# Alliance Cogen workspace — chờ HI review → promote sang c/
+
+```yaml
+header:
+  id: RFN://rcme.orch.boot.x.v1
+  status: DRAFT
+  write_authority: [AIA-Cogen, Alliance-Engineer]
+  promotion_path: "x/ → CSA review → c/ nếu approved"
+  note: "Không deploy trực tiếp từ x/"
+```
+
+---
+
+## Cogen TODOs
+
+```yaml
+cogen_tasks:
+  
+  task_1:
+    target: "lip:rcme.orch.boot.dag.v1"
+    desc: "Implement Kahn's algorithm cho dependency graph"
+    hint: >
+      - Input: Set<LoadedRC> với dependency edges
+      - Output: List<ParallelGroup> theo topological order
+      - Tiebreaker: dimension_precedence → rc_id lexicographic
+      - On cycle: return Err(CIRCULAR_DEPENDENCY)
+    rust_target: "no_std compatible"
+    location_hint: "ha:/e/<partner>/me/rcme/mod/dag/"
+  
+  task_2:
+    target: "lip:rcme.orch.boot.conflict.v1"
+    desc: "Dimension conflict scanner và resolver"
+    hint: >
+      - Scan: ∀ (branch_i, branch_j) check dimension overlap
+      - Resolve: dimension_precedence (authority=1, identity=1, governance=2...)
+      - Tie: DENY_WINS
+      - Unresolvable: escalate ABORTED(AMBIGUOUS_CONFLICT)
+    location_hint: "ha:/e/<partner>/me/rcme/mod/conflict/"
+  
+  task_3:
+    target: "cep:rcme.orch.boot.core.v1"
+    desc: "Orchestration boot core — compile sang .wasm"
+    phases_to_impl:
+      - "RCME.Load() — verify seals"
+      - "AuthorityValidate() — lineage + scope"
+      - "BoundaryCheck() — schema validation"
+      - "SCA pass"
+      - "DAG build + sort"
+      - "Conflict scan"
+      - "AEP allocation"
+      - "Emit BootResult"
+    rust_constraints:
+      - "no_std"
+      - "no recursion"
+      - "no dynamic allocation in hot path"
+      - "gas counter per instruction"
+    location_hint: "ha:/e/<partner>/me/rcme/core/src/"
+```
+
+---
+
+## Open Questions (Cogen → CSA)
+
+```yaml
+open_questions:
+  Q1:
+    from: "Alliance-Cogen"
+    q: "Energy overhead reserve — fixed 5% hay dynamic theo branch count?"
+    status: OPEN
+  
+  Q2:
+    from: "Alliance-Cogen"
+    q: "pre_boot hook — nên fire trước hay sau seal verify?"
+    status: OPEN
+    csa_note: "Hooks fire SAU seal verify — không bao giờ trước"
+```

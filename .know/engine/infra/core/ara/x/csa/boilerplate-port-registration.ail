@@ -1,0 +1,315 @@
+# CSA Boilerplate — Port Registration
+# Actor: csa (Chief System Architect)
+# Type: boilerplate | Intent: port-registration
+# Ref: AR://authority.ara64.canon.v1
+# Usage: Copy and fill <<<PLACEHOLDERS>>>. Remove all comments before production.
+
+---
+
+## 1. Port Registration YAML Template
+
+```yaml
+# ─── ARA-64 Port Registration ──────────────────────────────────────────────────
+# One file per port. Commit to registry repo under: ports/<domain>/<raid>/<feature>.yaml
+
+port_registration:
+
+  # ── Identity ──────────────────────────────────────────────────────────────────
+  raid:             "<<<raid:ENGINE_INSTANCE_ID:RANDOM>>>"   # e.g. raid:E3D92F:9KL4MN2R
+  feature_code:     "<<<THREE_TO_SIX_CHAR_CODE>>>"           # e.g. TRF, FRZ, STAT
+  endpoint:         "<<<request|query|stream|notify>>>"
+  mode:             "<<<command|query|event>>>"
+  schema:           "<<<TypeName.vN>>>"                       # e.g. FreezeIntent.v2
+  version:          "1"
+  idempotent:       <<<true|false>>>
+
+  # ── ARA-64 Authority ──────────────────────────────────────────────────────────
+  # REQUIRED: Compute using ara64_mask_builder below, do not hand-write hex
+  required_ara_mask: "<<<0xDDDD_AAAAAAAA_CCCC>>>"
+
+  # Human-readable decomposition for review (generated, not evaluated)
+  mask_breakdown:
+    domain:
+      bits:   "<<<D-code list>>>"                # e.g. D3 (e, Economy)
+      hex:    "<<<0xXXXX>>>"
+    action:
+      bits:   "<<<action name list>>>"           # e.g. transfer | lock | settle
+      hex:    "<<<0xXXXXXXXX>>>"
+    control:
+      bits:   "<<<control flag list>>>"          # e.g. require_hsm | audit_mandatory
+      hex:    "<<<0xXXXX>>>"
+
+  # ── Delegation Policy ─────────────────────────────────────────────────────────
+  max_delegation_depth: <<<1-3>>>                # see CHAIN_DEPTH_POLICY
+  allow_partial_grant:  <<<true|false>>>
+
+  # ── Transport Bindings ────────────────────────────────────────────────────────
+  # Authority lives in required_ara_mask, NOT in transport metadata.
+  # Transport entries are routing only.
+  transport_bindings:
+    - type: internal_rac
+      # Always present; internal engine-to-engine calls via RAC bus
+
+    # Uncomment as needed:
+    # - type: rpc
+    #   protocol: grpc
+    #   package:  "<<<com.example.service>>>"
+    #   service:  "<<<ServiceName>>>"
+    #   method:   "<<<MethodName>>>"
+
+    # - type: http
+    #   method:   "<<<GET|POST|PUT|DELETE>>>"
+    #   path:     "/api/<<<version>>>/<<<resource>>>"
+    #   note:     "Transport only — ARA enforced at registry, not controller"
+
+    # - type: ffi
+    #   symbol:   "<<<c_function_name>>>"
+    #   wrapper:  rac_adapter            # REQUIRED: no direct symbol invoke
+
+  # ── Registry Metadata ─────────────────────────────────────────────────────────
+  registered_at_hlc:   0                          # filled by registry on commit
+  registered_by_raid:  "<<<raid:REGISTRANT>>>"
+  canon_version:       "AR://authority.ara64.canon.v1"
+  environment:         "<<<production|staging|test>>>"
+```
+
+---
+
+## 2. ARA-64 Mask Builder Utility
+
+```python
+# ara64_mask_builder.py
+# Run to compute required_ara_mask from human-readable spec.
+# Paste output into port registration YAML.
+
+from typing import List
+
+# ─── Domain bits ───────────────────────────────────────────────────────────────
+DOMAINS = {
+    "as": 0x0001 << 48, "i":  0x0002 << 48, "a":  0x0004 << 48,
+    "e":  0x0008 << 48, "k":  0x0010 << 48, "rc": 0x0020 << 48,
+    "c":  0x0040 << 48, "b":  0x0080 << 48, "u":  0x0100 << 48,
+    "m":  0x0200 << 48, "g":  0x0400 << 48, "r":  0x0800 << 48,
+    "p":  0x1000 << 48, "v":  0x2000 << 48, "s":  0x4000 << 48,
+    "f":  0x8000 << 48,
+}
+
+# ─── Action bits ───────────────────────────────────────────────────────────────
+ACTIONS = {
+    "view":      0x00000001 << 16, "read":      0x00000002 << 16,
+    "create":    0x00000004 << 16, "update":    0x00000008 << 16,
+    "delete":    0x00000010 << 16, "execute":   0x00000020 << 16,
+    "transfer":  0x00000040 << 16, "lock":      0x00000080 << 16,
+    "unlock":    0x00000100 << 16, "approve":   0x00000200 << 16,
+    "revoke":    0x00000400 << 16, "delegate":  0x00000800 << 16,
+    "bind":      0x00001000 << 16, "unbind":    0x00002000 << 16,
+    "sign":      0x00004000 << 16, "mint":      0x00008000 << 16,
+    "burn":      0x00010000 << 16, "freeze":    0x00020000 << 16,
+    "unfreeze":  0x00040000 << 16, "audit":     0x00080000 << 16,
+    "configure": 0x00100000 << 16, "register":  0x00200000 << 16,
+    "emit":      0x00400000 << 16, "settle":    0x00800000 << 16,
+}
+
+# ─── Control bits ──────────────────────────────────────────────────────────────
+CONTROLS = {
+    "require_tee":          0x0001, "require_hsm":          0x0002,
+    "require_poly_ledger":  0x0004, "require_barrier":       0x0008,
+    "offline_allowed":      0x0010, "deterministic_only":    0x0020,
+    "high_value_only":      0x0040, "human_validation":      0x0080,
+    "lease_bound":          0x0100, "temporal_limit":        0x0200,
+    "audit_mandatory":      0x0400,
+}
+
+
+def build_mask(
+    domains:  List[str],
+    actions:  List[str],
+    controls: List[str]
+) -> int:
+    mask = 0
+    for d in domains:
+        if d not in DOMAINS:
+            raise ValueError(f"Unknown domain: {d}")
+        mask |= DOMAINS[d]
+    for a in actions:
+        if a not in ACTIONS:
+            raise ValueError(f"Unknown action: {a}")
+        mask |= ACTIONS[a]
+    for c in controls:
+        if c not in CONTROLS:
+            raise ValueError(f"Unknown control: {c}")
+        mask |= CONTROLS[c]
+    return mask
+
+
+def format_mask(mask: int) -> str:
+    d = (mask >> 48) & 0xFFFF
+    a = (mask >> 16) & 0xFFFFFFFF
+    c =  mask        & 0xFFFF
+    return f"0x{d:04X}_{a:08X}_{c:04X}"
+
+
+def explain_mask(mask: int) -> dict:
+    d_bits = (mask >> 48) & 0xFFFF
+    a_bits = (mask >> 16) & 0xFFFFFFFF
+    c_bits =  mask        & 0xFFFF
+
+    return {
+        "domains":  [name for name, val in DOMAINS.items()  if val >> 48 & d_bits],
+        "actions":  [name for name, val in ACTIONS.items()  if val >> 16 & a_bits],
+        "controls": [name for name, val in CONTROLS.items() if val       & c_bits],
+        "hex":      format_mask(mask),
+    }
+
+
+# ─── Example usage ─────────────────────────────────────────────────────────────
+if __name__ == "__main__":
+
+    # Economy transfer port
+    mask = build_mask(
+        domains  = ["e"],
+        actions  = ["transfer", "lock", "settle"],
+        controls = ["require_hsm", "require_barrier", "audit_mandatory"]
+    )
+    print(f"Economy Transfer Port: {format_mask(mask)}")
+    print(f"Breakdown: {explain_mask(mask)}")
+
+    # Constitutional freeze port
+    mask2 = build_mask(
+        domains  = ["rc"],
+        actions  = ["freeze"],
+        controls = ["require_barrier", "require_poly_ledger", "audit_mandatory"]
+    )
+    print(f"\nConstitutional Freeze Port: {format_mask(mask2)}")
+    print(f"Breakdown: {explain_mask(mask2)}")
+```
+
+---
+
+## 3. Port Registry Client Boilerplate
+
+```python
+# port_registry_client.py — register and lookup ports
+
+class PortRegistryClient:
+
+    def __init__(self, registry_url: str, engine_raid: str, identity_token: CapabilityToken):
+        """
+        identity_token: a token with ACTION.register bit set
+                        (allows this engine to register its own ports)
+        """
+        self._url            = registry_url
+        self._engine_raid    = engine_raid
+        self._identity_token = identity_token
+        self._local_cache:   Dict[str, PortRegistration] = {}
+
+    def register_port(self, spec: dict) -> RegistrationResult:
+        """
+        Register a port from YAML spec dict.
+        spec: loaded from port registration YAML template above.
+        """
+        # Validate required fields
+        required_fields = ["raid", "feature_code", "endpoint", "required_ara_mask"]
+        for field in required_fields:
+            if field not in spec:
+                return RegistrationResult.fail(f"MISSING_FIELD:{field}")
+
+        # Validate mask
+        mask = int(spec["required_ara_mask"], 16)
+        if mask == 0:
+            return RegistrationResult.fail("ZERO_MASK")
+
+        port = PortRegistration(
+            raid              = spec["raid"],
+            feature_code      = spec["feature_code"],
+            endpoint          = spec["endpoint"],
+            required_ara_mask = mask,
+            idempotent        = spec.get("idempotent", False),
+            max_delegation_depth = spec.get("max_delegation_depth", 3),
+        )
+
+        # Submit to registry with identity token
+        response = registry_api.post(
+            url     = f"{self._url}/ports/register",
+            token   = self._identity_token,
+            payload = serialize(port),
+        )
+
+        if response.ok:
+            afc = f"{port.raid}#{port.feature_code}@{port.endpoint}"
+            self._local_cache[afc] = port
+            return RegistrationResult.ok(afc)
+        else:
+            return RegistrationResult.fail(response.error)
+
+    def lookup_port(self, afc: str) -> Optional[PortRegistration]:
+        """Lookup port by AFC string. Returns None if not found."""
+        if afc in self._local_cache:
+            return self._local_cache[afc]
+        port = registry_api.get(f"{self._url}/ports/{afc}")
+        if port:
+            self._local_cache[afc] = port
+        return port
+
+    def deregister_port(self, afc: str) -> bool:
+        """Deregister port (engine shutdown or feature removal)."""
+        response = registry_api.delete(
+            url   = f"{self._url}/ports/{afc}",
+            token = self._identity_token,
+        )
+        if response.ok:
+            self._local_cache.pop(afc, None)
+        return response.ok
+```
+
+---
+
+## 4. Common Port Patterns (Copy-paste templates)
+
+```yaml
+# ── READ-ONLY STATUS QUERY PORT ────────────────────────────────────────────────
+port_registration:
+  feature_code:      "STAT"
+  endpoint:          "query"
+  mode:              "query"
+  idempotent:        true
+  required_ara_mask: "0x<<<DOMAIN>>>_00000003_0000"  # view | read, no control
+  # DOMAIN examples: 0008 (economy), 0010 (kernel), 0400 (governance)
+
+# ── MUTATION COMMAND PORT (engine-local) ───────────────────────────────────────
+port_registration:
+  feature_code:      "CFG"
+  endpoint:          "update"
+  mode:              "command"
+  idempotent:        false
+  required_ara_mask: "0x<<<DOMAIN>>>_00000008_0000"  # update, no control
+  max_delegation_depth: 2
+
+# ── HIGH-VALUE TRANSFER PORT ───────────────────────────────────────────────────
+port_registration:
+  feature_code:      "TRF"
+  endpoint:          "request"
+  mode:              "command"
+  idempotent:        false
+  required_ara_mask: "0x0008_00800040_034A"
+  # D3(e) | transfer | settle | require_hsm | require_barrier | lease_bound | audit
+
+# ── FREEZE REQUEST PORT (constitutional) ───────────────────────────────────────
+port_registration:
+  feature_code:      "FRZ"
+  endpoint:          "request"
+  mode:              "command"
+  idempotent:        true
+  required_ara_mask: "0x0020_00020000_040C"
+  # D5(rc) | freeze | require_barrier | require_poly_ledger | audit_mandatory
+  max_delegation_depth: 1  # CRD → Engine only
+
+# ── AUDIT STREAM PORT ──────────────────────────────────────────────────────────
+port_registration:
+  feature_code:      "AUD"
+  endpoint:          "stream"
+  mode:              "event"
+  idempotent:        true
+  required_ara_mask: "0x<<<DOMAIN>>>_00080000_0400"
+  # audit action | audit_mandatory control
+```

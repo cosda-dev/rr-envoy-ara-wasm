@@ -1,0 +1,126 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.rfn.composite_stack.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: RFN-CANON-03-COMPOSITE
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# RFN — Composite Stack
+
+## Composite RFN là gì?
+
+Khi một `Apply!` sử dụng cú pháp `Multi-With`, hệ thống tạo ra một **Composite Stack** — chuỗi RFN được execute tuần tự hoặc song song, output của RFN trước là input của RFN sau. Composite Stack không tạo RFN mới — nó là runtime composition của nhiều RFN đã có.
+
+```
+Apply!(alias, primary_rfn)
+  -> with(Engine_A, [nep_1, nep_2])   // RFN context: primary_rfn + Engine_A
+  -> with(Engine_B, [nep_3])          // RFN context: primary_rfn + Engine_B
+  -> with(Engine_C, [nep_4, nep_5])   // RFN context: primary_rfn + Engine_C
+```
+
+## Stack Invariants
+
+Composite Stack phải đảm bảo 4 invariant:
+
+**1. Sequence Order** — `with` chạy từ trên xuống, không parallel (trừ khi explicit `with_parallel`). Output của bước N là input của bước N+1.
+
+**2. Mother Isolation** — Mỗi `with` chỉ được load Engine thuộc cùng Mother hoặc Mother đã được HI authorize qua RC Frame. Không có cross-Mother injection ngầm.
+
+**3. NEP Accumulation** — Hook NEP (`hok-*`) được đăng ký xuyên suốt vòng đời của alias. Fix NEP (`fix-*`) áp dụng tại bước chứa nó và kết quả được kế thừa bởi bước sau.
+
+**4. No Overlap** — Hai NEP trong cùng stack không được có conflicting hook points. Reality Reactor chạy Invariant Test giữa các `with` để detect conflict trước khi execute.
+
+## Authority Weight trong Composite Stack
+
+Mỗi RFN trong stack mang authority weight riêng. Authority weight của toàn stack:
+```
+stack_weight = min(w_A, w_B, w_C, ...)
+```
+Stack không thể có authority weight cao hơn component yếu nhất. Điều này ngăn chặn authority escalation qua composition.
+
+## Composite Stack Evidence
+
+Mỗi `Apply!` với Multi-With tạo một Evidence record ghi lại toàn bộ stack execution:
+- RFN của từng `with`
+- Input/output hash tại mỗi bước
+- NEP list tại mỗi bước
+- Invariant test result
+- Final output hash
+
+Evidence được commit vào Poly Ledger như một atomic unit.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: CompositeStack
+  fields:
+    alias:
+      type: string
+      label: "Alias định danh stack instance"
+      example: "slugger"
+    primary_rfn:
+      type: string
+      label: "Primary RFN của Apply!"
+      example: "u.str.slug"
+    steps:
+      type: array
+      label: "Danh sách with-steps theo thứ tự"
+      items:
+        type: object
+        fields:
+          step_index:
+            type: u8
+          engine_rfn:
+            type: string
+          nep_list:
+            type: array
+            items: string
+          input_hash:
+            type: bytes32
+          output_hash:
+            type: bytes32
+    execution_mode:
+      type: string
+      label: "Chế độ thực thi"
+      values: [SEQUENTIAL, PARALLEL_EXPLICIT]
+      default: SEQUENTIAL
+    stack_authority_weight:
+      type: float
+      label: "min(weight của tất cả steps)"
+    evidence_hash:
+      type: bytes32
+      label: "Hash của toàn bộ evidence record"
+    invariant_test_passed:
+      type: boolean
+      label: "Invariant test giữa steps đã pass"
+
+cross_links:
+  hrh:
+    doc: "t:/hace/.know/infra/core/hrh/hook-manifest-spec.ail"
+    relationship: "hok-* NEPs in composite stack registered in HRH"
+  feh:
+    doc: "t:/hace/.know/infra/core/feh/composite-hash-model.ail"
+    relationship: "Stack FEH derived from composition of step FEHs"
+
+validation:
+  execution_mode:
+    rule: "SEQUENTIAL is default — PARALLEL_EXPLICIT requires HI RC Frame"
+    failure: UNAUTHORIZED_PARALLEL_EXECUTION
+  invariant_test_passed:
+    rule: "MUST be true before any step executes"
+    failure: INVARIANT_TEST_FAILED
+  stack_authority_weight:
+    rule: "MUST equal min of all step weights — no escalation"
+    failure: AUTHORITY_ESCALATION_IN_STACK
+```

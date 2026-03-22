@@ -1,0 +1,366 @@
+---
+header:
+  id: SMF://rda.hkt-lite.avs.v1.0
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA → CRD
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rda/hkt-lite/03-avs.ail
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design.html"
+---
+
+# HKT-lite — AVS Surface Specification
+## Authority Visual Surface · UI Spec · Intent Capture · Interaction Model
+
+---
+
+## I. AVS Role trong HKT-lite
+
+AVS (Authority Visual Surface) của HKT-lite là lớp bề mặt duy nhất để HI (A1) tương tác với knowledge engine. AVS **không phải** UI framework thông thường — nó là **Authority Arbitration Surface**, capture HI Intent và dispatch qua ARE (A2) trước khi HKT-lite (A3) nhận.
+
+```yaml
+avs_hkt_lite:
+  mode: binding_mode           # HKT-lite là MDA-class trong context AVS
+  host_rda: "Hace Studio hoặc standalone HKT-lite App"
+  surface_type: "Knowledge management panel"
+  intent_capture_methods:
+    - text_input
+    - tap_macro
+    - voice_via_hace_whisper
+  avs_does_NOT:
+    - "Tự validate document (HKT-lite Validator làm)"
+    - "Tự commit to HO (pipeline qua HRH → APE → DNA)"
+    - "Giữ authority state"
+    - "Tự trigger escalation"
+```
+
+---
+
+## II. Surface Zones
+
+```yaml
+surface_zones:
+  Z1_navigator:
+    label: "Knowledge Navigator"
+    desc: "Cây tri thức — browse theo domain, tag, status"
+    components:
+      - domain_tree_panel
+      - tag_cloud
+      - status_filter_bar
+    intent_hooks:
+      - "knowledge.navigate.domain"
+      - "knowledge.navigate.tag"
+      - "knowledge.navigate.search"
+
+  Z2_editor:
+    label: "Artifact Editor"
+    desc: "Soạn thảo .ail / .clo — YAML-aware editor với syntax highlighting"
+    components:
+      - yaml_editor
+      - header_form
+      - diff_viewer
+    intent_hooks:
+      - "knowledge.artifact.create"
+      - "knowledge.artifact.edit"
+      - "knowledge.artifact.save_draft"
+
+  Z3_status_bar:
+    label: "Artifact Status Bar"
+    desc: "Trạng thái artifact hiện tại — hash, version, sync status"
+    components:
+      - hash_display
+      - version_badge
+      - sync_indicator
+      - lifecycle_timeline
+    data_source: "ARE → HKT-lite state (read-only)"
+
+  Z4_action_panel:
+    label: "Action Panel"
+    desc: "Publish, review request, sync — requires authority gate"
+    components:
+      - publish_button      # E2+ (require Bio for major)
+      - request_review_btn
+      - sync_button
+      - revoke_button       # E3 — Kernel level
+    intent_hooks:
+      - "knowledge.artifact.publish"
+      - "knowledge.artifact.request_review"
+      - "knowledge.sync.pull"
+      - "knowledge.artifact.revoke"
+
+  Z5_search:
+    label: "Universal Knowledge Search"
+    desc: "Full-text + hash + tag search across local cache"
+    components:
+      - search_input
+      - result_list
+      - filter_sidebar
+    intent_hooks:
+      - "knowledge.search.query"
+```
+
+---
+
+## III. Intent Hooks Registry (HKT-lite)
+
+```yaml
+intent_hooks:
+  - hook_id: "knowledge.navigate.domain"
+    escalation_level: E1
+    impact_level: Minor
+    requires_bio: false
+    desc: "Browse artifacts by domain"
+
+  - hook_id: "knowledge.navigate.search"
+    escalation_level: E1
+    impact_level: Minor
+    requires_bio: false
+    desc: "Search local index"
+
+  - hook_id: "knowledge.artifact.create"
+    escalation_level: E1
+    impact_level: Minor
+    requires_bio: false
+    desc: "Create new draft artifact"
+
+  - hook_id: "knowledge.artifact.edit"
+    escalation_level: E1
+    impact_level: Minor
+    requires_bio: false
+    desc: "Edit existing draft"
+
+  - hook_id: "knowledge.artifact.save_draft"
+    escalation_level: E1
+    impact_level: Minor
+    requires_bio: false
+    desc: "Save draft to local store"
+
+  - hook_id: "knowledge.sync.pull"
+    escalation_level: E1
+    impact_level: Minor
+    requires_bio: false
+    desc: "Pull latest from HO resource base"
+
+  - hook_id: "knowledge.artifact.request_review"
+    escalation_level: E2
+    impact_level: Domain
+    requires_bio: false
+    desc: "Submit draft for CRD review"
+
+  - hook_id: "knowledge.artifact.publish"
+    escalation_level: E2
+    impact_level: Domain
+    requires_bio: true
+    desc: "Publish artifact → active status (requires HO sync)"
+
+  - hook_id: "knowledge.artifact.revoke"
+    escalation_level: E3
+    impact_level: Kernel
+    requires_bio: true
+    desc: "Revoke active artifact"
+
+  - hook_id: "knowledge.canon.major_release"
+    escalation_level: E4
+    impact_level: Canon
+    requires_bio: true
+    mobile_forbidden: false
+    desc: "Major canon version release (A1 confirm required)"
+```
+
+---
+
+## IV. UI Component Specifications
+
+### 4.1 Artifact List Card
+
+```yaml
+component:
+  name: ArtifactCard
+  fields_displayed:
+    - artifact_id        # Truncated to 32 chars
+    - domain             # Badge color-coded
+    - version            # Semver badge
+    - status             # Chip: draft | review | active | archived
+    - object_hash        # First 8 chars (short_id)
+    - updated_epoch      # Relative time ("2h ago")
+    - ho_synced          # Sync icon (✓ / ⟳ / ✗)
+  actions:
+    - tap: "Open in editor"
+    - long_press: "Context menu (review / publish / revoke)"
+```
+
+### 4.2 YAML Editor Panel
+
+```yaml
+component:
+  name: YamlEditorPanel
+  features:
+    - yaml_syntax_highlight: true
+    - ail_schema_validation: "Real-time, powered by HKT-lite Validator"
+    - header_id_autocomplete: true
+    - diff_viewer: "Compare with last saved / HO version"
+    - hash_preview: "Show computed hash before save"
+    - fold_sections: true
+  keybindings:
+    save_draft:    "Ctrl+S"
+    validate:      "Ctrl+Shift+V"
+    request_review: "Ctrl+Shift+R"
+    diff_view:     "Ctrl+D"
+```
+
+### 4.3 Sync Status Indicator
+
+```yaml
+component:
+  name: SyncIndicator
+  states:
+    synced:
+      icon: "✓"
+      color: green
+      label: "Synced with HO"
+    pending:
+      icon: "⟳"
+      color: amber
+      label: "Pending sync"
+    unsynced:
+      icon: "✗"
+      color: red
+      label: "Not synced (offline or error)"
+    syncing:
+      icon: "↕"
+      color: blue
+      label: "Syncing..."
+  update_trigger: "SyncEvent emitted from HKT-lite core"
+```
+
+### 4.4 Publish Overlay (E2 Escalation)
+
+```yaml
+component:
+  name: PublishOverlay
+  trigger: "HRH emit EscalationSignal E2 after publish intent"
+  displays:
+    - artifact_summary
+    - hash_preview
+    - target_version
+    - ho_sync_status
+    - bio_confirm_prompt   # If E2 requires bio
+  forbidden:
+    - "AVS tự bật overlay mà không có HRH signal"
+    - "AVS tự approve publish"
+  on_confirm: "Emit AAT { hook_id: 'knowledge.artifact.publish', bio_proof }"
+  on_cancel:  "Emit CancelAAT"
+```
+
+---
+
+## V. Intent Capture Flow
+
+```yaml
+intent_capture_flow:
+  text_input:
+    path: |
+      HI types in editor/search
+        → Flutter TextEditingController
+        → Debounce 300ms
+        → HKT-lite.query() / HKT-lite.validate()
+        → Result rendered in UI (no ARE round-trip for read)
+
+  tap_action:
+    path: |
+      HI taps Action Panel button
+        → Flutter onTap handler
+        → Compose AAT { hook_id, trust_snapshot }
+        → POST /hrh/assert { AAT }
+        → HRH validate
+        → APE route → HKT-lite execute
+        → RealityFeedback → AVS re-render
+
+  voice_via_whisper:
+    path: |
+      HI speaks voice command
+        → Hace Whisper (MDA) capture
+        → ITCE: STT → AIL Intent format
+        → Whisper emit IntentSignal → HRH
+        → HRH → ARE (Hace Studio/AVS Portal if E2+)
+        → AVS render confirmation
+        → HI confirm → AAT → pipeline
+
+  offline_path:
+    path: |
+      HI edit draft (no network)
+        → Flutter TextEditingController
+        → HKT-lite.save_draft() (local only)
+        → SyncIndicator → "Pending sync"
+        → On reconnect → pull trigger → sync flow
+```
+
+---
+
+## VI. Server-Driven UI (SDUI)
+
+HKT-lite AVS hỗ trợ SDUI để HO có thể push UI config (danh sách domain, tag schema, filter presets) mà không cần update app.
+
+```yaml
+sdui:
+  enabled: true
+  conditions:
+    - "UI artifact phải được Seal (Alue)"
+    - "JSON phải QIPE-normalized"
+    - "Không cho phép dynamic eval logic"
+    - "Có Alue one-time seal + Ahron timestamp"
+
+  supported_ui_configs:
+    - "domain_taxonomy" (cây domain)
+    - "tag_schema" (allowed tags per domain)
+    - "filter_presets" (quick filter shortcuts)
+    - "editor_templates" (AIL header templates)
+
+  forbidden_via_sdui:
+    - "Permission escalation"
+    - "Hook registry override"
+    - "Auth bypass"
+```
+
+---
+
+## VII. Pipe Protocol (Dart ↔ Rust)
+
+```yaml
+ipc_protocol:
+  transport:
+    windows: "\\\\.\\pipe\\hkt_lite_avs"
+    unix: "/var/run/hkt_lite.sock"
+    wasm_web: "PostMessage (if browser context)"
+
+  message_format:
+    serialization: "JSON hoặc CBOR (configurable)"
+    framing: "Length-prefixed (4-byte LE)"
+
+  dart_to_rust:
+    - type: "QueryRequest"
+      fields: [query_type, params, request_id]
+    - type: "MutationRequest"
+      fields: [hook_id, payload_hash, request_id]
+    - type: "SyncRequest"
+      fields: [direction, artifact_ids, request_id]
+
+  rust_to_dart:
+    - type: "QueryResponse"
+      fields: [request_id, data, error]
+    - type: "MutationResponse"
+      fields: [request_id, new_hash, status, error]
+    - type: "SyncResponse"
+      fields: [request_id, synced_count, error]
+    - type: "StateUpdateEvent"
+      fields: [event_type, artifact_id, new_status, new_hash]
+```
+
+---
+
+*END OF AVS SPEC*
+*ha:/.know/rda/hkt-lite/03-avs.ail*
+*Authority: CSA → CRD · Status: ACTIVE DRAFT*

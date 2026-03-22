@@ -1,0 +1,375 @@
+---
+# 🏛️ ros/infra/core/* — Trục Thẩm quyền & Bộ nhớ
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-core-spine"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-CORE-2026-0220"
+  physical_path: "t:/aa/infra/core/*"
+  audited_sources:
+    - "t:/aa/.know/d/infra/core/nkc/NKC CANON 1.5.md"
+    - "t:/aa/.know/d/infra/core/dage/dage-spec-v020.md"
+    - "t:/aa/infra/core/*"
+
+---
+
+## I. Tổng Quan Core Layer
+
+**Core** là **Authority & Memory Spine** — trụ cột thẩm quyền và bộ nhớ của toàn bộ
+Reality Reactor. Đây là tầng **không ai được phép bypass**.
+
+```
+infra/core/
+├── ae/           → Authority Engine interfaces
+├── atom/         → Atomic primitives (no_std)
+├── cdse/         → Canon Data Structure Engine
+├── dage/         → DAG Evidence Graph Engine ★
+├── engine/       → Engine coordinator
+├── gvte/         → Governance & Verdict Engine
+├── hace/         → HACE runtime binding
+├── k-gen-anchor/ → Key Generation Anchor
+├── nkc/          → Neuro Kernel Core ★★
+├── qide/         → Query Identity Engine
+├── rc-core/      → Reality Constitution Core
+├── rcoe/         → RC Object Engine
+├── ros-dna-core/ → DNA physics substrate
+├── royal-core/   → Royal artifact primitives
+├── s-fb-engine/  → Storage FB Engine
+└── sdme/         → Storage Delivery Module Engine
+```
+
+---
+
+## II. NKC — Neuro Kernel Core v1.5.0
+
+### Định nghĩa
+**NKC** là **Judicial DAG Orchestrator** — bộ phán xét quyết định tất cả các hành động
+trong Reality Reactor theo thứ tự pha cố định, không thể thay đổi.
+
+### Vai trò
+- ✅ **Judicial DAG Orchestrator** — phân công task theo pha
+- ✅ **HACE-gated execution arbiter** — mọi hành động qua HACE gate
+- ✅ **FPM-layered authority separator** — tách biệt quyền hạn theo tầng
+- ✅ **Pluggable scheduler host** — SingleCore → ParallelCore<N>
+
+### Không phải
+- ❌ Macro engine (ACME đảm nhận)
+- ❌ Policy layer (ACM đảm nhận)
+- ❌ Thread pool hay OS scheduler
+- ❌ Storage engine
+
+### Phase Lifecycle (A→B→C→D→E — FROZEN)
+
+```yaml
+nkc_phases:
+  phase_A_reception:
+    name: "Tiếp nhận & Xác thực cấu trúc"
+    tasks:
+      - A1: "FapValidate (song song)"
+      - A2: "DagValidate (song song)"
+      - A3: "Constitution (sau khi A1+A2 xong)"
+  
+  phase_B_authority:
+    name: "Xác thực quyền truy cập"
+    tasks:
+      - B1: "AccessTicket (song song)"
+      - B2: "DIMPolicy (song song)"
+      - B3: "ChronosLease (song song)"
+    note: "Tất cả tasks đều parallel-safe"
+  
+  phase_C_resource:
+    name: "Kiểm tra tính khả thi"
+    tasks:
+      - C1: "ResourceFeasible (song song)"
+      - C2: "EnergyQuota (song song)"
+      - C3: "Priority (sau C1+C2)"
+  
+  phase_D_execution_prep:
+    name: "Niêm phong ranh giới thực thi"
+    tasks:
+      - D1: "Snapshot (song song)"
+      - D2: "RmbGate (song song)"
+      - D3: "ContextFreeze (song song)"
+  
+  phase_E_settlement:
+    name: "Thanh lý & Bằng chứng"
+    tasks:
+      - E1: "Reconcile (song song)"
+      - E2: "TicketFinalize (song song)"
+      - E3: "RepConstruct (sau E1+E2)"
+      - E4: "EvidenceDispatch (song song)"
+      - E5: "Release (song song)"
+    critical_note: >
+      E4 phát ra EvidenceEvent qua ERPE.
+      NKC KHÔNG gọi _s_ (Storage) trực tiếp.
+      _s_ lắng nghe và lưu trữ độc lập.
+```
+
+### Invariants Cứng (Không thể vi phạm)
+
+```yaml
+nkc_invariants:
+  - "DAG phase order A→B→C→D→E là FROZEN"
+  - "HACE gate kích hoạt TRƯỚC mọi pha"
+  - "FPM L2 Vendor không được định nghĩa hookpoints"
+  - "Teleport gate (TP-01) kích hoạt giữa Phase B và D"
+  - "Phase E EvidenceDispatch là EVENT, không phải lời gọi trực tiếp _s_"
+  - "CK profile chỉ thay đổi execution topology, KHÔNG thay judicial logic"
+  - "NKC chứa ZERO policy logic"
+  - "NKC là no_std, no heap, no panic, no alloc"
+```
+
+### Cấu trúc File
+
+```
+infra/core/nkc/
+├── Cargo.toml          # no_std, feature-gated profiles
+└── src/
+    ├── lib.rs           # Public API surface
+    ├── error.rs         # NkcError taxonomy (SEALED)
+    ├── id.rs            # NodeId, PhaseId, TaskId, HookId
+    ├── verdict.rs       # Verdict enum (Allow/Deny/RequireAction)
+    ├── phase.rs         # Phase definitions
+    ├── task.rs          # Task + TaskBuffer<N>
+    ├── dag.rs           # DagNode + Dag<N>
+    ├── hook.rs          # HookRegistry<N>
+    ├── asc.rs           # AscWeight
+    ├── hace.rs          # HaceGate + HaceMode
+    ├── fpm.rs           # FpmLayer enum
+    ├── scale.rs         # NkcScale + ScalePolicy
+    ├── sched.rs         # Scheduler trait
+    ├── orch.rs          # ★ Orchestrator (canonical DAG dispatcher)
+    └── ck/
+        └── mod.rs       # CK Execute Layer (k.mother profiles)
+```
+
+---
+
+## III. DAGE — DAG Evidence Graph Engine v0.2.0
+
+### Định nghĩa
+**DAGE** là **Deterministic DAG Substrate** — bộ máy đồ thị có hướng không vòng,
+cung cấp nền tảng toán học thuần túy cho NKC orchestrate và sinh bằng chứng.
+
+### Bất biến Thiết kế
+
+```yaml
+dage_invariants:
+  - "#![no_std]"
+  - "Không heap (no alloc, no Vec)"
+  - "Không đệ quy"
+  - "Không dynamic dispatch"
+  - "Thứ tự topo là deterministic"
+  - "Giới hạn capacity qua const generics"
+  - "Không chứa authority logic"
+  - "Không chứa storage logic"
+  - "Không chứa execution engine logic"
+  - "Thuần túy: topology + scheduler + state"
+```
+
+### Cấu trúc File
+
+```
+infra/core/dage/
+├── src/
+│   ├── lib.rs
+│   ├── model.rs       # FlowId, NodeId, NodeKind, ExecutionEngine, Node, Dag
+│   ├── builder.rs     # FlowBuilder (add_work, add_phase, add_task, add_edge)
+│   ├── canonical.rs   # FlowHash canonicalizer (stable hash)
+│   ├── scheduler.rs   # DagScheduler (next_ready, deterministic)
+│   ├── state.rs       # TaskStatus, DagState
+│   ├── validate.rs    # Cycle detection + Kind rule validation
+│   ├── hooks.rs       # DageHook trait + HookEvent
+│   └── consts.rs
+└── Cargo.toml
+```
+
+### Luồng Thực thi sau Tích hợp với NKC
+
+```
+1. NKC build FlowBuilder
+2. build() → Dag
+3. Canonicalize → FlowHash
+4. AAGA check
+5. RBC bind lease
+6. Vòng lặp:
+   - next_ready()
+   - execute via CK
+   - mark_success / mark_fail
+7. Commit
+8. Emit Evidence (EvidenceEvent → _s_ nhận)
+```
+
+### Ánh xạ NKC ↔ DAGE
+
+```yaml
+nkc_dage_mapping:
+  WorkId: "FlowId"
+  PhaseId: "NodeKind::Phase"
+  Task: "NodeKind::Task"
+  PhaseRouter: "FlowBuilder"
+  sequential_loop: "DagScheduler"
+```
+
+---
+
+## IV. AID — Authority Identity Document
+
+### Định nghĩa
+**AID** là **căn cước thẩm quyền** của mọi thực thể trong hệ thống.
+Không có AID, không có hành động nào được phép.
+
+### Nguyên tắc
+
+```yaml
+aid_principles:
+  immutability: "AID không thể thay đổi sau khi được cấp"
+  uniqueness: "Mỗi thực thể có đúng 1 AID"
+  authority_root: "AID là nguồn gốc của mọi thẩm quyền"
+  no_delegation: "Bridge không được cầm AID private key"
+  hash_only: "Royal container chỉ lưu Hash(AID), không lưu full AID"
+```
+
+### Các biến thể Identity
+
+```yaml
+identity_types:
+  QID: "Queryable ID — bất biến, tra cứu được"
+  AID: "Actor ID — thực thể pháp lý trong ROS"
+  FEH: "Function Entity Hash — chữ ký artifact"
+  FPC: "Feature Particle Code — namespace 100B"
+```
+
+---
+
+## V. ACM — Authority Control Module
+
+### Định nghĩa
+**ACM** là **cổng kiểm soát thẩm quyền trung tâm** — mọi hành động phải qua ACM
+trước khi được thực thi.
+
+### Luồng Kiểm tra
+
+```
+AID → ACM → Permit / Deny
+       ↓
+     SRM (schema validation)
+       ↓
+     DAGE (evidence record)
+```
+
+### Tầng Thẩm quyền (Authority Tiers)
+
+```yaml
+authority_tiers:
+  T0: "Guest — chỉ đọc"
+  T1: "User — thực thi cơ bản"
+  T2: "Developer — upload NEP"
+  T3: "Enterprise — publish CFP"
+  T4: "BigTech — tạo FEM"
+  T5: "Sovereign — override all (CEO/HI)"
+```
+
+---
+
+## VI. SDM — Storage Delivery Module
+
+### Các Backend
+
+```yaml
+sdm_backends:
+  fb: "File-based — local filesystem"
+  sb: "Stream-based — realtime stream"
+  rb: "Remote-based — cloud storage"
+```
+
+### Nguyên tắc
+
+- SDM là **người nhận thụ động** của EvidenceEvent từ Phase E
+- SDM không được gọi trực tiếp từ NKC hoặc DAGE
+- SDM chỉ nhận lệnh từ ACM-authorized actor
+
+---
+
+## VII. SRM — Schema Registry Module
+
+### Vai trò
+**SRM** quản lý tính chính danh của tất cả cấu trúc iData trong hệ thống.
+
+```yaml
+srm_responsibilities:
+  - "Đăng ký và quản lý schema_id (32 bytes)"
+  - "Validate artifact schema khi load Royal"
+  - "Cross-check DNA registry"
+  - "Cung cấp schema cho Seal khi đúc"
+```
+
+---
+
+## VIII. RC — Reality Constitution
+
+### Khung Pháp lý
+
+```yaml
+rc_framework:
+  RC_L1: "Constitutional — 72 luật cơ bản"
+  RC_M: "Immune — bảo mật"
+  RC_S: "Service"
+  RC_F: "Finance"
+  RC_P: "Physical"
+  RC_C: "Creative"
+```
+
+---
+
+## IX. Hook Authority Model (HookRegistry)
+
+```yaml
+hook_authority:
+  L0_T3G:
+    can_define: true
+    can_consume: true
+  L1_T3C:
+    can_define: true
+    can_consume: true
+  L2_Vendor:
+    can_define: false
+    can_consume: true
+  HI_Surface:
+    can_define: false
+    can_consume: "indirect only"
+
+canonical_hook_slots:
+  HOOK_PRE_EXEC:  "slot 0 — Pre-execution gate"
+  HOOK_POST_EXEC: "slot 1 — Post-execution cleanup"
+  HOOK_TELEPORT:  "slot 2 — KERNEL-TP-01: Teleport Freeze Gate"
+```
+
+---
+
+## X. Liên kết Engine
+
+```yaml
+engine_links:
+  AGME: "Cung cấp Mother lineage context → Constitutional (read)"
+  ros_dna_core: "FEH, RAD, RMB, Verdict → Physics substrate"
+  k_mother_CK: "ExecuteLayer impl → k.mother thực thi"
+  ACME: "Macro dispatch target → NKC route tới ACME"
+  _s_storage: "EvidenceEvent consumer → Async, decoupled"
+  AIDE_QIDE_FEME: "Engine layer consumers → dùng e-dna-core"
+  RBC: "RbcCore implementor → k.mother wires RBC"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/core-spine`
+**Relates-to:** `ros:/infra/v2/index`
+**Status:** CANONICAL DRAFT
+

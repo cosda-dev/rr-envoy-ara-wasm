@@ -1,0 +1,42 @@
+# rcme.l1.constitution — x/ Draft Zone
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.l1.constitution.x.draft.v1.0
+  status: DRAFT
+  date: 2026-03-10
+  note: "Cogen workspace. FORBIDDEN: không ai được refine constitutional core trừ rr authority."
+```
+
+## Cogen Task Checklist
+
+```yaml
+tasks:
+  implement:
+    - [ ] "fn verify_lineage(rc_ref: Hash256, epoch: u64) -> LineageResult"
+    - [ ] "fn validate_scope(actor: DID, scope: AoPScope, rc_ref: Hash256) -> ScopeResult"
+    - [ ] "fn query_topology(query: TopologyQuery) -> TopologyResult"
+    - [ ] "fn check_spawn_ceiling(child: RC, parent: RC) -> bool"
+    - [ ] "fn check_temporal_bound(mask: AuthorityMask, epoch: u64) -> bool"
+
+  constraints:
+    - "Max traversal depth = 32 — hard coded"
+    - "Không mutate bất cứ thứ gì — pure functions only"
+    - "Mọi result phải sealed trước khi return"
+    - "TEE ATE — code phải pass formal verification (Kani model checker)"
+    - "CRITICAL: Không tự cấp authority. Không có side effect."
+
+  formal_verification_targets:
+    - "verify_lineage() luôn terminate trong max 32 steps"
+    - "validate_scope() không có false positive (ALLOW khi phải DENY)"
+    - "Không mutation trong constitutional functions"
+```
+
+## Suggested File Layout
+
+```
+x/rfn/rcme.l1.constitution/
+├── logic.rs          ← verify_lineage, validate_scope
+├── topology.rs       ← query_topology, spawn_ceiling
+└── temporal.rs       ← temporal bound checking
+```

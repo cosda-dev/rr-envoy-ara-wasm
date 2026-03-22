@@ -1,0 +1,124 @@
+id: INFRA://core.macros.index.mto.v1.0.0
+type: mapping_table_object
+intent: INDEX_ROYAL_MACROS
+status: ACTIVE
+version: 1.0.0
+parent: OLYM://infra.core.v2.0.0
+created: 2026-03-22
+author: CSA
+cge_directive: Crystallize Royal Macros — Sprint 0
+source: ha:/engine/rr/infra/core/macros/ (pending CTO crateify)
+
+---
+
+domain: macros
+nickname: The Royal Functions
+path: infra/core/macros/
+role: Standard Library no_std — mandatory for all Partners
+owner: [CGE, CTO]
+write_authority: [CSA, CRD, CGE, CTO]
+mandate: Partners CANNOT define low-level memory/authority macros
+
+---
+
+macros:
+
+  authority_gate:
+    fan: fan.core.macro.auth_gate
+    rfn: k.auth.gate
+    type: proc_attribute_macro
+    macro: "#[authority_gate(min_level, weight_required)]"
+    group: Security
+    blocks: L5_vibe from L3+ ops
+    auto_emits: evidence_on_fail
+    status: CANON
+
+  emit_apa:
+    fan: fan.core.macro.apa_emit
+    rfn: k.eco.emit
+    type: declarative_macro
+    macro: "emit_apa!(actor_id, action, input_feh, output_feh)"
+    group: Economy
+    blocking: false
+    status: CANON
+
+  royal_alloc:
+    fan: fan.core.macro.mem_safe
+    rfn: k.mem.alloc
+    type: declarative_macro
+    macro: "royal_alloc!(size, authority)"
+    group: Resource
+    tee_safe: true
+    tagged_alloc: true
+    status: CANON
+
+  rac_export:
+    fan: fan.core.macro.rac_export
+    rfn: k.io.rac_bind
+    type: proc_attribute_macro
+    macro: "#[rac_export(name, auth)]"
+    group: IO
+    auto_wraps: authority_gate
+    status: CANON
+
+  ensure_invariant:
+    fan: fan.core.macro.invariant
+    rfn: k.gov.invariant
+    type: declarative_macro
+    macro: "ensure_invariant!(condition, invariant_id, message)"
+    group: Governance
+    violation: QUARANTINE + evidence_panic
+    status: CANON
+
+  define_ape:
+    fan: fan.core.macro.define_ape
+    rfn: k.sys.define_ape
+    type: declarative_macro
+    macro: "define_ape!(name, version, capabilities)"
+    group: System
+    auto_binds: [SDM, RAC]
+    status: CANON
+
+  transfer_apa:
+    fan: fan.core.macro.transfer_apa
+    rfn: k.eco.transfer
+    type: declarative_macro
+    macro: "transfer_apa!(from, to, amount, contract_ref)"
+    group: Economy
+    guards: [balance_check, rcm_resolve, emit_apa]
+    status: CANON
+
+  log_alr:
+    fan: fan.core.macro.log_alr
+    rfn: k.ledger.log
+    type: declarative_macro
+    macro: "log_alr!(level, event_kind, payload)"
+    group: Ledger
+    async_batch: true
+    blocking: false
+    status: CANON
+
+---
+
+knowledge_files:
+  - path: macros/c/royal-macros-canon.ail
+    intent: full macro specs + FAN/RFN map + partner rules + crate plan
+  - path: macros/index.mto
+    intent: file này
+
+---
+
+cto_action:
+  task: crateify rr-core-macros (proc-macro + macro_rules, no_std)
+  path: ha:/engine/rr/infra/core/macros/
+  sprint: 0
+  priority: P0
+
+cross_refs:
+  authority_gate: ha:/k/engine/infra/core/trust/c/trust-authority-boundary.ail
+  emit_apa:       ha:/k/engine/infra/core/trust/c/trust-attestation.ail
+  ensure_invariant: ha:/k/engine/infra/core/runtime/c/runtime-hooks.ail
+  rac_export:     ha:/k/engine/infra/core/rac/
+  define_ape:     ha:/k/engine/infra/core/ape/
+  transfer_apa:   ha:/k/engine/infra/core/rc/
+  hooks:          ha:/k/engine/infra/core/runtime/c/runtime-hooks.ail

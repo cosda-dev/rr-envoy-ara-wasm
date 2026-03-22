@@ -1,0 +1,76 @@
+# RFN: rcme.l1.constitution — Runtime (r/)
+
+```yaml
+header:
+  status: RUNTIME
+  purpose: "Constitutional verification test scenarios"
+```
+
+---
+
+## Test Scenarios
+
+```yaml
+test_scenarios:
+
+  T01_valid_lineage_pass:
+    desc: "RC với lineage hợp lệ 3-hop về RC-L1"
+    chain: ["RC://app.feature.v1", "RC://domain.gov.v2", "RC://l1.constitution.v1"]
+    seals: [VALID, VALID, VALID]
+    action_scope: execute
+    expected: PASS
+    priority: P0
+  
+  T02_broken_seal_middle:
+    desc: "Node giữa chain bị tamper"
+    chain: ["RC://app.v1", "RC://domain.v2_TAMPERED", "RC://l1.v1"]
+    seals: [VALID, INVALID, VALID]
+    expected:
+      verdict: FAIL
+      reason: LINEAGE_BROKEN
+    priority: P0
+  
+  T03_chain_not_ending_l1:
+    desc: "Chain kết thúc tại RC-L2 thay vì L1"
+    chain: ["RC://app.v1", "RC://l2.jurisdiction.v1"]
+    expected:
+      verdict: FAIL
+      reason: ROOT_NOT_L1
+    priority: P0
+  
+  T04_scope_escalation:
+    desc: "Request scope=revoke nhưng composite_mask không có"
+    composite_mask_scopes: [execute, read]
+    action_scope: revoke
+    expected:
+      verdict: FAIL
+      reason: SCOPE_NOT_AUTHORIZED
+    priority: P0
+  
+  T05_authority_escalation:
+    desc: "Child RC có scope mà parent không có"
+    parent_scopes: [execute, read]
+    child_scopes: [execute, read, revoke]
+    expected:
+      verdict: FAIL
+      reason: AUTHORITY_ESCALATION
+    priority: P0
+  
+  T06_expired_rc:
+    desc: "RC đã vượt hard_expiry"
+    hard_expiry: 1000
+    current_epoch: 1001
+    expected:
+      verdict: FAIL
+      reason: RC_EXPIRED
+    priority: P0
+
+formal_verification_targets:
+  kani_harness:
+    property_1: "No PASS without valid L1 terminus"
+    property_2: "No PASS with INVALID seal in chain"
+    property_3: "Deterministic: same_input → same_verdict"
+    bounds:
+      max_chain_depth: 16
+      max_scope_count: 7
+```

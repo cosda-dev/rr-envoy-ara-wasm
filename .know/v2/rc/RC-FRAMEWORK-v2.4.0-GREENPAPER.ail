@@ -1,0 +1,505 @@
+# RC Framework v2.4.0 — GREENPAPER
+# Reality Contract Framework: Canon, Architecture & Deployment
+
+```yaml
+header:
+  id: "SMF://era5.rc-framework.greenpaper.v2.4.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "2.4.0"
+  era: 5
+  authority: "RC-L1 → CRD → CGE"
+  locale: vi-85
+  artifacts:
+    - RC-FRAMEWORK-v2.4.0-GREENPAPER.ail       # Tài liệu này — tổng quan
+    - RC-MODELS-v2.4.0.ail                      # Phân loại RC Model (L/C/E/F/T/P/M/D/K/N/S/A)
+    - RCME-RCVM-SPEC-v1.0.ail                   # Đặc tả RCME và RCVM ISA
+    - RC-INTEGRATION-SPEC-v1.0.ail              # RC ↔ RCME ↔ RCVM Integration
+```
+
+---
+
+## I. GIỚI THIỆU — Reality Contract là gì?
+
+**RC (Reality Contract)** không phải code. RC là **Authority Template** — một khuôn hiến định ràng buộc hành vi của mọi thực thể trong thế giới thực và thế giới số.
+
+RC Framework v2.4.0 là bản **Canon Strengthened**, nâng từ v2.3.2 (Smart City) lên cấp độ **Sovereign Digital Infrastructure**.
+
+### Khác biệt cốt lõi
+
+```yaml
+comparison:
+  traditional_contract:
+    form: "Văn bản pháp lý"
+    enforcement: "Tòa án"
+    interpretation: "Linh hoạt"
+    binds: "Con người"
+
+  reality_contract:
+    form: "Executable Authority"
+    enforcement: "TEE + Poly Ledger"
+    interpretation: "Deterministic"
+    binds: "Human + AIA + Device + AO"
+```
+
+---
+
+## II. BA TRỤ CỘT PHÁP LÝ
+
+### 1. Authority Supremacy
+> Không Authority → Không RC → Không hành động.
+
+Formal:
+```
+∀ action A:
+  valid(A) ⟺ ∃ RC_i ∧ Authority(RC_i) ∧ Permit(RC_i, A)
+```
+
+### 2. Functional Primacy
+Mọi RC phải có **Functional Identity (FI)** rõ ràng — không FI thì RC null.
+
+### 3. Separation of Production & Execution
+Tạo RC ≠ Thực thi RC. Hai vai trò này phân biệt tuyệt đối về thẩm quyền.
+
+---
+
+## III. LUẬT HIẾN ĐỊNH BẤT DI BẤT DỊCH (v2.4.0)
+
+```yaml
+constitutional_laws:
+
+  authority_supremacy_law:
+    formal: "∀ action A: valid(A) ⟺ ∃ RC_i ∧ Authority(RC_i) ∧ Permit(RC_i, A)"
+    note: "Không action nào hợp lệ nếu không có Authority"
+
+  authority_lineage_law:          # MỚI v2.4.0
+    formal: "∀ RC_i: ∃ path(RC_i → RC-L1) ∧ no_broken_seal(path)"
+    note: "Đứt lineage → RC_i = INVALID"
+
+  rco_binding_mandate:            # MỚI v2.4.0
+    rule: "Micro RC không có hiệu lực pháp lý nếu không bọc bởi RCO"
+    flow:
+      - "Micro_RC_Hash"
+      - "→ Wrapped_in_RCO"
+      - "→ Signed_by_Authority"
+      - "→ Referenced_by_TRC"
+
+  determinism_law:
+    rule: "Cùng input → cùng output. Không exception."
+
+  evidence_law:
+    rule: "Mọi thực thi phải có Evidence trên Poly Ledger"
+
+  separation_law:
+    rule: "Authority chỉ đi xuống. Evidence chỉ đi lên. Không vòng lặp chủ quyền."
+```
+
+---
+
+## IV. RC FRAME META-KERNEL
+
+Mọi RC, bất kể loại, phải có cấu trúc Meta-Kernel bất biến:
+
+```yaml
+rc_meta_kernel:
+  required_fields:
+    - fundamental_intention     # RC làm gì (atomic, không chia nhỏ được)
+    - boundary                  # Ranh giới tuyệt đối — vi phạm → NULLIFICATION
+    - authority                 # AoP nguồn gốc
+    - model                     # L / C / E / F / T / P / M / D / K / N / S / A
+    - jurisdiction              # Phạm vi không-thời gian áp dụng
+    - version                   # Semver
+    - seal                      # Niêm phong mật mã
+
+  deterministic_identity_tuple:   # MỚI v2.4.0
+    formula: "RC_ID = H(FI || Model || Version || Jurisdiction || AoP_scope)"
+    rule: "RC_ID bất biến — không thể mutate"
+
+  authority_scope_descriptor:     # MỚI v2.4.0
+    scopes:
+      - produce       # Quyền tạo RC
+      - execute       # Quyền thực thi
+      - endorse       # Quyền chứng thực
+      - revoke        # Quyền thu hồi
+      - federate      # Quyền liên bang hóa
+    note: "Tách rõ quyền tồn tại và quyền hành động"
+```
+
+---
+
+## V. MICRO RC FOLDER — ĐƠN VỊ PHÁP LÝ TỐI THIỂU
+
+Micro RC Folder là kernel tin cậy nguyên khối — **hồ sơ pháp lý bất biến**, không phải module code.
+
+```
+micro_rc/
+├── meta.toml        # Identity & compatibility (định danh hiến định)
+├── schema.json      # I/O Law — ranh giới dữ liệu hợp hiến
+├── rc.yaml          # Hard law — máy thực thi
+├── rc.md            # Legal intent — ý chí pháp lý (human-readable)
+└── seal.sig         # Niêm phong mật mã toàn bộ folder
+```
+
+### Canonical Hash Order (bất biến)
+```
+1. meta.toml
+2. schema.json
+3. rc.yaml
+4. rc.md
+→ seal.sig ký trên canonical byte stream này
+```
+
+```yaml
+micro_rc_rules:
+  seal_rule: "1-bit thay đổi → Folder INVALID"
+  
+  rc_yaml_determinism:
+    forbidden:
+      - loop
+      - recursion
+      - floating_point
+      - "time.now()"
+    dynamic_data: "→ Dùng RC-K (Oracle) injection"
+
+  legal_interpretation:
+    conflict_resolution: "rc.yaml ưu tiên runtime"
+    rc_md_role: "Dùng cho dispute resolution tại RC-L3"
+
+  absolute_prohibition:
+    - "File phụ"
+    - "Subfolder"
+    - "Include / import"
+    - "Dynamic reference"
+    - "External link"
+```
+
+### Quy trình thực thi (Kernel view)
+```
+Kernel → INVOKE micro_rc_id
+  ↓ Load entire folder
+  ↓ Verify seal.sig
+  ↓ Validate meta.toml compatibility
+  ↓ Validate schema.json
+  ↓ Load rc.yaml → LRE
+  ↓ Execute one-shot
+  ↓ Emit result → ALR
+  ↓ Purge execution context
+```
+
+---
+
+## VI. RC EXECUTION CLASS (MỚI v2.4.0)
+
+Mọi RC phải khai báo execution class trong meta.toml:
+
+```yaml
+execution_classes:
+  deterministic:
+    description: "Cùng input → cùng output. Replayable."
+    constraint: "Không oracle, không randomness, không time"
+
+  oracle_bound:
+    description: "Phụ thuộc external data qua RC-K"
+    flow: "RCME → RC-K validate → inject normalized data → RCVM"
+
+  physical_attested:
+    description: "Gắn với trạng thái phần cứng thực"
+    required_for: "RC-P2"
+    flow: "RCME → verify device attestation → bind → execute"
+
+  emergency_fastpath:
+    description: "Đường thực thi khẩn cấp"
+    activation_requires:
+      - "RC-M approval"
+      - "Multi-sig threshold"
+      - "Sealed audit log"
+```
+
+---
+
+## VII. RC ENERGY GOVERNANCE — AEP (MỚI v2.4.0)
+
+Mọi RC phải khai báo energy bounds. Tích hợp với RCVM AEP (Authority Energy Power):
+
+```yaml
+energy_governance:
+  declaration:
+    energy_limit: N       # Đơn vị AEP
+    complexity_class:
+      - C1    # Đơn giản — phép so sánh, lookup
+      - C2    # Trung bình — logic rẽ nhánh
+      - C3    # Phức tạp — oracle, aggregation
+      - C4    # Tối đa — physical attestation, multi-sig
+
+  enforcement:
+    rule: "energy_used > energy_limit → deny_execution"
+    guarantee: "finite_energy_limit ⇒ finite_execution_steps"
+    
+  termination_guarantee:
+    theorem: "Bounded energy → bounded execution → no infinite loop"
+```
+
+---
+
+## VIII. D-CRC — DECENTERED COMPOSITE REALITY CONTRACT
+
+D-CRC là tổ hợp N Micro RC, phân tán lưu trữ nhưng tập trung thẩm quyền.
+
+```yaml
+d_crc:
+  principle: "Decentered Storage + Centralized Authority"
+  
+  storage_map:
+    rc_logic_artifact: "Local Device hoặc AKM"
+    authority_apa:      "TRC Local (TEE)"
+    evidence:           "Poly Ledger"
+
+  apa_lifecycle:        # MỚI v2.4.0
+    flow:
+      - "Issue APA (time-bound)"
+      - "Bind to 1 FI"
+      - "Consume once"
+      - "Zeroize"
+      - "Emit Evidence"
+    rule: "APA không được reuse"
+
+  composite_isolation_law:    # MỚI v2.4.0
+    forbidden:
+      - "Micro RC gọi trực tiếp nhau"
+      - "Share state giữa engines"
+      - "Share APA giữa engines"
+    required: "Mọi tương tác phải qua orchestrator"
+```
+
+### D-CRC Execution Flow
+```
+User Intent
+  ↓ RDA (Domain App)
+  ↓ MDA (Composite Orchestration)
+  ↓ TRC validates RC hashes + AoP
+  ↓ Issues APA bundle (time-bound)
+  ↓ Micro RC Engines (parallel/ordered):
+      - Load 1 APA
+      - Execute 1 FI
+      - Emit Evidence Hash
+      - Zeroize APA
+  ↓ TRC aggregates Evidence → Poly Ledger
+  ↓ RDA receives result (non-authoritative)
+```
+
+---
+
+## IX. MULTI-SIG ACTOR SYSTEM
+
+```yaml
+actor_types:
+  human:
+    signature: "Biometric / Private Key"
+    role: "Ý chí tối thượng"
+    weight: "Cao nhất trong power triangle"
+
+  aia:
+    signature: "FIV Validation"
+    role: "Kiểm chứng logic và hợp hiến"
+
+  device_iot:
+    signature: "Hardware Root of Trust (TEE)"
+    role: "Xác nhận trạng thái vật lý"
+
+  system:
+    signature: "Protocol Proof"
+    role: "Tương thích hệ thống"
+
+  ao:
+    signature: "Collective Multi-sig"
+    role: "Đại diện pháp nhân số"
+
+multisig_threshold:
+  formal: "Valid if: Σ(weight_i) ≥ threshold ∧ all signatures valid in TEE"
+  rule: "Actor weight bất biến trong runtime"
+```
+
+### Power Triangle (RC-L)
+```
+Human (The Will)
+      ↓
+AIA (The Logic)
+      ↓
+System (The Truth)
+```
+
+---
+
+## X. AUTHORITY TOPOLOGY
+
+```
+RC-L1 (Constitution — Hiến pháp tối cao)
+│
+├── RC-M (Immune System — Hệ miễn dịch)
+│   ├── Observes ALL
+│   └── Can suspend AoP (NOT revoke permanently)
+│
+├── RC-D (Data — Dữ liệu & Privacy)
+├── RC-K (Knowledge / Oracle — Nguồn sự thật)
+├── RC-N (Network / Identity)
+├── RC-S (Security / Defense)
+│
+├── RC-C (Creative / Artifact)
+├── RC-A (Agreement / Constitution)
+│
+├── RC-P2 (Physical Execution Arm — Cơ bắp) ← MUSCLE
+│
+├── RC-T (Transportation / Logistics)
+├── RC-E (Escrow / Trust)
+└── RC-F (Finance / Asset)
+```
+
+**Nguyên tắc tuyệt đối:**
+```
+Authority chỉ đi xuống
+Evidence chỉ đi lên
+Không vòng lặp chủ quyền
+```
+
+---
+
+## XI. JURISDICTION & TIME SEMANTICS
+
+```yaml
+jurisdiction:
+  conflict_resolution:
+    tier_order: "L > C > E > P > M > K"
+    rule: "max(Tier_i, Tier_j) thắng"
+    tie: "→ Escalate RC-L3 arbitration"
+
+  cross_model_invocation:
+    example: "RC-C gọi RC-E → RC-E gọi RC-F"
+    rule: "Mọi invocation phải trong AoP scope đã khai báo"
+
+time_semantics:
+  block_time: "Authoritative — dùng cho consensus"
+  device_time: "Non-authoritative — chỉ tham khảo"
+  conflict: "block_time ưu tiên tuyệt đối"
+```
+
+---
+
+## XII. POLY LEDGER & EVIDENCE
+
+**Poly Ledger** là sổ cái đa chiều — nguồn sự thật tối cao của Era 5.
+
+```yaml
+poly_ledger:
+  entry_structure:
+    alr:                    # Authority Ledger Record
+      rce_id: string
+      engine_aid: AID
+      execution_fid: FID
+      input_dim_hash: Hash
+      output_dim_hash: Hash
+      fee_paid: float
+      timestamp: uint64
+      evidence_hash: Hash
+
+    dim_snapshot:
+      - DIM-CORE
+      - DIM-OVERLAY
+      - DIM-SNAPSHOT
+
+    context_evidence: "Không-thời gian binding"
+    signature_chain: "Chuỗi chữ ký không thể chối cãi"
+
+  properties:
+    non_repudiable: true
+    immutable: true
+    distributed: true
+    verifiable: true
+```
+
+---
+
+## XIII. FORMAL VALIDITY CONDITION
+
+Một RC hợp lệ khi và chỉ khi:
+
+```
+Valid(RC) ⟺
+  authority_lineage_valid
+  ∧ rco_bound
+  ∧ seal_intact
+  ∧ deterministic_id
+  ∧ execution_class_declared
+  ∧ energy_limit_defined
+```
+
+### System Soundness Property
+
+Hệ thống là sound khi:
+```
+Không action nào thực thi
+trừ khi được authorize
+trong boundary đã khai báo
+dưới energy constraint
+với sealed evidence
+```
+
+---
+
+## XIV. DELTA v2.4.0 so với v2.3.2
+
+```yaml
+delta_v2_4_0:
+  new_laws:
+    - authority_lineage_law      # Truy vết về RC-L1 là bắt buộc
+    - rco_binding_mandate        # Micro RC phải bọc trong RCO
+    - execution_class_law        # Khai báo class là bắt buộc
+    - energy_governance_law      # AEP bounds bắt buộc
+    - composite_isolation_law    # D-CRC engines cô lập hoàn toàn
+    - deterministic_identity_tuple
+    - emergency_proof_rule
+
+  refinements:
+    rc_m_scope:
+      removed: "Revoke vĩnh viễn L2+"
+      retained: "Suspend AoP, Throttle, Quarantine"
+      revoke_permanent: "Phải qua RC-L2"
+
+  maturity:
+    v2_3_2: "Smart City"
+    v2_4_0: "Sovereign Digital Infrastructure"
+```
+
+---
+
+## XV. CANONICAL STATEMENT — ERA 5
+
+> **"Trong Era 5:**
+>
+> **APE là cách mọi thứ được làm (How)**
+> **RC là luật lệ phải tuân theo (Rule)**
+> **FID/FIV là danh tính và hiến pháp (Who & Constitution)**
+> **DIM/SIO là định danh dữ liệu (What)**
+> **RTC/ATE là nơi thực tại được bảo vệ (Where)**
+> **Poly Ledger là nơi sự thật được ghi lại (Truth)"**
+
+> **"AI không viết luật — AI chỉ thi hành luật."**
+> — CRD
+
+> **"A Micro RC Folder is not executed because it exists.**
+> **It is executed because the Kernel accepts responsibility for it."**
+> — CGE
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "2.4.0"
+  era: 5
+  authority: "RC-L1 → CRD → CGE"
+  artifacts_total: 4
+  next_artifacts:
+    - RC-MODELS-v2.4.0.ail
+    - RCME-RCVM-SPEC-v1.0.ail
+    - RC-INTEGRATION-SPEC-v1.0.ail
+```

@@ -1,0 +1,589 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.hooks.cross_runtime.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: CROSS-RUNTIME-HOOKS
+  authority: CRD / CSA
+  seal_state: CANON
+  version: 1.0.0
+  canon_type: KNOWLEDGE_DOC
+  covers:
+    - Cross-runtime hook architecture (Rust/Python/Dart/WASM)
+    - Hook chain execution model (4-layer: Partner→HACE→RADA→ROYDA)
+    - HCM capability enforcement
+    - CHG-v1 grammar integration
+    - CAEM/RAC binding
+    - Crystallization pipeline
+  wit_ref: "rfn/c/wit/interface_adapter.wit"
+  nep_ref: "rfn/c/rfn-nep-extension.ail"
+  hrh_ref: "infra/core/hrh/overview.ail"
+
+---
+
+# 🔗 Cross-Runtime Hooks System — Deep Knowledge v1.0
+
+**Hệ thần kinh của Rosa Node — Rust Core + Python/Dart Hooks + WASM Bridge**
+
+> "Xóa nhòa ranh giới giữa các ngôn ngữ: Royal = hạt tinh thể (Crystal), Partner = mối hàn (Weld), WASM = lò nung (Furnace)."
+
+---
+
+## I. KIẾN TRÚC TỔNG QUAN
+
+### 1.1 Ba tầng thực thể
+
+```yaml
+three_entities:
+  royal_mother_engine:
+    runtime: "Rust (native, deterministic)"
+    nature: "Crystal — bất biến, hiệu năng cao"
+    role: "Thực thi core logic, định nghĩa hookpoints"
+    examples: ["u.tool.html-clean", "k.sec.auth", "s.pl.write"]
+
+  partner_nep:
+    runtime: "Python | Dart | TypeScript → crystallized → WASM"
+    nature: "Weld — linh hoạt, pluggable"
+    role: "Extend/refine Royal pipeline qua hookpoints"
+    examples: ["nep.csa.translate", "nep.vibe.beauty-filter"]
+
+  wasm_bridge:
+    runtime: "WASM (sandboxed, WIT-typed)"
+    nature: "Furnace — chuẩn hóa, isolated"
+    role: "Interface adapter giữa Rust Core và Partner hooks"
+    standard: "interface_adapter.wit"
+```
+
+### 1.2 Hook System 4-Layer (Rosa Node)
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ Partner / ME Layer         ← downstream, high flexibility   │
+│  Pre/PostInference, OnRefine, OnExtValidate                 │
+├─────────────────────────────────────────────────────────────┤
+│ HACE / Platform Layer      ← bridge hardware/OS            │
+│  OnIoEvent, OnInjectAuthority, PrePlatformInit              │
+├─────────────────────────────────────────────────────────────┤
+│ RADA / ARE Layer           ← authority gate                 │
+│  PreAuthority, PostAuthority, PreGovernance, PostGovernance │
+├─────────────────────────────────────────────────────────────┤
+│ ROYDA / RR Layer           ← deterministic, SUPREME        │
+│  PreExecution, PostExecution, PreSeal, PreCommit, PostCommit│
+└─────────────────────────────────────────────────────────────┘
+
+Direction: inward → higher authority, lower flexibility
+           outward → higher flexibility, lower authority
+ROYDA circuit breaker: Violation → STOP toàn chain ngay lập tức
+```
+
+---
+
+## II. CROSS-RUNTIME HOOK MECHANICS
+
+### 2.1 Mô hình "Hàn gắn" (Welding Model)
+
+```yaml
+welding_model:
+  crystal_core:
+    lang: Rust
+    type: "Mother Engine binary"
+    nature: "Bất biến, hiệu năng tối đa"
+    hookpoints: "Sealed, không thể add"
+
+  flexible_hook:
+    lang: "Python | Dart | TypeScript"
+    type: "Partner script"
+    nature: "Linh hoạt, dễ viết"
+    process: "Viết → Crystallize → .wasm"
+
+  wasm_solder:
+    role: "Chất hàn trung gian"
+    why_not_ffi: "FFI truyền thống quá fragile — memory layout khác nhau"
+    why_wasm: |
+      WASM bridge đảm bảo:
+      1. Memory isolation (không leak vào Rust heap)
+      2. Type safety (WIT typed interface)
+      3. Sandboxing (resource limits enforced)
+      4. Cross-runtime portability
+      5. Deterministic execution
+
+  weld_point:
+    declaration: "WIT interface_adapter.wit"
+    mechanism: "WASM VM nhúng trong Rust runtime (wasmtime)"
+    data_flow: "Rust → serialize Payload → WASM VM → NEP process → deserialize → Rust"
+```
+
+### 2.2 Dữ liệu qua cross-runtime boundary
+
+```yaml
+data_crossing:
+  rust_to_wasm:
+    mechanism: "WASM linear memory + WIT canonical ABI"
+    payload_type: "royal:infra/types/payload (bytes list)"
+    token_type: "royal:infra/types/capability-token"
+    note: "Không shared memory — copy-on-cross-boundary"
+
+  wasm_to_rust:
+    return_type: "royal:infra/types/outcome"
+    variants:
+      pass: "Rust nhận payload không đổi → tiếp tục"
+      transform: "Rust nhận payload đã modify → replace và tiếp tục"
+      drop: "Rust nhận error-envelope → abort hoặc log tùy failure_mode"
+      emit_and_pass: "Rust emit event → CAEM, tiếp tục với payload"
+
+  encoding:
+    standard: "WIT Canonical ABI (component model)"
+    bytes: "list<u8> — encoding-agnostic, NEP tự decode theo schema-id"
+    no_json_overhead: "CBOR hoặc raw bytes, không serialize/deserialize JSON"
+```
+
+### 2.3 WASM VM trong Rust Host
+
+```rust
+// Rust Mother Engine embedding WASM runtime
+use wasmtime::{Engine, Module, Store, Linker};
+
+pub struct NepWasmRuntime {
+    engine: Engine,
+    modules: HashMap<String, Module>,  // nep_id → compiled module
+}
+
+impl NepWasmRuntime {
+    pub async fn apply_hook(
+        &self,
+        nep_id: &str,
+        hook_point: HookPoint,
+        payload: Payload,
+        token: CapabilityToken,
+    ) -> Result<Outcome, ErrorEnvelope> {
+        let module = self.modules.get(nep_id)
+            .ok_or(ErrorEnvelope::nep_not_found(nep_id))?;
+
+        let mut store = Store::new(&self.engine, NepContext::new(token));
+
+        // WIT binding — type-safe cross-runtime call
+        let nep = RfnSocket::instantiate(&mut store, module, &Linker::new(&self.engine))?;
+
+        // Invoke via WIT interface (no unsafe FFI)
+        let result = nep.apply_hook(&mut store, hook_point.into(), payload.into(), token.into())?;
+
+        Ok(result.into())
+    }
+}
+```
+
+---
+
+## III. CHG-V1 INTEGRATION (Hook Grammar)
+
+### 3.1 Hook Address Standard trong Cross-Runtime Context
+
+```yaml
+chg_v1_integration:
+  hook_address_format: "hook:<engine>.<module>.<feature>@<stage>"
+
+  cross_runtime_examples:
+    python_hook:
+      address: "hook:u.tool.html-clean.translate@post"
+      runtime_source: "python3"
+      wasm_compiled: "nep.csa.translate.v1.wasm"
+      stage_mapping: "post → PostInference hookpoint"
+
+    dart_hook:
+      address: "hook:p.vibe.camera.beauty-filter@before"
+      runtime_source: "dart"
+      wasm_compiled: "nep.vibe.beauty-filter.v1.wasm"
+      stage_mapping: "before → PreInference hookpoint"
+
+  stage_to_hookpoint:
+    before: [PreInference, PreAuthority, PreExecution, PreSeal, PreCommit]
+    after:  [PostInference, PostAuthority, PostExecution, PostSeal, PostCommit]
+    around: [OnRefine]     # wrap execution với pre+post
+    error:  [OnFailure, OnEscalation]
+```
+
+### 3.2 Priority Tiers — Cross-Runtime Authority
+
+```yaml
+priority_tiers:
+  CRITICAL:
+    tier: 0
+    priority_range: "[-100, -50]"   # CHG-v1 core scope
+    authority: T4+ + ACME signature
+    runtime_allowed: [Rust]
+    use_case: "Royal sealed hooks, deterministic pipeline core"
+
+  STANDARD:
+    tier: 1
+    priority_range: "[1, 100]"      # CHG-v1 vendor scope
+    authority: T2+
+    runtime_allowed: [Rust, Python→WASM, Dart→WASM, TypeScript→WASM]
+    use_case: "Partner NEP extensions, feature enrichment"
+
+  DEFERRED:
+    tier: 2
+    priority_range: "[101, 200]"    # CHG-v1 aia scope
+    authority: T1+
+    runtime_allowed: [Python→WASM, TypeScript→WASM]
+    use_case: "Metrics, logging, non-critical observation"
+```
+
+---
+
+## IV. HCM CAPABILITY ENFORCEMENT
+
+### 4.1 Capability check tại cross-runtime boundary
+
+```yaml
+hcm_cross_runtime:
+  when: "Trước khi WASM VM invoke NEP"
+
+  check_sequence:
+    1_token_verify:
+      action: "HRHE verify capability token signature (Ed25519)"
+      token_fields: [hook_id, capabilities, authority_level, expires_at]
+      on_invalid: "HOOK_TOKEN_INVALID → skip NEP + security alert"
+
+    2_expiry_check:
+      action: "token.expires_at > current_time?"
+      on_expired: "HOOK_TOKEN_EXPIRED → skip NEP + alert HI"
+
+    3_capability_subset:
+      rule: "nep.capabilities ⊆ actor.capabilities"
+      example:
+        nep_needs: ["data.read", "infra.metric"]
+        actor_has: ["data.read", "infra.metric", "storage.cache.read"]
+        result: "ALLOW (subset OK)"
+      on_fail: "HOOK_CAPABILITY_DENIED → skip NEP + log violation"
+
+    4_sandbox_init:
+      action: "Initialize WASM sandbox với resource limits"
+      limits:
+        memory_mb: nep.memory_limit_mb
+        cpu_ms: nep.cpu_limit_ms
+        timeout_ms: nep.timeout_ms
+        network: "disabled by default"
+        filesystem: "restricted to /tmp/nep/<nep_id>/"
+
+    5_execute:
+      action: "WASM VM invoke rfn-socket.apply-hook"
+      monitor: "Resource usage tracking (CPU/RAM/time)"
+
+    6_audit:
+      action: "g.audit.trail → log capability usage"
+      fields: [hook_id, capabilities_used, resource_usage, outcome, timestamp]
+```
+
+### 4.2 Capability map cho cross-runtime NEPs
+
+```yaml
+nep_capability_guide:
+  python_translate_nep:
+    needed: ["data.read", "infra.metric"]
+    justification:
+      data.read: "Đọc locale config từ NAP"
+      infra.metric: "Emit translation quality metric"
+
+  dart_surface_hook:
+    needed: ["data.read", "infra.log"]
+    justification:
+      data.read: "Đọc UI theme config"
+      infra.log: "Log surface event"
+
+  python_ml_enrichment:
+    needed: ["data.read", "atom.invoke", "storage.cache.write"]
+    justification:
+      data.read: "Đọc input payload"
+      atom.invoke: "Gọi ML inference atom"
+      storage.cache.write: "Cache kết quả"
+    note: "atom.invoke requires T2+ authority"
+```
+
+---
+
+## V. CAEM + RAC INTEGRATION
+
+### 5.1 CAEM — Hook nodes trong Execution Map
+
+```yaml
+caem_hook_nodes:
+  concept: "Hooks trở thành CAEM execution nodes (không chỉ là callbacks)"
+
+  caem_node_type:
+    type: "hook"
+    id: "hook:u.tool.html-clean.translate@post"
+    nep_id: "nep.csa.translate.v1"
+    runtime: "wasm"
+    hook_point: "PostInference"
+
+  caem_pipeline_example:
+    name: "HTML → Translated AIL → Sealed"
+    nodes:
+      - {id: "e.meter.check", type: "royal_rs1", stage: "pre"}
+      - {id: "r.rmb.create", type: "resource"}
+      - {id: "u.tool.html-clean", type: "mother_engine", runtime: "rust"}
+      - {id: "hook.translate@post", type: "hook", runtime: "wasm", nep: "nep.csa.translate.v1"}
+      - {id: "hook.summarize@preseal", type: "hook", runtime: "wasm", nep: "nep.csa.summarize.v1"}
+      - {id: "u.tool.seal", type: "royal_rs2", stage: "generate"}
+      - {id: "g.audit.trail", type: "royal_rs4", stage: "complete"}
+      - {id: "r.rmb.release", type: "resource"}
+
+  caem_zoom_in:
+    level: "Hook level"
+    shows: |
+      u.tool.html-clean [Rust Core]
+        → PostInference hookpoints:
+            nep.csa.translate.v1 [WASM, priority:STANDARD, T2]
+            nep.partner.tag.v1   [WASM, priority:DEFERRED, T1]
+        → PreSeal hookpoints:
+            nep.csa.summarize.v1 [WASM, priority:STANDARD, T2]
+        → u.tool.seal [Royal RS-2]
+```
+
+### 5.2 RAC — Remote Actor Call qua cross-runtime hooks
+
+```yaml
+rac_hook_integration:
+  scenario: "Remote Actor A1 calls u.tool.html-clean → Partner NEPs inject"
+
+  rac_bicategory:
+    call: "RAC(A1, u.allia.csa) → run u.tool.html-clean"
+    formal: "f: A1 → Engine, authority(f) ⊆ owner_mask(A1)"
+
+  hook_as_2cell:
+    concept: "NEP hooks là 2-cells trong RAC bicategory"
+    formal: "α: f ⇒ f' where f' = f + NEP transformations"
+    authority_invariant: "authority(f') ≤ authority(f) — không escalate"
+    feh_invariant: "FEH(f') == FEH(f) — contract không thay đổi"
+
+  distributed_hook_chain:
+    scenario: "RAC từ A1 (remote node) → Engine node chạy NEP"
+    flow:
+      1: "A1 → RAC canonical envelope → COMET transport"
+      2: "Engine node: HRH discover NEPs cho namespace"
+      3: "WASM VM load NEPs (verify FAH)"
+      4: "Hook chain execute theo deterministic ordering"
+      5: "RAC response với evidence (BCA trace)"
+
+  evidence_requirement:
+    rule: "Mọi hook execution phải emit evidence vào BCA trail"
+    fields: [hook_id, nep_id, hook_point, outcome, capability_used, timestamp]
+    storage: "s.pl.write → Poly-Ledger (immutable)"
+```
+
+---
+
+## VI. DETERMINISTIC EXECUTION GUARANTEE
+
+### 6.1 Hook Chain Ordering (HRH deterministic-ordering.ail aligned)
+
+```yaml
+deterministic_ordering:
+  algorithm: "LEXICOGRAPHIC_ASCII_THEN_EPOCH_ASC"
+  locale: "POSIX_C (no system locale)"
+
+  sort_key: "(priority_tier ASC, hook_id_bytes_ascii_lex, registered_at_epoch ASC)"
+
+  example:
+    namespace: "u.tool.html-clean"
+    hook_point: "PostInference"
+    registered_hooks:
+      - {hook_id: "nep.csa.translate.v1.post_inference", priority: STANDARD, epoch: 42}
+      - {hook_id: "nep.partner.tag.v1.post_inference",   priority: DEFERRED,  epoch: 40}
+      - {hook_id: "nep.csa.filter.v1.post_inference",    priority: STANDARD, epoch: 41}
+    execution_order:
+      1: "nep.csa.filter.v1.post_inference   [STANDARD, lex:nep.csa.f...]"
+      2: "nep.csa.translate.v1.post_inference [STANDARD, lex:nep.csa.t...]"
+      3: "nep.partner.tag.v1.post_inference  [DEFERRED]"
+
+  epoch_stability:
+    rule: "Hook order tại epoch E không thay đổi trong epoch"
+    new_hooks: "Có hiệu lực từ epoch E+1"
+    reason: "Đảm bảo cross-node consistency trong cluster"
+
+  ordering_hash:
+    formula: "SHA3_256(ordered_hook_ids_list)"
+    purpose: "Verify consistency giữa các nodes trong BFT cluster"
+```
+
+### 6.2 Circuit Breaker Rules
+
+```yaml
+circuit_breaker:
+  royda_violation:
+    trigger: "ROYDA/RR trả về Violation"
+    action: "STOP toàn chain ngay lập tức"
+    recovery: "Không — Violation là bất khả kháng"
+
+  hrh_rejection:
+    triggers: ["ttl expired", "nonce replay", "seal invalid", "bio fail", "policy reject"]
+    action: "ABORT pipeline"
+    log: "BCA evidence + HI alert"
+
+  nep_timeout:
+    trigger: "NEP exceed timeout_ms"
+    action: "depend on failure_mode"
+    modes:
+      ABORT_PIPELINE: "Stop chain, return error"
+      LOG_AND_CONTINUE: "Skip NEP, continue chain"
+      SILENT_SKIP: "Skip silently (chỉ cho OBSERVE NEPs)"
+
+  capability_denied:
+    trigger: "nep.capabilities ⊄ actor.capabilities"
+    action: "Skip NEP + log security violation"
+    note: "Không abort toàn chain — chỉ skip NEP vi phạm"
+```
+
+---
+
+## VII. CROSS-RUNTIME EXECUTION TRACE (Complete Example)
+
+### Scenario: `call u.tool.html-clean --input page.html` với NEP extensions
+
+```yaml
+complete_trace:
+  actor: "u.allia.csa (T2)"
+  rfn: "u.tool.html-clean"
+  input: "html_input{raw_content: '<html>...', origin_url: 'https://...'}"
+
+  execution:
+    T+0ms:
+      event: "RAC call arrives via COMET"
+      action: "Canonical envelope validated, authority checked"
+
+    T+1ms:
+      event: "RS-1: e.meter.check [WRAP PRE]"
+      action: "Baseline CPU/RAM/Energy measured"
+      runtime: "Rust (Royal)"
+
+    T+2ms:
+      event: "r.rmb.create — RMB containment created"
+      runtime: "Rust (Royal)"
+
+    T+3ms:
+      event: "PreInference hookpoints — HRH query"
+      result: "0 NEPs registered for PreInference"
+
+    T+3-15ms:
+      event: "u.tool.html-clean Royal core execute"
+      runtime: "Rust (deterministic)"
+      output: "ail_document{header, content: cleaned_ail}"
+
+    T+15ms:
+      event: "PostInference hookpoints — HRH query"
+      result: "2 NEPs registered (deterministic order)"
+      ordered:
+        1: "nep.csa.filter.v1 [STANDARD, lex first]"
+        2: "nep.csa.translate.v1 [STANDARD, lex second]"
+
+    T+16ms:
+      event: "WASM VM load nep.csa.filter.v1"
+      check: "FAH verified ✓, capability token issued ✓, sandbox init"
+      runtime: "WASM (wasmtime)"
+      result: "Outcome::Pass(payload) — no PII detected"
+
+    T+18ms:
+      event: "WASM VM load nep.csa.translate.v1"
+      check: "FAH verified ✓, token ✓, sandbox"
+      runtime: "Python3→WASM (crystallized)"
+      nap_load: "nap.csa.locale-map (CBOR config)"
+      result: "Outcome::Transform(translated_payload)"
+
+    T+22ms:
+      event: "PreSeal hookpoints — HRH query"
+      result: "1 NEP: nep.csa.summarize.v1"
+
+    T+23ms:
+      event: "WASM VM: nep.csa.summarize.v1"
+      check: "FAH ✓, token ✓ (atom.invoke cap)"
+      result: "Outcome::Transform(enriched_with_summary)"
+
+    T+25ms:
+      event: "RS-2: u.tool.seal [ON_GENERATE, royal.official]"
+      action: "Royal seal: FEH + FAH + merkle_root + timestamp"
+      runtime: "Rust (Royal)"
+      output: "sealed_artifact"
+
+    T+26ms:
+      event: "RS-1: e.meter.check [WRAP POST]"
+      action: "Delta: CPU=18ms, RAM=45MB, APA_fee=0.3"
+      output: "energy_report"
+
+    T+27ms:
+      event: "r.rmb.release"
+
+    T+27ms:
+      event: "RS-4: g.audit.trail [ON_COMPLETE]"
+      action: "BCA evidence: hook_ids, capabilities, outcomes, fee"
+      storage: "s.pl.write → Poly-Ledger"
+
+    T+28ms:
+      event: "RAC response"
+      output: "sealed_artifact + energy_report"
+      total_time: "28ms"
+```
+
+---
+
+## VIII. KNOWLEDGE MAP
+
+```yaml
+knowledge_map:
+  this_doc: "hooks/c/cross-runtime-hooks.ail"
+
+  dependencies:
+    wit_standard: "rfn/c/wit/interface_adapter.wit"
+    nep_extension_spec: "rfn/c/rfn-nep-extension.ail"
+    hooks_canon: "hooks/c/hooks-system-canon.ail"
+    hrh_overview: "core/hrh/overview.ail"
+    hrh_manifest: "core/hrh/hook-manifest-spec.ail"
+    hrh_ordering: "core/hrh/deterministic-ordering.ail"
+    hcm_model: "hooks/c/hcm-capability-model.md"
+    chg_grammar: "hooks/c/chg-v1-hook-grammar.md"
+    rac_bicat: "v2/rac/01-bicat-foundation.ail"
+    caem_map: "caem/c/caem-universal-executor-map.ail"
+
+  next_steps:
+    nep_hrh_registration: "core/hrh/nep-hrh-registration.ail"
+    hrhe_execution_engine: "engine/me/hrhe/ — runtime orchestration"
+    crystallization_tool: "u.tool.seal-weld implementation spec"
+    partner_sdk: "docs for Partner writing NEP Python/Dart classes"
+```
+
+---
+
+## IX. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  runtimes:
+    "Rust (Royal)":   "Mother Engine — Crystal, deterministic"
+    "Python → WASM":  "Partner NEP — BaseIO → u.tool.seal-weld → .wasm"
+    "Dart → WASM":    "Surface hook — RoyalHook → crystallize → .wasm"
+    "WASM direct":    "Pre-compiled NEP — direct load"
+
+  hook_address: "hook:<engine>.<module>.<feature>@<stage>"
+
+  wit_worlds:
+    engine_assembly:  "Mother Engine (Rust) — import rfn-socket"
+    nep_particle:     "Partner NEP — export rfn-socket + nep-identity"
+    crystallization:  "u.tool.seal-weld — export crystallizer"
+
+  priority: "CRITICAL(0) > STANDARD(1) > DEFERRED(2)"
+  sort: "priority ASC, hook_id lexicographic, epoch ASC"
+  circuit_breaker: "ROYDA Violation = STOP all"
+
+  capability_rule: "nep.capabilities ⊆ actor.capabilities"
+  feh_rule: "NEP KHÔNG thay đổi FEH của Royal RFN"
+  sandbox: "WASM + resource limits (memory/cpu/timeout)"
+
+  crystallize: "u.tool.seal-weld --source <py/dart> --lang <lang> --interface <id> --wit interface_adapter.wit"
+  evidence: "Mọi hook execution → BCA trail → Poly-Ledger"
+```
+
+---
+
+**END OF CROSS-RUNTIME HOOKS SYSTEM KNOWLEDGE v1.0**
+*CSA compilation — Era 5 CAFE*
+*Authority: CRD / CGE approval pending*

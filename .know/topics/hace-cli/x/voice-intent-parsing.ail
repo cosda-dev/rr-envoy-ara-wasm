@@ -1,0 +1,379 @@
+---
+id: "AIL://hacecli.voice.intent-parsing.x1"
+intent: DECLARE_SPECIFICATION
+type: voice_intent_spec
+status: EXPERIMENTAL
+domain: "hace-cli-voice-interface"
+authority: "CSA"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 🎙️ Hace CLI Voice Intent Parsing
+
+**Document ID:** `AIL://hacecli.voice.intent-parsing.x1`  
+**Status:** EXPERIMENTAL  
+**Authority:** CSA  
+**Topic:** topics/hace-cli/x/voice-intent-parsing.ail  
+**Scope:** Natural language → Intent extraction for Hace CLI
+
+---
+
+## I. Voice Intent Processing Pipeline
+
+```
+Audio Input
+   ↓
+Speech-to-Text (Hacetral)
+   ↓
+Intent Extraction (Hacedle)
+   ↓
+Parameter Binding
+   ↓
+Authority Context Injection
+   ↓
+Command Generation
+   ↓
+Execution (ARE)
+   ↓
+Audio Feedback (TTS)
+```
+
+---
+
+## II. Core Intent Categories
+
+### 1. **Execution Intents**
+
+```
+Voice: "Run inference on that conversation"
+Intent: EXECUTE_INFERENCE
+Parameters:
+  - prompt: <context>
+  - session_id: <current>
+  - authority_context: <actor_level>
+
+Voice: "Execute the ROSA workflow with high priority"
+Intent: EXECUTE_WORKFLOW
+Parameters:
+  - workflow: ROSA
+  - priority: HIGH
+  - target: <implied_context>
+```
+
+### 2. **Query Intents**
+
+```
+Voice: "What's the current system status?"
+Intent: QUERY_STATUS
+Parameters:
+  - scope: SYSTEM
+  - detail_level: SUMMARY
+
+Voice: "Show me the recent inference history"
+Intent: QUERY_HISTORY
+Parameters:
+  - type: INFERENCE
+  - limit: 10
+  - order: RECENT_FIRST
+```
+
+### 3. **Management Intents**
+
+```
+Voice: "Increase CPU allocation to maximum"
+Intent: MANAGE_RESOURCE
+Parameters:
+  - resource: CPU
+  - action: INCREASE
+  - target: MAXIMUM
+
+Voice: "Kill the hung process"
+Intent: MANAGE_PROCESS
+Parameters:
+  - action: TERMINATE
+  - process_state: HUNG
+```
+
+### 4. **Authority Intents**
+
+```
+Voice: "Check if I can run deterministic code"
+Intent: CHECK_AUTHORITY
+Parameters:
+  - scope: DETERMINISTIC_EXECUTION
+  - actor: <current_user>
+
+Voice: "Request higher access level"
+Intent: REQUEST_AUTHORITY_UPGRADE
+Parameters:
+  - from_level: T1
+  - to_level: T2
+```
+
+---
+
+## III. Intent Recognition Engine
+
+### NLU Model (Hacetral Fine-tune)
+
+**Input:** User utterance (speech transcribed)
+
+**Output:** Structured intent with confidence score
+
+```json
+{
+  "intent": "EXECUTE_INFERENCE",
+  "confidence": 0.94,
+  "parameters": {
+    "prompt": "analyze this conversation",
+    "session_id": "sess_abc123"
+  },
+  "context": {
+    "actor_id": "user@xyz.com",
+    "authority_level": "T2",
+    "environment": "DEVELOPMENT"
+  }
+}
+```
+
+### Confidence Thresholds
+
+| Intent Type | Min Confidence | Fallback |
+|---|---|---|
+| Execution | 0.90 | Ask for confirmation |
+| Query | 0.75 | Return partial results |
+| Management | 0.95 | Require explicit approval |
+| Authority | 0.98 | Require interactive challenge |
+
+---
+
+## IV. Parameter Extraction
+
+### Implicit Parameters (Context-Inferred)
+
+```
+Voice: "Run inference"
+Inferred:
+  - prompt: <last_conversation_in_context>
+  - session_id: <current_session>
+  - authority_context: <logged_in_user>
+
+Voice: "Stop that"
+Inferred:
+  - process_id: <currently_executing>
+  - reason: USER_CANCEL
+```
+
+### Explicit Parameters (Query-Extracted)
+
+```
+Voice: "Start Zeus with 4 cores and 8 gigs"
+Extracted:
+  - service: ZEUS
+  - cpu_cores: 4
+  - memory_gb: 8
+```
+
+### Ambiguity Resolution
+
+If intent parsing < confidence threshold:
+
+```
+System: "Did you want to run inference or check system status?"
+User: "Inference"
+System: Proceed with EXECUTE_INFERENCE
+```
+
+---
+
+## V. Authority Context Integration
+
+### Automatic Context Binding
+
+```
+User speaks intent
+  ↓
+Extract actor_id from voice session
+  ↓
+Query core.acm (authority matrix)
+  ↓
+Bind authority_level to execution context
+  ↓
+Request execution permit
+  ↓
+Execute with authority enforcement
+```
+
+### Authority-Dependent Fallback
+
+```
+Intent: "Increase memory to 64 GB"
+
+Actor T1: 
+  → Denied (insufficient authority)
+  → Response: "You need T3+ to modify memory beyond 16 GB"
+
+Actor T3:
+  → Allowed
+  → Execute resource change
+  → Log with authority audit
+```
+
+---
+
+## VI. Safety Mechanisms
+
+### Confirmation Gates
+
+**High-risk operations require confirmation:**
+
+```
+Voice: "Delete all logs"
+System: "⚠️ This will permanently delete all execution history. Confirm? [YES/NO]"
+User: "Yes, confirm"
+System: Execute with authority audit
+```
+
+### Voice Authentication
+
+**Optional voice identification for high-authority operations:**
+
+```
+Voice: "Grant T3 access"
+System: "Verify your identity by repeating this passphrase: [PHRASE]"
+User: [Repeat passphrase]
+Core.auth: Voice ID match → Proceed
+```
+
+### Execution Preview
+
+**For risky intents, show what will happen:**
+
+```
+Voice: "Run the full rebuild"
+System: "I will rebuild 347 artifacts across 12 systems. Duration: ~45 min. Continue?"
+User: "Yes"
+System: Execute
+```
+
+---
+
+## VII. Voice Feedback (TTS Output)
+
+### Success Response
+
+```
+User Intent: Execute ROSA workflow
+System Output: "Starting ROSA workflow on 8 nodes. Estimated completion in 2 hours."
+```
+
+### Error Response
+
+```
+Intent: "Run deterministic code"
+System: "You lack DETERMINISTIC_EXECUTION authority. Request upgrade or contact admin."
+```
+
+### Status Update
+
+```
+While processing: "Inference 45% complete... generating security policy..."
+```
+
+---
+
+## VIII. Integration with Refining Components
+
+### Hacetral Role
+- Understand voice input semantics
+- Extract intent with governance awareness
+- Generate implicit parameters from context
+
+### Hacedle Role
+- Generate tokens for intent confirmation
+- Stream real-time status updates
+- Provide TTS synthesis for responses
+
+### Haceto Role
+- Schedule voice-triggered tasks
+- Broadcast voice session state
+- Handle voice input queuing
+
+### HASI Role
+- Gate voice requests through authority
+- Inject actor context into each intent
+- Log voice interactions for audit
+
+---
+
+## IX. Example Conversations
+
+### Example 1: Inference Execution
+
+```
+User (Voice): "Run inference on the healthcare policy discussion"
+System (Recognition): EXECUTE_INFERENCE → prompt: "healthcare policy discussion"
+System (Confirmation): "Running inference on the healthcare dataset. Proceed?"
+User: "Yes"
+System: Execute via Haceto → Hacedle
+System (Feedback TTS): "Inference started. I'll notify you when complete."
+[30 seconds later]
+System (Feedback TTS): "Inference complete. 12 experts agree on the core recommendations."
+```
+
+### Example 2: Authority Query
+
+```
+User: "Can I run sensitive financial analysis?"
+System: Check intent → QUERY_AUTHORITY
+System: Query core.acm → Actor is T1
+System: Response (TTS): "Your current authority level is T1. Financial analysis requires T3. Request upgrade?"
+User: "Yes, request T3"
+System: Route to CSA approval workflow...
+```
+
+### Example 3: Resource Management
+
+```
+User: "Boost CPU to maximum for this inference"
+System: MANAGE_RESOURCE intent detected
+System: Confirmation (TTS): "Increase CPU to maximum? This may impact other users."
+User: "Confirm"
+System: Increase CPU via Haceto scheduler
+Status (TTS): "CPU boosted to 8 cores. Resetting in 30 minutes."
+```
+
+---
+
+## X. Training Data Sources
+
+Voice intent models trained on:
+- Internal Hace CLI command patterns
+- ROSA workflow descriptions
+- Authority operation terminology
+- Expert system dialog logs
+- Multi-language voice samples (Vietnamese, English)
+
+---
+
+## XI. Limitations & Future Work
+
+### Current Limitations
+- Single-speaker recognition (no multi-party handling)
+- English & Vietnamese only
+- Synchronous processing (no streaming intent updates)
+- Authority context from logged-in user only
+
+### Future Enhancements
+- Multi-speaker intent disambiguation
+- Real-time intent confidence updates
+- Intent chaining ("First run inference, then show me the results")
+- In-context learning (personalize to user patterns)
+
+---
+
+**Status:** 🟡 EXPERIMENTAL  
+**Testing Phase:** 30-day trial with alpha users  
+**Authority:** CSA  
+**Review Date:** 2026-04-19

@@ -1,0 +1,122 @@
+---
+id: "AIL://ha.know.topics.qpid.c.cvid-cved.v1"
+intent: DECLARE_SCHEMA
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+authority: "CTO"
+seal: PENDING_CEO
+zone: c
+topic: "qpid"
+source: "D:/alfa/dec/qph2/QPID - CVID (Context Vectors ID).md; D:/alfa/dec/qph2/QPID - CVED (Context Vectors Encoded Data).md; D:/alfa/dec/qph2/_QID (Queryable ID) - Reference Architecture v3.0.md; D:/alfa/dec/qph2/_CVED (Context Vectors Encoded Data) - Reference Architecture v3.0.md"
+---
+
+# QPID Canon — CVID & CVED Core
+
+> Canon v1.0 | CTO | 2026-03-17  
+> English core + Vietnamese locale. Grounded in QPID CVID/CVED references.
+
+---
+
+## 1. Core Relationship (QID ↔ CVID ↔ CVED)
+
+```yaml
+qpid_core_components:
+  qid:  "Queryable ID — fixed length, prefix/body/suffix; ID-is-QPS"
+  cvid: "Context Vectors ID — segmented, hierarchical access control"
+  cved: "Context Vectors Encoded Data — values-only mini-database"
+  schema_registry: "Single source of semantics; decode is deterministic"
+  engines:
+    aide: "Alfa ID Engine — detect/encode/decode/validate"
+    sdm:  "Schema Decode Memory — offline cache, zero lookup"
+```
+
+**English:** QPID is not a single ID. It is a family where **QID** identifies the entity, **CVID** encodes its context with segmented security, and **CVED** encodes raw vectors in a compact values-only string.  
+**VI:** QPID = bộ gia đình định danh; CVID/CVED là lõi giúp ID **tự mô tả** và **truy vấn offline**.
+
+---
+
+## 2. CVID Canon (Context Vectors ID)
+
+**Principle:** Schema-first + segmented security. The string only carries values; semantics live in Schema Registry.
+
+```yaml
+cvid_invariants:
+  values_only: true
+  schema_first: true
+  segmented_security: [Public, Protected, Confidential]
+  delimiter: "-"
+  admt: "short keys to keep interface compact"
+  hooks: [onCVIDScan, onRevealSegment, onValidateATP]
+```
+
+**Canonical example (compact, segmented):**
+
+`cvid://v1-V-HMN-A:237607764r8y-E:ja5s-G:902h`
+
+- `A:` = ASTC vector (Public)
+- `E:` = Emotion vector (Protected)
+- `G:` = Governance score (Confidential)
+
+**VI note:** Cùng chuỗi CVID, Actor khác nhau chỉ nhìn thấy segment theo quyền.
+
+---
+
+## 3. CVED Canon (Context Vectors Encoded Data)
+
+**Principle:** Values-only interface + schema-defined ordering.
+
+```yaml
+cved_invariants:
+  values_only: true
+  order_is_semantic: true
+  compact_delimiters: [",", "|"]
+  schema_anchor: "SchemaID + version"
+  hooks: [onDecode, onValidate, onRevealSegment]
+```
+
+**Canonical example:**
+
+`ADS-HIE-001-v1,4f3b9a2c...,0.87,2025-08-27T14:22:15Z,1.2,3.4|0.8,0.2|90`
+
+- Prefix = Schema ID
+- Body = vector values (position | emotion | governance)
+- Suffix = hash + confidence + timestamp
+
+---
+
+## 4. Schema Registry & ADMT
+
+```yaml
+schema_registry_role:
+  defines: [segment_order, data_type, validation, security_level]
+  anchors: [schema_id, version, hash]
+  admt: "Alfa Data Mapping Table — short keys → full names"
+  decode: "AIDE + SDM read schema to render meaning"
+```
+
+**English:** Without schema, CVID/CVED are opaque. With schema, they become mini-databases.  
+**VI:** Schema là “bộ não ngữ nghĩa”; thiếu schema thì chuỗi chỉ là slug.
+
+---
+
+## 5. Audit Hooks (Security Observability)
+
+```yaml
+audit_hooks:
+  onCVIDScan: "triggered when a CVID is scanned"
+  onRevealSegment: "log AuID to AABC ledger"
+  onValidateATP: "trust threshold check"
+  onDecode: "record successful decode"
+```
+
+**Invariant:** Any reveal of Protected/Confidential segments must emit audit evidence.
+
+---
+
+## 6. Canon Summary
+
+- CVID = **context identity** with segmented security.  
+- CVED = **context data** in values-only compact form.  
+- QPID = family that binds **identity + context + data** without DB lookup.

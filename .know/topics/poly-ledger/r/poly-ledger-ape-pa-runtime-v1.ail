@@ -1,0 +1,88 @@
+---
+id: "AIL://ha.know.topics.poly-ledger.r.ape-pa-anchor.v1"
+intent: EXECUTE_LOGIC
+type: runtime_spec
+status: DRAFT
+topic: "poly-ledger"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+author: "CTO"
+promote_to: "ha:/e/ias/ape-pa"
+source: "D:/alfa/dec/AUC-4.0/PL - ledger/APE_PA with SEPA_BEPA_FEPA.md; D:/alfa/dec/AUC-4.0/🌌 GIỚI THIỆU ALFA 5 (ERA 5) - KỶ NGUYÊN TRÍ TUỆ PHÂN TÁN.md"
+---
+
+# APE:PA — Proof Anchor Engine (Runtime Spec)
+
+> Runtime spec v1.0 | CTO | 2026-03-17  
+> APE:PA anchors post‑QCA facts to HC2/HC3.
+
+---
+
+## 1. Position in Pipeline
+
+```
+[C-Block + QCA] → [APE:PA] → [HC2 / HC3 / Cross‑Ledger]
+```
+
+**Invariant:** APE:PA never anchors data without QCA (truth must be finalized).
+
+---
+
+## 2. Anchor Modes
+
+```yaml
+anchor_modes:
+  SEPA:
+    name: "Single Entry Per Anchor"
+    use_case: "high-value, legal-grade"
+    latency: "lowest"
+    cost: "highest"
+  BEPA:
+    name: "Batch Entries Per Anchor"
+    use_case: "micro transactions, logs"
+    latency: "medium"
+    cost: "lowest"
+  FEPA:
+    name: "Flow Entries Per Anchor"
+    use_case: "periodic snapshot, payroll, tax"
+    latency: "highest"
+    cost: "medium"
+```
+
+---
+
+## 3. Decision Rules
+
+```yaml
+decision_rules:
+  input: ["entry_class", "dim_context", "cost_policy", "legal_grade"]
+  default: "BEPA"
+  override:
+    if_high_value: "SEPA"
+    if_periodic_snapshot: "FEPA"
+  note: "ACI/ACM may request mode; APE:PA can optimize"
+```
+
+---
+
+## 4. Outputs
+
+```yaml
+outputs:
+  c_block_id: "CB-<...>"
+  qca_proof: "QCA::<...>"
+  anchor_receipt: "anchor://hc2|hc3/<hash>"
+  appended_to_entry: true
+```
+
+---
+
+## 5. Error Policy
+
+```yaml
+errors:
+  - ANCHOR_REJECT_NO_QCA
+  - ANCHOR_REJECT_POLICY
+  - ANCHOR_TIMEOUT
+```

@@ -1,0 +1,157 @@
+# INFRA/CORE: Invariant Enforcement Layer
+
+```yaml
+header:
+  id: OLYM://infra.core.v2.0.0
+  intent: DEFINE_CORE_VALIDATION
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+CORE là layer thực thi các invariant boundary - đảm bảo target object thỏa mãn mọi ràng buộc trước khi tiến đến DNA binding.
+
+---
+
+## II. Position in Pipeline
+
+```
+refine → [CORE] → dna
+```
+
+Input: `canonical_target`
+Output: `validated_target` hoặc `hard_stop`
+
+---
+
+## III. Validation Checks
+
+```yaml
+core_validate:
+  input: canonical_target
+  output: validated_target
+  checks:
+    - enum_membership
+    - host_profile_compatibility
+    - variant_constraints
+    - cross_layer_invariant
+  failure_mode: hard_stop
+```
+
+---
+
+## IV. Invariant Definitions
+
+### 4.1 Enum Membership
+
+```yaml
+enum_membership:
+  arch:
+    allowed: [x86_64, aarch64, riscv64, wasm]
+  host:
+    allowed: [linux, windows, macos, baremetal, wasm]
+  profile:
+    allowed: [core, governed, edge, audit]
+  variant:
+    allowed: [debug, release, hardened, minimal]
+    nullable: true
+```
+
+### 4.2 Host-Profile Compatibility
+
+```yaml
+host_profile_compatibility:
+  rules:
+    - host: baremetal
+      profile: [core, edge]
+      deny: [governed, audit]
+    - host: wasm
+      profile: [core, edge]
+      deny: [governed]
+    - host: linux
+      profile: [core, governed, edge, audit]
+    - host: windows
+      profile: [core, governed]
+    - host: macos
+      profile: [core, governed]
+```
+
+### 4.3 Variant Constraints
+
+```yaml
+variant_constraints:
+  rules:
+    - variant: hardened
+      requires: profile = governed
+    - variant: minimal
+      requires: profile = edge
+    - variant: debug
+      incompatible: profile = audit
+```
+
+### 4.4 Cross-Layer Invariant
+
+```yaml
+cross_layer_invariant:
+  rules:
+    - deterministic_required: true
+    - arch_host_supported_pair: must_exist
+    - no_conflicting_capability_vector: true
+```
+
+---
+
+## V. Validated Target Structure
+
+```yaml
+validated_target:
+  triple: string
+  arch: enum
+  host: enum
+  profile: enum
+  variant: enum|null
+  class: core|governed|edge|audit
+  validation_stamp:
+    timestamp: iso8601
+    checksum: sha256
+    passed_checks: [string]
+```
+
+---
+
+## VI. Error Handling
+
+```yaml
+error_handling:
+  on_failure:
+    action: hard_stop
+    output:
+      error_code: string
+      message: string
+      failed_check: string
+      suggestion: string|null
+```
+
+---
+
+## VII. Implementation Notes
+
+- Pure function: không có side effects
+- Deterministic: cùng input → cùng output
+- Early fail: dừng ngay khi invariant violated
+- No recovery: không attempt fix, chỉ report
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.v2.0.0
+  enforced_by: Core Validation Engine
+```

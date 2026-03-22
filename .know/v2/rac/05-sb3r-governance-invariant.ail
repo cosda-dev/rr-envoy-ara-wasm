@@ -1,0 +1,208 @@
+# S-B3R GOVERNANCE INVARIANT
+## Bất biến quản trị Chia sẻ: Lợi ích, Rủi ro, Trách nhiệm, Danh tiếng
+
+```yaml
+header:
+  id: RC://rac.sb3r-governance-invariant.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.rac.sb3r.invariant"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "rac"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "core-four-governance.clo"
+    - "fractal-invariance.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**S-B3R** là bất biến quản trị tổng quát của hệ ROS, áp dụng cho **mọi** ARA (Actor Right Action):
+
+> **S**hare **B**enefit · **B**ear **R**isk · **B**ind **R**esponsibility · **B**uild **R**eputation
+
+Không action nào trong hệ là hợp lệ nếu S-B3R không được thỏa mãn. Đây là **governance invariant**, không phải guideline.
+
+---
+
+## 📐 S-B3R DEFINITION
+
+```yaml
+sb3r:
+  components:
+    S_benefit:
+      name: "Share Benefit"
+      label: "Chia sẻ Lợi ích"
+      description: "Lợi ích từ action phải được phân phối công bằng theo contribution"
+      formal: "∀ action: benefit_map(action) covers all stakeholders proportionally"
+      schema:
+        benefit_type:
+          type: enum
+          values: [ECONOMIC, GOVERNANCE, KNOWLEDGE, SOCIAL, TECHNICAL]
+        distribution_model:
+          type: enum
+          values: [PROPORTIONAL, EQUAL, MERIT_BASED, NEGOTIATED]
+        stakeholder_map:
+          type: map[actor_ref, benefit_weight]
+
+    B_risk:
+      name: "Bear Risk"
+      label: "Gánh chịu Rủi ro"
+      description: "Rủi ro của action phải được thừa nhận và phân bổ rõ ràng"
+      formal: "∀ action: risk_map(action) is non-empty and acknowledged"
+      schema:
+        risk_categories:
+          type: list[enum]
+          values: [TECHNICAL, LEGAL, FINANCIAL, REPUTATIONAL, OPERATIONAL]
+        risk_owner:
+          type: map[risk_category, actor_ref]
+        mitigation_plan:
+          type: ref
+          required: true
+
+    B_responsibility:
+      name: "Bind Responsibility"
+      label: "Ràng buộc Trách nhiệm"
+      description: "Trách nhiệm phải được binding cụ thể vào Actor — không mơ hồ"
+      formal: "∀ action: responsibility_map(action) is fully assigned"
+      schema:
+        primary_responsible:
+          type: actor_ref
+        secondary_responsible:
+          type: list[actor_ref]
+        accountability_model:
+          type: enum
+          values: [SOLE, SHARED, ESCALATING]
+        enforcement:
+          type: ref
+          description: "Cơ chế thực thi trách nhiệm"
+
+    B_reputation:
+      name: "Build Reputation"
+      label: "Xây dựng Danh tiếng"
+      description: "Action phải binding vào reputation history của Actor"
+      formal: "∀ action: reputation_binding(action) is anchored to poly-ledger"
+      schema:
+        reputation_anchor:
+          type: ledger_ref
+        impact_type:
+          type: enum
+          values: [POSITIVE, NEUTRAL, NEGATIVE]
+        visibility:
+          type: enum
+          values: [PUBLIC, FEDERATED, PRIVATE]
+        decay_model:
+          type: ref
+          description: "Mô hình suy giảm danh tiếng theo thời gian"
+```
+
+---
+
+## 🔐 FORMAL INVARIANT
+
+```yaml
+formal_invariant:
+  statement: |
+    Action a is VALID iff:
+      benefit_map(a) is defined AND non-empty
+      ∧ risk_map(a) is defined AND acknowledged
+      ∧ responsibility_map(a) is fully assigned
+      ∧ reputation_binding(a) is anchored
+
+  negation: |
+    Action a is INVALID if ANY of:
+      benefit_map(a) is undefined OR empty
+      ∨ risk_map(a) is undefined OR unacknowledged
+      ∨ responsibility_map(a) has unassigned roles
+      ∨ reputation_binding(a) missing ledger anchor
+
+  air_opcode: "SB3R_VERIFY"
+  enforcement: "ARME verifies before any ARA execution"
+  violation_code: "SB3R_INVARIANT_VIOLATION"
+```
+
+---
+
+## 📊 S-B3R PROOF SCHEMA
+
+```yaml
+sb3r_proof:
+  entity:
+    name: SB3RProof
+    fields:
+      proof_id:
+        type: string
+        format: UUID
+      action_ref:
+        type: action_id
+      actor_ref:
+        type: actor_ref
+      benefit_declaration:
+        type: benefit_schema
+        required: true
+      risk_declaration:
+        type: risk_schema
+        required: true
+      responsibility_declaration:
+        type: responsibility_schema
+        required: true
+      reputation_anchor:
+        type: ledger_ref
+        required: true
+      timestamp:
+        type: timestamp
+      signed_by:
+        type: actor_ref
+        constraint: "must be A1 or HI"
+      validity:
+        type: boolean
+        derived: "all 4 declarations non-empty AND signed"
+```
+
+---
+
+## 🔄 S-B3R IN RAC PIPELINE
+
+```yaml
+rac_pipeline_integration:
+  position: "Before any RAC execution"
+  steps:
+    1: "Extract S-B3R proof from RAC request"
+    2: "ARME.SB3R_VERIFY(proof)"
+    3:
+      on_valid: "Proceed to authority check"
+      on_invalid: "REJECT with SB3R_INVARIANT_VIOLATION"
+  
+  applies_to:
+    - "RAC(A1, A3)"
+    - "RAC(A2, A3)"
+    - "RAC(A1, A1) — ar-contract, ar-license, ar-federate"
+    - "RAC(AO, AC)"
+    - "All ARA executions"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  status: "CONSTITUTIONAL — không thể bypass"
+  override_authority: "HI only (with explicit HRH log)"
+  principle: "Không hành động nào không có trách nhiệm — Quân tử"
+  fractal: "S-B3R tự áp dụng ở mọi tầng fractal"
+```
+
+---
+
+**END: rac/05-sb3r-governance-invariant.ail v1.0.0**

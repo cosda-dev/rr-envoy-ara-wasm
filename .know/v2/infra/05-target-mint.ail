@@ -1,0 +1,272 @@
+---
+# 🏭 ros/infra/target/* — Xưởng Đúc Artifact Royal
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-target-mint"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-TARGET-2026-0220"
+  physical_path: "t:/aa/infra/target/*"
+  deploy_phase: "Phase 3 — SAU KHI loader/royal stable"
+
+---
+
+## I. Định nghĩa Target Layer
+
+**Target** là **Xưởng Đúc Royal** — nơi intent được kết tinh thành Artifact
+có chữ ký chính danh, bằng chứng, và đủ điều kiện để Loader verify.
+
+> Target là Producer của format.
+> Loader là Canon của format.
+> **Target phải tuân thủ Loader Spec.**
+
+---
+
+## II. Cấu trúc Target Layer
+
+```
+infra/target/
+├── seal/         → Đúc chữ ký Royal (ký bằng AID)
+├── package/      → Đóng gói .royal container
+└── crypto/       → Mã hóa payload (layer riêng biệt)
+```
+
+---
+
+## III. target/seal — Xưởng Đúc Chữ ký
+
+### Vai trò
+**Seal** gắn Evidence Bundle từ DAGE và ký artifact bằng AID của actor,
+tạo ra một Royal Artifact hợp lệ theo đặc tả Loader.
+
+### Dependencies bắt buộc (phải import từ Loader spec)
+
+```yaml
+seal_dependencies:
+  loader_format_spec:
+    source: "infra/loader/royal"
+    import: "RoyalHeader, RoyalMagic, EvidenceBundle, RoyalSignature"
+    reason: "Seal phải tạo ra format mà Loader có thể verify"
+  
+  aid_signing_trait:
+    source: "infra/core/ae"
+    import: "AidSigner trait"
+    reason: "Chỉ AID được phép ký Royal artifact"
+  
+  srm_schema_id:
+    source: "infra/core/rc-core"
+    import: "SchemaId"
+    reason: "Schema phải được đăng ký trước khi seal"
+  
+  dage_evidence_hash:
+    source: "infra/core/dage"
+    import: "EvidenceRoot (Merkle root)"
+    reason: "Bằng chứng từ DAGE phải được gắn vào seal"
+```
+
+### Luồng Seal
+
+```
+1. Nhận ACM-approved artifact
+2. Fetch DAGE evidence từ Phase E EvidenceDispatch
+3. Tính Merkle root từ evidence events → evidence_root
+4. Tính SHA256(payload) → payload_hash
+5. Tạo RoyalHeader với tất cả fields
+6. Tính hash(RoyalHeader || Payload || EvidenceBundle)
+7. Ký bằng AID (Ed25519)
+8. Đóng gói → RoyalArtifact
+9. Chuyển sang target/package
+```
+
+### Rust Struct
+
+```rust
+pub struct RoyalArtifact {
+    pub magic: RoyalMagic,
+    pub header: RoyalHeader,
+    pub payload: Vec<u8>,
+    pub evidence: EvidenceBundle,
+    pub signature: RoyalSignature,
+}
+
+impl RoyalArtifact {
+    pub fn seal(
+        actor: &dyn AidSigner,
+        schema_id: SchemaId,
+        evidence_root: EvidenceRoot,
+        payload: Vec<u8>,
+        artifact_type: ArtifactType,
+    ) -> Result<Self, SealError> {
+        // Tạo header
+        // Tính hashes
+        // Ký bằng AID
+        // Trả về sealed artifact
+    }
+}
+```
+
+---
+
+## IV. target/package — Đóng gói .royal
+
+### Vai trò
+**Package** serializes RoyalArtifact thành binary format `.royal`
+theo đặc tả Loader (magic bytes, offsets, sections).
+
+### Output Format
+
+```yaml
+royal_file_format:
+  extension: ".royal"
+  layout:
+    - "offset 0: RoyalMagic (64 bytes)"
+    - "offset 64: RoyalHeader (variable)"
+    - "offset H: Payload bytes"
+    - "offset P: EvidenceBundle"
+    - "offset E: RoyalSignature"
+  
+  magic_bytes: "48 41 43 45 2D 52 59 4C"  # HACE-RYL
+  version: "0x0001"
+```
+
+---
+
+## V. target/crypto — Mã hóa Payload
+
+### Vai trò
+**Crypto** xử lý mã hóa payload tùy chọn.
+Đây là **layer riêng biệt** — spec-level không bắt buộc mã hóa,
+nhưng deployment có thể yêu cầu.
+
+```yaml
+crypto_layer:
+  position: "Trước khi Package đóng gói payload"
+  algorithms:
+    aes256: "AES-256-GCM (default)"
+    chacha20: "ChaCha20-Poly1305 (mobile-optimized)"
+  
+  key_source: "AID-derived key (không bao giờ hardcode)"
+  note: "Crypto không thay đổi format .royal — chỉ mã hóa payload bytes"
+```
+
+---
+
+## VI. Điều kiện Mở khóa Target
+
+Target **KHÔNG được triển khai** cho đến khi:
+
+```yaml
+target_unlock_conditions:
+  - condition: "loader/royal stable và đã được test"
+    status: "BLOCKING"
+  - condition: "Token Gate (rc-core) hoàn thiện"
+    status: "BLOCKING"
+  - condition: "SDM có Evidence sealing (dage Phase E)"
+    status: "BLOCKING"
+  - condition: "NKC lifecycle stable (Phase A→E)"
+    status: "BLOCKING"
+  - condition: "AID signing trait được chuẩn hóa"
+    status: "BLOCKING"
+```
+
+---
+
+## VII. Artifact Types
+
+```yaml
+artifact_types:
+  AMO:
+    code: "0x0001"
+    name: "Authority Management Object"
+    description: "Object quản lý thẩm quyền trong hệ thống"
+  
+  DESIGN:
+    code: "0x0002"
+    name: "Design Artifact"
+    description: "Artifact thiết kế — UI, schema, spec"
+  
+  MODEL:
+    code: "0x0003"
+    name: "ML Model Artifact"
+    description: "Mô hình ML đã được đóng gói và ký"
+  
+  LOGIC:
+    code: "0x0004"
+    name: "Logic Artifact"
+    description: "WASM module hoặc business logic"
+  
+  NEP:
+    code: "0x0005"
+    name: "Nano Engine Package"
+    description: "NEP đã được kết tinh thành Royal"
+  
+  CFP:
+    code: "0x0006"
+    name: "Certified Fractal Part"
+    description: "CFP đã sealed và sẵn sàng deploy"
+```
+
+---
+
+## VIII. Storage sau khi Seal
+
+```yaml
+post_seal_storage:
+  royal_core: "ho://r/ars-r/fem/ (BigTech/Royal)"
+  vendor: "ho://r/ars-v/ (Vendor marketplace)"
+  user_cep: "ho://r/ars-t/{user}/cep/ (User CEP)"
+  transit: "co://g/in-transit/ (đang teleport)"
+  local_cache: "ha://d/local-cache/ (volatile 24h)"
+```
+
+---
+
+## IX. SealError Taxonomy
+
+```rust
+pub enum SealError {
+    ActorUnauthorized,        // AID không có quyền seal
+    SchemaNotFound,           // schema_id không trong SRM
+    EvidenceIncomplete,       // DAGE evidence chưa đủ
+    SigningFailed,            // Lỗi khi ký Ed25519
+    PayloadTooLarge,          // Payload vượt giới hạn
+    DnaRegistryMismatch,      // Actor không trong DNA registry
+}
+```
+
+---
+
+## X. Quy trình Kiểm tra Chất lượng trước khi Deploy
+
+```yaml
+pre_deploy_checklist:
+  - item: "Chạy Loader/Royal verify trên artifact vừa seal"
+    pass: "8/8 verification steps pass"
+    fail: "Seal lại từ đầu"
+  
+  - item: "Kiểm tra evidence_root khớp DAGE"
+    pass: "Merkle proof verify"
+    fail: "Re-fetch evidence từ Phase E"
+  
+  - item: "Verify actor_aid_hash trong DNA registry"
+    pass: "Hash tìm thấy trong registry"
+    fail: "Đăng ký AID trước khi seal"
+  
+  - item: "Validate schema_id trong SRM"
+    pass: "Schema tồn tại và version khớp"
+    fail: "Đăng ký schema mới vào SRM"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/target-mint`
+**Relates-to:** `ros:/infra/v2/loader-royal`, `ros:/infra/v2/royal-container-spec`
+**Deploy-Phase:** Phase 3 — SAU loader/royal
+**Status:** CANONICAL DRAFT
+

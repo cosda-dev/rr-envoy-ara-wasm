@@ -1,0 +1,187 @@
+# ARME — SPECIFICATION
+# Copied from: t:/hace/.know/me/arme/arme-spec.ail · CSA · Era 5
+
+```yaml
+header:
+  id: RC://arme.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  layer: authority_governance
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: "infra/core/ara/e/arme-spec.ail"
+  created: "2026-02-28"
+
+spec:
+  name: ARME_DSL_v1
+  execution_model: pure_evaluator
+  input:  [policy: PolicyDocument, context: EvalContext]
+  output: [view_envelope: ViewEnvelope]
+  determinism_level: strict
+```
+
+---
+
+## 1. Input Contract
+
+### EvalContext
+
+```yaml
+eval_context:
+  actor:
+    id: string
+    roles: list
+    attributes: map
+  aso:
+    state_hash: string
+    fields: map
+    lifecycle: enum  # INIT | READY | ACTIVE | SUSPEND | CLOSED
+  environment:
+    surface: string
+    region: string
+```
+
+> Context là **immutable borrow** — ARME chỉ đọc, không mutate.
+
+### Policy Document (DSL)
+
+```yaml
+policy:
+  version: "1.0"
+  rules:
+    - id: "rule_id"
+      when:
+        all:
+          - role: "admin"
+          - field_equals: { path: "aso.fields.status", value: "ACTIVE" }
+      allow:
+        read: ["*"]
+        write_intents: ["update", "close"]
+      deny:
+        read: []
+```
+
+---
+
+## 2. Condition Grammar
+
+```yaml
+when:
+  all: [...]     # AND
+  any: [...]     # OR
+  not: {...}     # NOT
+
+predicates:
+  - role: "admin"
+  - field_equals: { path: "aso.fields.owner_id", value: "$actor.id" }
+  - field_in: { path: "aso.fields.status", values: ["READY", "ACTIVE"] }
+  - actor_attr_equals: { key: "department", value: "finance" }
+```
+
+> **Không có:** custom function, scripting, dynamic evaluation.
+
+---
+
+## 3. Allow / Deny Semantics
+
+- `allow.read: ["*"]` → tất cả fields
+- `allow.write_intents` → tên hành động (ARME cấp phép; AMO/RCME thực thi)
+- **Deny luôn thắng allow** — không có priority khác
+
+### Resolution Algorithm
+
+```
+Load policy → Evaluate rules top-down → Merge allow (union)
+→ Apply deny override (subtract) → Produce ViewEnvelope
+```
+
+---
+
+## 4. Output: View Envelope
+
+```yaml
+view_envelope:
+  readable_fields: list
+  writable_intents: list
+  masked_fields: list
+  policy_hash: string   # SHA256(canonical_yaml(policy) + aso.state_hash)
+```
+
+---
+
+## 5. Determinism Constraints
+
+```yaml
+determinism_constraints:
+  policy_must_be_canonical_yaml: true
+  no_dynamic_code: true
+  no_external_reference: true
+  no_clock: true
+  no_floating_comparison: true
+  no_recursion: true
+  max_rules_count: 512  # default
+```
+
+---
+
+## 6. Formal Properties
+
+```yaml
+formal_properties:
+  pure_function: true
+  idempotent: true
+  order_stable: true          # BTreeSet output
+  no_hidden_state: true
+  no_side_effects: true
+  referentially_transparent: true
+```
+
+---
+
+## 7. AIA Double Gate
+
+```
+RC-bound Input
+  ↓
+ARME pre-think check   ← Gate 1: được phép nhận prompt này?
+  ↓
+Sandboxed Think (AIA)
+  ↓
+ARME post-reply check  ← Gate 2: được phép output kết quả này?
+  ↓
+RC(Output) → AVSE
+```
+
+---
+
+## 8. WASM Sandbox Mode
+
+```yaml
+wasm_profile:
+  isolation: required
+  fuel_metering: true
+  max_fuel_per_eval: 10000
+  memory_cap_pages: 64
+  no_wasi: true
+  no_clock: true
+  no_randomness: true
+  host_imports_whitelist: [host_log, host_abort]
+  host_imports_blacklist: [host_execute_rc, host_access_state, host_storage_write]
+```
+
+---
+
+## 9. Threat Model
+
+| Threat                | Mitigation                              |
+|-----------------------|-----------------------------------------|
+| Infinite loop policy  | Fuel metering                           |
+| Memory abuse          | Fixed memory cap (64 pages)             |
+| Intent escalation     | ARME chỉ return envelope, không execute |
+| State tampering       | Host cung cấp immutable snapshot copy   |
+| Non-determinism       | No clock / no rand / canonical YAML     |
+
+---
+
+*Source: infra/core/ara/e/arme-spec.ail · CSA · Era 5*

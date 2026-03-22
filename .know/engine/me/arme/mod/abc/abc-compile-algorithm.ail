@@ -1,0 +1,270 @@
+# ABC COMPILE ALGORITHM
+## Thuật toán biên dịch kiểm chứng thẩm quyền tại compile-time
+
+```yaml
+header:
+  id: RC://arme.abc.compile-algorithm.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.abc.compile"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/abc"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "me/arme/mod/abc/abc-sequent-calculus.ail"
+    - "me/arme/mod/abc/abc-theorems.ail"
+    - "me/arme/mod/ats/authority-type-system.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+Thuật toán biên dịch ABC là quy trình ARME thực hiện để **kiểm chứng thẩm quyền tại compile-time** — trước khi bất kỳ bytecode AIR nào được emit. Compile-time check đảm bảo các định lý ABC hold **trước khi runtime**.
+
+Đầu vào: RAC call definition + Actor context  
+Đầu ra: AIR bytecode (nếu valid) hoặc compile error (nếu violation)
+
+---
+
+## 📐 COMPILE PIPELINE
+
+```yaml
+compile_pipeline:
+  stage_1_parse:
+    name: "Parse RAC/ARA Declaration"
+    input: "RAC call definition (AIL source)"
+    output: "AST with actor refs, action types, scope claims"
+    checks:
+      - "Syntax well-formed"
+      - "All actor refs resolve"
+      - "Action type is in ARA catalogue"
+
+  stage_2_context_build:
+    name: "Build Authority Context Γ"
+    input: "Actor registry + Delegation store"
+    output: "Proof context Γ with all known facts"
+    facts_included:
+      - "ar-owner(A1, A3) for all registered owners"
+      - "δ(A1→A2, scope, ttl) for all active delegations"
+      - "realm_mask(actor) for all actors"
+      - "sb3r_proofs for all pending actions"
+
+  stage_3_type_check:
+    name: "ATS Type Check"
+    input: "AST + Γ"
+    output: "Typed AST or type errors"
+    rules_applied:
+      - "Authority<T, Lifetime, Scope> typing"
+      - "Lifetime subtyping 't1 ⊆ 't2"
+      - "Operator ⊄ Owner enforcement"
+    error_codes:
+      - "TYPE_MISMATCH"
+      - "LIFETIME_VIOLATION"
+      - "OPERATOR_OWNER_CONFUSION"
+
+  stage_4_proof_search:
+    name: "ABC Proof Search"
+    input: "Typed AST + Γ"
+    algorithm: "Backward chaining from goal judgement"
+    goal: "Γ ⊢ action : ARA (prove the action valid)"
+    output: "Proof derivation tree OR proof failure"
+    max_depth: 20
+    timeout: "1000ms"
+
+  stage_5_theorem_verify:
+    name: "Theorem Invariant Check"
+    input: "Proof derivation tree"
+    checks:
+      - theorem_1: "No escalation path in tree"
+      - theorem_2: "No dangling authority"
+      - theorem_3: "No double mutable borrow"
+      - theorem_4: "Scope monotone"
+      - theorem_5: "Federation vector preserved"
+      - theorem_6: "S-B3R completeness"
+    output: "PASS or THEOREM_VIOLATION with theorem ID"
+
+  stage_6_emit_air:
+    name: "Emit AIR Bytecode"
+    input: "Verified proof tree"
+    output: "AIR instruction sequence"
+    mapping:
+      OwnI: "OWN_CHECK"
+      DelI_MUT: "BORROW_MUT"
+      DelI_READ: "BORROW_READ"
+      DelE: "TTL_VERIFY"
+      ConR: "CONNECT_CHECK"
+      RealC: "REALM_MASK_VERIFY"
+      SB3R: "SB3R_VERIFY"
+      Revoke: "RELEASE"
+```
+
+---
+
+## 🔐 PROOF SEARCH ALGORITHM
+
+```yaml
+proof_search:
+  algorithm: "Focused backward chaining with memoization"
+
+  pseudocode: |
+    function prove(goal: Judgement, context: Γ, depth: int) -> Proof | Failure:
+      if depth > MAX_DEPTH: return Failure("DEPTH_EXCEEDED")
+      if goal in memo: return memo[goal]
+
+      # Try each ABC rule whose conclusion matches goal
+      for rule in matching_rules(goal):
+        premises = rule.premises(goal, context)
+        sub_proofs = []
+        all_valid = true
+
+        for premise in premises:
+          result = prove(premise, context, depth + 1)
+          if result is Failure:
+            all_valid = false
+            break
+          sub_proofs.append(result)
+
+        if all_valid:
+          proof = Proof(rule, sub_proofs)
+          memo[goal] = proof
+          return proof
+
+      # No rule worked
+      return Failure("NO_PROOF_FOUND", goal)
+
+  memoization:
+    key: "hash(goal, context_snapshot)"
+    benefit: "Tránh re-prove cùng judgement"
+    invalidation: "On delegation state change"
+
+  determinism:
+    rule: "Rule application order là lexicographic by rule name"
+    guarantee: "Same input → same proof → same AIR"
+```
+
+---
+
+## 📊 ERROR CATALOGUE
+
+```yaml
+compile_errors:
+  PROOF_NOT_FOUND:
+    stage: 4
+    meaning: "Không tìm được proof cho action"
+    action: "Reject compilation"
+
+  ESCALATION_ATTEMPT:
+    stage: 5
+    theorem: 1
+    meaning: "Path dẫn đến ar-owner cho non-A1"
+    action: "Reject + alert"
+
+  DANGLING_AUTHORITY:
+    stage: 5
+    theorem: 2
+    meaning: "Authority không trace về A1"
+    action: "Reject"
+
+  DOUBLE_MUT_BORROW:
+    stage: 5
+    theorem: 3
+    meaning: "Hai MUT borrow cùng target"
+    action: "Reject"
+
+  SCOPE_ESCALATION:
+    stage: 3
+    meaning: "Scope claim vượt owner_mask"
+    action: "Reject"
+
+  TTL_EXCEEDED:
+    stage: 2
+    meaning: "Delegation TTL đã hết"
+    action: "Reject + refresh delegation required"
+
+  SB3R_INCOMPLETE:
+    stage: 5
+    theorem: 6
+    meaning: "S-B3R proof thiếu component"
+    action: "Reject"
+
+  REALM_INCOMPATIBLE:
+    stage: 3
+    meaning: "Actor realm không phủ required realm"
+    action: "Reject"
+
+  TYPE_MISMATCH:
+    stage: 3
+    meaning: "Authority type không match"
+    action: "Reject với type error"
+```
+
+---
+
+## 📊 COMPILE TRACE EXAMPLE
+
+```yaml
+example_compile_trace:
+  input: |
+    # A2 muốn ar-operate(A2, A3)
+    # A2 có delegation δ(A1→A2, scope={EXECUTE}, ttl=3600)
+
+  stage_1_output: |
+    AST:
+      action: ar-operate
+      actor: A2
+      target: A3
+      required_ara: EXECUTE
+
+  stage_2_context: |
+    Γ = {
+      ar-owner(A1, A3),
+      δ(A1→A2, scope={EXECUTE}, ttl=3600, status=ACTIVE),
+      realm_mask(A2) = realm_mask(A3) [compatible]
+      sb3r_proof(δ) = valid
+    }
+
+  stage_4_proof: |
+    Goal: Γ ⊢ ar-operate(A2, A3)
+    
+    Apply DelE:
+      Premise 1: Γ ⊢ δ(A1→A2, {EXECUTE}, 3600) ✓ [from Γ]
+      Premise 2: Γ ⊢ EXECUTE ∈ {EXECUTE} ✓
+      Premise 3: Γ ⊢ ttl_active(δ) ✓ [clock < expires_at]
+    QED: Γ ⊢ ar-operate(A2, A3)
+
+  stage_5_theorems: |
+    T1 (No Escalation): ✓ No ar-owner path for A2
+    T2 (No Dangling): ✓ δ traces to ar-owner(A1,A3)
+    T3 (No Double Mut): ✓ scope={EXECUTE}, not MUT
+    T6 (S-B3R): ✓ sb3r_proof present
+
+  stage_6_air: |
+    BORROW_READ A2 A3 scope=EXECUTE ttl=3600
+    TTL_VERIFY δ_id
+    REALM_MASK_VERIFY A2 A3
+    SB3R_VERIFY proof_id
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  determinism: "Compile output phải deterministic — same source = same AIR"
+  test: "Chạy compiler 2 lần với same input → identical AIR bytecode"
+  ci: "Chạy trong CI/CD với deterministic-build-rule.clo"
+  principle: "Compile-time safety = runtime confidence"
+```
+
+---
+
+**END: arme/mod/abc/abc-compile-algorithm.ail v1.0.0**

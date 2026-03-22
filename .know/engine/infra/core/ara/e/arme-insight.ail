@@ -1,0 +1,399 @@
+# HEADER
+```yaml
+header:
+  id: ROS://arme.insight.v1
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+  layer: authority_governance
+  domain: TIE
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: RIPE_AVS_Architecture.html
+  created: "2026-02-28"
+
+insight:
+  name: ARME_AR_Logic_Insight
+  topics:
+    - AR_logic_design
+    - rust_memory_analogy
+    - authority_right_model
+    - engine_integration
+    - evolution_path
+```
+
+---
+
+# ARME — Architecture Insights & AR Logic
+
+## 1. Authority Right (AR) — Triết lý cốt lõi
+
+**AR (Authority Right)** không phải là "permission list" truyền thống (RBAC/ACL). AR là một **capability envelope** — tập hợp các quyền năng được tính toán động từ:
+
+```
+AR = f(Who, What_state, What_context, When)
+```
+
+| Dimension     | ARME field              | Rust analogy              |
+|---------------|-------------------------|---------------------------|
+| Who           | actor.id + actor.roles  | ownership                 |
+| What_state    | aso.fields + lifecycle  | borrowed value            |
+| What_context  | environment             | lifetime scope            |
+| When          | (no clock — by design)  | compile-time check        |
+
+> **Insight chính:** AR không phải "ai có role X thì được làm Y mãi mãi". AR là "trong trạng thái ASO hiện tại, với ngữ cảnh hiện tại, actor này được làm gì?" — giống Rust: lifetime không phải forever, chỉ valid trong scope.
+
+---
+
+## 2. Rust Memory Safety → ARME Authority Safety
+
+### Mapping chi tiết
+
+```
+Rust concept                 ARME authority concept
+─────────────────────────────────────────────────────────────────
+Ownership (one owner)     →  ARA: một action có một authority scope
+Borrow (&T)               →  ReadRight: đọc không mutate
+Mutable borrow (&mut T)   →  WriteIntent: cần explicit allow
+No dangling references    →  No orphan authority (mọi AR có policy)
+Lifetime bounds           →  ASO lifecycle gating (SUSPEND → no write)
+Send + Sync traits        →  Cross-domain RC binding qua RACE
+Drop                      →  Authority released khi ASO CLOSED
+unsafe block              →  Deny override (explicit bypass)
+Borrow checker            →  ARME evaluator
+panic = abort             →  WASM profile: no recovery from policy error
+no_std                    →  ARME WASM: no hidden stdlib dependency
+```
+
+### Rust code → ARME policy analogy
+
+```rust
+// Rust
+fn transfer(account: &mut Account, amount: u64) {
+    // Compiler checks: mut borrow valid? lifetime ok?
+}
+```
+
+```yaml
+# ARME equivalent
+rules:
+  - id: transfer_rule
+    when:
+      all:
+        - field_equals:
+            path: "aso.fields.lifecycle"
+            value: "ACTIVE"
+        - actor_attr_equals:
+            key: "role"
+            value: "owner"
+    allow:
+      write_intents: ["transfer"]
+```
+
+Rust borrow checker không cho phép bạn mutate nếu lifetime sai. ARME không cho phép write_intent nếu lifecycle sai.
+
+---
+
+## 3. AR Logic Patterns
+
+### Pattern 1: Owner-Only Mutation
+
+```yaml
+# Chỉ owner được update, viewer chỉ đọc title/summary
+rules:
+  - id: owner_rule
+    when:
+      all:
+        - field_equals:
+            path: "aso.fields.owner_id"
+            value: "$actor.id"
+    allow:
+      read: ["*"]
+      write_intents: ["update"]
+
+  - id: viewer_rule
+    when:
+      role: "viewer"
+    allow:
+      read: ["title", "summary"]
+      write_intents: []
+```
+
+**Kết quả:**
+- Owner → full read + update
+- Viewer → partial read
+- Others → empty envelope
+
+### Pattern 2: Lifecycle-Gated Write
+
+```yaml
+# Chỉ approve khi ASO ở READY, chỉ close khi ACTIVE
+rules:
+  - id: approve_gate
+    when:
+      all:
+        - role: "approver"
+        - field_in:
+            path: "aso.fields.lifecycle"
+            values: ["READY"]
+    allow:
+      write_intents: ["approve"]
+
+  - id: close_gate
+    when:
+      all:
+        - role: "admin"
+        - field_in:
+            path: "aso.fields.lifecycle"
+            values: ["ACTIVE"]
+    allow:
+      write_intents: ["close"]
+```
+
+**Rust analogy:** Giống như chỉ có thể gọi `.finalize()` sau khi object ở state `Ready`.
+
+### Pattern 3: Deny Override (Explicit Unsafe)
+
+```yaml
+rules:
+  - id: all_access
+    when:
+      role: "superadmin"
+    allow:
+      read: ["*"]
+      write_intents: ["*"]
+
+  - id: pii_block
+    when:
+      actor_attr_equals:
+        key: "region"
+        value: "EU"
+    deny:
+      read: ["ssn", "passport_number"]  # GDPR compliance
+```
+
+**Insight:** Deny override = Rust's `unsafe`. Không phải "không tồn tại", mà "phải explicit". Authority safety không có silent bypass.
+
+### Pattern 4: AIA Double Gate
+
+```yaml
+# Pre-think: AIA chỉ được nhận prompt nếu topic không bị restricted
+pre_think_policy:
+  rules:
+    - id: topic_gate
+      when:
+        field_in:
+          path: "aso.fields.topic_class"
+          values: ["PUBLIC", "INTERNAL"]
+      allow:
+        write_intents: ["think"]
+
+# Post-reply: Reply không được chứa restricted content class
+post_reply_policy:
+  rules:
+    - id: output_gate
+      when:
+        not:
+          field_equals:
+            path: "aso.fields.output_class"
+            value: "RESTRICTED"
+      allow:
+        write_intents: ["reply", "surface_publish"]
+```
+
+---
+
+## 4. ARA (Authority Right Action) — Formalization
+
+**ARA** là đơn vị nguyên tử của authority:
+
+```yaml
+ara:
+  id: string                # ARA unique identifier
+  action: string            # intent type (read, update, approve, ...)
+  scope: string             # ASO lifecycle scope
+  actor_class: list         # [HIE, AIA, TIA, PIE]
+  risk_level: LOW|MEDIUM|HIGH|LEGAL|PHYSICAL
+  policy_ref: string        # ARME policy ID governing this ARA
+  energy_required: boolean  # requires AENER fuel?
+  rc_binding: string        # RC contract type (RC-T, RC-E, RC-C, RC-L)
+```
+
+**ARA risk level** ảnh hưởng tới quorum threshold trong ACME:
+
+| ARA Risk   | ACME Quorum  | ASTC Required |
+|------------|--------------|---------------|
+| LOW        | 50%+         | No            |
+| MEDIUM     | 66%+, ≥3 class | No           |
+| HIGH       | 75%+         | No            |
+| LEGAL      | 75%+         | **Mandatory** |
+| PHYSICAL   | PIE member   | Recommended   |
+
+---
+
+## 5. Engine Integration Insights
+
+### 5.1 ARME trong AIA Runtime
+
+```
+AIA State Machine:
+IDLE → RC_BOUND → PROMPT_RECEIVED → POLICY_CHECK_PRE
+     → THINKING → POLICY_CHECK_POST → REPLY_READY
+     → SURFACE_PUBLISH → IDLE
+
+ARME gates:
+  POLICY_CHECK_PRE  = ArmeGate::pre_check(policy, input_ctx)
+  POLICY_CHECK_POST = ArmeGate::post_check(policy, output_ctx)
+```
+
+Không có state "free compute" — ARME là gatekeeper bắt buộc.
+
+### 5.2 ARME trong AENER (Fuel Authorization)
+
+```
+Token Estimation
+     ↓
+ARME::authorize_fuel(policy, ctx)
+     ↓
+  ALLOW → reserve AE
+  DENY  → reject request
+```
+
+Không có unmetered compute — ARME quyết định cả energy consumption.
+
+### 5.3 ARME trong ACME (BFT Consensus)
+
+```
+Federation Merge
+     ↓
+ACME BFT Vote
+     ↓
+ARME validates each vote's ARA claim
+     ↓
+ARME produces consensus ViewEnvelope
+     ↓
+HCE Execute
+```
+
+ACME không bypass ARME — ngay cả consensus đa node cũng phải có policy backing.
+
+### 5.4 ARME trong ECHE (Clearing)
+
+```
+Net Positions Computed
+     ↓
+ARME check: jurisdiction OK? (RC-L gate)
+ARME check: energy class isolation? (INV-FED-003)
+     ↓
+Settlement proceed / abort
+```
+
+---
+
+## 6. Common Pitfalls (Anti-patterns)
+
+### ❌ Anti-pattern 1: AVSE gọi ARME trực tiếp và bypass
+
+```
+WRONG: AVS → parse HTML → clean → evaluate → render
+```
+AVSE không bao giờ gọi RIPE hay ARME trực tiếp. Vi phạm Fractal Invariance.
+
+### ❌ Anti-pattern 2: AIA tự cấp authority
+
+```
+WRONG: AIA thinks → decides it can write → writes to surface
+```
+AIA không có internal authority. Mọi write_intent phải qua ARME post-check.
+
+### ❌ Anti-pattern 3: Policy với dynamic code
+
+```yaml
+# WRONG — không hợp lệ trong ARME DSL
+rules:
+  - when:
+      custom_function: "js:eval(actor.balance > threshold)"
+```
+ARME không hỗ trợ scripting. Đây là thiết kế bắt buộc, không phải limitation.
+
+### ❌ Anti-pattern 4: Không seal ViewEnvelope
+
+```
+WRONG: produce ViewEnvelope → AVSE render (without policy_hash)
+```
+`policy_hash` là bằng chứng determinism. Thiếu hash = không thể audit, không thể replay.
+
+---
+
+## 7. Evolution Path — ARME v2
+
+### v1 → v2 Roadmap
+
+```yaml
+arme_evolution:
+  v1_features:
+    - DSL evaluator
+    - WASM sandbox
+    - Bytecode VM
+    - Compiler skeleton
+
+  v1_5_planned:
+    - Static Policy Validator (compile-time lint)
+    - Policy Bytecode Verifier (formal reject malformed)
+    - Determinism Complexity Bound Analyzer
+    - Formal property tests (proptest / quickcheck)
+
+  v2_planned:
+    - Multi-policy merge engine
+    - Policy diff & migration model
+    - ZK-policy verification (zero-knowledge proof of policy compliance)
+    - Adaptive quorum per ARA risk (ACME bridge)
+    - Policy versioning & backwards compatibility hash
+```
+
+### Formal Verification Target (v2)
+
+```
+TLA+ spec for ARME evaluation loop:
+  INVARIANT: ∀ action a, a.executed → ∃ policy p, p.allows(a)
+  PROPERTY:  No authority escalation across engine boundaries
+  LIVENESS:  Every valid input produces ViewEnvelope in bounded time
+```
+
+---
+
+## 8. Key Insights Summary (vi-85)
+
+**ARME là nền tảng triết học của toàn hệ AR Logic**, không chỉ là một module nhỏ. Những insight quan trọng:
+
+1. **AR không phải static permission** — nó là dynamic capability tính toán theo ngữ cảnh, giống Rust lifetime: không có "permission mãi mãi", chỉ có "permission trong scope này".
+
+2. **Deny > Allow luôn luôn** — giống `unsafe` trong Rust: bạn phải explicit về exception, không thể silently bypass authority.
+
+3. **ARME là pure function** — điều này không phải hạn chế, đây là **design choice**: predictable, testable, auditable, composable. Complexity nằm ở policy DSL, không nằm ở evaluator.
+
+4. **Double-gate cho AIA** — Agents không được "tự do suy nghĩ". Pre và post check đảm bảo cognitive compute bị bao bọc hoàn toàn bởi authority envelope — tương tự Rust: không có raw pointer nào tồn tại ngoài unsafe block.
+
+5. **WASM sandbox = authority isolation** — ARME trong WASM nghĩa là policy evaluator không thể "escape" ra ngoài để gọi bất kỳ thứ gì, kể cả filesystem hay network. Đây là cùng triết lý với `#[no_std]`: trust boundary được enforce tại build level.
+
+6. **Bytecode VM = compile-time safety** — Khi policy được compile thành bytecode, toàn bộ static analysis đã pass. Runtime chỉ execute, không parse, không validate. Giống Rust: nếu compile được, phần lớn đã safe.
+
+---
+
+## 9. Canon Position trong ROS
+
+```
+ROS://arme.insight.v1
+  ↓ implements
+ROS://arme.spec.v1
+  ↓ implemented_by
+ROS://arme.blueprint.v1
+  ↓ governed_by
+ROS://arme.overview.v1
+  ↓ positioned_in
+ROS://engine.topology.cae.v1
+  ↓ constituted_by
+ROS://engine.constitution.unified.v1
+```
+
+ARME là **không thể tách rời** khỏi unified engine constitution. Mọi UE đều phải có ARME binding — đây là invariant tuyệt đối của hệ thống.

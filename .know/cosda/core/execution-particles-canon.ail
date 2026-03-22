@@ -1,0 +1,737 @@
+# EXECUTION PARTICLES CANON
+## APE / NAP / CAP / DAP Architecture
+
+```yaml
+# HEADER
+header:
+  id: SMF://cosda.execution.particles.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "cosda.execution.particle.taxonomy"
+  lazy_type: "particle_specification"
+  version: "1.0.0"
+  era: "5-CAFE"
+  seal_date: "2025-03-09"
+  hash_anchor: "{{to_be_sealed}}"
+  
+dependencies:
+  constitution:
+    - "ipo-fes-law.clo"
+    - "authority-boundary-law.clo"
+  spec:
+    - "engine-particle-spec.clo"
+    - "fractal-composition-spec.clo"
+```
+
+---
+
+## 🎯 PARTICLE VISION
+
+### Particle là gì?
+
+**Execution Particle** = Đơn vị thực thi nhỏ nhất trong Cosda
+
+```yaml
+definition:
+  particle:
+    concept: "Hạt thực thi - minimal executable unit"
+    analogy: "Như electron, proton, neutron trong vật lý"
+    
+  composition:
+    rule: "Particles compose thành larger executors"
+    example: "NAP → CAP → APE → Engine → ME"
+    
+  self_similarity:
+    rule: "Mọi particle đều follow FES pattern"
+    benefit: "Predictable, composable, scalable"
+```
+
+---
+
+## 🧬 PARTICLE TAXONOMY
+
+### Four Particle Types
+
+```yaml
+particle_types:
+  nap:
+    name: "NAP - Nano Artifact Particle"
+    size: "1-10 lines of code"
+    role: "Pure function, minimal state"
+    example: "hash_fn, validate_email, serialize_json"
+    
+  cap:
+    name: "CAP - Crystallized Artifact Particle"
+    size: "10-100 lines of code"
+    role: "Stateful module, encapsulated logic"
+    example: "auth_module, logger, cache"
+    
+  dap:
+    name: "DAP - Decoration Artifact Particle"
+    size: "Variable (wraps other particles)"
+    role: "Cross-cutting concerns (logging, tracing, security)"
+    example: "log_wrapper, auth_guard, retry_decorator"
+    
+  ape:
+    name: "APE - Actor Process Executor"
+    size: "100-1000 lines of code"
+    role: "Service-level executor with IO boundaries"
+    example: "payment_service, user_service, notification_service"
+```
+
+---
+
+## ⚡ NAP - NANO ARTIFACT PARTICLE
+
+### NAP Characteristics
+
+```yaml
+nap:
+  definition: "Smallest executable unit - pure function"
+  
+  properties:
+    pure_function:
+      rule: "No side effects, deterministic"
+      guarantee: "f(x) always returns same output for same x"
+      
+    minimal_state:
+      rule: "No mutable state, only constants allowed"
+      exception: "Closure over immutable data OK"
+      
+    composable:
+      rule: "NAPs compose via function composition"
+      example: "h = g ∘ f"
+      
+  examples:
+    hash:
+      signature: "fn hash(data: &[u8]) -> [u8; 32]"
+      purpose: "SHA256 hash"
+      
+    validate:
+      signature: "fn validate_email(email: &str) -> bool"
+      purpose: "Email format check"
+      
+    serialize:
+      signature: "fn to_json<T: Serialize>(value: &T) -> String"
+      purpose: "JSON serialization"
+```
+
+### NAP Template
+
+```yaml
+nap_template:
+  structure: |
+    /// NAP: {name}
+    /// Purpose: {purpose}
+    /// Pure: Yes
+    /// Deterministic: Yes
+    
+    pub fn {name}({params}) -> {return_type} {
+        // Implementation
+        // No side effects
+        // No mutable state
+        {body}
+    }
+    
+  example: |
+    /// NAP: validate_uuid
+    /// Purpose: Check if string is valid UUID
+    /// Pure: Yes
+    /// Deterministic: Yes
+    
+    pub fn validate_uuid(input: &str) -> bool {
+        const UUID_REGEX: &str = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+        regex::Regex::new(UUID_REGEX).unwrap().is_match(input)
+    }
+```
+
+---
+
+## 💎 CAP - CRYSTALLIZED ARTIFACT PARTICLE
+
+### CAP Characteristics
+
+```yaml
+cap:
+  definition: "Stateful module với encapsulation"
+  
+  properties:
+    encapsulation:
+      rule: "Internal state hidden, exposed via API"
+      benefit: "Implementation can change without breaking clients"
+      
+    lifecycle:
+      states: "Init → Active → Suspended → Terminated"
+      management: "Explicit lifecycle hooks"
+      
+    resource_aware:
+      rule: "Tracks its own resource usage"
+      cleanup: "Cleanup in Drop trait"
+      
+  examples:
+    cache:
+      type: "struct Cache<K, V>"
+      state: "HashMap<K, V> + LRU metadata"
+      api:
+        - "fn get(&self, key: &K) -> Option<&V>"
+        - "fn insert(&mut self, key: K, value: V)"
+        - "fn evict(&mut self)"
+        
+    logger:
+      type: "struct Logger"
+      state: "File handle + buffer + config"
+      api:
+        - "fn log(&self, level: Level, msg: &str)"
+        - "fn flush(&mut self)"
+        - "fn rotate(&mut self)"
+```
+
+### CAP Template
+
+```yaml
+cap_template:
+  structure: |
+    /// CAP: {name}
+    /// Purpose: {purpose}
+    /// Stateful: Yes
+    /// Thread-safe: {yes/no}
+    
+    pub struct {Name} {
+        // Private state
+        {fields}
+    }
+    
+    impl {Name} {
+        pub fn new({init_params}) -> Self {
+            // Initialize state
+        }
+        
+        pub fn {method}(&self, {params}) -> {return} {
+            // Implementation
+        }
+    }
+    
+    impl Drop for {Name} {
+        fn drop(&mut self) {
+            // Cleanup resources
+        }
+    }
+    
+  example: |
+    /// CAP: RateLimiter
+    /// Purpose: Limit request rate per actor
+    /// Stateful: Yes
+    /// Thread-safe: Yes (uses Arc<Mutex>)
+    
+    pub struct RateLimiter {
+        requests: Arc<Mutex<HashMap<ActorId, VecDeque<Instant>>>>,
+        limit: usize,
+        window: Duration,
+    }
+    
+    impl RateLimiter {
+        pub fn new(limit: usize, window: Duration) -> Self {
+            Self {
+                requests: Arc::new(Mutex::new(HashMap::new())),
+                limit,
+                window,
+            }
+        }
+        
+        pub fn check(&self, actor: ActorId) -> bool {
+            let mut map = self.requests.lock().unwrap();
+            let now = Instant::now();
+            let queue = map.entry(actor).or_insert_with(VecDeque::new);
+            
+            // Remove old requests
+            while queue.front().map_or(false, |t| now.duration_since(*t) > self.window) {
+                queue.pop_front();
+            }
+            
+            // Check limit
+            if queue.len() < self.limit {
+                queue.push_back(now);
+                true
+            } else {
+                false
+            }
+        }
+    }
+```
+
+---
+
+## 🎨 DAP - DECORATION ARTIFACT PARTICLE
+
+### DAP Characteristics
+
+```yaml
+dap:
+  definition: "Wrapper particle cho cross-cutting concerns"
+  
+  pattern: "Decorator pattern"
+  
+  use_cases:
+    logging:
+      purpose: "Log before/after function execution"
+      example: "log_wrapper(original_fn)"
+      
+    tracing:
+      purpose: "Distributed tracing (OpenTelemetry)"
+      example: "trace_wrapper(service_fn)"
+      
+    auth:
+      purpose: "Check authority before execution"
+      example: "auth_guard(protected_fn)"
+      
+    retry:
+      purpose: "Retry on failure with backoff"
+      example: "retry_decorator(flaky_fn)"
+      
+    cache:
+      purpose: "Memoize expensive computations"
+      example: "cache_decorator(expensive_fn)"
+```
+
+### DAP Template (Rust Macro)
+
+```yaml
+dap_template:
+  macro_style: |
+    /// DAP: {name}
+    /// Purpose: {purpose}
+    /// Wraps: {target_type}
+    
+    #[macro_export]
+    macro_rules! {name} {
+        ($fn:expr) => {
+            |{params}| {
+                // Before decoration
+                {before_logic}
+                
+                // Original execution
+                let result = $fn({args});
+                
+                // After decoration
+                {after_logic}
+                
+                result
+            }
+        };
+    }
+    
+  example_log: |
+    /// DAP: with_logging
+    /// Purpose: Log function entry/exit
+    /// Wraps: Any function
+    
+    #[macro_export]
+    macro_rules! with_logging {
+        ($fn:expr) => {
+            |args| {
+                println!("[LOG] Entering function with args: {:?}", args);
+                let result = $fn(args);
+                println!("[LOG] Exiting function with result: {:?}", result);
+                result
+            }
+        };
+    }
+    
+  example_auth: |
+    /// DAP: with_auth
+    /// Purpose: Check authority before execution
+    /// Wraps: Functions requiring authority
+    
+    #[macro_export]
+    macro_rules! with_auth {
+        ($fn:expr, $required_auth:expr) => {
+            |actor, args| {
+                if actor.has_authority($required_auth) {
+                    $fn(actor, args)
+                } else {
+                    Err(Error::Unauthorized)
+                }
+            }
+        };
+    }
+```
+
+---
+
+## 🤖 APE - ACTOR PROCESS EXECUTOR
+
+### APE Characteristics
+
+```yaml
+ape:
+  definition: "Service-level executor với IO boundaries"
+  
+  properties:
+    io_boundary:
+      input: "Receives requests via Port (IPO model)"
+      output: "Sends responses via Gate"
+      
+    authority_context:
+      rule: "Runs with specific authority (AS/TI/PI/HI)"
+      enforcement: "Cannot elevate authority at runtime"
+      
+    stateful_service:
+      state: "Business logic state (DB, cache, etc.)"
+      lifecycle: "Long-running, managed by Rada"
+      
+    composable:
+      rule: "APE composes from CAPs and NAPs"
+      example: "PaymentAPE = AuthCAP + LoggerCAP + payment_logic_NAPs"
+```
+
+### APE Architecture
+
+```yaml
+ape_architecture:
+  structure:
+    ports:
+      input_ports:
+        - http_endpoint: "REST API"
+        - rac_endpoint: "Remote Actor Call"
+        - event_queue: "Message queue"
+        
+      output_ports:
+        - database: "Persistent storage"
+        - cache: "Redis/Memcached"
+        - external_api: "Third-party services"
+        
+    core:
+      business_logic: "Domain-specific operations"
+      state_management: "Transaction handling"
+      error_handling: "Graceful degradation"
+      
+    hooks:
+      before_execute: "Pre-processing (auth, rate limit)"
+      after_execute: "Post-processing (logging, metrics)"
+      on_error: "Error recovery (retry, fallback)"
+```
+
+### APE Template
+
+```yaml
+ape_template:
+  structure: |
+    /// APE: {name}
+    /// Authority: {AS/TI/PI/HI}
+    /// Ports: {input_ports} → {output_ports}
+    
+    pub struct {Name}Ape {
+        // Dependencies (CAPs)
+        auth: AuthCap,
+        logger: LoggerCap,
+        cache: CacheCap,
+        
+        // State
+        state: {StateType},
+    }
+    
+    impl {Name}Ape {
+        pub fn new({dependencies}) -> Self {
+            Self {
+                auth: {auth_init},
+                logger: {logger_init},
+                cache: {cache_init},
+                state: {state_init},
+            }
+        }
+        
+        pub async fn execute(&self, request: Request) -> Result<Response> {
+            // Authority check
+            self.auth.validate(request.actor)?;
+            
+            // Rate limit
+            if !self.rate_limit.check(request.actor) {
+                return Err(Error::RateLimitExceeded);
+            }
+            
+            // Business logic
+            let result = self.process(request).await?;
+            
+            // Log
+            self.logger.log(Level::Info, &format!("Processed request: {:?}", request));
+            
+            Ok(result)
+        }
+        
+        async fn process(&self, request: Request) -> Result<Data> {
+            // Core business logic
+        }
+    }
+    
+  example: |
+    /// APE: PaymentApe
+    /// Authority: AS (Agent Self-authority)
+    /// Ports: HTTP → Database + External API
+    
+    pub struct PaymentApe {
+        auth: AuthCap,
+        logger: LoggerCap,
+        db: DatabaseCap,
+        payment_gateway: PaymentGatewayCap,
+    }
+    
+    impl PaymentApe {
+        pub async fn execute(&self, request: PaymentRequest) -> Result<PaymentResponse> {
+            // Validate actor
+            self.auth.validate(request.actor)?;
+            
+            // Check balance
+            let balance = self.db.get_balance(request.actor).await?;
+            if balance < request.amount {
+                return Err(Error::InsufficientFunds);
+            }
+            
+            // Process payment
+            let tx = self.payment_gateway.charge(request.amount).await?;
+            
+            // Update DB
+            self.db.record_transaction(tx).await?;
+            
+            // Log
+            self.logger.log(Level::Info, &format!("Payment processed: {:?}", tx));
+            
+            Ok(PaymentResponse { transaction_id: tx.id })
+        }
+    }
+```
+
+---
+
+## 🔗 PARTICLE COMPOSITION
+
+### Composition Rules
+
+```yaml
+composition:
+  nap_to_cap:
+    rule: "CAP composes multiple NAPs"
+    example: |
+      struct AuthCap {
+          validate_fn: NAP,  // validate_token NAP
+          hash_fn: NAP,      // hash_password NAP
+      }
+      
+  cap_to_ape:
+    rule: "APE composes multiple CAPs"
+    example: |
+      struct UserApe {
+          auth: AuthCap,
+          logger: LoggerCap,
+          cache: CacheCap,
+      }
+      
+  ape_to_engine:
+    rule: "Engine composes multiple APEs"
+    example: |
+      struct HaceEngine {
+          user_ape: UserApe,
+          payment_ape: PaymentApe,
+          notification_ape: NotificationApe,
+      }
+      
+  engine_to_me:
+    rule: "Macro Engine composes multiple Engines"
+    example: |
+      struct HaceStudio {
+          coditor: CoditorEngine,
+          colator: ColatorEngine,
+          cogen: CogenEngine,
+      }
+```
+
+---
+
+## 🎯 PARTICLE LIFECYCLE
+
+### Lifecycle States
+
+```yaml
+lifecycle:
+  init:
+    action: "Allocate resources, load state"
+    hook: "fn init(&mut self) -> Result<()>"
+    
+  active:
+    action: "Normal operation, processing requests"
+    state: "Running"
+    
+  suspended:
+    action: "Pause execution, release temp resources"
+    hook: "fn suspend(&mut self) -> Result<()>"
+    
+  resumed:
+    action: "Resume from suspended state"
+    hook: "fn resume(&mut self) -> Result<()>"
+    
+  terminated:
+    action: "Cleanup, release all resources"
+    hook: "fn terminate(&mut self) -> Result<()>"
+    drop: "impl Drop trait"
+```
+
+---
+
+## 🔐 AUTHORITY MODEL
+
+### Particle Authority
+
+```yaml
+authority:
+  principle: "Particle inherits authority from parent"
+  
+  inheritance:
+    nap:
+      authority: "None (pure function, no authority needed)"
+      
+    cap:
+      authority: "Inherited from containing APE"
+      
+    ape:
+      authority: "Specified at creation (AS/TI/PI/HI)"
+      
+    engine:
+      authority: "Highest of all contained APEs"
+      
+  elevation_forbidden:
+    rule: "Particle cannot elevate its authority"
+    enforcement: "Runtime check by Rada"
+    
+  delegation:
+    rule: "Higher authority can delegate to lower"
+    example: "HI can delegate to AS (Alliah → Alliag)"
+```
+
+---
+
+## 📊 PARTICLE METRICS
+
+### Performance Tracking
+
+```yaml
+metrics:
+  nap_metrics:
+    - execution_time: "nanoseconds"
+    - invocation_count: "counter"
+    
+  cap_metrics:
+    - state_size: "bytes"
+    - resource_usage: "CPU/memory"
+    - lifecycle_duration: "seconds"
+    
+  ape_metrics:
+    - request_rate: "requests/second"
+    - error_rate: "percentage"
+    - latency_p50: "milliseconds"
+    - latency_p99: "milliseconds"
+    
+  reporting:
+    destination: "Telemetry system (OpenTelemetry)"
+    frequency: "Real-time"
+```
+
+---
+
+## 🧪 TESTING PARTICLES
+
+### Testing Strategy
+
+```yaml
+testing:
+  nap_testing:
+    type: "Unit test"
+    approach: "Property-based testing"
+    tools: "QuickCheck, PropTest"
+    
+  cap_testing:
+    type: "Unit + Integration test"
+    approach: "State machine testing"
+    tools: "Rust test framework"
+    
+  ape_testing:
+    type: "Integration + E2E test"
+    approach: "Contract testing"
+    tools: "Testcontainers, MockServer"
+    
+  particle_fuzzing:
+    tool: "cargo-fuzz"
+    target: "All public APIs"
+```
+
+---
+
+## 📚 MTO - MAPPING TO OBSOLETE
+
+```yaml
+mto:
+  vi_to_en:
+    "Hạt": "Particle"
+    "Thực thi": "Execution"
+    "Kết tinh": "Crystallized"
+    "Trang trí": "Decoration"
+    
+  context:
+    Particle: "Minimal executable unit"
+    Execution: "Runtime operation"
+    Crystallized: "Encapsulated, stateful"
+    Decoration: "Cross-cutting concern wrapper"
+```
+
+---
+
+## 🔐 GOVERNANCE
+
+```yaml
+governance:
+  compiler: "CGE"
+  authority: "Core Four"
+  
+  particle_creation:
+    approval: "Anyone can create NAP/CAP"
+    review: "APE requires architectural review"
+    
+  particle_promotion:
+    process: "Community contribution → review → merge"
+    
+  principle:
+    message: "Particles are building blocks, not constraints"
+```
+
+---
+
+## 📌 QUICK REFERENCE
+
+```yaml
+quick_ref:
+  particles:
+    nap: "1-10 lines, pure function"
+    cap: "10-100 lines, stateful module"
+    dap: "Variable, decorator wrapper"
+    ape: "100-1000 lines, service executor"
+    
+  composition:
+    - NAP → CAP
+    - CAP → APE
+    - APE → Engine
+    - Engine → ME
+    
+  authority:
+    - NAP: None
+    - CAP: Inherited
+    - APE: Specified
+    - Engine: Max of APEs
+```
+
+---
+
+**END OF EXECUTION PARTICLES CANON**
+*Version: 1.0.0*
+*Era: 5-CAFE*
+*Sealed: 2025-03-09*

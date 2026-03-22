@@ -1,0 +1,84 @@
+# rcme.orch.boot — Runtime Resources
+
+```yaml
+header:
+  rfn: "rcme.orch.boot"
+  layer: "Runtime"
+  purpose: "Test fixtures, execution logs, benchmark data"
+  note: "Không có code production tại đây"
+```
+
+---
+
+## Test Scenarios
+
+```yaml
+test_scenarios:
+
+  scenario_01_happy_path:
+    name: "Single branch — successful boot"
+    input:
+      rc_artifact_ref: "MOCK_HASH_001"
+      execution_mode: "SINGLE_BRANCH"
+      caller_atk: "MOCK_ATK_VALID"
+    expected_output:
+      status: "COMPLETED"
+      abort_reason: null
+    steps_expected: 9
+
+  scenario_02_seal_invalid:
+    name: "Abort on seal invalid"
+    input:
+      rc_artifact_ref: "MOCK_HASH_TAMPERED"
+      execution_mode: "SINGLE_BRANCH"
+      caller_atk: "MOCK_ATK_VALID"
+    expected_output:
+      status: "ABORTED"
+      abort_reason: "SEAL_INVALID"
+    steps_expected: 1
+
+  scenario_03_authority_denied:
+    name: "Abort on insufficient authority"
+    input:
+      rc_artifact_ref: "MOCK_HASH_001"
+      execution_mode: "SINGLE_BRANCH"
+      caller_atk: "MOCK_ATK_INSUFFICIENT_SCOPE"
+    expected_output:
+      status: "ABORTED"
+      abort_reason: "AUTHORITY_DENIED"
+    steps_expected: 2
+
+  scenario_04_energy_exhausted:
+    name: "Abort on energy exhausted"
+    input:
+      rc_artifact_ref: "MOCK_HASH_LOW_ENERGY"
+      execution_mode: "SINGLE_BRANCH"
+      caller_atk: "MOCK_ATK_VALID"
+    expected_output:
+      status: "ABORTED"
+      abort_reason: "ENERGY_EXHAUSTED"
+
+  scenario_05_multi_branch:
+    name: "Multi branch — parallel execution"
+    input:
+      rc_artifact_ref: "MOCK_HASH_COMPOSITE"
+      execution_mode: "MULTI_BRANCH"
+      caller_atk: "MOCK_ATK_VALID"
+    expected_output:
+      status: "COMPLETED"
+      branch_count: 3
+```
+
+---
+
+## Benchmark Targets
+
+```yaml
+benchmarks:
+  single_branch_boot_ms: "<50ms (P99)"
+  authority_validate_ms: "<10ms"
+  sca_ms: "<5ms"
+  seal_ms: "<15ms"
+  alr_emit_ms: "<20ms"
+  total_pipeline_ms: "<100ms (P99)"
+```

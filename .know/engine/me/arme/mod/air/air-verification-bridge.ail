@@ -1,0 +1,280 @@
+# AIR VERIFICATION BRIDGE
+## Cầu nối kiểm chứng giữa AIR và ARE execution
+
+```yaml
+header:
+  id: RC://arme.air.verification-bridge.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.air.verification.bridge"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/air"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "me/arme/mod/air/authority-ir-spec.ail"
+    - "me/arme/mod/air/air-opcodes.ail"
+    - "me/arme/mod/abc/abc-theorems.ail"
+  protocol:
+    - "amo-loader-protocol.clo"
+    - "alue-seal-protocol.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**AIR Verification Bridge** là module đảm bảo AIR bytecode được xác thực hoàn toàn **trước khi** ARE thực thi. Đây là last line of defense — kiểm tra lại proof tại runtime sau compile-time verification.
+
+Verification Bridge cung cấp:
+1. **Pre-execution verification**: Verify AIR seal và proof trước execution
+2. **Runtime guard hooks**: Monitor execution state cho theorem violations
+3. **ARE execution binding**: Bind verified AIR vào ARE context
+4. **Post-execution audit**: Log và Ledger commit sau execution
+
+---
+
+## 📐 BRIDGE ARCHITECTURE
+
+```yaml
+bridge_architecture:
+  position_in_pipeline: |
+    ABC Compile → ATS Type Check → AIR Emit → [VERIFICATION BRIDGE] → ARE Execute
+
+  components:
+    pre_execution_verifier:
+      name: "PreExecVerifier"
+      runs: "Before any instruction executed"
+      checks:
+        - "AIR binary magic and version"
+        - "Proof root hash matches"
+        - "All theorem invariants (1-6)"
+        - "Opcode whitelist check"
+        - "Actor context valid"
+
+    runtime_monitor:
+      name: "RuntimeMonitor"
+      runs: "During execution (hooks into ARE)"
+      monitors:
+        - "MutBorrow exclusive invariant"
+        - "TTL expiry during execution"
+        - "Realm boundary crossings"
+        - "SB3R state changes"
+
+    execution_binder:
+      name: "ExecutionBinder"
+      responsibility: "Bind AIR instructions to ARE execution primitives"
+      mapping:
+        OWN_CHECK: "ARE.authority.check_ownership()"
+        BORROW_MUT: "ARE.borrow.acquire_mut()"
+        BORROW_READ: "ARE.borrow.acquire_read()"
+        RELEASE: "ARE.borrow.release()"
+        CONNECT_CHECK: "ARE.connect.validate()"
+        SB3R_VERIFY: "ARE.governance.sb3r_check()"
+        LEDGER_COMMIT: "ARE.ledger.commit()"
+
+    post_execution_auditor:
+      name: "PostExecAuditor"
+      runs: "After execution completion or failure"
+      actions:
+        on_success:
+          - "LEDGER_COMMIT execution record"
+          - "Update actor state"
+          - "Release borrows on scope exit"
+          - "Emit reputation signal"
+        on_failure:
+          - "LEDGER_COMMIT failure record"
+          - "HI_ALERT if severity >= CRITICAL"
+          - "Rollback any partial state changes"
+          - "Emit violation event"
+```
+
+---
+
+## 📐 PRE-EXECUTION VERIFICATION ALGORITHM
+
+```yaml
+pre_execution_verification:
+  algorithm: |
+    function verify_air(air: AIRBinary) -> VerificationResult:
+
+      # Step 1: Magic and version check
+      if air.magic != 0x41495200: return FAIL("INVALID_AIR_MAGIC")
+      if air.version > SUPPORTED_VERSION: return FAIL("VERSION_UNSUPPORTED")
+
+      # Step 2: Proof root integrity
+      computed_root = sha256(air.proof_tree)
+      if computed_root != air.proof_root: return FAIL("PROOF_ROOT_MISMATCH")
+
+      # Step 3: Actor context validation
+      if not actor_registry.exists(air.actor_ctx): return FAIL("UNKNOWN_ACTOR")
+
+      # Step 4: Opcode whitelist
+      for instr in air.instructions:
+        if instr.opcode not in ALLOWED_OPCODES: return FAIL("FORBIDDEN_OPCODE")
+
+      # Step 5: Theorem invariant checks
+      for theorem in [T1, T2, T3, T4, T5, T6]:
+        result = theorem.check(air.proof_tree)
+        if not result.holds: return FAIL(f"THEOREM_{theorem.id}_VIOLATION")
+
+      # Step 6: SB3R gate (mandatory)
+      sb3r_instrs = [i for i in air.instructions if i.opcode == SB3R_VERIFY]
+      if len(sb3r_instrs) == 0: return FAIL("MISSING_SB3R_GATE")
+
+      return OK
+
+  on_failure: "Reject execution; HI_ALERT if CRITICAL"
+  on_success: "Pass to ExecutionBinder"
+```
+
+---
+
+## 📐 RUNTIME MONITOR HOOKS
+
+```yaml
+runtime_hooks:
+  before_borrow_mut:
+    hook: "pre_borrow_mut"
+    check: |
+      active_muts = state.active_mut_borrows(target)
+      if len(active_muts) > 0: RAISE DOUBLE_MUT_BORROW
+
+  on_ttl_tick:
+    hook: "ttl_tick"
+    frequency: "Every 60 seconds (configurable)"
+    action: |
+      for delegation in active_delegations:
+        if delegation.expires_at <= now():
+          RELEASE(delegation.id)
+          LEDGER_COMMIT(expiry_event)
+
+  before_realm_cross:
+    hook: "pre_realm_cross"
+    check: |
+      if not realm_vector(actor).contains(target_realm):
+        RAISE REALM_NOT_ALLOWED
+
+  before_connect:
+    hook: "pre_connect"
+    check: |
+      CONNECT_CHECK(actor, source_a3, target_a3)
+
+  after_execution:
+    hook: "post_exec"
+    actions:
+      - "LEDGER_COMMIT"
+      - "reputation_signal_emit"
+      - "scope_cleanup (release borrows)"
+```
+
+---
+
+## 📐 ARE EXECUTION BINDING
+
+```yaml
+are_execution_binding:
+  binding_table:
+    OWN_CHECK:
+      are_primitive: "authority.check_ownership(actor, target)"
+      return: "bool"
+      failure_action: "ESCALATION_GUARD + HI_ALERT"
+
+    BORROW_MUT:
+      are_primitive: "borrow.acquire_mut(actor, target, scope, ttl)"
+      return: "MutBorrowHandle"
+      failure_action: "DOUBLE_MUT_BORROW error"
+
+    BORROW_READ:
+      are_primitive: "borrow.acquire_read(actor, target, scope, ttl)"
+      return: "ReadBorrowHandle"
+      failure_action: "MUT_READ_CONFLICT error"
+
+    RELEASE:
+      are_primitive: "borrow.release(handle_id)"
+      return: "()"
+      failure_action: "log RELEASE_FAILED"
+
+    CONNECT_CHECK:
+      are_primitive: "connect.validate(actor, src, dst)"
+      return: "ConnectToken"
+      failure_action: "CONNECT_INCOMPATIBLE"
+
+    SB3R_VERIFY:
+      are_primitive: "governance.sb3r_check(proof_id)"
+      return: "bool"
+      failure_action: "HALT + SB3R_INVARIANT_VIOLATION"
+
+    LEDGER_COMMIT:
+      are_primitive: "ledger.commit(action_record)"
+      return: "LedgerRef"
+      failure_action: "RETRY (3x) then HI_ALERT"
+
+    REALM_MASK_VERIFY:
+      are_primitive: "realm.verify(actor, required_realm)"
+      return: "bool"
+      failure_action: "REALM_NOT_ALLOWED"
+```
+
+---
+
+## 📊 FULL EXECUTION FLOW EXAMPLE
+
+```yaml
+execution_example:
+  scenario: "A2 thực hiện ar-operate(A2, A3_wallet)"
+  
+  pre_execution: |
+    1. VerifyBridge.verify_air(air_binary) → OK
+    2. Proof root: SHA256 match ✓
+    3. Theorem checks: T1-T6 ✓
+    4. SB3R gate present ✓
+
+  execution_sequence: |
+    INSTR 1: SB3R_VERIFY proof_id_001
+      → ARE.governance.sb3r_check("proof_id_001") → true ✓
+
+    INSTR 2: TTL_VERIFY delegation_456
+      → ARE.delegation.check_ttl("delegation_456") → true ✓
+
+    INSTR 3: REALM_MASK_VERIFY A2 realm:vn:finance
+      → ARE.realm.verify(A2, "realm:vn:finance") → true ✓
+
+    INSTR 4: BORROW_READ A2 A3_wallet EXECUTE|READ ttl=3600
+      → ARE.borrow.acquire_read(A2, A3_wallet, ...) → ReadHandle_789 ✓
+
+    INSTR 5: [NFP execution with ReadHandle_789]
+      → ARE.execute.run_nfp(ReadHandle_789) → Result::Ok(data)
+
+    INSTR 6: RELEASE ReadHandle_789
+      → ARE.borrow.release(ReadHandle_789) ✓
+
+    INSTR 7: LEDGER_COMMIT action_record_001
+      → ARE.ledger.commit(...) → LedgerRef_xyz ✓
+
+  post_execution: |
+    reputation_signal: POSITIVE
+    state_update: A3_wallet.last_accessed = now()
+    scope_cleanup: ReadHandle_789 released
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  bridge_authority: "ARME owns VerificationBridge — không ARE, không vendor"
+  override: "Chỉ HI có thể bypass bridge (với HRH log)"
+  principle: "Mọi execution phải qua bridge — không có shortcut"
+```
+
+---
+
+**END: arme/mod/air/air-verification-bridge.ail v1.0.0**

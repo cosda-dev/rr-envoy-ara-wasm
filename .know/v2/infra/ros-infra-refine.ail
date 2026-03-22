@@ -1,0 +1,585 @@
+---
+header:
+  id: SMF://ros.infra.refine.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  authority: CGE → CRD → CSA
+  sealed: false
+  source_refs:
+    - Refine/Core Boundary Contract v1.0
+    - ARE Execution Flow Spec v1.0
+    - ARE State Machine Formal Rust Model v1.0
+    - NKC–ATD Integration Blueprint v1.0
+    - ROS infra hydrid.html (GPT session)
+---
+
+# ROS INFRA REFINE — Tinh chỉnh & fn-teleport
+
+> `ros/infra/refine/*` là **Technology Substrate**.
+> Refine không được định nghĩa Authority, không được Govern,
+> không được register AMO trực tiếp.
+> Refine thực thi dưới sự giám sát của Core.
+
+---
+
+## I. REFINE MODULE MAP
+
+```
+ros/infra/refine/
+├── haceto/       ← Tokio Refine  — Async Nervous System
+├── hacetime/     ← Wasmtime Refine — Deterministic Sandbox
+├── hasi/         ← WASI Refine  — Authority-Hardened Syscall Interface
+├── hacedle/      ← Candle Refine — Tensor Forge
+└── hacetral/     ← Mistral Refine — Neural DNA
+```
+
+### Refine Teleport Matrix
+```
+STD BASE         → REFINED NAME    EFC ROLE           VỊ TRÍ TRONG ARE
+──────────────────────────────────────────────────────────────────────
+Tokio Runtime    → haceto          EFC-Async-OS       Async Nervous System
+Wasmtime Engine  → hacetime        EFC-Secure-Exec    Deterministic Sandbox
+WASI Interface   → hasi            EFC-Auth-Gate      Syscall Bridge
+Candle Inference → hacedle         EFC-Tensor-Forge   Tensor Reactor
+Mistral Model    → hacetral        EFC-Neural-DNA     Neural Weight Container
+```
+
+---
+
+## II. fn-teleport — Cơ chế Teleport
+
+### Định nghĩa
+```
+fn-teleport là quá trình "Hace-hóa" một công nghệ tiêu chuẩn (std)
+thành một AMO phục vụ ARE, tuân thủ:
+  1. Authority boundary không bị xâm phạm
+  2. IPO invariant được duy trì
+  3. Core/Refine boundary contract được enforce
+  4. Compiled với no_std hoặc minimal std
+```
+
+### Teleport Rules (bất biến)
+```
+RULE 1: Refine KHÔNG định nghĩa Authority
+RULE 2: Refine KHÔNG sign evidence
+RULE 3: Refine KHÔNG register AMO trực tiếp (phải qua dna → core)
+RULE 4: Refine KHÔNG access Core mutable state trực tiếp
+RULE 5: Refine CHỈ dùng: CoreAuthorityBridge, ExecutionAdapter traits
+RULE 6: Token emission phải đi qua core.acm.token_gate()
+RULE 7: Fuel consumption phải forward → core.acm.map_fuel_to_aop()
+RULE 8: AMO load order: dna.register → core.validate → core.authorize → refine.load
+```
+
+### AMO Loading (STRICT ORDER)
+```
+dna.register(AMO)
+    ↓
+core.validate(AMO)
+    ↓
+core.authorize_load()
+    ↓
+refine.load(AMO)
+
+⚠ Direct TEE load by refine = VIOLATION
+```
+
+---
+
+## III. MODULE: `infra/refine/haceto`
+
+### Mô tả
+Tokio Refine — async nervous system của Zeus MDA. Điều phối task lifecycle,
+state broadcasting, và cancellation. Haceto là outer async shell.
+Haceto KHÔNG xử lý authority hay governance.
+
+### Teleport từ Tokio
+```rust
+// Tokio base → Authority-aware wrapper
+pub struct HacetoRuntime {
+    inner: tokio::runtime::Runtime,
+    // Read-only authority watch (nhận từ core, không tự tính)
+    authority_rx: watch::Receiver<PermitStatus>,
+    // Emergency kill switch — HI Enforcement
+    is_cancelled: Arc<AtomicBool>,
+}
+```
+
+### ZeusState Broadcast (watch channel)
+```rust
+pub enum ZeusState {
+    Idle,
+    Inference(String),    // Token đang stream (từ hacedle)
+    Teleporting,          // Đang load Hacetral AMO
+    Fault(String),
+}
+
+// Single-producer (hacedle), multi-consumer (Studio/CLI)
+pub struct ZeusBrain {
+    state_tx: watch::Sender<ZeusState>,
+    is_cancelled: Arc<AtomicBool>,
+}
+```
+
+### HI Cancellation (Zero-latency)
+```rust
+// AtomicBool cho interrupt khẩn cấp
+pub fn hi_abort(brain: &ZeusBrain) {
+    brain.is_cancelled.store(true, Ordering::SeqCst);
+}
+
+// Hacedle inference loop check
+if cancel_flag.load(Ordering::SeqCst) {
+    return Err("Cancelled by HI");
+}
+```
+
+### IPO Boundaries
+```
+INPUT:  KernelTask, HI signal (AtomicBool)
+PROCESS: Task scheduling, state broadcast, lifecycle management
+OUTPUT: TaskCompletion, CancellationAck, StateEvent
+
+HACETO CANNOT:
+  - Evaluate ASC weight
+  - Change ExecState in ATD directly
+  - Resurrect Completed/Cancelled nodes
+  - Load AMO independently
+  - Persist governance state
+```
+
+### Cấu trúc
+```
+infra/refine/haceto/
+├── src/
+│   ├── lib.rs
+│   ├── runtime.rs      # HacetoRuntime wrapper
+│   ├── brain.rs        # ZeusBrain + ZeusState broadcast
+│   ├── cancel.rs       # AtomicBool HI enforcement
+│   ├── task.rs         # KernelTask + lifecycle
+│   └── bridge.rs       # CoreAuthorityBridge consumer impl
+└── Cargo.toml
+```
+
+---
+
+## IV. MODULE: `infra/refine/hacetime`
+
+### Mô tả
+Wasmtime Refine — deterministic execution capsule cho Expert (AIA).
+Không có ambient authority. Fuel metering ánh xạ vào AoP (qua core/acm).
+Không được validate authority hoặc ký evidence.
+
+### Teleport từ Wasmtime
+```rust
+// Wasmtime hardened → Authority-bounded
+pub struct HacetimeEngine {
+    store: wasmtime::Store<HacetoContext>,
+    linker: wasmtime::Linker<HacetoContext>,
+    fuel_limit: u64,
+}
+
+// Context đi kèm store — chỉ có execution permit, không có authority logic
+pub struct HacetoContext {
+    pub permit: PermitToken,   // từ core/acm
+    pub fuel_used: u64,
+}
+```
+
+### Refinement Targets
+```
+✔ Disable dynamic host capabilities
+✔ Inject Authority Gate vào mọi import (qua HASI)
+✔ Deterministic memory limit (static, no growth)
+✔ No ambient authority
+✔ Fuel metering active → emit FuelEvent → core.acm.map_fuel_to_aop()
+```
+
+### Capsule Execution Pattern
+```rust
+pub fn execute_capsule(
+    engine: &mut HacetimeEngine,
+    capsule: WasmCapsule,
+) -> StepResult {
+    match engine.run_bounded(capsule) {
+        Ok(_)       => StepResult::Ready,
+        Err(Yield)  => StepResult::Pending,
+        Err(Fault)  => StepResult::Failed,
+    }
+    // Sau đó: emit FuelEvent → nkc → acm (không tự map)
+}
+```
+
+### Hard Constraints
+```
+hacetime CANNOT:
+  - Validate authority inline
+  - Sign evidence bundles
+  - Spawn OS process
+  - Access filesystem directly
+  - Call network raw
+  - Compute Fuel → AoP mapping (belongs to core/acm)
+```
+
+### Cấu trúc
+```
+infra/refine/hacetime/
+├── src/
+│   ├── lib.rs
+│   ├── engine.rs       # HacetimeEngine
+│   ├── context.rs      # HacetoContext (permit + fuel)
+│   ├── capsule.rs      # WasmCapsule type
+│   ├── fuel.rs         # FuelEvent emission
+│   └── step.rs         # StepResult → ATD event mapping
+└── Cargo.toml
+```
+
+---
+
+## V. MODULE: `infra/refine/hasi`
+
+### Mô tả
+WASI Refine — Hace Authority System Interface. Cầu nối mỏng (thin bridge)
+giữa Sandbox (hacetime/hacedle) và Host OS. Đây là điểm nguy hiểm nhất
+— phải được hardened để không trở thành Authority Engine.
+
+### Teleport từ WASI
+```
+WASI standard → HASI hardened:
+  ✔ Chỉ expose: stdout (controlled), monotonic clock, memory-limited env
+  ✔ Inject Authority context (Aconx) vào mọi syscall
+  ✔ NO raw filesystem access
+  ✔ NO process spawn
+  ✔ NO network socket raw
+  ✔ UDS only (Unix Domain Socket — same PI node)
+```
+
+### Allowed Syscalls
+```rust
+// HASI chỉ bridge, không validate authority
+pub trait HasiBridge {
+    fn request_authority_ticket(
+        &self,
+        syscall: SyscallIntent,
+    ) -> AuthorityTicket;      // → gọi sang core/acm
+
+    fn emit_syscall_event(
+        &self,
+        event: SyscallEvent,
+    );                          // → core log
+
+    fn stdout_write(
+        &self,
+        data: &[u8],
+        evidence: EvidenceBundle,  // mọi output kèm evidence
+    );
+}
+```
+
+### Điểm quan trọng — Authority KHÔNG nằm ở HASI
+```
+verify_authority()  → KHÔNG ở HASI → belongs to core/acm
+sign_evidence()     → KHÔNG ở HASI → belongs to core/rc
+request_hi_approval → KHÔNG ở HASI → belongs to dna flow
+
+HASI chỉ làm:
+  request_authority_ticket() → forward sang core
+  emit_syscall_event()        → forward sang core log
+```
+
+### UDS Protocol (Zeus MDA)
+```
+Socket: /var/run/zeus.sock
+Messages (binary framed):
+  INIT_SESSION     → {aid: AID, session_id: u64}
+  INFERENCE        → {intent: ExecutionIntent, aconx: AuthorityContext}
+  ABORT            → {reason: CancelReason}
+  STATE_SUBSCRIBE  → {filter: StateFilter}
+  FUEL_REPORT      → {fuel_used: u64, node_id: NodeId}
+
+Security:
+  File-permission based (UDS)
+  No TCP stack overhead
+  No network exposure
+  Zero-latency on same PI node
+```
+
+### Cấu trúc
+```
+infra/refine/hasi/
+├── src/
+│   ├── lib.rs
+│   ├── bridge.rs       # HasiBridge trait impl
+│   ├── uds.rs          # Unix Domain Socket protocol
+│   ├── syscall.rs      # SyscallIntent, SyscallEvent
+│   ├── evidence.rs     # EvidenceBundle attachment
+│   └── aconx.rs        # Authority Context injection
+└── Cargo.toml
+```
+
+---
+
+## VI. MODULE: `infra/refine/hacedle`
+
+### Mô tả
+Candle Refine — Tensor Forge. Inference engine nhẹ, stateless, interruptible.
+Hacetral AMO-native loader. Token không được tự emit — phải qua
+core.acm.token_gate() trước.
+
+### Teleport từ Candle
+```
+Candle base → Hacedle hardened:
+  ✔ Stateless inference session (no persistence)
+  ✔ Token streaming hookable (callback pattern)
+  ✔ Interrupt-safe loop (AtomicBool cancel check)
+  ✔ No memory persistence between runs
+  ✔ ARM CPU kernel optimization (PI Heavy Scale)
+  ✔ Hacetral.amo native format loader
+```
+
+### Token Stream → Authority Gate
+```rust
+// Mọi generated token phải qua gate trước khi emit
+fn run_inference(
+    engine: &mut HacedleEngine,
+    prompt: AuthorityFilteredPrompt,
+    on_token: impl Fn(TokenEvent) -> Result<(), Abort>,
+) {
+    // Internal: generate token
+    // External: emit TokenEvent → core.acm.token_gate() → Permit/Mask/Reject
+    // Model NEVER self-emits
+}
+```
+
+### Hacetral AMO Loading
+```
+⚠ KHÔNG load trực tiếp từ TEE Cloud
+Đúng flow:
+  dna.register(Hacetral.amo)
+      ↓
+  core.validate()
+      ↓
+  core.authorize_load()
+      ↓
+  hacedle.load(Hacetral.amo)
+```
+
+### StepResult → NKC bridge
+```rust
+pub enum HacedleStep {
+    TokenEmitted(String),    // Pending (inference ongoing)
+    InferenceComplete,       // Ready
+    InferenceFailed(String), // Failed
+}
+
+impl From<HacedleStep> for StepResult {
+    fn from(step: HacedleStep) -> StepResult {
+        match step {
+            HacedleStep::TokenEmitted(_)    => StepResult::Pending,
+            HacedleStep::InferenceComplete  => StepResult::Ready,
+            HacedleStep::InferenceFailed(_) => StepResult::Failed,
+        }
+    }
+}
+```
+
+### Cấu trúc
+```
+infra/refine/hacedle/
+├── src/
+│   ├── lib.rs
+│   ├── engine.rs       # HacedleEngine (Candle wrapper)
+│   ├── loader.rs       # Hacetral.amo loader (via dna auth)
+│   ├── stream.rs       # Token streaming + cancel check
+│   ├── gate.rs         # TokenEvent → core bridge
+│   └── arm.rs          # ARM CPU optimization kernels
+└── Cargo.toml
+```
+
+---
+
+## VII. MODULE: `infra/refine/hacetral`
+
+### Mô tả
+Mistral Refine — Neural DNA of Zeus. Model weights container, tuned cho
+ARE context. Hacetral KHÔNG có state machine riêng (bị bao bởi hacedle).
+Hacetral KHÔNG quyết định authority, không self-emit.
+
+### Teleport từ Mistral
+```
+Mistral base → Hacetral refined:
+  ✔ Weight teleport → Hacedle-native format (.amo)
+  ✔ Fine-tune Governance-context layer (hiểu triết học Era 5)
+  ✔ Stateless session (no cross-session memory)
+  ✔ Token authority filtering via hacedle → core gate
+```
+
+### Governance-Head Boundary
+```
+Hacetral CÓ THỂ:
+  - Hiểu triết lý Era 5 (contextual understanding)
+  - Generate governance-aware tokens
+
+Hacetral KHÔNG ĐƯỢC:
+  - Tự quyết định "có được xuất token hay không"
+  - Trực tiếp quyết định authority
+  - Bypass core.acm.token_gate()
+
+Lý do:
+  If model decides emission → kernel bị probabilistic corruption
+  Authority filtering MUST be deterministic (core/acm)
+  Model is probabilistic → not authoritative
+```
+
+### AMO Format
+```yaml
+hacetral.amo:
+  format: "Hacedle-native quantized"
+  base: "Mistral-7B"
+  registry: "dna.agme registry"
+  auth_required: true
+  governance_context:
+    era: 5
+    philosophy: "Authority-governed reality"
+    token_gate: "always route through core/acm"
+```
+
+### Relationship
+```
+hacetral (weights) → hacedle (executor) → ATD node
+Neural state ≠ Execution state
+ATD tracks execution lifecycle, không phải model state
+```
+
+---
+
+## VIII. ARE KERNEL — INTEGRATION MAP
+
+### Full Execution Flow
+```
+Studio (AS Surface)
+    ↓ [Intent + AID]
+NEP (core/nep)
+    ↓ [ExecutionIntent + Aconx]
+HASI (refine/hasi)  ← thin syscall bridge
+    ↓
+Haceto (refine/haceto) ← async runtime
+    ↓ [request_execution_permit]
+ACM (core/acm) ← authority evaluation
+    ↓ [PermitToken]
+NKC (core/nkc) ← orchestration + ATD
+    ↓ [ExecutionAdapter dispatch]
+    ├── Hacetime (refine/hacetime) ← deterministic exec
+    │       ↓ FuelEvent → core.acm.map_fuel_to_aop()
+    └── Hacedle (refine/hacedle) ← tensor inference
+            ↓ TokenEvent → core.acm.token_gate()
+                ↓ [Permit/Mask/Reject]
+                ↓
+            Haceto state_tx.send(ZeusState)
+                ↓
+        Studio (watch subscriber)
+
+Cancellation path (HI Abort):
+    HI Signal → HASI → NEP → AtomicBool.store(true)
+    → Hacedle interrupt → ZeusState::Fault
+    → ATD: Running → Cancelled
+```
+
+### ARE Kernel = 3 Execution Planes
+```
+┌──────────────────────────┐
+│ Authority Surface (AS)   │  ← Studio / CLI
+└────────────┬─────────────┘
+             │ HASI (UDS/WASI Refined)
+┌────────────▼─────────────┐
+│ Async Plane (Haceto)     │  ← Tokio refined
+├──────────────────────────┤
+│ Deterministic Plane      │  ← Hacetime (Wasmtime)
+├──────────────────────────┤
+│ Probabilistic Plane      │  ← Hacedle+Hacetral (Mistral+Candle)
+└──────────────────────────┘
+ARE Kernel = Haceto + Hacetime + Hacedle + Hacetral + HASI
+```
+
+---
+
+## IX. REFINE/CORE BOUNDARY CONTRACT (SUMMARY)
+
+### Layer Responsibility Matrix
+```
+CAPABILITY                  refine   core   dna
+──────────────────────────────────────────────────
+Async scheduling            ✔        ✖      ✖
+Deterministic sandbox       ✔        ✖      ✖
+Tensor execution            ✔        ✖      ✖
+Authority validation        ✖        ✔      ✖
+Evidence signing            ✖        ✔      ✖
+Governance rule definition  ✖        ✔      ✖
+AMO registration            ✖        ✖      ✔
+Mutation policy             ✖        ✖      ✔
+```
+
+### State Ownership
+```
+EPHEMERAL (refine):    Async task state, fuel counters
+AUTHORITATIVE (core):  Authority state, governance history
+EVOLUTION (dna):       Mutation registry
+```
+
+### Failure Containment
+```
+If refine crashes:
+  → Core remains authoritative
+  → DNA registry intact
+  → NKC inject Error → ATD → Failed
+
+If core crashes:
+  → Refine MUST suspend execution
+  → No fallback authority mode allowed
+```
+
+---
+
+## X. COMPILE-TIME ENFORCEMENT
+
+```rust
+// Refine crate structure enforcement
+// refine/* không được pub các Authority types
+// Không import core::* mutable fields trực tiếp
+// Cross-layer traits defined in core/cep/src/bridge.rs
+
+// Kiểm tra refine isolation:
+// 1. Refine không impl IpoContract cho core engine
+// 2. Refine không access internal state fields directly
+// 3. Refine không emit cross-engine signals trực tiếp
+```
+
+---
+
+## XI. BUILD NOTES
+
+```yaml
+cargo_features:
+  haceto:     ["tokio/full"]
+  hacetime:   ["wasmtime/cranelift", "wasmtime/fuel"]
+  hasi:       ["wasi-common"] # hardened subset only
+  hacedle:    ["candle-core", "candle-transformers"]
+  hacetral:   ["hacedle"] # model weights, loads via hacedle
+
+no_std_compliance:
+  haceto:     partial (tokio requires std)  # outer async shell
+  hacetime:   partial (wasmtime requires std)
+  hasi:       std required (syscall bridge)
+  hacedle:    partial (candle requires std)
+  hacetral:   std not needed (weight container only)
+
+note: "Các refine module cho phép std nhưng KHÔNG
+       được leak std concepts vào core algebra.
+       Core modules (atd, dage, nkc, acm) vẫn no_std."
+```
+
+---
+
+# END: ros-infra-refine.ail
+# Authority: CGE → CRD → CSA
+# Status: ACTIVE — fn-teleport spec sealed

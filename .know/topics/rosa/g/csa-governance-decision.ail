@@ -1,0 +1,351 @@
+# ROSA: Governance Decision Layers & Poly Ledger
+# SMF://csa.rosa-governance.v1.0
+# LOCALE: vi-85
+
+---
+
+## Governance Layer (Layer 5)
+
+Layer 5 implements three parallel governance components:
+- **ACM**: Actor Consensus Model
+- **RCM**: Rule Contract Manager
+- **BCA**: Causal Attestation
+
+---
+
+## ACM (Actor Consensus Model)
+
+**Purpose**: Collective decision-making among stakeholders
+
+```rust
+struct ActorConsensus {
+    /// Proposed action
+    proposal_id: Hash256,
+    
+    /// Participants
+    participants: Vec<ActorID>,
+    
+    /// Voting results
+    votes: Vec<Vote>,
+    
+    /// Final consensus score
+    consensus_score: f32,
+}
+
+struct Vote {
+    /// Voter identity
+    voter: ActorID,
+    
+    /// Vote choice
+    choice: VoteChoice,
+    
+    /// Reasoning
+    rationale: String,
+    
+    /// Weight (based on actor type)
+    weight: f32,
+}
+
+enum VoteChoice {
+    Approve,
+    Deny,
+    Abstain,
+    Conditional(Vec<Condition>),
+}
+```
+
+### Consensus Calculation
+
+```yaml
+consensus_algorithm:
+  
+  step_1_weighted_sum:
+    formula: "score = sum(vote.weight * choice_value)"
+    choice_values:
+      Approve: 1.0
+      Conditional: 0.5
+      Abstain: 0.0
+      Deny: -1.0
+  
+  step_2_normalize:
+    formula: "consensus = (score + max_weight) / (2 * max_weight)"
+    result: "[0.0, 1.0]"
+  
+  step_3_require_quorum:
+    rule: "If participants < quorum_minimum, DENY"
+    quorum_minimum: "50% of eligible participants"
+  
+  step_4_threshold:
+    rule: "If consensus < 0.66, governance DENIED"
+    threshold: "66% approval required"
+```
+
+---
+
+## RCM (Rule Contract Manager)
+
+**Purpose**: Verify actions comply with rule contracts
+
+```rust
+struct RuleContract {
+    /// Contract ID
+    contract_id: Hash256,
+    
+    /// Parties involved
+    parties: Vec<ActorID>,
+    
+    /// Contract terms (executable)
+    terms: RuleExpression,
+    
+    /// Settlement logic
+    settlement: SettlementLogic,
+}
+
+enum RuleExpression {
+    /// Simple conditional
+    IfThen(Condition, Action),
+    
+    /// Complex logic
+    All(Vec<RuleExpression>),
+    Any(Vec<RuleExpression>),
+    Not(Box<RuleExpression>),
+    
+    /// Time-based
+    UntilTime(Timestamp, Box<RuleExpression>),
+    
+    /// Custom executable
+    Custom(String),  // AIL code
+}
+
+struct SettlementLogic {
+    /// If contract breached
+    breach_action: BreachAction,
+    
+    /// Remediation
+    remediation: Vec<Remediation>,
+}
+
+enum BreachAction {
+    Deny,           // Deny execution
+    Revoke,         // Revoke right
+    Slash,          // Take collateral
+    Escalate,       // Governance vote
+}
+```
+
+### RCM Process
+
+```yaml
+rule_contract_verification:
+  
+  step_1_load_contract:
+    action: "Retrieve contract rules"
+    
+  step_2_evaluate_terms:
+    action: "Execute rule expressions"
+    result: "Approved / Denied / Conditional"
+  
+  step_3_check_compliance:
+    action: "Verify action matches contract"
+    
+  step_4_settlement:
+    if_breach: "Execute settlement logic"
+    if_compliant: "Continue to next layer"
+```
+
+---
+
+## BCA (Causal Attestation)
+
+**Purpose**: Prove causality chain and detect violations
+
+```rust
+struct CausalAttestation {
+    /// Cause event
+    cause: EventID,
+    
+    /// Effect event  
+    effect: EventID,
+    
+    /// Proof of causality
+    proof: CausalProof,
+    
+    /// TEE signature
+    tee_signature: Signature,
+}
+
+enum CausalProof {
+    /// Direct call (A → B)
+    DirectCall,
+    
+    /// State modification (A writes → B reads)
+    StateWrite,
+    
+    /// Governance decision (A governs → B executes)
+    GovernanceDecision,
+    
+    /// Temporal (A before B, causality timestamp)
+    Temporal(Timestamp),
+}
+```
+
+### Attestation Verification
+
+```yaml
+causality_verification:
+  
+  rule_1_parent_event:
+    check: "Effect event MUST have parent cause"
+    violation: "Orphan event → DENY"
+  
+  rule_2_causality_chain:
+    check: "Complete chain from intent to result"
+    violation: "Broken chain → DENY"
+  
+  rule_3_timestamp_validity:
+    check: "All timestamps must be monotonic increasing"
+    violation: "Time violation → REJECT"
+  
+  rule_4_tee_attestation:
+    check: "Chain must be TEE-signed"
+    violation: "Unsigned → DENY"
+```
+
+---
+
+## GovernanceDecision Output
+
+```rust
+struct GovernanceDecision {
+    /// Final verdict
+    verdict: bool,
+    
+    /// Consensus score (0.0-1.0)
+    consensus_score: f32,
+    
+    /// Contract verdict
+    contract_verdict: bool,
+    
+    /// Causality proof
+    causality_proof: CausalityChain,
+    
+    /// Applied constraints
+    constraints: Vec<Constraint>,
+}
+```
+
+---
+
+## Poly Ledger Integration
+
+All sealed evidence bundles are committed to **Poly Ledger** — append-only, replicated ledger.
+
+```rust
+struct PolyLedgerEntry {
+    /// Entry ID
+    entry_id: u64,
+    
+    /// Evidence bundle reference
+    evidence_bundle_id: Hash256,
+    
+    /// Timestamp
+    timestamp: Timestamp,
+    
+    /// Merkle tree position
+    merkle_hash: Hash256,
+    
+    /// Replicas (consensus)
+    replicas: Vec<NodeID>,
+    
+    /// Confirmation count
+    confirmations: u32,
+}
+
+impl PolyLedger {
+    fn append(&self, entry: PolyLedgerEntry) -> Result<Hash256> {
+        // 1. Verify all requisites
+        // 2. Calculate Merkle hash
+        // 3. Replicate to N nodes
+        // 4. Wait for quorum confirmation
+        // 5. Return entry hash
+    }
+    
+    fn query_by_actor(&self, actor: ActorID) -> Vec<PolyLedgerEntry> {
+        // Search all entries for this actor
+    }
+    
+    fn verify_causality(&self, entry: &PolyLedgerEntry) -> bool {
+        // Verify causality chain is complete
+    }
+}
+```
+
+---
+
+## Governance Policies
+
+### Policy 1: Multi-Signature for High-Value Operations
+
+```yaml
+policy_multi_sig_transfer:
+  trigger: "Transfer > 100,000 APA"
+  requirement: "2-of-3 multisig from treasury"
+  signers:
+    - "treasurer@alliance.ai"
+    - "auditor@alliance.ai"
+    - "cfo@alliance.ai"
+  enforcement: "ACM requires consensus_score >= 0.75"
+```
+
+### Policy 2: Emergency Governance
+
+```yaml
+policy_emergency:
+  trigger: "Security breach detected"
+  quorum_required: "50% (instead of normal 66%)"
+  decision_time: "30 minutes (instead of normal)"
+  appeal_period: "Active (can be reversed in 48h)"
+```
+
+### Policy 3: Time-Lock on Sensitive Changes
+
+```yaml
+policy_timelock:
+  trigger: "Changes to core rules"
+  lock_duration: "7 days"
+  process:
+    - Day 1: Propose change
+    - Day 2-7: Community review period
+    - Day 7: Final governance vote
+    - Day 8: Change takes effect
+```
+
+---
+
+## Governance Audit Trail
+
+All governance decisions are preserved in:
+
+```yaml
+governance_audit:
+  storage: "ha:/s/sdm/governance_ledger/"
+  
+  record_per_decision:
+    decision_id: "gov_20260316_001"
+    timestamp: "2026-03-16T10:30:00Z"
+    actors_involved: ["alice@alliance.ai", "bob@alliance.ai"]
+    consensus_score: 0.85
+    verdict: "APPROVED"
+    reasoning: "Contract terms satisfied, causality valid"
+    
+  immutability: "CEP-seal prevents modification"
+```
+
+---
+
+## Cross-References
+
+- [Authority System](../c/csa-authority-system.ail)
+- [Actor Model](../a/csa-actor-model.ail)
+- [Evidence Bundle](../d/csa-evidence-bundle.ail)
+- [Reality Reactor](../x/csa-executor-design.ail)

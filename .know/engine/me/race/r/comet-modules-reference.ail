@@ -1,0 +1,105 @@
+---
+id: AIL://hace.k.engine.me.race.comet-modules-reference.v1
+intent: SPECIFY_MODULES
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "COMET Modules (RAC/RAB/RAM/RAX) - RACE Reference"
+  vi: "Module COMET (RAC/RAB/RAM/RAX) - Tham chiếu cho RACE"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+    - "ha:/k/engine/me/race/c/race-core-engine-architecture.ail"
+    - "ha:/k/engine/me/race/r/race-engine-specification.ail"
+---
+
+# COMET modules (RAC/RAB/RAM/RAX) — RACE reference
+
+This is a **RACE-facing** reference for the COMET layer modules, suitable for implementers.
+
+> vi: Tài liệu này “đóng khớp” cách RACE hiện thực COMET để sẵn sàng build RAC execute runtime.
+
+## 0) Non-negotiable invariants
+
+1. **COMET transports intent/events; Kernel executes**.
+2. **Canonical envelope bytes are authoritative**: build/sign/verify those bytes only.
+3. **Carrier-only / adapter stateless**: transports/adapters must not parse or mutate canonical bytes.
+4. **Authority monotonicity**: any routing/federation hop may only narrow authority.
+5. **Determinism**: same inputs ⇒ byte-identical outputs across runtimes (Rust as reference).
+
+## 1) RAC (Protocol Adapter)
+
+### Responsibility
+- normalize higher-level operations (`call`, `event`, `stream`) into a RAC protocol action
+- produce canonical envelope bytes + signature (via RACE components)
+
+### Inputs
+- `RcInput` (intent frame) bytes
+- `actor_id`, requested `scope`, `rc_id`
+- `rc_t_profile_id` (resolved deterministically)
+
+### Outputs
+- canonical envelope bytes (signed)
+- dispatch request (carrier-agnostic)
+
+### MUST NOT
+- execute business logic
+- interpret payload semantics inside transport/adapters
+
+## 2) RAB (Actor Binding)
+
+### Responsibility
+Bind actor identity + capability + requested scope into a deterministic binding.
+
+### Output contract
+- `authority_bytes` MUST be canonical and included in the signed region.
+
+### Guards
+- reject authority expansion (`requested ⊄ current`)
+- ensure `source_id` immutability across hops (when applicable)
+
+## 3) RAM (Address Resolution)
+
+### Responsibility
+Resolve `actor://`, `node://`, `zone://` to routable targets under a policy snapshot.
+
+### Outputs (examples)
+- resolved endpoint(s): `{exchange_hint, route_hint, destination_gateway}`
+
+### Determinism notes
+- resolution must be deterministic for a given policy snapshot/version.
+- RAM output MUST NOT silently alter canonical inputs (e.g., by injecting dynamic timestamps).
+
+## 4) RAX (Exchange Network / Fabric)
+
+### Responsibility
+Select and operate the exchange fabric:
+- local bus / p2p mesh / cluster / global
+- carrier binding (MCP/HTTP/direct/etc.)
+
+### Transport vs Adapter (plugin boundary)
+
+- **Transport plugin** (byte movement):
+  - send/receive bytes, delivery ACKs, timeouts
+  - MUST treat canonical envelope bytes as opaque payload
+
+- **Adapter plugin** (framing):
+  - maps canonical bytes ↔ transport framing (e.g., base64 in MCP JSON-RPC)
+  - MUST be stateless w.r.t RAC semantics
+
+## 5) Routing & federation (where “route” lives)
+
+Canon constraint: the canonical envelope carries a **federation commitment** (Merkle root) when federation is enabled — it does **not** carry a mutable hop list that intermediaries can rewrite.
+
+RACE responsibilities:
+- compute/validate deterministic route plan (policy-driven)
+- commit to the plan via Merkle root in the signed region
+- enforce that any forwarding uses the committed proof model
+

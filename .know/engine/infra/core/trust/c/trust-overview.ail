@@ -1,0 +1,215 @@
+# Trust Layer — Canon Overview
+
+```yaml
+header:
+  id: OLYM://infra.core.trust.canon.overview.v1.0.0
+  type: canon_overview
+  intent: DECLARE_TRUST_CANON
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.trust.v1.0.0
+  write_authority: [CSA, CRD, CGE, CTO]
+  created: 2026-03-22
+  author: CSA
+```
+
+---
+
+## I. Trust Layer = The Constitutional Guard
+
+Trust layer là **shield** bất biến — không module nào trong runtime được:
+- Grant authority từ bên trong
+- Escalate rights vượt level hiện tại
+- Mutate governance state trực tiếp
+
+```yaml
+authority_boundary_laws:
+  - runtime_cannot_grant_authority: true
+  - runtime_cannot_escalate_rights: true
+  - runtime_cannot_mutate_governance_state: true
+source: ha:/engine/rr/infra/core/authority/authority_boundary.ail
+```
+
+---
+
+## II. BCA — Bio-Causal Attestation
+
+```yaml
+id: AR://rr.infra.core.attestation.bca.v1
+crate_path: rr/infra/core/attestation/bca.ail
+role: sinh causality evidence record cho mọi reality event
+
+BCA_Record:
+  actor_id:           String       # ai thực hiện
+  intent_hash:        Hash         # hash của intent ban đầu
+  authority_verdict:  Verdict      # kết quả authority check
+  governance_decision: Decision    # kết quả ACM consensus
+  reactor_id:         ReactorId    # reactor đã execute
+  context_hash:       Hash         # hash execution context
+  causality_hash:     Hash         # hash toàn bộ causality chain
+  result_hash:        Hash         # hash output/result
+
+generation_point: post reactor execution → pre reality commit
+storage:
+  - RCL (Reality Commit Log)
+  - PL (Poly Ledger)
+constraints:
+  immutable: true
+  deterministic_hashing: true
+```
+
+**Vai trò trong chuỗi:** BCA là "dấu vân tay nhân quả" — không có BCA thì reality commit không được PL chấp nhận.
+
+---
+
+## III. Authority Boundary
+
+```yaml
+id: AR://rr.infra.core.authority_boundary.v1
+crate_path: rr/infra/core/authority/authority_boundary.ail
+role: định nghĩa giới hạn cứng của runtime authority
+
+core_rules:
+  1. runtime_cannot_grant_authority
+  2. runtime_cannot_escalate_rights
+  3. runtime_cannot_mutate_governance_state
+
+authority_path: ACE → HKCS → ARM
+  ACE:  Authority Chain Enforcer
+  HKCS: Hook/Kernel Contract System
+  ARM:  Authority Right Manager (see below)
+```
+
+**Nguyên lý:** Authority chỉ có thể đến từ bên ngoài runtime (actor, governance council) — runtime chỉ *kiểm tra* không *cấp phát*.
+
+---
+
+## IV. ACM — Actor Consensus Mechanism
+
+```yaml
+id: AR://rr.infra.core.governance.acm.v1
+crate_path: rr/infra/core/governance/acm.ail
+role: tính toán quyết định governance tập thể
+
+authority_weights:
+  HI: Human Intent Authority    # ý muốn con người
+  TI: Technical Authority       # agent/robot/software
+  PI: Physical Authority        # thiết bị vật lý/IoT
+  CI: Civic Authority           # quy tắc cộng đồng/pháp lý
+
+council: ASC (Actor Security Council)
+output: ConsensusDecision
+
+weight_model: >
+  Mỗi Alliah/Alliag/Alliar/Alliat góp weight tương ứng loại.
+  ASC tổng hợp → ConsensusDecision (approve/reject/defer)
+```
+
+**Vai trò:** ACM là "bỏ phiếu đa số quyền lực" — ngăn bất kỳ actor đơn lẻ nào chiếm quyền kiểm soát.
+
+---
+
+## V. ARM — Authority Right Manager
+
+```yaml
+id: AR://rr.infra.core.rights.arm.v1
+crate_path: rr/infra/core/rights/arm.ail
+role: quản lý ARA (Actor Right Actions)
+
+model: Actor → Capability → Right → Action
+inspiration: Rust ownership model (move/borrow/lifetime)
+
+output: AuthorityVerdict
+
+flow:
+  1. Actor trình Capability token
+  2. ARM verify Capability → Right mapping
+  3. ARM check Right → Action permission
+  4. Output: AuthorityVerdict {allowed, reason, attenuation}
+
+attenuation_only: true  # chỉ giảm quyền, không tăng
+```
+
+**Nguyên lý Rust-inspired:** Capability như &mut T — chỉ 1 owner tại 1 thời điểm, không thể clone lên cấp cao hơn.
+
+---
+
+## VI. RCM — Rule Contract Manager
+
+```yaml
+id: AR://rr.infra.core.contracts.rcm.v1
+crate_path: rr/infra/core/contracts/rcm.ail
+role: resolve contracts giữa actors trước khi execution
+
+contract_types:
+  ownership:   ai sở hữu resource/artifact
+  governance:  quy tắc quản trị áp dụng
+  trade:       điều kiện trao đổi giá trị
+  service:     SLA + delivery terms
+
+output: RuleResolution
+timing: pre-execution (sau authority verify, trước execute)
+```
+
+**Vai trò:** RCM là "công chứng viên" — đảm bảo tất cả bên đồng ý trước khi thực thi.
+
+---
+
+## VII. Trust Execution Flow (Full)
+
+```
+Actor Intent
+    ↓
+[authority_boundary]  ← hard stop nếu vi phạm 3 laws
+    ↓
+[ACM governance]      ← ConsensusDecision (HI+TI+PI+CI)
+    ↓
+[ARM rights]          ← AuthorityVerdict (Actor→Cap→Right→Action)
+    ↓
+[RCM contracts]       ← RuleResolution (pre-execution contract resolve)
+    ↓
+    EXECUTION
+    ↓
+[BCA attestation]     ← BCA_Record (causality evidence)
+    ↓
+[PL Poly Ledger]      ← immutable anchor
+```
+
+---
+
+## VIII. Relationship với Core Concepts
+
+```yaml
+cross_refs:
+  ARA: >
+    ARM implement ARA (Actor Right Actions).
+    Xem ha:/k/engine/infra/core/ara/ để biết ARA32/ARA64 spec.
+  NKC: >
+    NKC dispatch event → trust layer.
+    Xem ha:/k/engine/infra/core/runtime/c/runtime-kernel.ail
+  RC: >
+    RCM dùng RC (Rule Contract) ruleset.
+    Xem ha:/k/engine/infra/core/rc/
+  DIM: >
+    ACM có thể tham chiếu DIM snapshot để weight.
+    Xem ha:/k/engine/infra/core/dim/
+  PL: >
+    BCA record được anchor vào PL (Poly Ledger).
+    Xem ha:/k/engine/infra/ (PL = HO layer)
+```
+
+---
+
+## IX. Partner Model
+
+```yaml
+partner_model:
+  root_partner: rr          # trust contracts là immutable từ rr
+  strategy_partner: hace    # có thể refine nhưng không fork
+  digital_nation: <dina>    # Big-tech layer, refine around core
+  vendor_cogen: consume_only # consume hook contracts, không define mới
+
+rule: >
+  Bất kỳ partner nào cũng không được thay thế trust contracts.
+  Chỉ được extend qua ha:/e/<partner>/infra/core/refine/*
+```

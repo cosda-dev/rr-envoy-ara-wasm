@@ -1,0 +1,312 @@
+---
+id: "AIL://ha.know.topics.marda.c.marda-economic-model.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.1.0"
+locale: vi-85
+created: "2026-03-22"
+promoted: "2026-03-22"
+authority: CSA
+zone: c
+topic: marda
+depends_on:
+  - "ha:/.know/topics/marda/c/marda-concept.ail"
+  - "ha:/.know/topics/marda/c/marda-liquidity-engine.ail"
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+  - "ha:/.know/topics/ape/c/ape-risk-classification.ail"
+---
+
+# Marda Economic Model — Executable Economy Canon
+
+## Narrative
+
+Marda Economy = **execution economy** — không phải speculation market.
+Giá trị tạo ra khi APE thực thi task thật. Mọi APA đều có provenance.
+
+```
+APA mint ← HI/Allio deposit real value
+APA earn ← APE execute quality task
+APA burn ← A-tax deduction (deflationary)
+APA flow ← Order Book → Payoda → Wallets → Poly Ledger
+```
+
+**Không abstract. Mọi engine phải chạy được trên Rosa.**
+
+---
+
+## Technical
+
+```yaml
+marda_economic_model:
+  version: "1.1"
+  alias: "MEM"
+
+  # ============================================================
+  # ENGINE 1: ORDER BOOK — Continuous Double Auction
+  # ============================================================
+  order_book:
+    desc: "Market matching engine — continuous double auction"
+    type: "continuous_double_auction"
+    matching: "price_time_priority"
+
+    order_schema:
+      order_id:    "ORD-{uuid}"
+      side:        enum[BID, ASK]
+      amid:        string        # APE (ASK) hoặc consumer (BID)
+      skill_class: string        # EFC code
+      price_apa:   float
+      quantity:    integer       # số executions
+      time_in_force: enum[GTC, IOC, FOK]
+      timestamp_ns: integer      # nanosecond precision
+
+    matching_rules:
+      priority_1: "price — best price first"
+      priority_2: "time — earliest timestamp first (tie-break)"
+      partial_fill: true
+      self_match_prevention: true  # ASK và BID cùng amid → reject
+
+    order_lifecycle:
+      NEW → OPEN: "Validated + added to book"
+      OPEN → PARTIAL: "Partially matched"
+      PARTIAL|OPEN → FILLED: "Fully matched → trigger Payoda"
+      OPEN → CANCELLED: "Consumer/APE cancel"
+      OPEN → EXPIRED: "time_in_force lapsed"
+
+    book_structure:
+      bid_side: "sorted desc by price, asc by time"
+      ask_side: "sorted asc by price, asc by time"
+      spread: "ask[0].price - bid[0].price"
+      mid_price: "(ask[0].price + bid[0].price) / 2"
+
+    matching_algorithm:
+      trigger: "New order arrives"
+      loop: |
+        while book.can_match():
+          best_bid = bids[0]
+          best_ask = asks[0]
+          if best_bid.price >= best_ask.price:
+            fill_qty = min(best_bid.qty_remaining, best_ask.qty_remaining)
+            fill_price = best_ask.price  # price-time: taker pays ask
+            execute_trade(best_bid, best_ask, fill_qty, fill_price)
+          else:
+            break
+      complexity: "O(log n) per order — binary heap"
+
+    metrics:
+      publish_frequency: "every 1s"
+      fields: [bid_depth, ask_depth, spread, mid_price, volume_24h, fill_rate]
+
+  # ============================================================
+  # ENGINE 2: PRICING ENGINE — Dynamic Formula
+  # ============================================================
+  pricing_engine:
+    desc: "Real-time price computation cho mỗi APE execution"
+
+    inputs:
+      atp:          "CVID-ATP score (0.0–1.0)"
+      latency_p50:  "APE latency median (ms)"
+      success_rate: "7-day rolling success rate"
+      demand_ratio: "current_queue_depth / atp_pool_size"
+      skill_level:  "Top skill domain level (0.0–1.0)"
+      current_load: "APE current load (0.0–1.0)"
+
+    base_price_matrix:
+      simple:   {min: 0.001, max: 0.010, unit: APA}
+      moderate: {min: 0.010, max: 0.100, unit: APA}
+      complex:  {min: 0.100, max: 1.000, unit: APA}
+      classify_by: "IC complexity → cognition_loop S2_reason.estimated_steps"
+
+    formula: |
+      base = complexity_tier.midpoint
+
+      trust_factor   = 1 + max(0, (atp - 0.80) × 0.50)
+      quality_factor = 1 + (success_rate - 0.85) × 0.30
+      skill_factor   = 1 + skill_level × 0.30
+      evolution_prem = 1 + min(evolution_count × 0.02, 1.0)
+
+      demand_surge   = 1 + max(0, (demand_ratio - 1.0) × 0.50)
+      load_discount  = 1 - max(0, (0.20 - current_load) × 0.10)
+
+      raw_price = base × trust_factor × quality_factor
+                      × skill_factor × evolution_prem
+                      × demand_surge × load_discount
+
+      final_price = clamp(raw_price, min_price=0.0001, max=base×5.0)
+
+    price_update_frequency: "Every 60s OR on ATP change OR demand spike"
+    deterministic: true  # Cùng inputs → cùng price — không random
+
+    published_to:
+      - "Order book ASK side"
+      - "Marda listing"
+      - "QIDE routing score (w_price)"
+      - "RRE (RAC Routing Engine) pricing input"
+
+  # ============================================================
+  # ENGINE 3: LIQUIDITY ENGINE — Mint · Burn · Staking
+  # ============================================================
+  liquidity_engine:
+    desc: "APA supply management — keeps economy stable"
+
+    mint_mechanism:
+      trigger: "HI/Allio deposit fiat/crypto value to Cosda"
+      rate: "1:1 deposit → APA mint (at oracle rate)"
+      oracle: "Cosda price oracle (Poly Ledger anchored)"
+      mint_cap_daily: "10,000 APA per HI / 100,000 APA per Allio"
+      poly_ledger: "Every mint recorded immutably"
+
+    burn_mechanism:
+      trigger: "A-tax collection at Payoda settlement"
+      rate: "3.5% of each transaction burned from circulation"
+      distribution:
+        infra_burn:       "1.0% → Helio Cloud (HO) credit"
+        governance_burn:  "0.5% → Mada governance credit"
+        marketplace_burn: "2.0% → Marda pool (partial recycle)"
+      deflationary_effect: "Net burn > mint → APA appreciates over time"
+
+    staking_mechanism:
+      desc: "APE/Allio stake APA cho governance voting weight"
+      min_stake: "10 APA"
+      lock_period: "30 days post-vote"
+      yield: "2% APY from governance_burn recycled"
+      slashing:
+        condition: "APE CRITICAL risk class OR governance fraud"
+        rate: "10–50% stake slash"
+        recipient: "Marda pool"
+
+    stability_circuit_breaker:
+      condition: "APA supply drops > 20% in 7 days"
+      action: "Halt burn mechanism 24h + alert Mada governance"
+      condition2: "APA supply grows > 50% in 7 days"
+      action2: "Double burn rate 48h"
+
+    supply_metrics:
+      publish: "Real-time on Marda dashboard"
+      fields: [total_supply, circulating, staked, escrowed, burned_7d, minted_7d]
+
+  # ============================================================
+  # ENGINE 4: SETTLEMENT — Payoda Escrow + Poly-Ledger Commit
+  # ============================================================
+  settlement:
+    desc: "Payoda finalize APA flows → Poly Ledger commit"
+    method: "payoda_escrow"
+    finality: "poly_ledger_commit"
+
+    settlement_flow:
+      T0_lock:
+        trigger: "Order matched in order book"
+        action: "Lock buyer APA in Payoda escrow"
+        timeout: "task_timeout_ms + 30000ms buffer"
+
+      T1_execute:
+        trigger: "APE receives Intent Capsule"
+        action: "APE executes, Payoda monitor timeout"
+
+      T2_verify:
+        trigger: "APE emits ExecutionResult"
+        action: "Payoda compute quality_score vs IC.expected_output"
+        quality_gate: "quality_score >= threshold (default 0.8)"
+
+      T3_settle:
+        on_pass:
+          actions:
+            - "Compute gross_payment = fill_price × fill_qty"
+            - "Deduct A-tax = gross × 0.035"
+            - "net_to_ape = gross - a_tax"
+            - "Transfer net_to_ape → APE wallet"
+            - "Route a_tax components (1%+0.5%+2%)"
+            - "Release remaining escrow → buyer"
+          latency_target_ms: 500
+
+        on_fail:
+          actions:
+            - "Full refund → buyer escrow"
+            - "Zero payment to APE"
+            - "Trigger AFR (APE Failure Recovery)"
+            - "ATP penalty: new_atp = old_atp × 0.95 + 0.0 × 0.05"
+
+        on_dispute:
+          auto_resolve:
+            condition: "quality_delta < 0.1"
+            split: "APE: 70%, Buyer: 30% refund"
+          peer_resolve:
+            condition: "0.1 <= quality_delta < 0.3"
+            panel: "3 random MMA (Market Maker APE) as jury"
+            timeout: "72h"
+          hi_override:
+            condition: "quality_delta >= 0.3 OR peer deadlock"
+            actor: "HI owner of APE"
+            timeout: "7 days → auto-forfeit to buyer"
+
+      T4_commit:
+        action: "Write settlement record to Poly Ledger"
+        record:
+          settlement_id: "SETL-{uuid}"
+          order_id: string
+          amid_provider: string
+          consumer_rna: string
+          gross_apa: float
+          a_tax_apa: float
+          net_apa: float
+          quality_score: float
+          timestamp_utc: string
+          block_hash: string
+        finality: "IMMUTABLE after commit"
+
+      T5_atp_update:
+        action: "Update APE ATP via EMA"
+        formula: "new_atp = old_atp × 0.95 + quality_score × 0.05"
+        propagate_to: ["CVID A_astc", "QIDE routing index", "Marda listing"]
+        latency: "async, within 5s"
+
+    batch_settlement:
+      desc: "Batch multiple settlements mỗi 1s để giảm Poly Ledger writes"
+      batch_size: "100 settlements OR 1s, whichever first"
+      merkle_root: "Compute Merkle root of batch → single Poly Ledger write"
+
+  # ============================================================
+  # APA FLOW SUMMARY
+  # ============================================================
+  apa_flow:
+    ascii: |
+      HI/Allio deposit
+           ↓ mint
+      APA circulating supply
+           ↓
+      Order Book (bid ↔ ask)
+           ↓ match
+      Payoda Escrow (T0 lock)
+           ↓ execute
+      APE Runtime (T1)
+           ↓ verify quality
+      Payoda Settle (T3)
+           ↓
+      ┌────────────────┐
+      │ net → APE wallet│ ← earned APA
+      │ a_tax → routed  │ ← 3.5% burn
+      │ excess → buyer  │ ← refund
+      └────────────────┘
+           ↓
+      Poly Ledger Commit (T4, immutable)
+           ↓
+      ATP Update (T5, EMA)
+
+  # ============================================================
+  # ECONOMIC INVARIANTS
+  # ============================================================
+  invariants:
+    E1: "APA mint phải có real value deposit — không mint tự do"
+    E2: "A-tax deduction tự động tại T3 — APE không thể opt out"
+    E3: "Poly Ledger commit là finality — không revert sau T4"
+    E4: "ATP update là deterministic EMA — không manual override"
+    E5: "Escrow phải lock trước T1 — không execute nếu escrow fail"
+    E6: "Order book matching deterministic — cùng orders → cùng fill"
+
+  canon:
+    statement: "Marda = execution economy — mọi APA đều có provenance từ real task"
+    rule_1: "Order book = continuous double auction, price-time priority"
+    rule_2: "Pricing = deterministic formula, không random"
+    rule_3: "Settlement = Payoda escrow → Poly Ledger commit (immutable)"
+    rule_4: "Liquidity = mint(deposit) + burn(tax) + stake(governance)"
+    measure: "Mọi thứ đo được bằng APA — nếu không đo được thì không tồn tại"
+```

@@ -1,0 +1,139 @@
+# RESOLVER CANON: CLI Target Resolver Contract v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.resolver.v1.0.0
+  intent: DEFINE_RESOLVER_CONTRACT
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.v1.0.0
+```
+
+---
+
+## I. Resolver Contract
+
+```yaml
+resolver:
+  name: are-target-resolver
+  input: "<arch>-are-<host>[-<profile>][-<variant>]"
+  output:
+    - normalized_triple
+    - resolved_profile
+    - capability_set
+    - sysroot_path
+    - lint_rules
+    - runtime_flags
+  deterministic: true
+```
+
+---
+
+## II. Pipeline Overview
+
+```yaml
+pipeline:
+  version: 1.0
+  phases:
+    - name: parse
+      input: string
+      output: target_ast
+    - name: expand
+      input: target_ast
+      output: canonical_target
+    - name: validate
+      input: canonical_target
+      output: validated_target
+    - name: capability_bind
+      input: validated_target
+      output: target_dna
+    - name: emit_config
+      input: target_dna
+      output: runtime_config
+```
+
+---
+
+## III. Deterministic Guarantees
+
+Resolver must be:
+
+```yaml
+guarantees:
+  pure_function: true
+  idempotent: true
+  no_time_dependency: true
+  no_network_lookup: true
+  no_environment_mutation: true
+  same_input_same_output_hash: true
+```
+
+Recommended:
+
+```
+config_hash = SHA3(resolved_target_yaml)
+```
+
+Used by NKC to verify reproducibility.
+
+---
+
+## IV. Black-Box Invariant
+
+```yaml
+black_box_invariant:
+  enforcement: BEFORE_COMPILATION
+  prevents:
+    - illegal_runtime_construction
+    - capability_escalation
+    - authority_boundary_violation
+```
+
+---
+
+## V. Failure Modes
+
+| Error | Condition |
+|-------|-----------|
+| ERR_INVALID_GRAMMAR | missing `are` token |
+| ERR_UNKNOWN_ARCH | arch not in enum |
+| ERR_VARIANT_MISMATCH | sgx but not linux-gov |
+| ERR_PROFILE_HOST_CONFLICT | audit on bare-metal |
+| ERR_CAPABILITY_VIOLATION | forbidden combination |
+
+All errors are fatal. No partial resolution allowed.
+
+---
+
+## VI. Full CLI Flow
+
+```pseudo
+main():
+    triple_string = CLI.input()
+    
+    parsed = parse(triple_string)
+    
+    expanded = expand(parsed)
+    
+    validate(expanded)
+    
+    cap = bind_capabilities(expanded)
+    
+    emit_config(expanded, cap)
+```
+
+No dynamic network lookup.
+No environment mutation.
+No nondeterministic state.
+
+---
+
+## VII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.v1.0.0
+  enforced_by: Target Resolver Engine
+  canon_status: CONFIRMED
+```

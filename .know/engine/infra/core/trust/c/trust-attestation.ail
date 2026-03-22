@@ -1,0 +1,87 @@
+# Trust: Attestation — BCA Canon
+
+```yaml
+header:
+  id: OLYM://infra.core.trust.attestation.bca.v1.0.0
+  type: canon_spec
+  intent: DECLARE_BCA_CANON
+  status: ACTIVE
+  source_id: AR://rr.infra.core.attestation.bca.v1
+  source_status: DRAFT
+  source_path: ha:/engine/rr/infra/core/attestation/bca.ail
+  source_date: 2026-03-14
+  source_author: CRD
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CGE]
+```
+
+---
+
+## BCA — Bio-Causal Attestation
+
+### Purpose
+
+Sinh **machine-readable causality evidence** cho mọi reality event — đảm bảo mỗi hành động trong Royda Reactor đều có dấu vết nhân quả không thể phủ nhận.
+
+---
+
+### Canonical Record
+
+```yaml
+BCA_Record:
+  actor_id:            String   # DID hoặc AID của actor
+  intent_hash:         Hash256  # SHA256 của intent payload gốc
+  authority_verdict:   Verdict  # kết quả ARM AuthorityVerdict
+  governance_decision: Decision # kết quả ACM ConsensusDecision
+  reactor_id:          ReactorId # Royda Reactor instance ID
+  context_hash:        Hash256  # hash của execution context snapshot
+  causality_hash:      Hash256  # hash tổng hợp toàn chuỗi nhân quả
+  result_hash:         Hash256  # hash output sau execution
+```
+
+---
+
+### Generation Point
+
+```
+[Reactor Execution COMPLETE]
+         ↓
+    [BCA generate]
+         ↓
+ [Reality Commit submit]
+```
+
+> BCA phải được sinh **sau** execution hoàn thành, **trước** khi reality commit được gửi đến PL.  
+> Thiếu BCA → PL từ chối commit.
+
+---
+
+### Storage Targets
+
+```yaml
+storage:
+  RCL: Reality Commit Log (local, immediate)
+  PL:  Poly Ledger (distributed, permanent anchor)
+```
+
+---
+
+### Constraints
+
+```yaml
+constraints:
+  immutable: true            # BCA_Record không được sửa sau khi tạo
+  deterministic_hashing: true # cùng input → cùng hash, mọi lần
+  no_external_io: true       # BCA generation không có side effects
+  timing: post_execution_pre_commit
+```
+
+---
+
+### Integration Points
+
+```yaml
+feeds_into: [RCL, PL]
+receives_from: [ARM (authority_verdict), ACM (governance_decision)]
+consumed_by: [PL anchor, audit trail, CSA forensics]
+```

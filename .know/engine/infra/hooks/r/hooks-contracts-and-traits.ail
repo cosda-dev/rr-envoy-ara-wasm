@@ -1,0 +1,151 @@
+---
+id: AIL://hace.k.engine.infra.hooks.hooks-contracts-and-traits.v1
+intent: SPECIFY_HOOK_CONTRACTS
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "Hooks Contracts & Traits (Era 5)"
+  vi: "Hợp đồng & Trait cho Hooks (Era 5)"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  sources:
+    - "ha:/.hace/rules/engine-build/ipo-engine-model.ail"
+    - "ha:/e/rr/infra/core/src/runtime.rs"
+    - "ha:/e/rr/infra/core/src/hooks/hook_bus.rs"
+    - "ha:/e/rr/infra/core/hooks/core_hook_contracts.ail"
+    - "ha:/know/cosda/c-csa-ape-architecture.ail"
+  related:
+    - "ha:/k/engine/infra/hooks/c/hooks-system-canon.ail"
+    - "ha:/k/engine/infra/hooks/c/hook-dna-spec.ail"
+---
+
+# Hooks contracts & traits (reference)
+
+This artifact specifies **how hooks are defined and invoked** so the system stays deterministic, seal-safe, and vendor-safe.
+
+## 1) IPO hook contract (engine-level)
+
+Hooks are wrappers around `process()` (IPO model). Canon constraints:
+
+```yaml
+ipo_hook_constraints:
+  - "hook wraps process() only"
+  - "hook MUST NOT emit output directly"
+  - "hook MUST NOT call other engines"
+  - "hook MUST NOT mutate external state"
+```
+
+Trait shape (illustrative):
+
+```rust
+pub trait Hook<E: IpoContract> {
+    fn before(state: &mut E::State, input: &E::Input);
+    fn after(state: &mut E::State, output: &E::Output);
+}
+```
+
+> vi: Hook chỉ “móc trước/sau” process(). Orchestrator (orch.rs) mới là cửa public.
+
+## 2) Runtime stage hooks (RR-level)
+
+Royda runtime is stage-based; hooks wrap each stage boundary:
+
+```rust
+pub trait CoreHook {
+    fn pre_authority(&self) {}
+    fn post_authority(&self) {}
+    fn pre_governance(&self) {}
+    fn post_governance(&self) {}
+    fn pre_execution(&self) {}
+    fn post_execution(&self) {}
+    fn pre_commit(&self) {}
+    fn post_commit(&self) {}
+}
+```
+
+HookBus is the executor-facing interface:
+
+```rust
+pub trait HookBus {
+    fn run_pre_authority(&self);
+    fn run_post_authority(&self);
+    fn run_pre_governance(&self);
+    fn run_post_governance(&self);
+    fn run_pre_execution(&self);
+    fn run_post_execution(&self);
+    fn run_pre_commit(&self);
+    fn run_post_commit(&self);
+}
+```
+
+### 2.1 RAC engine coordinates (recommended)
+
+```yaml
+rac_hook_coordinates:
+  rr_dna_hooks: "ha:/e/rr/infra/core/rac/src/dna/hooks.rs"
+  hace_refine_hooks: "ha:/e/hace/infra/core/rac/src/refine/hooks.rs"
+
+notes:
+  - "RR side MUST stay deterministic (no_std, no IO)."
+  - "HACE side may call FFI/IO but must not violate ROYDA decisions."
+```
+
+### 2.2 Hookpoint naming aliases (compat)
+
+```yaml
+aliases:
+  pre_authority_check: "pre_authority"
+  post_authority_check: "post_authority"
+```
+
+## 3) Determinism matrix (by layer)
+
+```yaml
+determinism_matrix:
+  royda_rr:
+    std: "no_std"
+    io: forbidden
+    alloc: forbidden
+    nondeterminism: forbidden
+    result: "Violation breaks chain"
+
+  rada_are:
+    io: forbidden
+    crypto_verify: allowed (deterministic inputs)
+    policy_lookup: allowed (sealed tables)
+
+  hace_platform:
+    io: allowed
+    ffi: allowed
+    authority_injection: "allowed only via canonical attachment points"
+    requirement: "must produce attestable evidence"
+
+  partner_me:
+    io: allowed
+    authority_mutation: forbidden
+    metadata_refine: allowed
+```
+
+## 4) Hook outcomes (canonical)
+
+```yaml
+hook_outcome:
+  Permit: "Continue chain"
+  Reject: "Stop with a reason (non-royal deny)"
+  Violation: "Stop immediately (royal boundary violation)"
+  Escalate: "Request higher proof (e.g., bio)"
+```
+
+## 5) Hook safety rules (non-negotiable)
+
+```yaml
+safety_rules:
+  - "Hooks MUST be order-stable (deterministic ordering)."
+  - "Hooks MUST be auditable (emit evidence or trace anchors)."
+  - "Vendor hooks are /x-only: can attach, cannot redefine hookpoints."
+  - "Hooks MUST NOT bypass kernel scheduling/execution boundaries."
+```

@@ -1,0 +1,872 @@
+# Sandbase v1.2 Blueprint
+
+## Update Notes (2026-03-18)
+
+- Normalize version labeling to v1.2.0 in release artifacts.
+- Add QCA → ASD path mapping rule.
+- Add manifest integrity fields and signature algorithm tag.
+
+**Production-Ready Hybrid DeStorage with QCA v2.0 + ASD Path Layout v1.0**
+
+---
+
+## 1. Executive Overview
+
+**Sandbase** is AAUC's hybrid off-chain storage layer supporting:
+- **Multi-cloud** (S3, GCS, Azure, Aliyun, Storj)
+- **P2P DeStorage** (IPFS, Filecoin, Arweave)
+- **Self-hosted mini nodes** (SandNode OS)
+- **Unified path layout** via ASD/SB fractal structure
+
+**Key Innovations:**
+- **QCA v2.0**: Compact, self-describing universal addressing
+- **ASD Path Layout v1.0**: Clean fractal structure without legacy complexity
+- **Manifest-is-truth**: No centralized DB as source of truth
+- **Provider-agnostic**: Zero vendor lock-in
+
+---
+
+## 2. Architecture Components
+
+### 2.1 ASD Root Structure (Simplified)
+
+```
+/ASD/
+  RT/          # Runtime
+  SB/          # Sandbase (unified storage)
+  RB/          # Rockbase (on-chain DA)
+  CB/          # Chainbase (ledger)
+  NB/          # NestBase (logic container)
+```
+
+**Key Change:** No more `/disks/` - all storage types mount directly under `/ASD`.
+
+### 2.2 SandNode Classes
+
+| Type | Description | QCA Native? | Path Mode |
+|------|-------------|-------------|-----------|
+| **SandNode Mini** | Self-hosted (MinIO/IPFS) | ✓ Yes | L (Local) |
+| **SandNode Cloud** | Managed providers | Adapter required | C (Cloud) |
+| **SandNode De** | P2P/decentralized | CID-based | D (Decentralized) |
+
+---
+
+## 3. SB Path Layout v1.0
+
+### 3.1 Fractal Structure
+
+```
+/ASD/SB/<Type>/<Mode>/<Paths?>/<Object>
+```
+
+**Type Codes:**
+
+| Code | Meaning | Object Format |
+|------|---------|---------------|
+| **F** | File (binary/unstructured) | filename or QCA |
+| **S** | Structured (sqlite/table) | QCA required |
+| **E** | Edge local optimized | QCA required |
+| **K** | Key-Value (Pebble/LSM) | QCA required |
+| **J** | JSON/Document | QCA required |
+| **G** | Graph (space/room/topic) | QCA required |
+| **C** | Cells (NB-CVED) | QCA required |
+| **P** | Pheromone tables | QCA required |
+
+**Mode Codes:**
+
+| Code | Meaning |
+|------|---------|
+| **L** | Local storage |
+| **C** | Cloud provider |
+| **D** | Decentralized (P2P) |
+
+### 3.4 QCA → ASD Path Mapping (Refine)
+
+```yaml
+mapping_rule:
+  input: qca:/<PX>-<QX>
+  output: /ASD/SB/<Type>/<Mode>/<Paths?>/qca-<PX>-<QX>
+  type_map:
+    file: F
+    structured: S
+    edge: E
+    kv: K
+    json: J
+    graph: G
+    cells: C
+    pheromone: P
+  mode_map:
+    local: L
+    cloud: C
+    decentralized: D
+```
+
+### 3.2 Path Rules
+
+#### Rule 1: File-type (F) — Flexible Naming
+
+```bash
+# Traditional file paths (no QCA required)
+/ASD/SB/F/L/media/img01.png
+/ASD/SB/F/L/model/v1.bin
+/ASD/SB/F/C/backup/archive.tar.gz
+
+# QCA-based file paths (when needed)
+/ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f
+```
+
+#### Rule 2: Non-File Types — QCA Required
+
+```bash
+# JSON document (decentralized)
+/ASD/SB/J/D/docs/qca-sb-ip-c6b77abd902fa7e1c53.json
+
+# Cells (NB-CVED, local)
+/ASD/SB/C/L/nest/cells.seg
+/ASD/SB/C/L/nest/cells.idx
+
+# Pheromone tables
+/ASD/SB/P/L/nb/phero.seg
+/ASD/SB/P/L/nb/phero.idx
+
+# Graph structures
+/ASD/SB/G/L/nest/spaces.db
+/ASD/SB/G/L/nest/links.seg
+
+# Key-Value store
+/ASD/SB/K/L/cache/qca-sb-sn-a3f12c.pebble
+```
+
+### 3.3 NestBase (NB) Integration
+
+**NB is a logic layer**, not a storage layer. It uses SB internally:
+
+```
+/ASD/NB/                    # API + semantic indexes (brain)
+  ├── route-index.json
+  ├── intent-cache.db
+  └── topology.json
+
+# Actual data stored in SB:
+/ASD/SB/C/L/nest/cells.seg   # Cell data
+/ASD/SB/P/L/nest/phero.seg   # Pheromone trails
+/ASD/SB/G/L/nest/rooms.db    # Graph topology
+```
+
+**Mapping:**
+```
+NB → SB(C, P, G)
+```
+
+---
+
+## 4. QCA v2.0 Specification (Refined)
+
+### 4.1 Format
+
+```
+qca://<PX>-<QX>
+```
+
+**Components:**
+- `PX` = 2-char provider prefix
+- `QX` = Self-describing QPID digest (grammatical encoding)
+
+### 4.2 Provider Prefix Registry
+
+| Prefix | Provider | Storage Mode |
+|--------|----------|--------------|
+| `sn` | SandNode native | Local/Mini |
+| `s3` | Amazon S3 | Cloud |
+| `gs` | Google Cloud Storage | Cloud |
+| `az` | Azure Blob | Cloud |
+| `al` | Aliyun OSS | Cloud |
+| `st` | Storj | Cloud/P2P |
+| `ip` | IPFS/Filecoin | Decentralized |
+| `ar` | Arweave | Decentralized |
+| `mn` | Manifest capsule | Meta |
+| `pt` | Chunk/Part | Meta |
+
+### 4.3 QX Grammar (Compact Digest)
+
+```
+QX = <S><T><D><M><H>
+
+S = storage type     (1 char:  n|u|c|m|p|f)
+T = timestamp        (4-6 hex: compact epoch)
+D = ADMT domain      (2-4 hex: domain capsule)
+M = manifest/chunk   (0-4 hex: optional index)
+H = content-id       (10-64 hex: SHA3-256 truncated)
+```
+
+### 4.4 Storage Type Codes
+
+| Code | Meaning |
+|------|---------|
+| `n` | Native STA (SandNode) |
+| `u` | URI-based (cloud provider) |
+| `c` | CID-based (IPFS/Arweave) |
+| `m` | Manifest (multi-chunk) |
+| `p` | Part/chunk reference |
+| `f` | Final product/sealed |
+
+### 4.5 Examples with Path Mapping
+
+```bash
+# SandNode native file
+QCA:  qca:/sn-e4a12c59a22d88f30dc7ea1f
+Path: /ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f
+
+# AWS S3 (deterministic)
+QCA:  qca:/s3-u47a03ff7c0ec87dbe3
+Path: /ASD/SB/F/C/qca-sb-s3-u47a03ff7c0ec87dbe3
+
+# IPFS CID-based
+QCA:  qca:/ip-c6b77abd902fa7e1c53
+Path: /ASD/SB/F/D/qca-sb-ip-c6b77abd902fa7e1c53
+
+# Manifest (multi-chunk)
+QCA:  qca:/mn-m57a12f40a0afc9b93a3
+Path: /ASD/SB/J/L/manifest/qca-sb-mn-m57a12f40a0afc9b93a3.json
+```
+
+---
+
+## 5. Complete IE Brain Example
+
+### 5.1 Full Directory Layout
+
+```
+/ASD/
+  RT/
+    frame/
+      intent.cache              # Runtime intent buffer
+      context.db                # Current context
+  
+  SB/
+    F/L/
+      media/
+        avatar.png              # User avatar
+        bg-01.jpg               # Background image
+      model/
+        ie-core-v1.bin          # ML model binary
+    
+    S/L/
+      state/
+        index.db                # Structured state index
+        history.db              # Event history
+    
+    K/L/
+      pebble/                   # LSM key-value store
+        000001.sst
+        MANIFEST
+    
+    J/D/
+      qca-sb-ip-c6b77abd.json   # JSON doc on IPFS
+      qca-sb-ar-91eca7ef.json   # JSON doc on Arweave
+    
+    G/L/
+      nest/
+        rooms.db                # Graph: room topology
+        links.seg               # Graph: connections
+    
+    C/L/
+      nest/
+        cells.seg               # CVED cell data
+        cells.idx               # Cell index
+    
+    P/L/
+      nest/
+        phero.seg               # Pheromone trail data
+        phero.idx               # Pheromone index
+  
+  RB/
+    sh12/
+      state/
+        qca-rb-sh12.a7c1...     # Rockbase DA slice
+  
+  CB/
+    ledger/
+      block-12345.bin           # Chainbase ledger
+  
+  NB/
+    route-index.json            # NB routing table
+    topology.json               # NB topology map
+```
+
+### 5.2 NB → SB Mapping
+
+```javascript
+// NB API request
+const cell = await NB.getCell("cell-abc-123");
+
+// Internally resolves to:
+const cellData = await SB.read("/ASD/SB/C/L/nest/cells.seg", offset);
+const cellIdx = await SB.read("/ASD/SB/C/L/nest/cells.idx");
+
+// Pheromone lookup
+const phero = await NB.getPheromone("path-xyz");
+
+// Internally:
+const pheroData = await SB.read("/ASD/SB/P/L/nest/phero.seg", offset);
+```
+
+---
+
+## 6. Path Resolver API
+
+### 6.1 QCA → Path Mapping
+
+```javascript
+class SBPathResolver {
+  
+  // Resolve QCA to local path
+  resolve(qca: string): string {
+    const parsed = this.parseQCA(qca);
+    
+    // Extract components
+    const prefix = parsed.provider;  // sn, s3, ip, etc.
+    const mode = this.getMode(prefix);
+    const type = this.guessType(parsed);
+    
+    // Build path
+    if (type === 'F') {
+      return `/ASD/SB/F/${mode}/qca-sb-${prefix}-${parsed.digest}`;
+    } else {
+      return `/ASD/SB/${type}/${mode}/qca-sb-${prefix}-${parsed.digest}.json`;
+    }
+  }
+  
+  // Reverse: Path → QCA
+  extractQCA(path: string): string | null {
+    const match = path.match(/qca-sb-([a-z0-9]+)-([a-f0-9]+)/);
+    if (!match) return null;
+    
+    const [_, provider, digest] = match;
+    return `qca:/${provider}-${digest}`;
+  }
+  
+  // Mode detection
+  getMode(provider: string): 'L' | 'C' | 'D' {
+    const localProviders = ['sn'];
+    const cloudProviders = ['s3', 'gs', 'az', 'al', 'st'];
+    const deProviders = ['ip', 'ar'];
+    
+    if (localProviders.includes(provider)) return 'L';
+    if (cloudProviders.includes(provider)) return 'C';
+    if (deProviders.includes(provider)) return 'D';
+    
+    return 'L'; // default
+  }
+  
+  // Type inference from QCA
+  guessType(parsed: QCAParsed): string {
+    if (parsed.storageType === 'm') return 'J'; // manifest
+    if (parsed.storageType === 'p') return 'J'; // part
+    return 'F'; // default to file
+  }
+}
+```
+
+### 6.2 Usage Examples
+
+```javascript
+const resolver = new SBPathResolver();
+
+// QCA → Path
+const path1 = resolver.resolve('qca:/sn-e4a12c59a22d88f30dc7ea1f');
+// → /ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f
+
+const path2 = resolver.resolve('qca:/s3-u47a03ff7c0ec87dbe3');
+// → /ASD/SB/F/C/qca-sb-s3-u47a03ff7c0ec87dbe3
+
+const path3 = resolver.resolve('qca:/mn-m57a12f40a0afc9b93a3');
+// → /ASD/SB/J/L/manifest/qca-sb-mn-m57a12f40a0afc9b93a3.json
+
+// Path → QCA
+const qca = resolver.extractQCA('/ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f');
+// → qca:/sn-e4a12c59a22d88f30dc7ea1f
+```
+
+---
+
+## 7. Manifest Structure (Enhanced)
+
+### 7.1 Manifest with Path References
+
+```json
+{
+  "manifest_version": "v1.2",
+  "manifest_qca": "qca:/mn-m57a12f40a0afc9b93a3",
+  "manifest_path": "/ASD/SB/J/L/manifest/qca-sb-mn-m57a12f40a0afc9b93a3.json",
+  
+  "content": {
+    "ci": "sha3-256:d416d35817a5bf58dc5af0c38865304ed00508a2...",
+    "size": 104857600,
+    "mime": "video/mp4",
+    "filename": "video-2025-01.mp4"
+  },
+  
+  "chunks": [
+    {
+      "index": 0,
+      "ci": "sha3-256:chunk-0-hash",
+      "size": 10485760,
+      "providers": [
+        {
+          "provider": "sn",
+          "qca": "qca:/sn-e4a12c59a22d88f30dc7ea1f",
+          "path": "/ASD/SB/F/L/chunks/qca-sb-sn-e4a12c59a22d88f30dc7ea1f",
+          "verified_at": "2025-01-21T10:30:00Z"
+        },
+        {
+          "provider": "ipfs",
+          "qca": "qca:/ip-c6b77abd902fa7e1c53",
+          "sta": "ipfs://bafybeia...",
+          "verified_at": "2025-01-21T10:31:00Z"
+        }
+      ]
+    }
+  ],
+  
+  "redundancy": {
+    "replication": 3,
+    "erasure": null
+  },
+  
+  "state": "FINAL",
+  
+  "signatures": [
+    {
+      "signer": "did:key:z6Mk...",
+      "sig": "base64-encoded-ed25519-sig",
+      "ts": "2025-01-21T10:32:00Z"
+    }
+  ],
+  
+  "meta": {
+    "admt_version": "v1.1",
+    "qpi": {"placement": "multi-region", "priority": "balanced"},
+    "qia": {"retention_days": 365, "legal_hold": false}
+  }
+}
+```
+
+---
+
+## 8. Storage Target Address (STA) Classes
+
+### 8.1 Class A: SandNode Native
+
+```
+Flow: SandNode OS → QCA-native STA → Direct path
+
+QCA:  qca:/sn-e4a12c59a22d88f30dc7ea1f
+STA:  /ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f
+```
+
+No transformation, no MDB needed.
+
+### 8.2 Class B: URI-Based (Deterministic)
+
+```
+S3 STA: s3://alfa-prod-usw2/2025/01/dfin/f1a2b3c4.bin
+        ↓ (ADMT template match)
+QCA:    qca:/s3-u47a03ff7c0ec87dbe3
+Path:   /ASD/SB/F/C/qca-sb-s3-u47a03ff7c0ec87dbe3
+
+Provider stores actual S3 reference in manifest.
+```
+
+### 8.3 Class B: URI-Based (Non-deterministic)
+
+```
+S3 STA: https://signed-url.s3.aws.com/...?X-Amz-Signature=...
+        ↓ (wrapper with shortid)
+QCA:    qca:/s3-u47a03<shortid>
+MDB:    shortid → full presigned URL
+Path:   /ASD/SB/F/C/qca-sb-s3-u47a03<shortid>
+```
+
+MDB entry:
+```json
+{
+  "shortid": "47a03abc",
+  "provider": "aws",
+  "provider_sta": "https://signed-url.s3.aws.com/...",
+  "manifest_qca": "qca:/mn-m57a12f40a0afc9b93a3",
+  "expires_at": "2025-01-22T10:30:00Z"
+}
+```
+
+### 8.4 Class C: CID-Based
+
+```
+IPFS CID: bafybeigvgzoolc3drupxhlevdp2ugqcrbcsqfmcek2...
+          ↓ (direct mapping)
+QCA:      qca:/ip-c6b77abd902fa7e1c53
+Path:     /ASD/SB/F/D/qca-sb-ip-c6b77abd902fa7e1c53
+```
+
+---
+
+## 9. API Surface (Enhanced with Paths)
+
+### 9.1 Upload with Path
+
+```http
+POST /v1/upload
+Content-Type: multipart/form-data
+
+{
+  "file": <binary>,
+  "qpi": {
+    "redundancy": {"min": 3, "providers": ["sn", "ipfs", "s3"]},
+    "path_hint": "media/video"
+  },
+  "qia": {...}
+}
+
+Response:
+{
+  "manifest_qca": "qca:/mn-m57a12f40a0afc9b93a3",
+  "manifest_path": "/ASD/SB/J/L/manifest/qca-sb-mn-m57a12f40a0afc9b93a3.json",
+  "state": "PENDING",
+  "chunks": [
+    {
+      "qca": "qca:/sn-e4a12c59a22d88f30dc7ea1f",
+      "path": "/ASD/SB/F/L/chunks/qca-sb-sn-e4a12c59a22d88f30dc7ea1f"
+    }
+  ]
+}
+```
+
+### 9.2 Resolve with Path Info
+
+```http
+GET /v1/resolve?qca=qca:/s3-u47a03ff7c0ec87dbe3
+
+Response:
+{
+  "qca": "qca:/s3-u47a03ff7c0ec87dbe3",
+  "local_path": "/ASD/SB/F/C/qca-sb-s3-u47a03ff7c0ec87dbe3",
+  "providers": [
+    {
+      "provider": "aws",
+      "sta": "s3://alfa-prod/2025/01/file.bin",
+      "health": 95,
+      "mode": "C"
+    },
+    {
+      "provider": "ipfs",
+      "qca": "qca:/ip-c6b77abd902fa7e1c53",
+      "path": "/ASD/SB/F/D/qca-sb-ip-c6b77abd902fa7e1c53",
+      "health": 88,
+      "mode": "D"
+    }
+  ]
+}
+```
+
+### 9.3 List by Path Pattern
+
+```http
+GET /v1/list?path=/ASD/SB/F/L/media/*
+
+Response:
+{
+  "objects": [
+    {
+      "path": "/ASD/SB/F/L/media/avatar.png",
+      "qca": "qca:/sn-a1b2c3d4e5f6",
+      "size": 102400,
+      "modified": "2025-01-21T10:00:00Z"
+    },
+    {
+      "path": "/ASD/SB/F/L/media/bg-01.jpg",
+      "qca": "qca:/sn-f6e5d4c3b2a1",
+      "size": 512000,
+      "modified": "2025-01-20T15:30:00Z"
+    }
+  ]
+}
+```
+
+---
+
+## 10. NestBase Integration Spec
+
+### 10.1 NB Storage Mapping
+
+```typescript
+// NB abstracts SB access
+interface NestBaseStorage {
+  // Cells
+  getCells(filter?: CellFilter): Promise<Cell[]>;
+  writeCell(cell: Cell): Promise<void>;
+  
+  // Pheromones
+  getPheromones(path: string): Promise<Pheromone[]>;
+  updatePheromone(path: string, delta: number): Promise<void>;
+  
+  // Graph
+  getRooms(): Promise<Room[]>;
+  getLinks(roomId: string): Promise<Link[]>;
+}
+
+// Internal implementation
+class NestBaseStorageImpl implements NestBaseStorage {
+  
+  async getCells(filter?: CellFilter): Promise<Cell[]> {
+    const indexPath = '/ASD/SB/C/L/nest/cells.idx';
+    const dataPath = '/ASD/SB/C/L/nest/cells.seg';
+    
+    // Read index to find offsets
+    const index = await this.readIndex(indexPath, filter);
+    
+    // Read cells from segment
+    const cells = await this.readSegments(dataPath, index.offsets);
+    
+    return cells;
+  }
+  
+  async writeCell(cell: Cell): Promise<void> {
+    const dataPath = '/ASD/SB/C/L/nest/cells.seg';
+    const indexPath = '/ASD/SB/C/L/nest/cells.idx';
+    
+    // Append to segment
+    const offset = await this.appendSegment(dataPath, cell);
+    
+    // Update index
+    await this.updateIndex(indexPath, cell.id, offset);
+  }
+  
+  // Similar for pheromones and graph...
+}
+```
+
+### 10.2 CVED Cells Binary Format
+
+```
+# /ASD/SB/C/L/nest/cells.seg
+
+[Header: 32 bytes]
+  magic: "CVED" (4 bytes)
+  version: 0x01 (1 byte)
+  flags: 0x00 (1 byte)
+  cell_count: uint32 (4 bytes)
+  reserved: (22 bytes)
+
+[Cell Block 0]
+  cell_id: 32 bytes (SHA3-256)
+  timestamp: uint64 (8 bytes)
+  type: uint8 (1 byte)
+  data_len: uint32 (4 bytes)
+  data: variable bytes
+  checksum: uint32 (4 bytes)
+
+[Cell Block 1]
+  ...
+```
+
+### 10.3 Pheromone Table Format
+
+```
+# /ASD/SB/P/L/nest/phero.seg
+
+[Header: 32 bytes]
+  magic: "PHER" (4 bytes)
+  version: 0x01 (1 byte)
+  entry_count: uint32 (4 bytes)
+  reserved: (23 bytes)
+
+[Pheromone Entry 0]
+  path_hash: 32 bytes (SHA3-256 of path)
+  strength: float64 (8 bytes)
+  decay_rate: float32 (4 bytes)
+  last_update: uint64 (8 bytes)
+  metadata_len: uint16 (2 bytes)
+  metadata: variable bytes
+
+[Pheromone Entry 1]
+  ...
+```
+
+---
+
+## 11. Migration Guide (Legacy → v1.2)
+
+### 11.1 Path Migration
+
+```bash
+# Old structure (pre-v1.2)
+/ASD/disks/sandbase/files/img01.png
+/ASD/disks/sandbase/structured/data.db
+
+# New structure (v1.2)
+/ASD/SB/F/L/media/img01.png
+/ASD/SB/S/L/data/data.db
+```
+
+### 11.2 Migration Script
+
+```bash
+#!/bin/bash
+# migrate-to-v1.2.sh
+
+# Create new structure
+mkdir -p /ASD/SB/{F,S,E,K,J,G,C,P}/{L,C,D}
+
+# Migrate files
+find /ASD/disks/sandbase/files -type f | while read file; do
+  basename=$(basename "$file")
+  newpath="/ASD/SB/F/L/migrated/$basename"
+  mv "$file" "$newpath"
+  echo "Migrated: $file → $newpath"
+done
+
+# Migrate structured data
+find /ASD/disks/sandbase/structured -type f | while read file; do
+  basename=$(basename "$file")
+  newpath="/ASD/SB/S/L/migrated/$basename"
+  mv "$file" "$newpath"
+  echo "Migrated: $file → $newpath"
+done
+
+# Remove old structure
+rm -rf /ASD/disks/sandbase
+```
+
+---
+
+## 12. Performance & Monitoring
+
+### 12.1 Path Access Patterns
+
+```javascript
+// Hot paths (frequently accessed)
+const hotPaths = [
+  '/ASD/SB/F/L/media/*',      // User media
+  '/ASD/SB/K/L/cache/*',      // KV cache
+  '/ASD/SB/C/L/nest/cells.*', // Active cells
+];
+
+// Cold paths (archive)
+const coldPaths = [
+  '/ASD/SB/F/C/archive/*',
+  '/ASD/SB/J/D/backup/*',
+];
+
+// Monitor access frequency
+setInterval(() => {
+  const stats = collectPathStats();
+  if (stats.access_frequency < threshold) {
+    // Consider moving to cold storage
+    archiveToTier3(stats.path);
+  }
+}, 3600000); // hourly
+```
+
+### 12.2 Disk Usage by Type
+
+```sql
+-- Path-based analytics
+SELECT 
+  SUBSTR(path, 9, 1) as type,
+  SUBSTR(path, 11, 1) as mode,
+  COUNT(*) as objects,
+  SUM(size) as total_bytes,
+  AVG(size) as avg_bytes
+FROM sb_objects
+GROUP BY type, mode
+ORDER BY total_bytes DESC;
+
+-- Result:
+-- type | mode | objects | total_bytes | avg_bytes
+-- F    | L    | 15023   | 52428800000 | 3489523
+-- C    | L    | 3402    | 4294967296  | 1262247
+-- K    | L    | 850     | 1073741824  | 1263225
+```
+
+---
+
+## 13. Summary (v1.2 Updates)
+
+### What's New
+
+✅ **Clean ASD path structure** - no more `/disks/`  
+✅ **Fractal SB layout** - `/ASD/SB/<Type>/<Mode>/<Paths>`  
+✅ **Flexible file naming** - traditional names OK for F-type  
+✅ **QCA required for structured types** - S/E/K/J/G/C/P  
+✅ **NB properly layered** - logic over SB storage  
+✅ **Path resolver API** - QCA ↔ Path bidirectional  
+✅ **Binary formats spec** - CVED cells, pheromone tables  
+
+### Key Benefits
+
+🎯 **Simpler** - Less nested structure  
+🎯 **Queryable** - Path patterns match types  
+🎯 **Flexible** - Files can use traditional names  
+🎯 **Unified** - All storage under one tree  
+🎯 **Detectable** - Type/mode visible in path  
+
+### Migration Impact
+
+⚠️ **Breaking change** - Old `/ASD/disks/` paths deprecated  
+✅ **Migration script provided**  
+✅ **Backward compat** - Old QCAs still resolve  
+✅ **Grace period** - Both supported for 3 months  
+
+---
+
+## 14. Implementation Checklist (Updated)
+
+### Storage Layer
+- [x] ASD root structure refactor
+- [x] SB path resolver (QCA ↔ Path)
+- [ ] File-type flexibility (traditional names)
+- [ ] Type-specific handlers (S/E/K/J/G/C/P)
+- [ ] Mode-based routing (L/C/D)
+
+### NestBase Integration
+- [ ] NB → SB(C) cells mapping
+- [ ] NB → SB(P) pheromone mapping
+- [ ] NB → SB(G) graph mapping
+- [ ] CVED binary format encoder/decoder
+- [ ] Pheromone serialization
+
+### APIs
+- [ ] Upload with path hints
+- [ ] Resolve with local paths
+- [ ] List by path pattern
+- [ ] Path-based analytics
+
+### Migration
+- [ ] Migration script testing
+- [ ] Backward compatibility layer
+- [ ] Documentation updates
+- [ ] User communication
+
+---
+
+## 15. Next Steps
+
+### Immediate (Week 1)
+1. Deploy ASD structure refactor
+2. Implement path resolver
+3. Test SandNode native paths
+
+### Short-term (Month 1)
+1. Migrate existing files
+2. Deploy NB → SB mappings
+3. Binary format implementations
+
+### Long-term (Quarter 1)
+1. Full multi-cloud rollout
+2. Performance optimization
+3. Advanced analytics
+
+---
+
+*Sandbase v1.2 Blueprint — AAUC Storage Layer with ASD Path Layout v1.0*  
+*Version 1.2 | January 2025*

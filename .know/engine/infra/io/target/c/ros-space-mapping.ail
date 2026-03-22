@@ -1,0 +1,287 @@
+# ROS SPACE MAPPING: Target to Space Assignment v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.ros-space.v1.0.0
+  intent: DEFINE_ROS_SPACE_MAPPING
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+ROS Space Mapping định nghĩa cách targets map vào 8 Spaces của ROS-UEPA Canon, đảm bảo Sovereignty và Black-box Invariant.
+
+---
+
+## II. ROS 8 Spaces Overview
+
+```yaml
+ros_spaces:
+  - id: HO
+    name: Human/Headquarter Cloud & Mirror
+    layer: CEP
+    role: cloud_mirror
+    
+  - id: HA
+    name: Hace Device / Edge
+    layer: FEM
+    role: device_edge
+    
+  - id: CO
+    name: Connectivity / Network
+    layer: NEP
+    role: network_enforcement
+    
+  - id: GO
+    name: Govern / Legal / Sovereign
+    layer: CEP
+    role: governance_hardened
+    
+  - id: AS
+    name: Surface / UI / Interaction
+    layer: FEM
+    role: ui_interaction
+    
+  - id: AU
+    name: Audit Space
+    layer: NEP
+    role: deterministic_replay
+    
+  - id: AL
+    name: Alliance Federation
+    layer: CEP
+    role: federation_node
+    
+  - id: RO
+    name: Runtime Operations
+    layer: FEM
+    role: runtime_support
+```
+
+---
+
+## III. Target to Space Mapping
+
+### 3.1 HO Space Targets
+
+```yaml
+HO_mapping:
+  space: HO
+  layer: CEP
+  targets:
+    - triple: wasm32-are-web
+      role: ui_mirror
+      sovereignty: CLOUD_MIRROR
+      
+    - triple: x86_64-are-linux-gnu
+      role: ho_cloud_node
+      sovereignty: CLOUD_PRIMARY
+      
+    - triple: x86_64-are-linux-musl
+      role: container_ho
+      sovereignty: CLOUD_CONTAINER
+      
+    - triple: x86_64-are-kvm
+      role: ho_vm
+      sovereignty: CLOUD_VM
+      
+    - triple: wasm32-are-hace
+      role: cloud_sovereign_replay
+      sovereignty: CLOUD_SOVEREIGN
+      status: PROPOSED
+```
+
+### 3.2 HA Space Targets
+
+```yaml
+HA_mapping:
+  space: HA
+  layer: FEM
+  targets:
+    - triple: aarch64-are-android
+      role: mobile_edge
+      sovereignty: DEVICE_LOCAL
+      
+    - triple: aarch64-are-ios
+      role: apple_edge
+      sovereignty: DEVICE_LOCAL
+      
+    - triple: armv7-are-freertos
+      role: iot_sensor
+      sovereignty: DEVICE_LOCAL
+      
+    - triple: riscv32-are-zephyr
+      role: wearable
+      sovereignty: DEVICE_LOCAL
+      
+    - triple: aarch64-are-linux-edge
+      role: industrial_gateway
+      sovereignty: DEVICE_LOCAL
+      status: PROPOSED
+```
+
+### 3.3 CO Space Targets
+
+```yaml
+CO_mapping:
+  space: CO
+  layer: NEP
+  targets:
+    - triple: x86_64-are-linux-gnu
+      role: generic_co
+      sovereignty: NETWORK_NODE
+      
+    - triple: x86_64-are-freebsd
+      role: bsd_co
+      sovereignty: NETWORK_NODE
+      
+    - triple: x86_64-are-linux-net
+      role: dpdk_ebpf_co
+      sovereignty: NETWORK_ENFORCEMENT
+      status: REQUIRED
+```
+
+### 3.4 GO Space Targets
+
+```yaml
+GO_mapping:
+  space: GO
+  layer: CEP
+  targets:
+    - triple: x86_64-are-linux-tee
+      role: generic_tee
+      sovereignty: GOVERNANCE
+      note: OVER_GENERALIZED
+      
+    - triple: x86_64-are-linux-sgx
+      role: intel_sgx
+      sovereignty: GOVERNANCE
+      status: REQUIRED
+      
+    - triple: x86_64-are-linux-sev
+      role: amd_sev
+      sovereignty: GOVERNANCE
+      status: REQUIRED
+      
+    - triple: aarch64-are-linux-trustzone
+      role: arm_trustzone
+      sovereignty: GOVERNANCE
+      status: REQUIRED
+```
+
+### 3.5 AS Space Targets
+
+```yaml
+AS_mapping:
+  space: AS
+  layer: FEM
+  targets:
+    - triple: wasm32-are-web
+      role: browser_ui
+      sovereignty: SURFACE
+      
+    - triple: wasm32-are-web-worker
+      role: background_compute
+      sovereignty: SURFACE
+      
+    - triple: aarch64-are-ios
+      role: native_ui
+      sovereignty: SURFACE
+      
+    - triple: aarch64-are-android
+      role: native_ui
+      sovereignty: SURFACE
+```
+
+### 3.6 AU Space Targets
+
+```yaml
+AU_mapping:
+  space: AU
+  layer: NEP
+  targets:
+    - triple: wasm32-are-audit
+      role: audit_replay
+      sovereignty: AUDIT_ONLY
+      status: REQUIRED
+```
+
+### 3.7 AL Space Targets
+
+```yaml
+AL_mapping:
+  space: AL
+  layer: CEP
+  targets:
+    - triple: x86_64-are-alliance
+      role: federation_node
+      sovereignty: ALLIANCE
+      status: REQUIRED
+```
+
+---
+
+## IV. Sovereignty Rules
+
+```yaml
+sovereignty_rules:
+  - rule: CLOUD targets cannot enforce LOCAL decisions
+    enforcement: BLACK_BOX_INVARIANT
+    
+  - rule: DEVICE targets have full LOCAL sovereignty
+    enforcement: LOCAL_ENFORCEMENT
+    
+  - rule: NETWORK targets enforce tube + rac policies
+    enforcement: NETWORK_ENFORCEMENT
+    
+  - rule: GOVERNANCE targets require TEE
+    enforcement: SILICON_BACKED
+    
+  - rule: AUDIT targets are read-only
+    enforcement: EVIDENCE_ONLY
+```
+
+---
+
+## V. NKC Conformance
+
+### 5.1 All Targets Must Pass
+
+```yaml
+nkc_required:
+  - test_authority_boundary
+  - test_hasi_mediation
+  - test_deterministic_exec
+```
+
+### 5.2 GO Profile Additional Tests
+
+```yaml
+go_additional:
+  - test_alr_seal_integrity
+  - test_poly_ledger_anchor
+```
+
+### 5.3 CO Profile Additional Tests
+
+```yaml
+co_additional:
+  - test_tube_throttle
+  - test_rac_policy_stack
+```
+
+---
+
+## VI. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.v1.0.0
+  enforced_by: ROS Space Authority
+  canon_status: CONFIRMED
+```

@@ -1,0 +1,108 @@
+---
+id: AIL://hace.k.engine.infra.hooks.hooks-registry-and-matching.v1
+intent: SPECIFY_HOOK_REGISTRY
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "Hooks Registry & Matching (HRH/SHook/ARA-64)"
+  vi: "Registry & Matching cho Hooks (HRH/SHook/ARA-64)"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  sources:
+    - "ha:/.hace/rules/avs-ape-are-connection-spec.v1.0.ail"
+    - "ha:/.hace/officers/csa/CSA-ACM-ACME-SYNTHESIS.md"
+    - "ha:/.hace/INDEX.ail"
+    - "ha:/know/cosda/c-csa-ape-architecture.ail"
+  related:
+    - "ha:/k/engine/infra/hooks/c/hooks-system-canon.ail"
+    - "ha:/k/engine/infra/hooks/c/hook-dna-spec.ail"
+---
+
+# Hooks registry & matching (reference)
+
+Hooks System requires a **registry** to resolve `hook_id` into:
+- which hookpoints are eligible
+- which evidence/policy gates apply
+- which engines/routes are legal
+- how hooks are matched + ordered
+
+## 1) HRH validation chain (authority gate)
+
+HRH produces a `ValidatedIntent` only after passing:
+
+```yaml
+hrh_validation_pipeline:
+  1_ttl_check: "now ≤ issued_at + ttl_ms"
+  2_nonce_check: "nonce not in NonceStore (windowed)"
+  3_seal_verify: "Alue integrity"
+  4_bio_verify: "if required by policy"
+  5_policy_lookup: "POLICY_TABLE[hook_id] → escalation requirements"
+  6_trust_check: "trust ≥ required_trust?"
+  7_grade_check: "grade ≥ required_grade?"
+  accept: "emit ValidatedIntent"
+  reject: "emit RejectSignal { reason }"
+```
+
+> vi: Không bypass HRH. Không tự gán TrustScore/EscalationLevel từ phía ngoài.
+
+## 2) SHook registry (hook_id → routing)
+
+```yaml
+shook_record:
+  hook_id: "stable identifier"
+  impact_level: "E1|E2|E3|E4 (minor→canon)"
+  owner: "system|partner|platform"
+  knowledge_refs:
+    description: "Optional knowledge inputs for khook (AIL URIs)"
+    soul_skill_uri: ["ha:/know/specs/skills/<skill>.ail"]
+    blueprint_uri: ["ha:/know/specs/blueprint/<bp>.ail"]
+  route:
+    target_engine_id: "<engine>"
+    route_type: "MDA|RDA|KERNEL"
+  required:
+    ara_mask: "ARA-64 predicate (DOMAIN|ACTION|CONTROL)"
+    escalation: "none|bio|human"
+  ordering:
+    priority: "u16 (lower first)"
+    deterministic_sort: ["priority", "hook_id"]
+  constraints:
+    - "x/ cannot create new hookpoints; only bind to existing hookpoints"
+    - "khook input URIs must be hash-addressable (digest required) for audit"
+```
+
+## 3) ARA-64 hook matching (ACM-style)
+
+ARA-64 masks are used as deterministic predicates for hook triggering.
+
+```yaml
+ara64_layout:
+  domain_bits: "upper 16"
+  action_bits: "middle 32"
+  control_bits: "lower 16"
+```
+
+Matching + execution rule (summary):
+
+```text
+triggered_hooks = all hooks whose (any_bits match) against the ARA-64 mask
+run pre_execute in ascending priority
+first failure stops chain → Reject/Violation (depending on layer)
+run post_execute only after successful execution
+```
+
+## 4) CAEM hook slots (blueprint registry)
+
+```yaml
+blueprint_slots:
+  BP001: "rada.core.pulse | slot: ha/e/rr/hooks/runtime"
+  BP002: "rada.rcs.verify | slot: ha/e/rada/hooks/rcs"
+  BP003: "cosda.io.at.link | slot: ha/e/io/hooks/network"
+  BP004: "atrust.aso.trigger | slot: ha/e/atrust/hooks/aso"
+  BP005: "ara.actor.verify | slot: ha/e/ara/hooks/verify"
+```
+
+> vi: Slot là “tọa độ” trên CAEM để registry + engine-build biết hook nằm ở đâu.

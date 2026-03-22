@@ -1,0 +1,205 @@
+---
+id: "AIL://ha.know.topics.ape.d.ape-memory-synthesis.v1"
+intent: EXECUTE_LOGIC
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: d
+topic: ape
+promote_to: c
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-core-logic.ail"
+  - "ha:/.know/topics/ape/c/ape-cognition-loop.ail"
+  - "ha:/.know/topics/qpid/c/qpid-cvid-cved-canon-v1.ail"
+---
+
+# APE Memory Synthesis — SDM → Usable Intelligence
+
+## Narrative
+
+**Memory Synthesis** là engine biến raw execution logs thành **usable intelligence** —
+cụ thể là biến SDM (Schema Decode Memory / Skill Data Memory) thành skill vectors
+mà Alliag có thể dùng trong Cognition Loop.
+
+```
+raw log → cluster → pattern → skill_vector → reuse
+```
+
+Đây là "learning engine thật" của APE — không phải prompt engineering,
+mà là systematic knowledge extraction từ execution history.
+
+### 3 Loại Memory của APE
+
+| Type | Storage | Access | Lifespan |
+|------|---------|--------|----------|
+| **Working** | RMB trong-task | Alliag direct | Per task |
+| **Session** | CVID S_skill | Cognition Loop | Per session |
+| **Long-term** | Poly Ledger | CVID load on init | Lifetime |
+
+---
+
+## Technical
+
+```yaml
+ape_memory_synthesis:
+  version: "1.0"
+  alias: "AMS"
+  full_name: "APE Memory Synthesis Engine"
+
+  # === MEMORY ARCHITECTURE ===
+  memory_architecture:
+    working_memory:
+      desc: "Bộ nhớ trong-task — mất khi task kết thúc"
+      storage: "RMB (Reactor Micro Blackhole)"
+      content:
+        - "WFP hiện tại"
+        - "Phase results tạm thời"
+        - "Reasoning context"
+        - "Alliat tool outputs"
+      capacity: "Giới hạn bởi RMB allocation (X-E.capacity.rmb_memory_mb)"
+      scope: "Chỉ APE instance hiện tại"
+
+    session_memory:
+      desc: "Bộ nhớ cross-task trong session — persisted trong CVID"
+      storage: "CVID S_skill segment (vector store)"
+      content:
+        - "Skill vectors đã load"
+        - "Task patterns matched"
+        - "Recent fix_rules applied"
+      capacity: "Giới hạn bởi CVID S_skill size"
+      scope: "APE instance + sessions liên tiếp"
+
+    long_term_memory:
+      desc: "Bộ nhớ vĩnh cửu — persisted qua Poly Ledger + CVID evolution"
+      storage: "Poly Ledger append-only + CVID FAH seal"
+      content:
+        - "Skill embeddings (semantic vectors)"
+        - "Task pattern library"
+        - "Fix rules library"
+        - "Execution statistics"
+        - "Evolution lineage"
+      capacity: "Unlimited (Poly Ledger)"
+      scope: "Toàn bộ APE lifetime, cross-RNA"
+
+  # === SYNTHESIS PIPELINE ===
+  synthesis_pipeline:
+    desc: "log → cluster → pattern → skill_vector → reuse"
+
+    stage_1_collect:
+      name: "Collect — Thu thập raw execution data"
+      trigger: "S5 Reflect trong Cognition Loop emit observation_report"
+      inputs:
+        - "observation_report (quality_score, gaps, lessons)"
+        - "execution_trace (WFP phases + results)"
+        - "intent_capsule (goal, constraints)"
+        - "alliat_outputs (raw tool results)"
+      storage: "Working memory → batch queue"
+
+    stage_2_cluster:
+      name: "Cluster — Phân nhóm theo semantic similarity"
+      algorithm: "Semantic clustering trên goal embeddings"
+      cluster_dimensions:
+        - "task_type (EXECUTE/QUERY/DELEGATE...)"
+        - "domain (knowledge_extraction, parsing, analysis...)"
+        - "complexity_level (simple/moderate/complex)"
+        - "failure_pattern (nếu có)"
+      output: "Labeled execution clusters"
+      min_cluster_size: 3  # Cần ≥3 examples để extract pattern
+
+    stage_3_pattern:
+      name: "Pattern — Trích xuất pattern từ clusters"
+      for_success_clusters:
+        extract:
+          - "input_signature: loại input nào dẫn đến success"
+          - "tool_sequence: chuỗi Alliat tools hiệu quả"
+          - "constraint_profile: RC constraints nào thường gặp"
+          - "quality_drivers: yếu tố nào tăng quality_score"
+      for_failure_clusters:
+        extract:
+          - "failure_trigger: điều gì gây failure"
+          - "fix_applied: cách fix đã dùng"
+          - "prevention_rule: rule để tránh failure này"
+      output: "SkillPattern objects"
+
+    stage_4_vectorize:
+      name: "Vectorize — Encode thành skill vectors"
+      method: "Embedding từ Alliag (semantic encode)"
+      vector_schema:
+        skill_id: "SK-{domain}-{hash}"
+        domain: string
+        pattern_embedding: "float[768]"  # semantic vector
+        confidence: float                 # 0.0–1.0
+        sample_count: integer             # số executions backing này
+        last_updated: string
+        version: integer
+      storage_target: "CVID S_skill segment"
+      dedup: "Cosine similarity > 0.95 → merge, không tạo duplicate"
+
+    stage_5_reuse:
+      name: "Reuse — Áp dụng trong S1 Cognition Loop"
+      mechanism:
+        query: "S1 Perceive: query top-K similar skill vectors"
+        scoring: "Cosine similarity giữa current task và skill embeddings"
+        threshold: 0.75  # Min similarity để apply skill
+        application:
+          high_confidence:  "Skill confidence > 0.9 → auto-apply trong S3 Plan"
+          medium_confidence: "Skill confidence 0.7–0.9 → suggest trong S2 Reason"
+          low_confidence:   "Skill confidence < 0.7 → log only, không apply"
+
+  # === FIX RULES SYNTHESIS ===
+  fix_rules_synthesis:
+    desc: "Tạo fix rules từ failure patterns"
+    structure:
+      rule_id: "FR-{domain}-{seq}"
+      trigger_pattern: "Condition mô tả khi nào rule này áp dụng"
+      fix_action: "Hành động cụ thể để tránh/fix failure"
+      confidence: float
+      verified_by: "audit lần nào xác nhận"
+    examples:
+      FR-PARSE-001:
+        trigger_pattern: "AIL document thiếu header block"
+        fix_action: "Validate header trước khi parse — emit SCHEMA_ONLY nếu missing"
+        confidence: 0.95
+      FR-TOOL-002:
+        trigger_pattern: "Python tool timeout > 10s với input > 50KB"
+        fix_action: "Split input thành chunks < 20KB trước khi call tool"
+        confidence: 0.88
+
+  # === MEMORY CONSOLIDATION ===
+  consolidation:
+    desc: "Định kỳ consolidate memory để tránh bloat"
+    schedule: "Sau mỗi 100 executions hoặc mỗi evolution seal"
+    process:
+      merge_similar:
+        desc: "Merge skill vectors có cosine_sim > 0.95"
+        action: "Giữ vector có higher confidence + sample_count"
+      prune_stale:
+        desc: "Xóa patterns không được dùng > 30 ngày"
+        condition: "last_used_ts > 30 days AND sample_count < 5"
+      promote_to_longterm:
+        desc: "Promote session memory đủ điều kiện → long-term"
+        condition: "confidence > 0.85 AND sample_count > 10"
+        target: "Poly Ledger append + CVID FAH update"
+
+  # === PRIVACY & SECURITY ===
+  memory_security:
+    pii_rule: "Skill vectors KHÔNG chứa PII — chỉ chứa semantic patterns"
+    audit_log: "hash(skill_id + timestamp) — không log plaintext"
+    access_control:
+      read: "APE owner + HI"
+      write: "Chỉ synthesis engine (post-seal)"
+      delete: "Chỉ HI (manual purge)"
+    cross_ape_sharing:
+      allowed: false
+      reason: "Skill vectors có thể chứa implicit context từ HI data"
+      exception: "Chỉ chia sẻ nếu HI explicit approve + Marda license"
+
+  canon:
+    statement: "Memory Synthesis biến execution experience thành intelligence"
+    pipeline: "log → cluster → pattern → skill_vector → reuse (tự động)"
+    rule_1: "Skill update phải qua synthesis pipeline — không manual inject"
+    rule_2: "PII không được lưu trong skill vectors"
+    rule_3: "Long-term memory chỉ được write sau seal stage"
+```

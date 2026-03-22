@@ -1,0 +1,244 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.ara.x.csa.suggest_grant_revocation_flow.v1_0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  canon_type: REFINEMENT
+  is_canonical: false
+  created_by: CSA
+  requires_review_by: [CRD, CGE]
+  target_domain: ara
+  action: suggest
+  subject: grant_revocation_flow
+
+---
+# ⚠️ NON-CANONICAL — CSA Suggestion Artifact
+# Đề xuất chi tiết hóa revocation flow cho ARA_FEH_Grant.
+# Hiện tại `ara-encoding.ail` chỉ define grant_state: [ACTIVE, EXPIRED, REVOKED]
+# nhưng chưa define trigger, propagation, và audit trail cho REVOKED state.
+
+---
+
+# ARA Suggestion: Grant Revocation Flow
+
+## Bối cảnh
+
+`ara-encoding.ail` định nghĩa `ARA_FehGrant.grant_state` với 3 values:
+- `ACTIVE` — đang hiệu lực
+- `EXPIRED` — hết epoch
+- `REVOKED` — bị thu hồi
+
+Nhưng tài liệu hiện tại **không mô tả**:
+- Ai có thể trigger revocation?
+- Revocation propagate như thế nào tới các Engine đang active?
+- Audit trail của revocation được lưu ở đâu?
+- Engine đang giữa execution khi grant bị revoke → xử lý như thế nào?
+
+Đây là gap nghiêm trọng vì revocation là security primitive — thiếu model rõ ràng có thể dẫn đến race condition.
+
+---
+
+## Vấn đề cụ thể
+
+### Vấn đề 1: Không rõ revocation authority
+
+Hiện `grantor_signature` xác định ai cấp grant, nhưng không có field nào xác định ai được phép revoke. Có 3 scenario:
+
+**Scenario A:** Chỉ grantor mới được revoke → principle of least authority compliant.
+
+**Scenario B:** ACME Authority (constitutional) có thể revoke bất kỳ grant nào → override-precedence-law applies.
+
+**Scenario C:** HI (Human Intelligence) RC Frame có thể revoke trong session scope.
+
+Cả 3 đều valid nhưng **cần explicit declaration** trong schema.
+
+### Vấn đề 2: Propagation delay
+
+Khi grant bị revoke, Engine đang trong NODE 4 (NKC Computation, từ `nkc/x/csa/refine_execution_graph.ail`) sẽ không nhận được revocation signal ngay. Điều này tạo window:
+
+```
+T=0: Grant G1 REVOKED
+T=0+ε: Engine đang execute với G1 (mid-computation)
+T=output: Engine hoàn thành, commit evidence — nhưng grant đã expired
+```
+
+→ Evidence chứa reference tới REVOKED grant → Poly Ledger có chấp nhận không?
+
+### Vấn đề 3: Revocation evidence
+
+ARE catalog quy định "every error produces evidence". Nhưng revocation event → Evidence hay không? Hiện chưa rõ.
+
+---
+
+## Đề xuất: Revocation Flow Model
+
+### 1. Revocation Authority Hierarchy
+
+```
+ACME Authority (constitutional)  → có thể revoke BẤT KỲ grant
+  ↓
+HI RC Frame                      → có thể revoke grant trong session scope
+  ↓
+Original Grantor                 → có thể revoke grant mà mình đã issue
+  ↓
+Engine tự revoke                 → KHÔNG được phép (cannot self-revoke)
+```
+
+**Rule:** Revocation authority MUST be ≥ grant authority. Nếu ACME cấp grant, chỉ ACME có thể revoke.
+
+### 2. Revocation Record Schema (đề xuất bổ sung)
+
+```yaml
+entity:
+  name: AraRevocationRecord
+  fields:
+    grant_id:
+      type: bytes32
+      label: "Grant ID bị revoke"
+    revoked_at_epoch:
+      type: u64
+      label: "Epoch khi revocation được ghi nhận"
+    revoker_rfn:
+      type: string
+      label: "RFN của entity thực hiện revocation"
+    revoker_signature:
+      type: bytes64
+      label: "Chữ ký của revoker"
+    revocation_reason:
+      type: string
+      label: "Lý do revocation"
+      values: [SECURITY_VIOLATION, SCOPE_EXCEEDED, AUTHORITY_CHANGE, SCHEDULED_EXPIRY, EMERGENCY]
+    propagation_state:
+      type: string
+      label: "Trạng thái propagation tới tất cả active Engines"
+      values: [PENDING, IN_PROGRESS, COMPLETED, FAILED]
+    evidence_hash:
+      type: bytes32
+      label: "Hash của RevocationEvidence (linked tới ARE EvidenceChain)"
+```
+
+### 3. Revocation Propagation Protocol
+
+```
+[REVOCATION EVENT]
+  ↓
+HRH post_commit hook fires (ANCHOR_SYNC type)
+  → Broadcast RevocationRecord tới tất cả active Engine sessions
+  ↓
+Engine receiving revocation:
+  IF mid-execution (NODE 4):
+    → Complete current atomic unit
+    → DO NOT start new computation unit
+    → Commit evidence với flag: REVOKED_GRANT_MID_EXECUTION
+    → Transition to QUARANTINE (AnomalyEvent: RevokedGrantUsed)
+  IF idle:
+    → Immediate grant_state update: REVOKED
+    → Log AnomalyEvent: GrantRevoked
+    → No QUARANTINE needed (no active execution)
+```
+
+### 4. Evidence Handling trong Mid-Execution Revocation
+
+Evidence của computation bằng revoked grant vẫn được commit với metadata:
+
+```rust
+struct RevokedGrantEvidence {
+    original_grant_id: bytes32,
+    revoked_at_epoch: u64,
+    computation_started_at_epoch: u64,
+    computation_output_hash: bytes32,
+    // Poly Ledger sẽ mark output là UNTRUSTED
+    // nhưng evidence vẫn preserved cho audit
+}
+```
+
+**Poly Ledger Policy:** Output với `RevokedGrantEvidence` → `UNTRUSTED` status. Không bị xóa (append-only ledger), nhưng không được consume bởi subsequent computations.
+
+### 5. Revocation Audit Trail
+
+Mọi revocation phải tạo:
+1. `AraRevocationRecord` (lưu trong HRH registry)
+2. `AnomalyEvent::GrantRevoked` (gửi tới haceto)
+3. `ExecEvidence` với revocation flag (trong EvidenceChain)
+4. ALR entry (signed bởi hacetime)
+
+Không được phép: silent revocation không có evidence.
+
+---
+
+## Decision Points Cần CRD Clarification
+
+| # | Decision | Option A | Option B |
+|---|----------|----------|----------|
+| D1 | Mid-execution revocation | QUARANTINE ngay | Complete unit rồi QUARANTINE |
+| D2 | Revoked grant evidence | UNTRUSTED flag | Separate REVOKED chain |
+| D3 | Propagation mechanism | HRH ANCHOR_SYNC hook | Dedicated revocation bus |
+| D4 | Emergency revocation | ACME can force-QUARANTINE | Requires evidence first |
+
+CSA đề xuất: **Option B cho D1** (complete atomic unit, cleaner evidence), **Option A cho D2** (simpler audit), **Option A cho D3** (reuse existing HRH), **Option A cho D4** (ACME constitutional authority).
+
+---
+
+## Không thuộc scope của refinement này
+
+- Thay đổi FEH binding mechanism
+- Thay đổi ARA_FEH_Grant struct (chỉ thêm AraRevocationRecord)
+- Định nghĩa cryptographic scheme mới cho revocation signature
+- Thay đổi poly-ledger append-only property
+
+---
+
+```yaml
+suggestion_metadata:
+  confidence: MEDIUM
+  rationale: "Gap identified in ara-encoding.ail: grant_state REVOKED exists but no revocation protocol defined"
+  
+  depends_on_canon:
+    - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+    - "t:/hace/.know/infra/core/hrh/overview.ail"
+    - "t:/hace/.know/infra/core/hrh/hook-manifest-spec.ail"
+    - "t:/hace/.know/infra/core/ros-infra-core-catalog.ail (AnomalyEvent, EvidenceChain)"
+    - "t:/hace/.know/infra/core/ara/x/csa/refine_bitmask_reserved_allocation.ail (bit 37: ALLOW_HOOK_ANCHOR_SYNC)"
+    - "t:/gopia/olym/constitution/override-precedence-law.clo (MISSING — P0)"
+  
+  new_entities_proposed:
+    - AraRevocationRecord
+    - RevokedGrantEvidence
+  
+  new_error_codes:
+    - REVOKED_GRANT_MID_EXECUTION
+    - UNAUTHORIZED_REVOCATION_ATTEMPT
+    - REVOCATION_PROPAGATION_FAILED
+  
+  review_required: true
+  priority: P2
+  
+  decision_points:
+    - id: D1
+      csa_recommendation: "Complete current atomic unit before QUARANTINE"
+    - id: D2
+      csa_recommendation: "UNTRUSTED flag on existing evidence chain"
+    - id: D3
+      csa_recommendation: "Reuse HRH ANCHOR_SYNC hook type for propagation"
+    - id: D4
+      csa_recommendation: "ACME constitutional veto → immediate force-QUARANTINE"
+  
+  merge_target:
+    - "t:/hace/.know/infra/core/feh/ara-encoding.ail (add AraRevocationRecord)"
+    - "t:/gopia/olym/protocol/amo-loader-protocol.clo (MISSING — P1)"
+
+cross_links:
+  ara_bitmask:
+    doc: "t:/hace/.know/infra/core/ara/x/csa/refine_bitmask_reserved_allocation.ail"
+    relationship: "Revocation propagation uses bit 37 (ALLOW_HOOK_ANCHOR_SYNC) from bitmask refinement"
+  hrh_hooks:
+    doc: "t:/hace/.know/infra/core/hrh/hook-manifest-spec.ail"
+    relationship: "ANCHOR_SYNC hook type is the propagation vector for revocation broadcast"
+  nkc_graph:
+    doc: "t:/hace/.know/infra/core/nkc/x/csa/refine_execution_graph.ail"
+    relationship: "Mid-execution revocation impacts NODE 4 (NKC Computation) in the execution graph"
+  acm_suggest:
+    doc: "t:/hace/.know/infra/core/acm/x/csa/suggest_consensus_shard.ail"
+    relationship: "ACME Authority revocation power aligns with ACM constitutional layer dominance"
+```

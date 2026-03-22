@@ -1,0 +1,41 @@
+# ROSE ENGINE — CANONICAL STATE MACHINE SPEC
+
+```yaml
+header:
+  id: RC://hace.engine.rose.state_machine.v1
+  intent: DECLARE_ARTIFACT
+  status: ACTIVE
+  locale: en-85
+
+metadata:
+  fractal_name: "hace.engine.rose.state_machine"
+  lazy_type: "state_machine_canon"
+  version: "1.0.0"
+  era: "5-CAFE"
+  owner: "hace"
+```
+
+---
+
+overview:
+  - transaction_sm: "Created → Validated → Executed → Settling → Completed | Failed"
+  - concession_sm: "Draft → Issued → Active → Suspended → Revoked | Transferred | Expired"
+
+transition_guards:
+  - authority_checks: "Lookup caller AID, verify against Registry/Knowledge"
+  - hook_results: "PreExecute and PostExecute hooks must pass appropriate checks"
+  - deterministic: "All transitions must be deterministic and idempotent"
+
+failure_handling:
+  - rollback: "Use compensating transitions where appropriate"
+  - retries: "Settlement adapter attempts with exponential backoff"
+
+evidence:
+  - all transitions must emit `StateEvent` records and anchors as required
+
+references:
+  - "ha:/.hace/rosa/rose/x/rose-engine - spec - state_machine.ail"
+  - "ha:/.know/rosa/rosa/rose_state_machine.ail"
+
+next_steps:
+  - produce machine-checkable transition table and JSON Schema for `StateEvent`

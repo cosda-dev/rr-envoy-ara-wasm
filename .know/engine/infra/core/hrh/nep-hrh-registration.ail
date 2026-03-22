@@ -1,0 +1,673 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.hrh.nep_registration.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: HRH-NEP-REGISTRATION
+  authority: CRD / CSA
+  seal_state: CANON
+  version: 1.0.0
+  canon_type: KNOWLEDGE_DOC
+  covers:
+    - NEP registration lifecycle vào HRH
+    - HookManifest từ NEP perspective
+    - HRH Steering flow (Strategy injection)
+    - Discovery + Execution ordering
+    - Deregistration + Epoch management
+  depends_on:
+    - "core/hrh/overview.ail"
+    - "core/hrh/hook-manifest-spec.ail"
+    - "core/hrh/deterministic-ordering.ail"
+    - "rfn/c/rfn-nep-extension.ail"
+    - "rfn/c/wit/interface_adapter.wit"
+    - "hooks/c/cross-runtime-hooks.ail"
+
+---
+
+# 🔐 NEP → HRH Registration & Steering Flow v1.0
+
+**Quy trình đăng ký NEP vào HRH + cơ chế bẻ lái thực thi (Steering)**
+
+> HRH = "Cảnh sát giao thông" — Biết ai đang chạy đâu, với quyền gì,
+> theo thứ tự nào, và có được phép không.
+
+---
+
+## I. HRH TRONG CROSS-RUNTIME CONTEXT
+
+```yaml
+hrh_role:
+  full_name: "Hook Register Hub"
+  nature: "Registry tập trung — không execute, chỉ quản lý manifest"
+
+  three_functions:
+    registration:
+      desc: "Nhận và verify HookManifest từ NEP"
+      who_submits: "m.rfn.register (Manifest ME)"
+      verifies: [hook_id unique, namespace valid RFN, implementation FAH, trait_bound, signature]
+
+    discovery:
+      desc: "Engine query HRH trước mỗi hook execution"
+      who_queries: "Mother Engine (Rust) qua HRHE"
+      output: "Ordered hook list cho namespace + hook_point"
+      determinism: "SHA3_256(ordered_list) để verify cross-node consistency"
+
+    steering:
+      desc: "Strategy injection bẻ lái RRP/Provider selection"
+      who_triggers: "g.hrh.apply (Governance ME)"
+      input: "HI strategy profile"
+      output: "Modified execution plan (provider priority, budget constraints)"
+```
+
+---
+
+## II. NEP HOOK MANIFEST — COMPLETE SCHEMA
+
+### 2.1 NEP HookManifest (extends HookManifest base)
+
+```yaml
+nep_hook_manifest_schema:
+  # ── IDENTITY ────────────────────────────────────────────────
+  hook_id:
+    type: string
+    format: "<nep_id>.<hook_point_snake>"
+    example: "nep.csa.translate.v1.post_inference"
+    unique_within: "namespace (RFN namespace)"
+
+  version:
+    type: string
+    format: "semver"
+    example: "1.0.0"
+
+  namespace:
+    type: string
+    desc: "RFN đang extends"
+    example: "u.tool.html-clean"
+    validation: "Must be valid registered RFN"
+
+  # ── CLASSIFICATION ───────────────────────────────────────────
+  hook_type:
+    type: enum
+    values: [PRE_EXECUTE, POST_EXECUTE, PRE_VALIDATE, POST_COMMIT,
+             PRE_SEAL, POST_SEAL, PRE_AUTHORITY, POST_AUTHORITY,
+             ON_REFINE, ON_EXT_VALIDATE, ON_LIFECYCLE]
+    mapping_from_hookpoint:
+      PreInference:   POST_EXECUTE   # downstream của inference
+      PostInference:  POST_EXECUTE
+      PreSeal:        PRE_SEAL
+      PostSeal:       POST_SEAL
+      PreAuthority:   PRE_VALIDATE
+      PostAuthority:  PRE_VALIDATE
+      PreExecution:   PRE_EXECUTE
+      PostExecution:  POST_EXECUTE
+      PreCommit:      PRE_COMMIT
+      PostCommit:     POST_COMMIT
+
+  event_trigger:
+    type: string
+    example: "after u.tool.html-clean Royal core completes, before seal"
+
+  # ── IMPLEMENTATION ───────────────────────────────────────────
+  implementation_rfn:
+    type: string
+    desc: "Path tới NEP .wasm CEP artifact"
+    example: "ha:/k/partners/csa/nep/nep.csa.translate.v1.wasm"
+    validation: "Must pass FAH binding check"
+
+  trait_bound:
+    type: string
+    desc: "WIT interface implemented"
+    values: ["rfn-socket (standard)", "nep-identity (standard)", "custom (with WIT ref)"]
+    example: "rfn-socket"
+    wit_ref: "rfn/c/wit/interface_adapter.wit"
+
+  nep_type:
+    type: enum
+    values: [TRANSFORM, FILTER, ENRICH, OBSERVE, INTERCEPT]
+
+  # ── PURITY & COMPATIBILITY ───────────────────────────────────
+  is_pure:
+    type: bool
+    default: true
+    rule: "PRE_VALIDATE và PROOF_EXPORT MUST be pure"
+    failure: IMPURE_HOOK_REGISTERED
+
+  no_std_compatible:
+    type: bool
+    default: false
+    note: "Python/Dart NEP thường false (cần std)"
+    rule: "MUST be true khi target Engine chạy no_std profile"
+    failure: STD_HOOK_IN_NOSTD_ENGINE
+
+  # ── PERFORMANCE CONSTRAINTS ──────────────────────────────────
+  max_execution_ns:
+    type: u64
+    default: 100_000_000   # 100ms
+    unit: nanoseconds
+    guidance:
+      OBSERVE: "≤ 10ms"
+      FILTER:  "≤ 50ms"
+      TRANSFORM: "≤ 200ms"
+      ENRICH:  "≤ 500ms"
+
+  heap_allocation:
+    type: bool
+    default: true
+    note: "WASM NEPs có thể allocate trong sandbox"
+
+  memory_limit_mb:
+    type: u32
+    default: 128
+    max: 1024
+
+  cpu_limit_ms:
+    type: u32
+    default: 100
+
+  # ── CAPABILITY ───────────────────────────────────────────────
+  capabilities:
+    type: list[string]
+    example: ["data.read", "infra.metric"]
+    validation: "Must be subset of declared in NEP manifest WIT"
+
+  capability_justification:
+    type: map[string, string]
+    example:
+      data.read: "Đọc locale config từ NAP resource"
+      infra.metric: "Emit translation quality metric"
+
+  # ── PRIORITY ─────────────────────────────────────────────────
+  priority_tier:
+    type: enum
+    values: [CRITICAL, STANDARD, DEFERRED]
+    default: STANDARD
+    rule: "CRITICAL requires ACME signature in registration"
+    failure: CRITICAL_WITHOUT_ACME_AUTHORITY
+
+  priority_numeric:
+    note: "Auto-assigned từ tier: CRITICAL=[- 100,-50], STANDARD=[1,100], DEFERRED=[101,200]"
+
+  # ── FAILURE POLICY ───────────────────────────────────────────
+  failure_mode:
+    type: enum
+    values: [ABORT_PIPELINE, LOG_AND_CONTINUE, SILENT_SKIP]
+    default: LOG_AND_CONTINUE
+    rule: "SILENT_SKIP không được dùng cho PRE_VALIDATE hooks"
+    failure: SILENT_VALIDATION_HOOK
+    guidance:
+      FILTER:    "ABORT_PIPELINE (nếu block) hoặc LOG_AND_CONTINUE"
+      TRANSFORM: "LOG_AND_CONTINUE (pipeline survive nếu transform fail)"
+      OBSERVE:   "SILENT_SKIP OK"
+
+  # ── AUTHORITY ────────────────────────────────────────────────
+  registered_by:
+    type: string
+    format: "AFN"
+    example: "u.allia.csa"
+
+  registration_signature:
+    type: bytes64
+    desc: "Ed25519 signature của registered_by"
+    note: "Chống anonymous hook"
+
+  registered_at_epoch:
+    type: u64
+    desc: "Epoch khi manifest được accept"
+
+  acme_signature:
+    type: bytes64
+    required_when: "priority_tier == CRITICAL"
+    nullable: true
+
+  # ── CROSS-RUNTIME SPECIFIC ───────────────────────────────────
+  source_runtime:
+    type: string
+    values: [rust, python3, dart, typescript, wasm_direct]
+    example: "python3"
+
+  crystallized_path:
+    type: string
+    desc: "Path tới .wasm CEP artifact"
+    example: "ha:/k/partners/csa/nep/nep.csa.translate.v1.wasm"
+
+  fah:
+    type: string
+    desc: "FAH của NEP binary"
+    formula: "SHA3_256(artifact_dna || capability_flags)"
+    example: "SHA3_256:FAH-NEP-CSA-TRANSLATE-..."
+
+  nep_id:
+    type: string
+    example: "nep.csa.translate.v1"
+
+  extends_rfn:
+    type: string
+    desc: "Royal RFN đang được extended"
+    example: "u.tool.html-clean"
+
+  interface_id:
+    type: string
+    desc: "WIT interface phải implement"
+    example: "sys.v1.text_cleaner"
+
+  nap_dependencies:
+    type: list[string]
+    desc: "NAP resource IDs cần thiết"
+    example: ["nap.csa.locale-map", "nap.csa.summary-template"]
+```
+
+---
+
+## III. NEP REGISTRATION LIFECYCLE
+
+### 3.1 Complete Registration Flow
+
+```yaml
+nep_registration_lifecycle:
+
+  phase_0_prepare:
+    name: "Author Preparation"
+    actions:
+      - "Viết Python/Dart source (BaseIO subclass)"
+      - "Viết rfn_extension.ail declaration"
+      - "Declare NEP capabilities + NAP dependencies"
+
+  phase_1_crystallize:
+    name: "Crystallization (Python/Dart → WASM)"
+    tool: "u.tool.seal-weld"
+    input: "Python/Dart source + WIT interface_adapter.wit"
+    output: "NEP .wasm binary"
+    checks:
+      - "WIT interface compliance (rfn-socket export)"
+      - "nep-identity.get-manifest export present"
+      - "verify-feh-compat implemented"
+
+  phase_2_seal:
+    name: "Royal Seal (RS-2)"
+    tool: "u.tool.seal (royal.official)"
+    input: "NEP .wasm binary"
+    output: "Sealed NEP .wasm với Royal Header + FAH"
+    adds:
+      royal_header: {version, owner_afn, timestamp, platform}
+      fah: "SHA3_256(artifact_dna || capability_flags)"
+      feh_ref: "FEH của extends_rfn (để verify compat)"
+      merkle_root: "Hash của entire NEP artifact"
+
+  phase_3_nkc:
+    name: "NKC-V2 Conformance (RS-3)"
+    tool: "f.nkc.check (royal.official)"
+    checks:
+      wasm_interface: "Exports rfn-socket + nep-identity?"
+      feh_compat: "verify-feh-compat(mother_rfn_feh) == true?"
+      capability_declared: "All capabilities in manifest?"
+      is_pure_verified: "is_pure claim matches actual behavior?"
+      resource_limits: "memory_limit + cpu_limit declared?"
+      determinism: "3-run hash identical?"
+    on_pass: "Conformance certificate issued"
+    on_fail: "REJECT + notify author"
+
+  phase_4_hrh_submit:
+    name: "Submit HookManifest to HRH"
+    submitter: "m.rfn.register"
+    endpoint: "HRH.register(manifest)"
+
+    hrh_validation:
+      step_1: "hook_id unique trong namespace?"
+      step_2: "namespace is valid registered RFN?"
+      step_3: "implementation_rfn (crystallized_path) FAH matches?"
+      step_4: "trait_bound (rfn-socket) implementable?"
+      step_5: "registration_signature valid cho registered_by?"
+      step_6: "priority CRITICAL? → acme_signature required?"
+      step_7: "No conflict với existing hooks trong namespace+event?"
+      step_8: "failure_mode valid cho hook_type?"
+
+    on_all_pass:
+      action: "HrhEntry created in HRH registry"
+      epoch_effective: "hook_order changes from epoch E+1"
+      ordering_recompute: "HRH recompute ordering_hash cho namespace"
+
+    on_any_fail:
+      action: "REJECT với error code"
+      error_codes:
+        DUPLICATE_HOOK_ID: "hook_id already exists in namespace"
+        INVALID_NAMESPACE: "namespace is not a valid RFN"
+        UNBOUND_HOOK_IMPL: "FAH mismatch for implementation"
+        SILENT_VALIDATION_HOOK: "SILENT_SKIP on PRE_VALIDATE"
+        CRITICAL_WITHOUT_ACME: "CRITICAL priority without ACME sig"
+        HOOK_CONFLICT: "Conflicting behavior with existing hook"
+
+  phase_5_active:
+    name: "NEP Active"
+    from_epoch: "E+1 (next epoch boundary)"
+    discovery: "HRH serves this hook in discovery requests"
+    ordering: "Deterministic slot in hook chain"
+```
+
+### 3.2 HRH Registry Entry (after successful registration)
+
+```yaml
+hrh_registry_entry_example:
+  hook_id: "nep.csa.translate.v1.post_inference"
+  version: "1.0.0"
+  namespace: "u.tool.html-clean"
+  hook_type: POST_EXECUTE
+  event_trigger: "PostInference — after Royal core, before PreSeal"
+  implementation_rfn: "ha:/k/partners/csa/nep/nep.csa.translate.v1.wasm"
+  trait_bound: "rfn-socket"
+  nep_type: TRANSFORM
+  is_pure: true
+  no_std_compatible: false
+  max_execution_ns: 200_000_000   # 200ms
+  heap_allocation: true
+  memory_limit_mb: 128
+  cpu_limit_ms: 200
+  capabilities: ["data.read", "infra.metric"]
+  priority_tier: STANDARD
+  failure_mode: LOG_AND_CONTINUE
+  registered_by: "u.allia.csa"
+  registration_signature: "Ed25519:0xABCDEF..."
+  registered_at_epoch: 1042
+  nep_id: "nep.csa.translate.v1"
+  extends_rfn: "u.tool.html-clean"
+  interface_id: "sys.v1.text_cleaner"
+  fah: "SHA3_256:FAH-NEP-CSA-TRANSLATE-..."
+  source_runtime: "python3"
+  nap_dependencies: ["nap.csa.locale-map"]
+```
+
+---
+
+## IV. HRH STEERING FLOW
+
+### 4.1 Strategy Injection (g.hrh.apply)
+
+```yaml
+hrh_steering_flow:
+  name: "HRH Strategy Injection"
+  trigger: "hooks.pre_load trong RFN Registry (RS hook g.hrh.apply)"
+  actor: "g.hrh (Governance ME)"
+
+  inputs:
+    rfn_id: "u.tool.html-clean"
+    caller_afn: "u.allia.csa"
+    execution_context:
+      budget_apa: 2.0
+      priority: speed_plus
+      provider_preference: "hacetime"
+      locale_hint: "vi"
+
+  steering_actions:
+    provider_strategy:
+      rule: "budget_apa <= 2.0 → exclude samsung.ss24 (fee=5)"
+      result: "rrp_strategy = lowest_fee, provider_group = hacetime"
+
+    nep_filter:
+      rule: "locale_hint = 'vi' → prioritize nep.csa.translate if available"
+      result: "nep.csa.translate.v1 moves to priority queue front (within tier)"
+
+    resource_hint:
+      rule: "priority = speed_plus → allocate extra CPU budget"
+      result: "r.rmb ResourceHint: cpu_boost=true"
+
+    nap_preload:
+      rule: "locale_hint known → preload nap.csa.locale-map into NEP cache"
+      result: "NAP preloaded, translation NEP faster"
+
+  output: "Modified execution plan → Loader"
+```
+
+### 4.2 Discovery + Ordering (HRHE query)
+
+```yaml
+hrh_discovery_flow:
+  caller: "HRHE (Hook Runtime Execution Engine)"
+  query: "hrh.discover_hooks(namespace='u.tool.html-clean', hook_point=PostInference)"
+
+  step_1_lookup:
+    action: "HRH query registry by namespace + hook_type"
+    filter: "registered_at_epoch ≤ current_epoch"
+    result: "Raw list of matching HrhEntries"
+
+  step_2_capability_pre_filter:
+    action: "Filter NEPs whose capabilities ⊆ caller.capabilities"
+    removed: "NEPs caller không có đủ capability để run"
+
+  step_3_strategy_apply:
+    action: "Apply HI strategy từ steering (nếu có)"
+    example: "Promote nep.csa.translate vì locale_hint=vi"
+
+  step_4_sort:
+    algorithm: "LEXICOGRAPHIC_ASCII_THEN_EPOCH_ASC (within priority tier)"
+    tiebreaker: "epoch ASC"
+    result: "Deterministically ordered hook list"
+
+  step_5_hash:
+    action: "ordering_hash = SHA3_256(ordered_hook_ids)"
+    purpose: "Cross-node consistency check"
+
+  output:
+    ordered_hooks:
+      - hook_id: "nep.csa.filter.v1.post_inference"
+        priority: STANDARD
+        nep_path: "ha:/k/partners/csa/nep/nep.csa.filter.v1.wasm"
+        fah: "SHA3_256:FAH-NEP-CSA-FILTER-..."
+      - hook_id: "nep.csa.translate.v1.post_inference"
+        priority: STANDARD
+        nep_path: "ha:/k/partners/csa/nep/nep.csa.translate.v1.wasm"
+        fah: "SHA3_256:FAH-NEP-CSA-TRANSLATE-..."
+    ordering_hash: "SHA3_256:AAABBB..."
+```
+
+---
+
+## V. NEP EXECUTION (HRHE Runtime)
+
+### 5.1 HRHE — Hook Runtime Execution Engine
+
+```yaml
+hrhe_execution:
+  role: "Orchestrate hook chain execution — sử dụng HRH manifest + WASM VM"
+
+  for_each_nep_in_ordered_list:
+
+    step_1_load:
+      action: "Load .wasm từ crystallized_path"
+      verify: "SHA3_256(wasm_bytes) == manifest.fah?"
+      on_fail: "SKIP NEP + HI alert (FAH mismatch)"
+
+    step_2_token:
+      action: "Issue capability token cho NEP"
+      token:
+        hook_id: nep.hook_id
+        capabilities: nep.capabilities
+        authority_level: caller.authority_level
+        expires_at: "now + 60s"
+        signature: "Ed25519 by HRH signing key"
+
+    step_3_sandbox:
+      action: "Initialize WASM sandbox"
+      config:
+        memory_limit: nep.memory_limit_mb
+        cpu_limit: nep.cpu_limit_ms
+        timeout: nep.max_execution_ns
+        network: disabled
+        filesystem: "/tmp/nep/<nep_id>/"
+
+    step_4_nap_inject:
+      action: "Load NAP resources vào WASM linear memory"
+      for_each: nep.nap_dependencies
+      verify: "NAP FAH check trước khi inject"
+
+    step_5_invoke:
+      action: "WASM VM: rfn-socket.apply-hook(point, payload, token)"
+      timeout_guard: "Kill WASM if exceed timeout_ns"
+
+    step_6_handle_outcome:
+      pass:
+        action: "payload unchanged → continue"
+      transform:
+        action: "Replace payload với transformed version → continue"
+      drop:
+        if_ABORT_PIPELINE: "Stop chain → return error to caller"
+        if_LOG_AND_CONTINUE: "Log error → skip NEP → continue"
+        if_SILENT_SKIP: "Silent skip (không cho PRE_VALIDATE)"
+      emit_and_pass:
+        action: "CAEM.emit(event) → continue với payload"
+
+    step_7_metrics:
+      action: "Record actual CPU/RAM/time used"
+      report_to: "e.meter.check (energy aggregation)"
+
+    step_8_audit:
+      action: "g.audit.trail entry"
+      fields:
+        event_id: "UUID"
+        rfn: "u.tool.html-clean"
+        hook_id: nep.hook_id
+        caller_afn: "u.allia.csa"
+        hook_point: "PostInference"
+        outcome_type: "transform"
+        capabilities_used: ["data.read", "infra.metric"]
+        resource_actual: {cpu_ms: 45, memory_mb: 32}
+        timestamp: "ISO-8601"
+        status: OK
+```
+
+---
+
+## VI. DEREGISTRATION + EPOCH MANAGEMENT
+
+### 6.1 NEP Deregistration
+
+```yaml
+deregistration:
+  who_can: "registered_by (owner AFN) hoặc Royal authority (a.enforce)"
+  how: "m.rfn.deregister(hook_id, signature)"
+
+  immediate_effects:
+    registry: "HrhEntry marked as DEPRECATED"
+    epoch_stable: "Hook vẫn execute trong current epoch E"
+    next_epoch: "Hook removed từ ordering từ epoch E+1"
+
+  force_deregister:
+    who: "a.enforce (Authority ME) hoặc ACME"
+    when: "Security violation, capability abuse, FAH tamper detected"
+    effect: "IMMEDIATE — hook không execute ngay lập tức"
+    audit: "Mandatory audit trail với reason"
+```
+
+### 6.2 Epoch Management
+
+```yaml
+epoch_management:
+  concept: "Epoch = unit of ordering stability"
+  epoch_boundary: "Defined bởi ROYDA/RR (deterministic)"
+
+  ordering_stability:
+    rule: "Hook order tại epoch E stable throughout epoch"
+    new_registration_effective: "epoch E+1"
+    deregistration_effective: "epoch E+1 (except force)"
+
+  cross_node_consistency:
+    mechanism: "ordering_hash broadcast to all cluster nodes"
+    verify: "Each node compute same ordering_hash from same HRH state?"
+    on_mismatch: "BFT consensus để resolve"
+
+  epoch_log:
+    storage: "s.pl.write → Poly-Ledger"
+    content: "epoch_id, ordering_hash_per_namespace, registered/removed hooks, timestamp"
+```
+
+---
+
+## VII. ERROR CODES & MONITORING
+
+```yaml
+hrh_error_codes:
+  registration:
+    DUPLICATE_HOOK_ID: "hook_id already registered in namespace"
+    INVALID_NAMESPACE: "namespace not a valid RFN"
+    UNBOUND_HOOK_IMPLEMENTATION: "FAH mismatch for NEP .wasm"
+    SILENT_VALIDATION_HOOK: "SILENT_SKIP on PRE_VALIDATE forbidden"
+    CRITICAL_WITHOUT_ACME_AUTHORITY: "CRITICAL priority needs ACME sig"
+    HOOK_CONFLICT: "Conflicting failure_mode with existing hook"
+    NKC_CONFORMANCE_FAIL: "Did not pass NKC-V2 trial"
+
+  execution:
+    HOOK_TOKEN_INVALID: "Capability token signature invalid"
+    HOOK_TOKEN_EXPIRED: "Token past expires_at"
+    HOOK_CAPABILITY_DENIED: "nep.capabilities ⊄ actor.capabilities"
+    HOOK_FAH_MISMATCH: "Runtime FAH != manifest FAH"
+    HOOK_TIMEOUT: "NEP exceed max_execution_ns"
+    HOOK_MEMORY_EXCEEDED: "NEP exceed memory_limit_mb"
+    WASM_TRAP: "WASM runtime trap (illegal instruction, etc.)"
+    INTERFACE_MISMATCH: "NEP không export đúng rfn-socket interface"
+
+monitoring:
+  hrh_metrics:
+    - "hrh.registration.count (per namespace, per epoch)"
+    - "hrh.discovery.latency_ms"
+    - "hrh.hook.execution_time_ms (per hook_id)"
+    - "hrh.hook.capability_deny_count"
+    - "hrh.hook.timeout_count"
+    - "hrh.ordering_hash.mismatch_count"
+
+  alerts:
+    CRITICAL:
+      - "FAH mismatch detected (potential tamper)"
+      - "Force deregister executed"
+      - "ordering_hash mismatch across nodes"
+    WARNING:
+      - "Hook timeout rate > 10%"
+      - "Capability deny spike"
+```
+
+---
+
+## VIII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  registration_steps:
+    1: "Crystallize (Python/Dart → .wasm via u.tool.seal-weld)"
+    2: "Seal (u.tool.seal → FAH + Royal Header)"
+    3: "NKC (f.nkc.check → conformance certificate)"
+    4: "Submit (m.rfn.register → HRH.register(manifest))"
+    5: "Active from epoch E+1"
+
+  manifest_required_fields:
+    - hook_id         # "<nep_id>.<hook_point_snake>"
+    - namespace       # "u.tool.html-clean"
+    - hook_type       # POST_EXECUTE etc.
+    - implementation_rfn  # ".wasm path"
+    - trait_bound     # "rfn-socket"
+    - is_pure         # bool
+    - failure_mode    # ABORT_PIPELINE | LOG_AND_CONTINUE | SILENT_SKIP
+    - registered_by   # AFN
+    - registration_signature  # Ed25519
+    - fah             # NEP binary FAH
+    - extends_rfn     # Royal RFN
+    - capabilities    # list
+
+  steering_hooks:
+    "g.hrh.apply": "HI strategy → provider/NEP priority injection"
+    "e.bid_orchestrator": "Economy bidding → RRP selection"
+
+  discovery_order: "priority_tier ASC → hook_id lex ASC → epoch ASC"
+  ordering_hash: "SHA3_256(ordered_hook_ids) — cross-node verify"
+
+  error_fatal:
+    - "ROYDA Violation → STOP ALL"
+    - "FAH mismatch at load → SKIP + ALERT"
+    - "Force deregister → IMMEDIATE"
+
+  deregister: "m.rfn.deregister(hook_id, sig) → effective epoch E+1"
+  force: "a.enforce.deregister → IMMEDIATE"
+```
+
+---
+
+**END OF NEP → HRH REGISTRATION & STEERING FLOW v1.0**
+*CSA compilation — Era 5 CAFE*
+*Authority: CRD / CGE approval pending*

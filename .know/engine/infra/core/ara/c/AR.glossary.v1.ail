@@ -1,0 +1,272 @@
+---
+header:
+  id: AR://ontology.glossary.v1
+  intent: DECLARE_SCHEMA
+  layer: Ontology
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  depends_on: []
+  exposes:
+    - interface: TermRegistry
+      contract: "Mọi artifact downstream phải import glossary này để đảm bảo thống nhất thuật ngữ"
+      stability: stable
+  checksum: sha256:pending
+---
+
+# 📖 AR Glossary — Bảng Thuật Ngữ Hệ Thống
+> **Lớp:** Ontology | **Loại:** Khai báo định nghĩa | **Phiên bản:** v1.0.0
+
+---
+
+## I. Nhóm Hạ tầng Thẩm quyền (Authority Infrastructure)
+
+```yaml
+terms:
+  ARE:
+    viết_tắt: Authority Runtime Environment
+    định_nghĩa: >
+      Môi trường thực thi nền tảng, thay thế OS permission model bằng
+      authority-bound lifecycle. Mọi RDA/MDA/NFP đều chạy bên trong ARE.
+    tương_đương: OS kernel nhưng authority-first thay vì permission-first
+    lớp: TI (Tech Infrastructure)
+
+  AVS:
+    viết_tắt: Authority Visual Surface
+    định_nghĩa: >
+      Lớp giao diện người dùng dựa trên Dart/Flutter. AVS là vỏ bọc trình bày,
+      không mang authority. Authority nằm trong ARE, không trong AVS.
+    công_nghệ: Dart / Flutter
+    lớp: AS (Authority Surface)
+
+  ARME:
+    viết_tắt: Authority Rule Macro Engine
+    định_nghĩa: >
+      Macro engine thực thi các quy tắc authority-bound theo mô hình IPO
+      (Input → Process → Output). Chạy trong môi trường no_std, deterministic.
+    lớp: Execution Engine
+    hookpoints: [ros_kernel, arvm_bridge]
+
+  ARVM:
+    viết_tắt: Authority Runtime Virtual Machine
+    định_nghĩa: >
+      Coprocessor an toàn xử lý authority logic với isolation đa cell.
+      Mọi cross-sovereignty execution đều phải đi qua ARVM.
+    lớp: Coprocessor Layer
+    mô_hình: Multi-ACM (Authority Context Module)
+
+  ROS:
+    viết_tắt: Reality Operating System
+    định_nghĩa: >
+      Hệ điều hành thực tại — tầng sovereign infrastructure quản lý toàn bộ
+      hệ sinh thái RDA/MDA/NFP. Được vận hành bởi Royal.
+    vai_trò: Sovereign infra, không chuyển nhượng toàn phần
+```
+
+---
+
+## II. Nhóm Ứng dụng & Tính năng (App & Feature Layer)
+
+```yaml
+terms:
+  RDA:
+    viết_tắt: Reality Device App
+    định_nghĩa: >
+      Ứng dụng hiện đại chạy native trên device thông qua ARE.
+      Tương đương Android App / Windows Program nhưng authority-bound.
+      Vỏ bọc: Dart/Flutter (AVS). Phân phối qua: Play Store, App Store, Helio Market.
+    cấu_trúc: "RDA = Surface Orchestrator + Authority Context + MDA loader"
+    property: true  # Là tài sản số, tuân thủ IP law
+
+  MDA:
+    viết_tắt: Macro Device Actor / Modular Domain Authority
+    định_nghĩa: >
+      Gói tính năng domain-level, được vendor đăng ký.
+      MDA không phải app — MDA là authority capability container.
+      Có thể reuse across nhiều RDA.
+    cấu_trúc:
+      - Core (NEP/CEP Engine)
+      - Surface (NSP/CSP Projection)
+      - Intent (NIP/CIP Model)
+      - Policy (Authority Scope)
+      - Ledger Hook
+    property: true
+
+  NFP:
+    viết_tắt: Nano Feature Particle
+    định_nghĩa: >
+      Đơn vị tính năng nhỏ nhất, atomic capability. NFP là runtime particle —
+      tồn tại khi thực thi, không bền vững như CFP.
+    ví_dụ: [createAccount(), signTransaction(), verifyBalance()]
+    property: false  # NFP là runtime, chưa crystallize
+
+  CFP:
+    viết_tắt: Crystallized Feature Particle
+    định_nghĩa: >
+      NFP sau khi được artifact-hóa: sealed, hash-bound, versioned.
+      CFP là đơn vị publish và distribution.
+    loại:
+      execution: [.ae, .rco, .amo]
+      surface: [.ase, .aso, .ade]
+      integration: [.sio]
+    property: true  # Immutable artifact, IP-protected
+```
+
+---
+
+## III. Nhóm Sub-particles của NFP/MDA
+
+```yaml
+terms:
+  NEP:
+    viết_tắt: Nano Execute Particle
+    định_nghĩa: Engine thực thi cấp nano, logic core của NFP
+
+  CEP:
+    viết_tắt: Crystalized Execute Particle
+    định_nghĩa: NEP đã được crystallize thành artifact sealed
+
+  NSP:
+    viết_tắt: Nano Surface Particle
+    định_nghĩa: Projection UI cấp nano, bind vào AVS
+
+  CSP:
+    viết_tắt: Crystalized Surface Particle
+    định_nghĩa: NSP đã crystallize, sealed surface artifact
+
+  NIP:
+    viết_tắt: Nano Information/Intent Particle
+    định_nghĩa: Model thông tin/ý định cấp nano
+
+  CIP:
+    viết_tắt: Crystalized Information/Intent Particle
+    định_nghĩa: NIP đã crystallize, sealed intent model
+```
+
+---
+
+## IV. Nhóm Thẩm Quyền Hành Động (Authority Action)
+
+```yaml
+terms:
+  AR_Action:
+    viết_tắt: Authority Right Action
+    định_nghĩa: >
+      Quyền hành động cụ thể của một Actor lên một Property.
+      Lấy cảm hứng từ Rust memory safety — không bao giờ có
+      "double mutable authority" hay "dangling authority".
+    cấu_trúc:
+      actor: Actor thực hiện
+      authority_scope: Phạm vi thẩm quyền
+      action_type: Loại hành động
+      property_target: Tài sản mục tiêu
+      lifetime: Thời hạn lease
+      constraint: Ràng buộc áp dụng
+
+  Actor:
+    định_nghĩa: Chủ thể có thẩm quyền hành động lên property
+    phân_loại: [Owner, Provider, Vendor, Royal, Consumer, Agent]
+
+  Property:
+    định_nghĩa: Tài sản số (RDA/MDA/NFP/NEP/CFP) có chủ sở hữu hợp pháp
+    pháp_lý: Tuân thủ IP law / Digital Asset law của RW (Real World)
+
+  Owner:
+    định_nghĩa: Chủ sở hữu pháp lý của property, có root authority
+    quyền: [Transfer, Destroy, Publish, Seal, Rebind operator]
+
+  Operator:
+    định_nghĩa: Đơn vị vận hành capacity/resource của property
+    quyền: [Start, Stop, Allocate, Configure, Monitor]
+
+  Royal:
+    định_nghĩa: >
+      Sovereign infra layer (ROS Infra). Quản lý infra boundary,
+      có quyền governance nhưng không sở hữu vendor IP.
+    quyền: [Freeze, Suspend, Audit, Override-in-boundary]
+```
+
+---
+
+## V. Nhóm File Formats (CFP Extensions)
+
+```yaml
+file_formats:
+  .ail:
+    tên: Editable Intent
+    đặc_tính: Markdown + YAML, no seal
+    mục_đích: Soạn thảo, thảo luận HI ↔ AIA
+
+  .sio:
+    tên: Sealed Integrated Object
+    đặc_tính: Bundle ZIP nhiều .ail, có digital seal
+    mục_đích: Đóng gói project, distribution
+
+  .pid:
+    tên: Portable Intent Document
+    đặc_tính: Layout PDF-like, single file, immutable
+    mục_đích: Xuất bản chính thức, hồ sơ pháp lý
+
+  .ae:
+    tên: Authority Engine
+    loại: Execution CFP
+
+  .rco:
+    tên: Rule Contract Object
+    loại: Execution CFP
+
+  .amo:
+    tên: Authority Module Object
+    loại: Execution CFP
+
+  .ase:
+    tên: Authority Surface Engine
+    loại: Surface CFP
+
+  .aso:
+    tên: Authority Surface Object
+    loại: Surface CFP
+
+  .ade:
+    tên: Authority Decorator Engine
+    loại: Surface CFP
+
+  .rdx:
+    tên: Executable Bundle
+    loại: RDA compiled + sealed + hash
+
+  .rdp:
+    tên: Published Device
+    loại: RDA immutable projection snapshot
+```
+
+---
+
+## VI. Invariants Cốt Lõi
+
+```yaml
+invariants:
+  - id: INV-001
+    phát_biểu: authority_cannot_self_escalate
+    ý_nghĩa: Không actor nào có thể tự nâng cấp authority của mình
+
+  - id: INV-002
+    phát_biểu: override_must_be_traceable
+    ý_nghĩa: Mọi override phải để lại immutable trace trên Poly-Ledger
+
+  - id: INV-003
+    phát_biểu: cross_cell_requires_treaty
+    ý_nghĩa: Cross-sovereignty execution bắt buộc treaty token
+
+  - id: INV-004
+    phát_biểu: deterministic_execution_only
+    ý_nghĩa: Mọi execution trong ARE phải deterministic
+
+  - id: INV-005
+    phát_biểu: artifact_is_state_machine
+    ý_nghĩa: Mọi artifact đều là state machine, không có undefined state
+
+  - id: INV-006
+    phát_biểu: single_mutable_lease_per_property
+    ý_nghĩa: Tối đa 1 mutable authority lease trên cùng property tại cùng thời điểm
+```

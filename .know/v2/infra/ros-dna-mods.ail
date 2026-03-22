@@ -1,0 +1,427 @@
+---
+header:
+  id: SMF://ros.dna.mods.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  authority: CGE → CRD → CSA
+  sealed: false
+  source_refs:
+    - AGME-DEV-GUIDE.md
+    - AGME-UPDATE-2026-02.md
+    - NKC CANON 1.5.0 (ENGINE LINKS)
+    - Fractal Engine Code Generator v1.0 (GPT session)
+    - Authority Injection Model v1.0
+---
+
+# ROS DNA MODULES — Governance & Evolution Layer
+
+> `ros/infra/dna/*` là **Evolution Governor**.
+> DNA điều khiển tiến hóa, mutation governance, và Mother lineage.
+> DNA KHÔNG chạy inference. DNA KHÔNG gọi refine trực tiếp.
+> DNA không được định nghĩa authority runtime.
+
+---
+
+## I. DNA MODULE MAP
+
+```
+ros/infra/dna/
+├── agme/         ← [EXIST+EXTEND] Authority Grandmother Engine
+│                    Digital DNA, compile-time only, Mother lineage
+├── abi/          ← [EXIST] DNA ABI layer
+├── rmu/          ← [NEW] Reality Mutation Unit
+│                    AMO registration + mutation governance
+├── amo/          ← [NEW] AMO Registry & Lifecycle
+│                    Hacetral.amo, hacetime capsules, ...
+└── feg/          ← [NEW] Fractal Engine Generator
+                     macro derive cho FAP engine structure
+```
+
+---
+
+## II. MODULE: `infra/dna/agme` — Extend
+
+### Hiện trạng (từ AGME-UPDATE-2026-02)
+```
+infra/dna/agme/src/
+├── lib.rs       ← export r#const + nature
+├── const.rs     ← NatureCode, MotherId, MOTHER_NATURE, ROYAL_SET
+└── nature.rs    ← MotherNature (rich view, dev only)
+```
+
+### Extend: AGME Macros (agme-macros crate)
+```rust
+// Mục tiêu: compile-time enforcement cho Mother identity
+// #[derive(AgmeMother)] kiểm tra MotherId + NatureCode từ Canon
+
+#[derive(AgmeMother)]
+pub struct AcmDna {
+    pub mother: MotherId,  // phải là MotherId::A (ACM = Mother A)
+}
+
+// Nếu khai báo Nature trái Canon → fail compile-time
+// Macro kiểm tra ROYAL_SET membership
+// Macro verify NatureCode khớp Appendix A
+```
+
+### Extend: Audit Module
+```rust
+// dev-dependency feature: "agme-check"
+// Sinh agme_compliance.yaml cho từng Mother
+// Scan metadata từ #[derive(AgmeMother)]
+// Track compliance history cho RC/forge
+```
+
+### 16 Mother Registry (Canon)
+```yaml
+mothers:
+  As: {domain: AS, royal: true,  nature: SovereignBoundary}
+  I:  {domain: TI, royal: true,  nature: TemporalIdentity}
+  A:  {domain: AS, royal: true,  nature: AuthorityEngine}
+  E:  {domain: PI, royal: false, nature: EvidenceGateway}
+  K:  {domain: TI, royal: true,  nature: KernelCore}
+  Rc: {domain: AS, royal: true,  nature: RealityCanon}
+  C:  {domain: PI, royal: false, nature: Compilation}
+  B:  {domain: PI, royal: false, nature: BuildEngine}
+  U:  {domain: TI, royal: false, nature: Universal}
+  M:  {domain: AS, royal: true,  nature: MotherEngine}
+  G:  {domain: PI, royal: false, nature: GenerativeEngine}
+  R:  {domain: TI, royal: false, nature: Runtime}
+  P:  {domain: PI, royal: false, nature: Production}
+  V:  {domain: TI, royal: false, nature: Version}
+  S:  {domain: AS, royal: false, nature: Storage}
+  F:  {domain: PI, royal: false, nature: Fractal}
+
+royal_set_era5:  [K, A, M, I, Rc]   # Sovereign Boundary (meta-royal)
+```
+
+### AGME trong ARE Context
+```
+AGME cung cấp MotherId cho:
+  core/acm (Mother A) → Authority Control Model
+  core/nkc (Mother K) → Kernel Core
+  core/rc  (Mother Rc)→ Reality Canon
+  core/_s_ (Mother S) → Storage Mother
+  infra/dna/agme (Mother M) → Grandmother Engine itself
+
+Flow:
+  Engine khai báo MotherId → AGME const lookup
+  → Compiler verify tại build time
+  → Không cần runtime authority check cho DNA identity
+```
+
+---
+
+## III. MODULE: `infra/dna/rmu` — Reality Mutation Unit (NEW)
+
+### Mô tả
+RMU là mutation governance engine trong DNA layer. Mọi mutation
+(thay đổi AMO, upgrade engine, load model mới) phải đi qua RMU trước
+khi core authorize.
+
+### RMU Responsibilities
+```yaml
+responsibilities:
+  amo_registration:
+    - "Tiếp nhận AMO từ external source"
+    - "Validate format + signature"
+    - "Register vào amo registry"
+    - "Forward core.validate() → core.authorize_load()"
+
+  mutation_governance:
+    - "Quyết định mutation có hợp lệ không"
+    - "Check Canon compatibility"
+    - "Enforce mutation policy"
+
+  evolution_tracking:
+    - "Track lịch sử mutation"
+    - "Emit MutationEvent → _s_ (storage)"
+    - "Audit trail cho RC"
+```
+
+### IPO Contract
+```
+INPUT:
+  MutationRequest {amo: AmoRef, source: AmoSource, signature: Seal}
+  EvolutionIntent {target_engine: EngineId, version: SemVer}
+
+PROCESS:
+  - Format validation
+  - Canon compatibility check
+  - Mutation policy evaluation
+  - Core authorization request
+
+OUTPUT:
+  MutationPermit (if approved)
+  MutationReject {reason}
+  MutationEvent (audit)
+```
+
+### Cấu trúc
+```
+infra/dna/rmu/
+├── src/
+│   ├── lib.rs
+│   ├── register.rs     # AMO registration flow
+│   ├── govern.rs       # Mutation policy evaluation
+│   ├── evolution.rs    # Evolution tracking + events
+│   └── canon.rs        # Canon compatibility check
+└── Cargo.toml
+```
+
+### RMU Boundaries
+```
+RMU CANNOT:
+  - Load AMO into refine directly (must go core.authorize_load first)
+  - Override core validation
+  - Bypass Canon compatibility check
+  - Access runtime authority state
+
+RMU MUST:
+  - Register all AMOs before refine.load() allowed
+  - Emit MutationEvent for every change
+  - Verify signatures before forwarding to core
+```
+
+---
+
+## IV. MODULE: `infra/dna/amo` — AMO Registry (NEW)
+
+### Mô tả
+AMO (Authority-bound Mutable Object) Registry — catalog tất cả các
+AMO trong hệ thống. Hacetral weights, Hacetime capsules, Expert modules.
+
+### AMO Types
+```yaml
+amo_types:
+  neural:
+    - "hacetral.amo (Mistral-refined weights)"
+    - "Format: Hacedle-native quantized"
+    - "Loader: hacedle.loader"
+
+  wasm_capsule:
+    - "Expert AIA modules (.wasm)"
+    - "Loader: hacetime.engine"
+    - "Fuel limit: per capsule"
+
+  kernel_extension:
+    - "Engine hooks (x/hok)"
+    - "Certified: Royal/BigTech cert"
+    - "Loader: via cep seal"
+```
+
+### Registry Structure
+```rust
+pub struct AmoRegistry<const N: usize> {
+    pub entries: [Option<AmoEntry>; N],  // no heap, bounded
+    pub count: u16,
+}
+
+pub struct AmoEntry {
+    pub id: AmoId,
+    pub kind: AmoKind,
+    pub version: [u8; 4],       // semver packed
+    pub seal: [u8; 32],          // Blake2s hash
+    pub status: AmoStatus,
+    pub authorized_by: MotherID,
+}
+
+pub enum AmoStatus {
+    Pending,      // registered, awaiting core.validate()
+    Authorized,   // core.authorize_load() granted
+    Active,       // currently loaded in refine
+    Deprecated,   // superseded
+    Revoked,      // authority revoked
+}
+```
+
+### Lifecycle
+```
+External Source
+    ↓
+rmu.register(AMO)
+    ↓ MutationPermit
+amo.registry.insert(AmoEntry{status: Pending})
+    ↓
+core.validate(amo_id)
+    ↓
+core.authorize_load(amo_id)  → amo.status = Authorized
+    ↓
+refine.load(amo_id)           → amo.status = Active
+```
+
+---
+
+## V. MODULE: `infra/dna/feg` — Fractal Engine Generator (NEW)
+
+### Mô tả
+Fractal Engine Generator — macro derive cho FAP (Fractal Architecture
+Pattern) engine structure. Giúp AIA Coder rèn engine mới tuân thủ:
+`ha:/e/me/<engine>/*` structure, IPO invariant, AGME DNA hook.
+
+### FAP Engine Structure
+```
+ha:/e/me/<engine>/
+├── core/           # Canon truth, policy logic
+├── mod/            # Royal/BigTech certified modules
+├── x/
+│   ├── plg/        # plugins
+│   ├── adt/        # adapters
+│   ├── wid/        # widgets
+│   ├── pkg/        # packages
+│   ├── hok/        # hooks
+│   └── ext/        # extensions
+├── orch.rs         # IPO orchestrator (sealed)
+├── orch.oce        # sealed orchestration definition
+└── main.oce        # sealed main (if standalone)
+```
+
+### FEG Derive Macro
+```rust
+// AIA Coder khai báo engine với macro
+#[derive(FractalEngine)]
+#[engine(
+    id = 0x10,
+    mother = MotherId::G,  // Generator Mother
+    ipo_input  = "MyInput",
+    ipo_output = "MyOutput",
+)]
+pub struct MyEngine {
+    // ...
+}
+
+// Macro tự động:
+// 1. Verify MotherId hợp lệ (từ AGME canon)
+// 2. Generate IpoContract impl skeleton
+// 3. Generate orch.rs gateway (sealed)
+// 4. Generate hook injection points (x/hok)
+// 5. Generate DNA DNA struct (AgmeMother derive)
+// 6. Verify engine does not violate boundary contract
+```
+
+### Integration với DAGE
+```rust
+// Engine struct tự động nhận ExecNode (ATD) khi declare DAGE-compatible
+#[derive(FractalEngine, DageCompatible)]
+#[engine(id = 0x11, mother = MotherId::K)]
+pub struct NkcEngine {
+    node: ExecNode,   // auto-injected by DageCompatible
+    // ...
+}
+
+// DageCompatible macro:
+// - Inject ExecNode field
+// - Generate work/phase/task topology hooks
+// - Wire ATD transition into orch.rs
+```
+
+### Cấu trúc crate
+```
+infra/dna/feg/
+├── feg-macros/          # proc-macro crate
+│   ├── src/
+│   │   ├── lib.rs
+│   │   ├── fractal_engine.rs  # #[derive(FractalEngine)]
+│   │   ├── dage_compat.rs     # #[derive(DageCompatible)]
+│   │   └── agme_mother.rs     # #[derive(AgmeMother)]
+│   └── Cargo.toml
+├── feg-core/            # runtime support types (minimal)
+│   └── src/lib.rs
+└── Cargo.toml
+```
+
+---
+
+## VI. DNA ↔ CORE ↔ REFINE FLOW
+
+### AMO Load (canonical)
+```
+infra/dna/rmu  ←→  infra/dna/amo
+      ↓ MutationPermit
+infra/core/acm ← validate + authorize
+      ↓ AuthorizationToken
+infra/refine/hacedle ← load hacetral.amo
+infra/refine/hacetime ← load .wasm capsule
+```
+
+### Mother Identity (canonical)
+```
+infra/dna/agme (const.rs)
+      ↓ MotherId compile-time
+infra/dna/feg (macro derive)
+      ↓ #[derive(AgmeMother)] on every engine
+infra/core/* engines
+      ↓ compile-time DNA identity, no runtime lookup
+```
+
+### Mutation Event Flow
+```
+rmu.register(AMO)
+    ↓ MutationEvent
+core/dage ← registers evidence node
+    ↓
+_s_ (storage) ← listens EvidenceEvent
+    ↓
+Poly-Ledger audit trail
+```
+
+---
+
+## VII. DNA INVARIANTS
+
+```
+1. DNA chỉ hoạt động compile-time (AGME, FEG macros)
+   hoặc pre-runtime registry (AMO, RMU)
+
+2. DNA không bao giờ gọi refine trực tiếp
+
+3. AMO không được activate nếu chưa qua:
+   rmu.register → core.validate → core.authorize
+
+4. AGME const là single source of truth cho Mother identity
+   Không engine nào tự khai báo MotherId
+
+5. Mọi evolution phải emit MutationEvent → audit trail
+   Không silent mutation
+
+6. FEG-generated engines luôn tuân thủ FAP structure
+   Không engine nào bypass orch.rs gateway
+```
+
+---
+
+## VIII. BUILD NOTES
+
+```yaml
+cargo_structure:
+  infra/dna/agme:
+    type: library
+    features: ["agme-check"]  # audit feature, dev only
+    no_std: true
+
+  infra/dna/rmu:
+    type: library
+    depends: [agme, core/acm-bridge-traits]
+    no_std: true
+
+  infra/dna/amo:
+    type: library
+    depends: [agme]
+    no_std: true (bounded static registry)
+
+  infra/dna/feg/feg-macros:
+    type: proc-macro
+    depends: [agme, core/cep]
+    requires: std (proc-macro)
+
+  infra/dna/feg/feg-core:
+    type: library
+    no_std: true
+```
+
+---
+
+# END: ros-dna-mods.ail
+# Authority: CGE → CRD → CSA
+# Status: ACTIVE — DNA governance layer

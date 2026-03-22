@@ -1,0 +1,769 @@
+# FES CANON v1.0
+## Feature Execution Signature - Chữ ký thực thi chuẩn
+
+```yaml
+# HEADER
+header:
+  id: RC://hace.fes.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "hace.engine.fes.canon"
+  lazy_type: "execution_specification"
+  version: "1.0.0"
+  created: "2026-03-05"
+  sealed_by: "CRD"
+  hash_anchor: "{{to_be_sealed}}"
+  
+dependencies:
+  canon:
+    - "rsme-canon.ail"
+    - "rfn-rrp-canon.ail"
+```
+
+---
+
+## 🎯 TRIẾT LÝ
+
+### FES là "ABI của Marketplace"
+
+```yaml
+philosophy:
+  definition: |
+    FES định nghĩa chữ ký thực thi chuẩn cho mọi Feature Entity.
+    FES là Application Binary Interface (ABI) của AA Runtime Economy.
+    
+  core_principles:
+    - name: "Explicit Input/Output"
+      value: "Mọi feature phải khai báo rõ input và output"
+      
+    - name: "IPO Compliance"
+      value: "Tuân thủ Input → Process → Output"
+      
+    - name: "PEG Execution Model"
+      value: "Port → Engine → Gate"
+      
+    - name: "Type Safety"
+      value: "Strong typing cho inputs và outputs"
+```
+
+---
+
+## 📐 FEATURE SIGNATURE SCHEMA
+
+### Core Signature Structure
+
+```yaml
+feature_signature:
+  fields:
+    feature_id:
+      type: string
+      pattern: "rfn:..."
+      required: true
+      description: "RFN identity"
+      example: "rfn:e.fin.pay-escrow"
+      
+    feh:
+      type: string
+      pattern: "feh:..."
+      required: true
+      description: "Feature Entity Hash"
+      purpose: "Unique fingerprint của feature capability"
+      
+    execution_type:
+      type: enum
+      required: true
+      values:
+        - actor           # Single actor execution
+        - macro_engine    # Engine execution
+        - service         # Service call
+        - pipeline        # Multi-stage pipeline
+        - batch           # Batch processing
+        
+    deterministic:
+      type: boolean
+      required: true
+      description: "Is execution deterministic?"
+      
+    idempotent:
+      type: boolean
+      required: true
+      description: "Can safely retry?"
+```
+
+---
+
+## 🔌 INPUT PORT SCHEMA
+
+### Input Port Definition
+
+```yaml
+input_port:
+  fields:
+    port_id:
+      type: string
+      required: true
+      pattern: "in:<feature_id>:<port_name>"
+      example: "in:e.fin.pay-escrow:transaction"
+      
+    port_name:
+      type: string
+      required: true
+      description: "Human-readable port name"
+      
+    port_type:
+      type: enum
+      required: true
+      values:
+        - data      # Data payload
+        - command   # Command instruction
+        - event     # Event notification
+        - stream    # Continuous stream
+        - signal    # Control signal
+        
+    required:
+      type: boolean
+      default: true
+      description: "Is this port required?"
+      
+    schema_ref:
+      type: string
+      required: true
+      description: "Schema definition reference"
+      format: "schema://<domain>/<schema_name>"
+      example: "schema://e.fin/transaction_v1"
+      
+    data_type:
+      type: object
+      fields:
+        primitive_type:
+          enum: ["string", "integer", "float", "boolean", "bytes", "object", "array"]
+          
+        constraints:
+          type: object
+          fields:
+            min_length: integer
+            max_length: integer
+            pattern: string
+            min_value: number
+            max_value: number
+            enum: array
+            
+    validation_rules:
+      type: array
+      items: string
+      description: "Validation rules applied"
+      
+    default_value:
+      type: any
+      description: "Default if not provided"
+```
+
+### Input Port Examples
+
+```yaml
+input_examples:
+  payment_transaction:
+    port_id: "in:e.fin.pay-escrow:transaction"
+    port_name: "transaction"
+    port_type: "data"
+    required: true
+    
+    schema_ref: "schema://e.fin/transaction_v1"
+    
+    data_type:
+      primitive_type: "object"
+      
+      fields:
+        amount:
+          type: "float"
+          required: true
+          constraints:
+            min_value: 0.01
+            
+        currency:
+          type: "string"
+          required: true
+          constraints:
+            enum: ["USD", "EUR", "GBP"]
+            
+        sender:
+          type: "string"
+          required: true
+          
+        receiver:
+          type: "string"
+          required: true
+          
+  escrow_conditions:
+    port_id: "in:e.fin.pay-escrow:conditions"
+    port_name: "conditions"
+    port_type: "data"
+    required: true
+    
+    data_type:
+      primitive_type: "object"
+      fields:
+        release_condition:
+          type: "string"
+          enum: ["time_based", "event_based", "manual"]
+```
+
+---
+
+## 🔌 OUTPUT PORT SCHEMA
+
+### Output Port Definition
+
+```yaml
+output_port:
+  fields:
+    port_id:
+      type: string
+      required: true
+      pattern: "out:<feature_id>:<port_name>"
+      example: "out:e.fin.pay-escrow:result"
+      
+    port_name:
+      type: string
+      required: true
+      
+    port_type:
+      type: enum
+      required: true
+      values:
+        - data      # Data result
+        - event     # Event emitted
+        - signal    # Signal sent
+        - stream    # Stream output
+        - error     # Error information
+        
+    schema_ref:
+      type: string
+      required: true
+      
+    data_type:
+      type: object
+      description: "Output data structure"
+      
+    nullable:
+      type: boolean
+      default: false
+      description: "Can be null?"
+```
+
+### Output Port Examples
+
+```yaml
+output_examples:
+  execution_result:
+    port_id: "out:e.fin.pay-escrow:result"
+    port_name: "result"
+    port_type: "data"
+    
+    schema_ref: "schema://e.fin/escrow_result_v1"
+    
+    data_type:
+      primitive_type: "object"
+      fields:
+        status:
+          type: "string"
+          enum: ["success", "pending", "failed"]
+          
+        escrow_id:
+          type: "string"
+          
+        transaction_id:
+          type: "string"
+          
+        timestamp:
+          type: "datetime"
+          
+  error_output:
+    port_id: "out:e.fin.pay-escrow:error"
+    port_name: "error"
+    port_type: "error"
+    
+    data_type:
+      primitive_type: "object"
+      fields:
+        error_code:
+          type: "string"
+          
+        error_message:
+          type: "string"
+          
+        recoverable:
+          type: "boolean"
+```
+
+---
+
+## ⚙️ PROCESS BLOCK
+
+### Process Definition
+
+```yaml
+process:
+  fields:
+    deterministic:
+      type: boolean
+      required: true
+      description: "Same input → same output?"
+      
+    idempotent:
+      type: boolean
+      required: true
+      description: "Safe to retry?"
+      
+    pure_function:
+      type: boolean
+      description: "No side effects?"
+      
+    energy_profile:
+      type: enum
+      values: ["ultra_low", "low", "medium", "high"]
+      description: "Energy consumption class"
+      
+    capability_required:
+      type: array
+      items: string
+      description: "Required capabilities (từ FCO)"
+      example: ["crypto.sign", "storage.commit", "network.http"]
+      
+    execution_scope:
+      type: enum
+      values:
+        - local         # Single machine
+        - cluster       # Multi-node cluster
+        - distributed   # Fully distributed
+        
+    max_execution_time:
+      type: integer
+      unit: "milliseconds"
+      description: "Timeout threshold"
+      
+    retry_policy:
+      type: object
+      fields:
+        max_retries: integer
+        backoff_strategy: string
+        retry_conditions: array
+```
+
+---
+
+## 🔗 PEG EXECUTION MODEL
+
+### Port-Engine-Gate
+
+```yaml
+peg_model:
+  description: |
+    PEG là execution model chuẩn của AA:
+    Port (output) → Engine (process) → Gate (input)
+    
+  components:
+    port:
+      description: "Actor output port"
+      role: "Data source"
+      type: "output_port"
+      
+    engine:
+      description: "Feature engine implementation"
+      role: "Process logic"
+      type: "executor"
+      
+    gate:
+      description: "Actor input gate"
+      role: "Data sink"
+      type: "input_port"
+      
+  execution_rule:
+    formula: |
+      actor_A.port → 
+        engine_B.process → 
+          actor_C.gate
+          
+  properties:
+    type_safety: true
+    schema_validation: true
+    backpressure_support: true
+    
+  example:
+    scenario: "Payment escrow flow"
+    flow: |
+      PaymentActor.transaction_port →
+        EscrowEngine.process →
+          LedgerActor.commit_gate
+```
+
+---
+
+## 🔐 PORT COMPATIBILITY
+
+### Compatibility Rules
+
+```yaml
+compatibility:
+  port_to_gate_rules:
+    schema_match:
+      rule: "Output schema phải compatible với input schema"
+      enforcement: "compile_time"
+      
+    type_match:
+      rule: "Output type phải match input type"
+      allowed_conversions:
+        - int_to_float
+        - string_to_bytes
+        
+    size_constraints:
+      rule: "Output size phải trong limits của input"
+      
+  validation:
+    compile_time:
+      - schema_compatibility_check
+      - type_safety_verification
+      - dependency_resolution
+      
+    runtime:
+      - schema_validation
+      - type_coercion
+      - size_check
+```
+
+---
+
+## 🔋 ENERGY MODEL
+
+### Energy Classification
+
+```yaml
+energy_model:
+  unit: "nano_fuel"
+  
+  energy_classes:
+    ultra_low:
+      range: [0, 10]
+      description: "Trivial operations"
+      examples: ["cache_lookup", "hash_compute"]
+      
+    low:
+      range: [10, 100]
+      description: "Simple operations"
+      examples: ["database_read", "json_parse"]
+      
+    medium:
+      range: [100, 1000]
+      description: "Complex operations"
+      examples: ["api_call", "crypto_verify"]
+      
+    high:
+      range: [1000, 10000]
+      description: "Heavy operations"
+      examples: ["ml_inference", "video_process"]
+      
+  metering:
+    deterministic: true
+    measurement: "per_execution"
+    aggregation: "sum"
+```
+
+---
+
+## 💪 CAPACITY MODEL
+
+### Concurrency Model
+
+```yaml
+capacity:
+  concurrency_model:
+    single:
+      description: "Sequential execution only"
+      max_parallel: 1
+      
+    multi:
+      description: "Multi-threaded execution"
+      max_parallel: "cpu_count"
+      
+    batch:
+      description: "Batch processing"
+      batch_size: configurable
+      
+    stream:
+      description: "Stream processing"
+      backpressure: true
+      
+  max_parallelism:
+    type: integer
+    description: "Maximum concurrent executions"
+    default: 1
+    
+  queue_strategy:
+    type: enum
+    values: ["fifo", "priority", "fair"]
+    
+  backpressure:
+    enabled: boolean
+    strategy: ["drop", "buffer", "reject"]
+```
+
+---
+
+## 🎯 CONTEXT REQUIREMENTS
+
+### Execution Context
+
+```yaml
+context:
+  required_context:
+    authority_token:
+      type: string
+      required: true
+      description: "Authority/permission token"
+      
+    execution_id:
+      type: string
+      required: true
+      description: "Unique execution ID"
+      
+    actor_id:
+      type: string
+      required: true
+      description: "Calling actor identity"
+      
+    trace_id:
+      type: string
+      required: false
+      description: "Distributed tracing ID"
+      
+  optional_context:
+    jurisdiction:
+      type: string
+      description: "Legal jurisdiction"
+      
+    locality:
+      type: string
+      description: "Geographic location"
+      
+    tenant_id:
+      type: string
+      description: "Multi-tenancy identifier"
+```
+
+---
+
+## 🔐 SECURITY CONSTRAINTS
+
+### Security Requirements
+
+```yaml
+security:
+  authentication:
+    required: true
+    method: ["token", "certificate", "signature"]
+    
+  authorization:
+    required: true
+    model: "rbac"  # Role-Based Access Control
+    
+  encryption:
+    data_at_rest: boolean
+    data_in_transit: boolean
+    algorithm: ["AES256", "ChaCha20"]
+    
+  integrity:
+    signature_required: boolean
+    hash_algorithm: "SHA256"
+    
+  audit:
+    logging_required: true
+    immutable_trail: true
+    poly_ledger_integration: true
+```
+
+---
+
+## 📊 FEH (Feature Entity Hash)
+
+### Feature Fingerprint
+
+```yaml
+feh:
+  description: |
+    Feature Entity Hash là fingerprint duy nhất của feature capability.
+    Đảm bảo executor implement đúng feature spec.
+    
+  calculation:
+    algorithm: "SHA3-256"
+    
+    input_components:
+      - feature_id
+      - input_ports (sorted)
+      - output_ports (sorted)
+      - process_signature
+      - capability_requirements (sorted)
+      
+    formula: |
+      feh = SHA3-256(
+        canonical_json({
+          feature_id,
+          inputs: sorted(input_ports),
+          outputs: sorted(output_ports),
+          process: process_signature,
+          capabilities: sorted(capabilities)
+        })
+      )
+      
+  properties:
+    deterministic: true
+    collision_resistant: true
+    
+  usage:
+    compile_time:
+      - feature_verification
+      - compatibility_check
+      
+    runtime:
+      - executor_validation
+      - artifact_integrity
+      
+  example:
+    feature: "rfn:e.fin.pay-escrow"
+    feh: "feh:5ac9e83d..."
+```
+
+---
+
+## 🔗 RSME INTEGRATION
+
+### How RSME Uses FES
+
+```yaml
+rsme_integration:
+  capability_matching:
+    rule: "RSME chọn executor có FEH match với RFN"
+    
+    process:
+      1: "RFN request → RSME"
+      2: "RSME lookup FEH for RFN"
+      3: "RSME filter executors by FEH"
+      4: "RSME rank remaining executors"
+      5: "RSME return best match"
+      
+  verification:
+    compile_time:
+      - feh_compatibility_check
+      - schema_validation
+      
+    runtime:
+      - executor_feh_verification
+      - input_schema_validation
+      - output_schema_validation
+```
+
+---
+
+## 📈 EXECUTION PIPELINE
+
+### Standard Execution Flow
+
+```yaml
+execution_pipeline:
+  pre_execution:
+    steps:
+      - validate_input_schema
+      - check_authorization
+      - verify_feh
+      - allocate_resources
+      
+  execution:
+    steps:
+      - bind_input_ports
+      - invoke_engine
+      - collect_telemetry
+      
+  post_execution:
+    steps:
+      - validate_output_schema
+      - release_resources
+      - emit_events
+      - record_audit_trail
+```
+
+---
+
+## 🧪 TESTING & VALIDATION
+
+### Feature Testing
+
+```yaml
+testing:
+  unit_tests:
+    - input_validation
+    - output_validation
+    - error_handling
+    - edge_cases
+    
+  integration_tests:
+    - port_compatibility
+    - pipeline_flow
+    - backpressure_handling
+    
+  property_tests:
+    - determinism_check
+    - idempotency_check
+    - feh_consistency
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  authority: "CRD (Constitutional Rule Defender)"
+  
+  fes_policy:
+    - all_features_must_have_fes
+    - fes_immutable_after_seal
+    - breaking_changes_require_new_feh
+    
+  versioning:
+    semantic_versioning: true
+    breaking_change: "new_feh_required"
+    
+  principle:
+    message: "Quân tử - không vượt quyền HI"
+    rule: "FES là contract, không phải suggestion"
+```
+
+---
+
+## 📊 MTO
+
+```yaml
+mto:
+  vi_to_en:
+    "Chữ ký": "Signature"
+    "Tính năng": "Feature"
+    "Thực thi": "Execution"
+    "Cổng vào": "Input Port"
+    "Cổng ra": "Output Port"
+    "Quy trình": "Process"
+    "Khả năng": "Capability"
+    
+  context:
+    Signature: "Interface contract"
+    Feature: "Functional capability"
+    Execution: "Runtime invocation"
+```
+
+---
+
+**END OF FES CANON v1.0**
+*Sealed: 2026-03-05*
+*Hash: {{to_be_computed}}*
+*Era: 5-CAFE*

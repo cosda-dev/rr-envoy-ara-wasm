@@ -1,0 +1,461 @@
+# HEADER
+```yaml
+header:
+  id: ROS://arme.blueprint.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  layer: authority_governance
+  domain: TIE
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: RIPE_AVS_Architecture.html
+  created: "2026-02-28"
+
+blueprint:
+  name: ARME_Implementation
+  language: rust
+  profiles:
+    - evaluator_core
+    - wasm_sandbox
+    - bytecode_vm
+    - bytecode_compiler
+  crate_layout:
+    - arme/lib.rs
+    - arme/model.rs
+    - arme/context.rs
+    - arme/evaluator.rs
+    - arme/merge.rs
+    - arme/hash.rs
+    - arme_wasm/lib.rs         # no_std WASM profile
+    - arme_vm/model.rs         # bytecode model
+    - arme_vm/vm.rs            # stack-based VM
+    - arme_compiler/ast.rs
+    - arme_compiler/compiler.rs
+    - arme_compiler/validate.rs
+```
+
+---
+
+# ARME Blueprint v1.0
+
+## Layer 1 — Evaluator Core (Host-side Rust)
+
+### Crate Layout
+
+```
+arme/
+├─ lib.rs
+├─ model.rs        // DSL structs
+├─ context.rs      // evaluation context
+├─ evaluator.rs    // core engine
+├─ merge.rs        // allow/deny merge
+└─ hash.rs         // canonical policy hash
+```
+
+### model.rs — DSL Structs
+
+```rust
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Policy {
+    pub version: String,
+    pub rules: Vec<Rule>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Rule {
+    pub id: String,
+    pub when: Condition,
+    pub allow: Option<Effect>,
+    pub deny: Option<Effect>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Effect {
+    pub read: Option<Vec<String>>,
+    pub write_intents: Option<Vec<String>>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Condition {
+    All { conditions: Vec<Condition> },
+    Any { conditions: Vec<Condition> },
+    Not { condition: Box<Condition> },
+    Role { role: String },
+    FieldEquals { path: String, value: String },
+    FieldIn { path: String, values: Vec<String> },
+    ActorAttrEquals { key: String, value: String },
+}
+```
+
+### context.rs — Evaluation Context
+
+```rust
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+pub struct Actor {
+    pub id: String,
+    pub roles: Vec<String>,
+    pub attributes: BTreeMap<String, String>,
+}
+
+pub struct AsoSnapshot {
+    pub state_hash: String,
+    pub lifecycle: String,
+    pub fields: Value,         // immutable JSON snapshot
+}
+
+pub struct EvalContext {
+    pub actor: Actor,
+    pub aso: AsoSnapshot,
+    pub environment: BTreeMap<String, String>,
+}
+```
+
+### evaluator.rs — Core Engine (IPO)
+
+```rust
+use crate::model::*;
+use crate::context::*;
+use crate::merge::*;
+use crate::hash::canonical_policy_hash;
+use anyhow::Result;
+use std::collections::BTreeSet;
+
+pub struct ViewEnvelope {
+    pub readable_fields: BTreeSet<String>,
+    pub writable_intents: BTreeSet<String>,
+    pub masked_fields: BTreeSet<String>,
+    pub policy_hash: String,
+}
+
+pub struct ArmeEvaluator;
+
+impl ArmeEvaluator {
+    // IPO: INPUT=policy+ctx, PROCESS=eval, OUTPUT=ViewEnvelope
+    pub fn evaluate(policy: &Policy, ctx: &EvalContext) -> Result<ViewEnvelope> {
+        let mut allow_read    = BTreeSet::new();
+        let mut allow_write   = BTreeSet::new();
+        let mut deny_read     = BTreeSet::new();
+        let mut deny_write    = BTreeSet::new();
+
+        for rule in &policy.rules {
+            if Self::match_condition(&rule.when, ctx)? {
+                if let Some(allow) = &rule.allow {
+                    merge_allow(&mut allow_read, &mut allow_write, allow);
+                }
+                if let Some(deny) = &rule.deny {
+                    merge_deny(&mut deny_read, &mut deny_write, deny);
+                }
+            }
+        }
+
+        // Deny override — như Rust: unsafe phải explicit, không thể silently pass
+        for r in deny_read  { allow_read.remove(&r); }
+        for w in deny_write { allow_write.remove(&w); }
+
+        Ok(ViewEnvelope {
+            readable_fields: allow_read,
+            writable_intents: allow_write,
+            masked_fields: BTreeSet::new(),
+            policy_hash: canonical_policy_hash(policy, ctx)?,
+        })
+    }
+
+    fn match_condition(cond: &Condition, ctx: &EvalContext) -> Result<bool> {
+        match cond {
+            Condition::All { conditions } =>
+                Ok(conditions.iter().all(|c| Self::match_condition(c, ctx).unwrap_or(false))),
+            Condition::Any { conditions } =>
+                Ok(conditions.iter().any(|c| Self::match_condition(c, ctx).unwrap_or(false))),
+            Condition::Not { condition } =>
+                Ok(!Self::match_condition(condition, ctx)?),
+            Condition::Role { role } =>
+                Ok(ctx.actor.roles.contains(role)),
+            Condition::FieldEquals { path, value } => {
+                let actual = json_path(&ctx.aso.fields, path)?;
+                Ok(resolve_value(value, ctx)? == actual)
+            }
+            Condition::FieldIn { path, values } => {
+                let actual = json_path(&ctx.aso.fields, path)?;
+                Ok(values.iter().any(|v| resolve_value(v, ctx).unwrap_or_default() == actual))
+            }
+            Condition::ActorAttrEquals { key, value } =>
+                Ok(ctx.actor.attributes.get(key).map(|v| v == value).unwrap_or(false)),
+        }
+    }
+}
+```
+
+### hash.rs — Canonical Policy Hash
+
+```rust
+use sha2::{Sha256, Digest};
+use serde_json::to_vec;
+
+pub fn canonical_policy_hash(policy: &Policy, ctx: &EvalContext) -> anyhow::Result<String> {
+    let mut hasher = Sha256::new();
+    hasher.update(to_vec(policy)?);
+    hasher.update(ctx.aso.state_hash.as_bytes());
+    Ok(format!("{:x}", hasher.finalize()))
+}
+```
+
+---
+
+## Layer 2 — WASM Sandbox Profile (no_std)
+
+**Mục tiêu:** ARME trong WASM = pure policy engine, không IO, không filesystem, không clock, deterministic byte-for-byte.
+
+```rust
+#![no_std]
+extern crate alloc;
+use alloc::{string::String, vec::Vec, collections::BTreeSet};
+use core::slice;
+
+#[panic_handler]
+fn panic(_: &core::panic::PanicInfo) -> ! { loop {} }
+```
+
+### ABI Boundary (Host ↔ WASM)
+
+```
+Exported:
+  init(ptr_policy, len_policy)              → load policy into static slot
+  evaluate_ctx(ptr_context, len_context)    → *mut u8 (JSON ViewEnvelope)
+  dispose()
+
+Host imports (whitelist only):
+  host_log(ptr, len)
+  host_abort(code)
+
+Blacklisted:
+  host_execute_rc
+  host_access_state
+  host_storage_write
+```
+
+### Wasmtime Configuration
+
+```rust
+let mut config = wasmtime::Config::new();
+config.consume_fuel(true);
+config.wasm_threads(false);
+config.wasm_multi_memory(false);
+config.wasm_reference_types(false);
+let engine = wasmtime::Engine::new(&config)?;
+
+// Per evaluation
+store.add_fuel(10_000)?;
+```
+
+**Cargo.toml (WASM profile)**
+
+```toml
+[package]
+name    = "arme_wasm"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde     = { version = "1", default-features = false, features = ["derive"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+sha2      = { version = "0.10", default-features = false }
+hex       = { version = "0.4", default-features = false, features = ["alloc"] }
+
+[profile.release]
+panic         = "abort"
+lto           = true
+codegen-units = 1
+opt-level     = "z"
+```
+
+---
+
+## Layer 3 — Bytecode VM (tối ưu runtime)
+
+**Mục tiêu:** Thay thế AST parsing bằng stack-based VM — compile DSL một lần, execute nhanh, không heap allocation lúc eval.
+
+### VM Model
+
+```
+Policy DSL
+     ↓ (compile-time)
+ARME Compiler
+     ↓
+Bytecode Program
+     ↓ (runtime)
+ARME VM (WASM sandboxed)
+     ↓
+ViewEnvelope
+```
+
+### Instruction Encoding (5 bytes fixed-width)
+
+```
+| opcode: u8 | operand_a: u16 | operand_b: u16 |
+```
+
+### Opcode Set
+
+```rust
+pub enum Op {
+    PushTrue     = 0x01,
+    PushFalse    = 0x02,
+    CheckRole    = 0x10,   // a = const_idx
+    CheckFieldEq = 0x11,   // a = const_idx (key=value pair)
+    CheckFieldIn = 0x12,   // a = const_idx
+    And          = 0x20,
+    Or           = 0x21,
+    Not          = 0x22,
+    AllowRead    = 0x30,   // a = const_idx
+    AllowWrite   = 0x31,
+    DenyRead     = 0x32,
+    DenyWrite    = 0x33,
+    IfTrue       = 0x40,   // a = jump_offset (forward only)
+    EndRule      = 0x41,
+    Halt         = 0xFF,
+}
+```
+
+### VM State (Stack bounded, no heap)
+
+```rust
+pub struct VmState<'a> {
+    pub stack:     [bool; 64],   // boolean stack, fixed size
+    pub sp:        usize,
+    pub readable:  BTreeSet<String>,
+    pub writable:  BTreeSet<String>,
+    pub const_pool: &'a [String],
+}
+```
+
+### VM Determinism Properties
+
+```yaml
+vm_determinism:
+  no_heap_alloc_during_exec: true
+  no_recursion: true
+  no_dynamic_dispatch: true
+  fixed_instruction_width: 5
+  bounded_stack: true
+  no_backward_jump: true
+  no_external_calls: true
+```
+
+---
+
+## Layer 4 — Bytecode Compiler (Host-side)
+
+```
+arme-compiler/
+├─ lib.rs
+├─ ast.rs          // DSL AST
+├─ bytecode.rs     // opcodes + program struct
+├─ compiler.rs     // core: AST → bytecode
+└─ validate.rs     // static constraints
+```
+
+### Compiler Core Pattern
+
+```rust
+pub struct Compiler {
+    const_pool:  Vec<String>,
+    const_index: BTreeMap<String, u16>,
+    code:        Vec<u8>,
+}
+
+impl Compiler {
+    pub fn compile(mut self, policy: &Policy) -> Program {
+        for rule in &policy.rules {
+            self.compile_rule(rule);
+        }
+        self.emit(Op::Halt, 0);
+        Program { header, const_pool: self.const_pool, instructions: self.code }
+    }
+}
+```
+
+**Compiler steps:**
+1. Parse DSL
+2. Validate static constraints (max rules: 128, max depth: configurable)
+3. Flatten condition tree to postfix
+4. Emit bytecode
+5. Freeze const pool
+6. Generate `policy_hash` at compile-time
+
+### AST vs Bytecode Comparison
+
+| Aspect        | AST Eval      | Bytecode VM    |
+|---------------|---------------|----------------|
+| Parse cost    | runtime       | compile-time   |
+| Binary size   | larger        | smaller        |
+| Determinism   | high          | strict         |
+| Speed         | medium        | fast           |
+| Attack surface| JSON heavy    | minimal        |
+
+---
+
+## Integration Contract
+
+```rust
+// Canonical usage pattern
+pub struct ArmeGate;
+
+impl ArmeGate {
+    /// Pre-think gate (AIA integration)
+    pub fn pre_check(policy: &Policy, ctx: &EvalContext) -> Result<ViewEnvelope> {
+        ArmeEvaluator::evaluate(policy, ctx)
+    }
+
+    /// Post-reply gate (AIA integration)
+    pub fn post_check(policy: &Policy, ctx: &EvalContext) -> Result<ViewEnvelope> {
+        ArmeEvaluator::evaluate(policy, ctx)
+    }
+
+    /// Fuel authorization gate (AENER integration)
+    pub fn authorize_fuel(policy: &Policy, ctx: &EvalContext) -> Result<bool> {
+        let envelope = ArmeEvaluator::evaluate(policy, ctx)?;
+        Ok(envelope.writable_intents.contains("consume_fuel"))
+    }
+}
+```
+
+---
+
+## Cargo.toml (Evaluator Core)
+
+```toml
+[package]
+name    = "arme"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+serde       = { version = "1.0", features = ["derive"] }
+serde_json  = "1.0"
+sha2        = "0.10"
+hex         = "0.4"
+anyhow      = "1.0"
+```
+
+---
+
+## Tóm tắt Blueprint (vi-85)
+
+Blueprint ARME gồm 4 layer theo độ tối ưu tăng dần:
+
+1. **Evaluator Core** — pure Rust, host-side, dễ maintain
+2. **WASM Sandbox** — isolated, fuel-metered, deploy anywhere
+3. **Bytecode VM** — zero-parse runtime, maximum speed
+4. **Bytecode Compiler** — static analysis, compile-time safety
+
+Mỗi layer đều tuân thủ **IPO rule** và **no side-effect contract**. Đây là cách Rust memory safety được "dịch" sang authority safety: compile-time analysis thay thế runtime magic.

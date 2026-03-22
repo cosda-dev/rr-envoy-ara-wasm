@@ -1,0 +1,210 @@
+---
+header:
+  id: COMET://infra.io.quick.qide.connector.v1
+  intent: DEFINE_INTERFACE
+  status: CANON
+  locale: vi-85
+  version: 1.0.0
+  authority: CRD
+  sealed: true
+  updated_at: "2026-03-17"
+  source_ref:
+    - "user://chat/2026-03-17"
+---
+
+# quick-qide-connector v1 — QIDE → QUICK Handoff
+
+## I. Narrative (VI)
+
+QIDE la "Tong dai thuc tai" — noi moi y dinh (Atrino) duoc phan giai thanh diem den cu the.
+QUICK la "Duong ong thuc thi" — noi cac thuc the duoc van chuyen duoi dang stream.
+
+Artifact nay dinh nghia khoanh khac duy nhat ma "Y dinh" bien thanh "Dong chay".
+
+---
+
+## II. Core Principle (EN)
+
+```yaml
+principles:
+  - quick_is_transport_only: true
+  - qide_is_single_resolver: true
+  - no_string_leak_to_quick: true
+  - all_resolution_done_before_io: true
+```
+
+---
+
+## III. Handoff Contract (QIDE → QUICK)
+
+```yaml
+handoff_payload:
+  target:
+    rna_id: bytes        # resolved by QIDE
+
+  actor:
+    aid_hash: bytes      # derived from AID (immutable)
+
+  ticket:
+    cvid_fragment:
+      atp: float         # trust score
+      expiry: u64
+      signature: bytes
+
+  execution:
+    intent_id: bytes
+    rrp_pointer: bytes   # opaque pointer (NOT string)
+    rc_hash: bytes
+
+  transport_hint:
+    priority: u8
+    ttl: u32
+```
+
+---
+
+## IV. Critical Boundary
+
+### Rule 1 — Quick khong thay semantic
+
+```yaml
+forbidden_in_quick:
+  - qia_uri
+  - qpa_uri
+  - fan
+  - afn
+  - human_readable_path
+```
+
+### Rule 2 — RRP la opaque pointer
+
+```yaml
+rrp_pointer:
+  type: bytes
+  resolved_by: QIDE
+  interpreted_by: RAX (NOT QUICK)
+```
+
+### Rule 3 — CVID check tai IO gate
+
+```yaml
+quick_io_firewall:
+  if cvid.atp < threshold:
+    action: DROP_SILENT
+```
+
+---
+
+## V. Quick API (Rust Interface)
+
+```rust
+pub struct QuickHandoff {
+    pub rna_id: [u8; 32],
+    pub aid_hash: [u8; 32],
+    pub cvid_fragment: CvidFragment,
+    pub intent_id: [u8; 16],
+    pub rrp_pointer: Vec<u8>,
+    pub rc_hash: [u8; 32],
+    pub priority: u8,
+    pub ttl: u32,
+}
+
+impl QuickCore {
+    pub async fn open_fn_channel(
+        &self,
+        handoff: QuickHandoff,
+    ) -> Result<QuickStream, QuickError> {
+        if !self.verify_cvid(&handoff.cvid_fragment) {
+            return Err(QuickError::Unauthorized);
+        }
+
+        let conn = self.connection_pool
+            .get_or_connect(handoff.rna_id)
+            .await?;
+
+        let mut stream = conn.open_bi().await?;
+        stream.write_all(&encode_header(&handoff)).await?;
+
+        Ok(QuickStream::new(stream))
+    }
+}
+```
+
+---
+
+## VI. Header Encoding (Wire Format)
+
+```yaml
+wire_header:
+  version: u8
+  aid_hash: [32]
+  rna_id: [32]
+  intent_id: [16]
+  cvid_atp: f32
+  ttl: u32
+  flags: u8
+```
+
+No string, no URI, no semantic leak.
+
+---
+
+## VII. Flow (End-to-End)
+
+```yaml
+flow:
+  1: user sends qia:/...
+  2: QIDE resolves → rna_id + rrp_pointer
+  3: QIDE builds QuickHandoff
+  4: QUICK verifies CVID
+  5: QUICK opens QUIC stream
+  6: send binary header
+  7: RAX receives → executes via rrp_pointer
+```
+
+---
+
+## VIII. Integration Hooks
+
+```yaml
+integration:
+  quick_multiplexer:
+    uses: intent_id
+    role: stream isolation
+
+  rax_streaming:
+    input: rrp_pointer
+    output: chunked_aton_stream
+```
+
+---
+
+## IX. Failure Model
+
+```yaml
+failures:
+  invalid_cvid:
+    action: drop
+  no_rna_route:
+    action: reroute_via_crl
+  stream_timeout:
+    action: cancel_intent
+  partial_execution:
+    action: rax_resume_supported
+```
+
+---
+
+## X. CRD Final Lock
+
+```yaml
+sealed_rules:
+  - qide_resolves_all_addresses
+  - quick_never_parses_addresses
+  - rrp_is_not_string
+  - cvid_checked_before_stream
+  - transport_is_binary_only
+```
+
+---
+**Status:** CANON

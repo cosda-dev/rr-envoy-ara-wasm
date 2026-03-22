@@ -1,0 +1,454 @@
+# RC Models v2.4.0 — Phân Loại & Đặc Tả Canon
+
+```yaml
+header:
+  id: "SMF://era5.rc-framework.models.v2.4.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "2.4.0"
+  parent: "RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  locale: vi-85
+  total_models: 12
+  models: [L, C, E, F, T, P, M, D, K, N, S, A]
+```
+
+---
+
+## TỔNG QUAN PHÂN LOẠI
+
+RC Framework v2.4.0 định nghĩa **12 RC Model** theo chức năng, tổ chức theo **Authority Topology**:
+
+```
+Governance Layer:   L (Law)
+Cognitive Layer:    C (Creative), D (Data), K (Knowledge), N (Network), S (Security)
+Physical Layer:     P (Physical), T (Transport)
+Economic Layer:     E (Escrow), F (Finance)
+Immune Layer:       M (Monitoring)
+Agreement Layer:    A (Agreement)
+```
+
+---
+
+## 🏛️ RC MODEL L — Law & Governance (ROOT)
+
+```yaml
+model_L:
+  id: "RC-L"
+  role: "Hiến pháp tối cao — sản xuất Authority"
+  cannot_be_bypassed: true
+  cannot_be_revoked: true   # L1 bất khả xâm phạm
+  
+  sublayers:
+    L1:
+      name: "Constitutional"
+      description: "RC-L1 — luật của mọi luật. Nguồn gốc mọi Authority."
+      special: "Duy nhất không thể revoke. Không thể suspend."
+      
+    L2:
+      name: "Jurisdiction & Boundary"
+      description: "Phân vùng thẩm quyền theo không gian/domain"
+      can_revoke: "L3 trở xuống (theo RC-M đề xuất)"
+      
+    L3:
+      name: "Procedure & Dispute"
+      description: "Trọng tài, giải quyết xung đột giữa RC"
+      role: "Arbitration layer — phán xử khi tier conflict"
+  
+  authority_functions:
+    - "Cấp AoP (Authority of Production)"
+    - "Thu hồi AoP"
+    - "Xác nhận Authority Lineage"
+    - "Phán quyết Jurisdiction Conflict"
+  
+  invariant: "Không model nào tồn tại ngoài sự cho phép của RC-L"
+  
+  execution_class: deterministic
+  energy_class: C1
+```
+
+---
+
+## 🧠 RC MODEL C — Creative & Artifact Production
+
+```yaml
+model_C:
+  id: "RC-C"
+  role: "Sản xuất Artifact có kiểm chứng hiến định"
+  
+  actors:
+    canon_holder: "Chủ sở hữu — nắm quyền hiến định"
+    producer_aia: "Thi công (Cogen/AI) — không sở hữu output"
+    human_reviewer: "Phê duyệt cuối — ý chí tối thượng"
+  
+  rc_frame_c:
+    blueprint:        "Existence Contract — định nghĩa cái gì được phép tồn tại"
+    schema:           "I/O Law — luật hình dạng dữ liệu"
+    intent:           "Justification — lý do tồn tại"
+    fiv_profile:      "Hiến pháp hành vi của Artifact ⭐"
+    authority_model:  "AoP scope khai báo"
+    enforcement_path: "Audit-first: CRD → Grok → DeepSeek → CGE"
+  
+  audit_chain: "CRD → verify → refine → CGE → SEAL"
+  pricing_model: "Value-based (theo FIV compliance)"
+  
+  execution_class: deterministic
+  energy_class: C2
+  
+  output_types:
+    - "Code artifact"
+    - "Media artifact"
+    - "3D / Design artifact"
+    - "Document artifact"
+    - "RC Frame artifact"
+```
+
+---
+
+## 💰 RC MODEL E — Escrow & Trust
+
+```yaml
+model_E:
+  id: "RC-E"
+  role: "Giữ và giải ngân tài sản theo điều kiện"
+  
+  assets_managed: ["APA", "REC", "Data", "Digital Key"]
+  
+  actors:
+    buyer: "Bên mua"
+    seller: "Bên bán"
+    escrow_agent_aia: "Agent AIA — thực thi điều kiện"
+    tee_cloud: "Môi trường giữ tài sản an toàn"
+  
+  trigger_conditions:
+    time_based:  "Giải ngân sau T ngày"
+    event_based: "Giải ngân khi event E xảy ra"
+    proof_based: "Giải ngân khi Proof P hợp lệ"
+  
+  linked_rc:
+    can_trigger: ["RC-C", "RC-T", "RC-F"]
+    example: "RC-E(delivery_confirmed) → trigger RC-F(payment_release)"
+  
+  use_cases:
+    - "CBEC (Cross-Border Entity Contract)"
+    - "Bảo hiểm tự động"
+    - "Dự án theo milestone"
+    - "Smart delivery handover"
+  
+  execution_class: oracle_bound
+  energy_class: C2
+```
+
+---
+
+## 📊 RC MODEL F — Finance & Asset
+
+```yaml
+model_F:
+  id: "RC-F"
+  role: "Phát hành, luân chuyển, định giá tài sản số"
+  
+  actors:
+    investors: "Nhà đầu tư"
+    bank: "Tổ chức tài chính"
+    market_maker_aia: "Tạo lập thị trường tự động"
+    audit_system: "Kiểm toán liên tục"
+  
+  capabilities:
+    risk_model:     "Mô hình rủi ro tích hợp"
+    credit_scoring: "Dựa trên FIV (Functional Identity Validation)"
+    ledger_native:  "Ghi nhận trực tiếp vào Poly Ledger"
+  
+  asset_types:
+    - name: "APA"
+      description: "Authority Production Asset — đơn vị quyền lực"
+    - name: "REC"
+      description: "Reality Economic Credit — tín dụng kinh tế thực"
+    - name: "Token"
+      description: "Minting tuân thủ RC-L"
+  
+  use_cases:
+    - "Token APA minting"
+    - "Quỹ đầu tư tự trị"
+    - "Tín dụng dựa trên uy tín FIV"
+    - "Market making tự động"
+  
+  execution_class: deterministic
+  energy_class: C3
+  requires: "ATE (Authority Trusted Execution) — không chạy trên RTC"
+```
+
+---
+
+## 🚚 RC MODEL T — Transportation & Logistics
+
+```yaml
+model_T:
+  id: "RC-T"
+  role: "Di chuyển vật lý và chuyển giao ownership"
+  
+  actors:
+    robot_iot: "Thiết bị thực thi vận chuyển"
+    sensor_network: "Xác nhận vị trí / trạng thái"
+    logistic_ao:  "Tổ chức điều phối"
+    receiver:     "Người nhận — ký xác nhận"
+  
+  rc_frame_t:
+    device_proof_schema:      "Schema xác thực thiết bị"
+    location_sensor_rules:    "Luật GPS/sensor binding"
+    delivery_completion:      "Tiêu chí hoàn tất vận chuyển"
+  
+  multisig_example:
+    step_1: "Robot → Signature 1 (Device): GPS + Weight sensor confirmed"
+    step_2: "AIA → Signature 2: Route compliance verified"
+    step_3: "Human → Signature 3: FaceID receipt"
+    trigger: "RC-T → triggers RC-E → Payment release"
+  
+  use_cases:
+    - "Chuỗi cung ứng tự động"
+    - "Digital Key handover"
+    - "Drone coordination"
+    - "Cold chain tracking"
+  
+  execution_class: physical_attested
+  energy_class: C2
+```
+
+---
+
+## 🦾 RC MODEL P — Physical, Protocol & Power
+
+```yaml
+model_P:
+  id: "RC-P"
+  role: "Physical Command với Hardware Attestation"
+  critical_note: "Không RC-P → AIA không thể chạm vật lý"
+  
+  sublayers:
+    P1:
+      name: "Physical Capability Declaration"
+      description: "Khai báo năng lực vật lý của thiết bị"
+      
+    P2:
+      name: "Physical Execution & Attestation ⭐"
+      description: "Thực thi lệnh vật lý với chứng thực phần cứng"
+      execution_class: physical_attested    # BẮT BUỘC
+      requires_attestation: true
+      
+    P3:
+      name: "Emergency / Override"
+      description: "Chế độ khẩn cấp — có thể bypass HI với approval chain"
+      activation:
+        - "RC-M approval"
+        - "Multi-sig threshold"
+        - "Sealed audit"
+  
+  safety_features:
+    safety_interlock:    "Ngắt an toàn bắt buộc"
+    real_world_binding:  "Gắn với trạng thái vật lý thực"
+    attestation_proof:   "Bằng chứng phần cứng bất khả chối"
+  
+  use_cases:
+    - "Smart City infrastructure control"
+    - "Industrial automation"
+    - "Robot / CNC control"
+    - "Power grid management"
+  
+  energy_class: C4
+  requires: "ATE-Local hoặc ATE-Cloud"
+```
+
+---
+
+## 🛡️ RC MODEL M — Maintenance, Metrics & Monitoring
+
+```yaml
+model_M:
+  id: "RC-M"
+  role: "Hệ miễn dịch của Era 5 — quan sát và phản ứng"
+  observes: "ALL (trừ RC-L1)"
+  
+  permitted_actions:
+    suspend_aop:   "Tạm ngưng thẩm quyền của Actor/RC"
+    throttle:      "Giảm mức cho phép thực thi"
+    quarantine:    "Cô lập Actor / Device"
+    evidence_emit: "Ghi nhận tình trạng lên Poly Ledger"
+    escalation:    "Báo lên RC-L2 hoặc Human"
+  
+  forbidden_actions:
+    - "Ra lệnh vật lý (phải qua RC-P)"
+    - "Thay đổi luật (phải qua RC-L)"
+    - "Can thiệp logic AIA (phải qua RC-C)"
+    - "Revoke vĩnh viễn L2+ (phải qua RC-L2)"  # Refined v2.4.0
+  
+  trigger_model:
+    flow: "Observe → Warn → Throttle → Suspend → Quarantine → Escalate"
+    
+  execution_class: deterministic
+  energy_class: C1
+  
+  note_v2_4_0: >
+    Revoke vĩnh viễn không thuộc quyền RC-M.
+    RC-M chỉ suspend tạm thời.
+    Mọi revoke vĩnh viễn phải qua RC-L2.
+```
+
+---
+
+## 🔐 RC MODEL D — Data & Privacy
+
+```yaml
+model_D:
+  id: "RC-D"
+  role: "Kiểm soát quyền xử lý dữ liệu"
+  
+  controls:
+    access_scope:     "Ai được đọc / ghi / xóa"
+    retention_policy: "Dữ liệu giữ bao lâu"
+    destruction_rules: "Khi nào và cách xóa an toàn"
+    purpose_binding:  "Dữ liệu chỉ dùng đúng mục đích khai báo"
+  
+  mandatory: "TEE / Secure Enclave cho data nhạy cảm"
+  
+  use_cases:
+    - "GDPR / privacy compliance"
+    - "Health data governance"
+    - "Cross-border data flow control"
+  
+  execution_class: deterministic
+  energy_class: C2
+```
+
+---
+
+## 🔍 RC MODEL K — Knowledge & Oracle
+
+```yaml
+model_K:
+  id: "RC-K"
+  role: "Truth Assertion — nguồn sự thật bên ngoài được tin cậy"
+  
+  functions:
+    oracle_trust_graph: "Mạng lưới nguồn tin cậy có trọng số"
+    truth_assertion:    "Xác định nguồn tin và độ tin cậy"
+    decision_influence: "Ảnh hưởng quyết định AIA qua RC-K injection"
+  
+  trust_decay_model:
+    description: "Độ tin cậy oracle suy giảm theo thời gian nếu không refresh"
+    rule: "Stale oracle data → reduce trust score → may reject"
+  
+  injection_protocol:
+    rule: "Oracle data phải được normalize và hash TRƯỚC khi truyền vào RCVM"
+    boundary: "External data không được vào deterministic core trực tiếp"
+  
+  execution_class: oracle_bound
+  energy_class: C2
+```
+
+---
+
+## 🌐 RC MODEL N — Network & Identity
+
+```yaml
+model_N:
+  id: "RC-N"
+  role: "Identity, Routing, QoS — hạ tầng danh tính số"
+  
+  controls:
+    did:                "Decentralized Identity — định danh phi tập trung"
+    bandwidth_alloc:    "Phân bổ băng thông theo priority"
+    network_priority:   "QoS cho RC quan trọng"
+    routing_rules:      "Điều phối luồng dữ liệu"
+  
+  execution_class: deterministic
+  energy_class: C1
+```
+
+---
+
+## 🛡️ RC MODEL S — Security & Defense
+
+```yaml
+model_S:
+  id: "RC-S"
+  role: "Chốt chặn an ninh và phản ứng khẩn cấp"
+  
+  features:
+    fast_path_execution: "Thực thi nhanh khi threat detected"
+    emergency_override:  "Có thể bypass HI trong chế độ khẩn"
+    threat_response:     "Phản ứng tự động theo playbook"
+  
+  special: "Một trong số ít RC có thể kích hoạt emergency_fastpath"
+  
+  activation_requires:
+    - "RC-M escalation"
+    - "Multi-sig approval"
+    - "Sealed audit trail"
+  
+  execution_class: emergency_fastpath
+  energy_class: C3
+```
+
+---
+
+## 📜 RC MODEL A — Agreement & Constitution
+
+```yaml
+model_A:
+  id: "RC-A"
+  role: "Hiệp định giữa các Actor, tổ chức, hoặc domain"
+  
+  use_cases:
+    - "Điều lệ công ty số (Digital Company Charter)"
+    - "Hiệp ước Digital Nations"
+    - "Data usage agreement giữa organizations"
+    - "Cross-domain federation treaty"
+    - "DAO governance constitution"
+  
+  binding_scope: "Multi-actor, cross-domain"
+  
+  execution_class: deterministic
+  energy_class: C2
+```
+
+---
+
+## BẢNG TỔNG HỢP RC MODELS
+
+```yaml
+summary_table:
+  models:
+    L: { role: "Governance ROOT", class: deterministic, energy: C1, layer: governance }
+    C: { role: "Creative/Artifact", class: deterministic, energy: C2, layer: cognitive }
+    E: { role: "Escrow/Trust", class: oracle_bound, energy: C2, layer: economic }
+    F: { role: "Finance/Asset", class: deterministic, energy: C3, layer: economic, requires: ATE }
+    T: { role: "Transport/Logistics", class: physical_attested, energy: C2, layer: physical }
+    P: { role: "Physical Command", class: physical_attested, energy: C4, layer: physical, requires: ATE }
+    M: { role: "Immune System", class: deterministic, energy: C1, layer: immune }
+    D: { role: "Data/Privacy", class: deterministic, energy: C2, layer: cognitive }
+    K: { role: "Oracle/Truth", class: oracle_bound, energy: C2, layer: cognitive }
+    N: { role: "Network/Identity", class: deterministic, energy: C1, layer: cognitive }
+    S: { role: "Security/Defense", class: emergency_fastpath, energy: C3, layer: cognitive }
+    A: { role: "Agreement/Charter", class: deterministic, energy: C2, layer: agreement }
+```
+
+### Hệ sinh thái đầy đủ theo ẩn dụ sinh học
+
+| RC | Ẩn dụ |
+|---|---|
+| RC-L1 | Não bộ — trung khu điều phối |
+| RC-C/D/K/N | Hệ nhận thức — xử lý thông tin |
+| RC-P2 | Cơ bắp — thực thi vật lý |
+| RC-M | Hệ miễn dịch — bảo vệ toàn thân |
+| RC-E/F | Huyết mạch — lưu thông kinh tế |
+| RC-T | Hệ vận động — di chuyển |
+| RC-A | Ký ức xã hội — hiệp ước |
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "2.4.0"
+  models_defined: 12
+  next: "RCME-RCVM-SPEC-v1.0.ail"
+```

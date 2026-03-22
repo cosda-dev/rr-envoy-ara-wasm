@@ -1,0 +1,131 @@
+id: OLYM://infra.core.runtime.index.mto.v1.0.0
+type: mapping_table_object
+intent: INDEX_RUNTIME_KNOWLEDGE
+status: ACTIVE
+version: 1.0.0
+parent: OLYM://infra.core.runtime.v1.0.0
+created: 2026-03-22
+author: CSA
+cge_directive: Merge state+strategy+hooks+kernel → runtime/
+source_root: ha:/engine/rr/infra/core/
+
+---
+
+domain: runtime
+nickname: The Pulse
+path: infra/core/runtime/
+role: deterministic execution substrate — event flow + kernel + state + strategy + hooks
+owner: [CSA, CRD]
+write_authority: [CSA, CRD, CTO]
+
+---
+
+modules:
+
+  runtime_primitives:
+    source: rr/infra/core/runtime/runtime_primitives.ail
+    source_id: AR://rr.infra.core.runtime_primitives.v1
+    know_file: runtime/c/runtime-state-strategy.ail
+    concept: RuntimeConfig + RoydaRuntime + ScheduleTick + ExecState + 8 hooks
+    runtime: no_std, no_unsafe, deterministic
+    hooks_count: 8
+    status: ACTIVE
+
+  state:
+    source: rr/infra/core/state/delegation_state_machine.ail
+    source_id: AR://rr.infra.core.delegation_state_machine.v1
+    know_file: runtime/c/runtime-state-strategy.ail
+    concept: Delegation State Machine
+    happy_path_states: 7
+    fail_states: 3
+    terminal_state: FINALIZED
+    one_way_transitions: true
+    status: ACTIVE
+
+  strategy:
+    source: rr/infra/core/strategy/rsm.ail
+    source_id: AR://rr.infra.core.strategy.rsm.v1
+    know_file: runtime/c/runtime-state-strategy.ail
+    concept: RSM — Royal Strategy Manager
+    input: [RealityResult, RFN_target, resource_constraints]
+    output: ExecutionPlan
+    status: ACTIVE
+    cross_ref: ha:/k/engine/infra/core/rfn/
+
+  kernel_nkc:
+    source: rr/infra/core/kernel/nkc.ail
+    source_id: AR://rr.infra.core.kernel.nkc.v1
+    know_file: runtime/c/runtime-kernel.ail
+    concept: NKC — Nano Kernel Core (event admission)
+    flow: KernelEvent → NKC-L → NKC-TEE → AuthorizedAction
+    stateless_between_events: true
+    cross_ref: ha:/k/engine/infra/core/nkc/
+    status: ACTIVE
+
+  kernel_ckc:
+    source: rr/infra/core/kernel/ckc.ail
+    source_id: AR://rr.infra.core.kernel.ckc.v1
+    know_file: runtime/c/runtime-kernel.ail
+    concept: CKC — Composite Kernel Core (sandbox + lease)
+    output: ExecutionEnvelope
+    status: ACTIVE
+
+  kernel_cka:
+    source: rr/infra/core/kernel/cka.ail
+    source_id: AR://rr.infra.core.kernel.cka.v1
+    know_file: runtime/c/runtime-kernel.ail
+    concept: CKA — C-Kernel Adapter (engine/runtime/hardware)
+    adapter_types: [engine, runtime, hardware]
+    cge_action: CTO implement cka.ail → hace/infra/kernel/
+    status: ACTIVE
+
+  hooks_cah:
+    source: rr/infra/core/hooks/cah.ail
+    source_id: AR://rr.infra.core.hooks.cah.v1
+    know_file: runtime/c/runtime-hooks.ail
+    concept: CAH — Classic Adapter Hooks (observability extension points)
+    access: cogen_vendor + partner_dina (read-only attach)
+    status: ACTIVE
+
+  hooks_contracts:
+    source: rr/infra/core/hooks/core_hook_contracts.ail
+    source_id: AR://rr.infra.core.core_hook_contracts.v1
+    know_file: runtime/c/runtime-hooks.ail
+    concept: Core Hook Contracts (8 lifecycle hooks + 3 rules)
+    hooks: [pre/post admission, pre/post authority, pre/post execution, pre/post commit]
+    rules: [no_mutate_authority, no_bypass_kernel, must_produce_evidence]
+    cross_ref: ha:/k/engine/infra/core/hrh/
+    status: ACTIVE
+
+---
+
+knowledge_files:
+  - path: runtime/readme.ail
+    intent: domain overview + delegation state machine diagram + file index
+  - path: runtime/c/runtime-overview.ail
+    intent: full runtime canon — all modules + integration with trust + flow
+  - path: runtime/c/runtime-kernel.ail
+    intent: Kernel Triad (NKC+CKC+CKA) deep-dive + CGE directive for cka.ail
+  - path: runtime/c/runtime-state-strategy.ail
+    intent: State Machine + RSM + Runtime Primitives + 8 hooks spec
+  - path: runtime/c/runtime-hooks.ail
+    intent: CAH + Core Hook Contracts + HRH integration
+  - path: runtime/index.mto
+    intent: file này — machine index
+
+---
+
+cross_references:
+  trust:    ha:/k/engine/infra/core/trust/      # runtime dispatches to trust
+  nkc:      ha:/k/engine/infra/core/nkc/        # NKC canon v1.5.0
+  hrh:      ha:/k/engine/infra/core/hrh/        # hook resolution on top
+  rfn:      ha:/k/engine/infra/core/rfn/        # RSM uses RFN
+  hooks_sys: ha:/k/engine/infra/hooks/          # hooks knowledge layer
+  sdm:      ha:/k/engine/infra/core/sdm/        # state persistence
+  hace_kernel: ha:/engine/hace/infra/kernel/    # CKA impl target (CGE)
+
+pending_actions:
+  - actor: CTO
+    action: implement cka.ail cho hace/infra/kernel/ (mượn từ rr/infra/core/kernel/cka.ail)
+    priority: next_session
+    ref: CGE directive 2026-03-22

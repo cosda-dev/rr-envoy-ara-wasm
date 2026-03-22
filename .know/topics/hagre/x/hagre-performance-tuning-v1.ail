@@ -1,0 +1,405 @@
+---
+id: "AIL://ha.know.topics.hagre.x.performance_tuning.v1"
+intent: REFERENCE_EXTENSION
+status: REFERENCE
+type: extension
+topic: "hagre"
+category: "performance_tuning"
+version: "1.0.0"
+locale: vi-85
+---
+
+# Hagre Performance Tuning Guide
+## Advanced Optimization for 13GB+ Datasets
+
+---
+
+## 🎯 Scenario-Based Tuning
+
+### Scenario A: Small Dataset (< 100K shards, < 1GB)
+**Target:** PIDevice with 8GB RAM
+
+```sql
+-- PostgreSQL config (postgresql.conf)
+shared_buffers = 2GB           # 25% of RAM
+effective_cache_size = 6GB     # 75% of RAM
+work_mem = 32MB                # (RAM - shared_buffers) / max_connections / 2
+maintenance_work_mem = 512MB
+max_connections = 100
+wal_buffers = 16MB
+
+-- IVFFLAT index
+lists = 50                      # Conservative for small dataset
+vacuum_cost_delay = 10ms
+
+-- Connection pool (Rust)
+min_connections: 3
+max_connections: 10
+```
+
+### Scenario B: Medium Dataset (100K-500K shards, 1-5GB)
+**Target:** Studio Device with 16GB RAM (Recommended for Hagre)
+
+```sql
+-- PostgreSQL config
+shared_buffers = 4GB           # 25% of 16GB
+effective_cache_size = 12GB    # 75% of 16GB
+work_mem = 64MB                # Moderate
+maintenance_work_mem = 1GB
+max_connections = 200
+wal_buffers = 16MB
+random_page_cost = 1.0         # SSD-optimized
+
+-- IVFFLAT index
+lists = 100-200                # Balanced
+vacuum_cost_limit = 200
+
+-- Connection pool (Rust)
+min_connections: 5
+max_connections: 20
+```
+
+### Scenario C: Large Dataset (> 500K shards, > 5GB)
+**Target:** Cloud Cosda with 32GB+ RAM
+
+```sql
+-- PostgreSQL config
+shared_buffers = 8GB           # 25% of 32GB
+effective_cache_size = 24GB    # 75% of 32GB
+work_mem = 128MB               # Generous
+maintenance_work_mem = 2GB
+max_connections = 400
+wal_buffers = 32MB
+
+-- IVFFLAT index (or HNSW)
+lists = 500-1000
+random_page_cost = 1.0
+
+-- Connection pool (Rust)
+min_connections: 10
+max_connections: 50
+```
+
+---
+
+## 📊 Vector Index Selection Decision Tree
+
+```
+Are you optimizing for:
+
+├─ INSERT SPEED?
+│  └─ Use IVFFLAT with lists=50-100
+│     Build time: ~minutes for 1M vectors
+│
+├─ SEARCH QUALITY (Recall)?
+│  └─ Use IVFFLAT with lists=300-500 or HNSW with ef=64
+│     Recall: 95-99% of true nearest neighbors
+│
+└─ BALANCED?
+   └─ Use IVFFLAT with lists=100-200 (RECOMMENDED for Hagre)
+      Build time: moderate
+      Search latency: <50ms for 10K results
+      Recall: ~85-90%
+```
+
+---
+
+## 🚀 Batch Ingest Optimization
+
+### Strategy 1: COPY (Fastest)
+
+```sql
+-- Prepare CSV file
+-- format: uuid, domain_tag, vector, file_path, dim_ref, content_hash, timestamp
+
+-- Disable indexes during import
+DROP INDEX idx_reality_shards_vector;
+DROP INDEX idx_domain_tag;
+DROP INDEX idx_content_hash;
+
+-- Bulk import
+COPY reality_shards (shard_id, domain_tag, vector_embedding, file_path, dim_ref, content_hash, created_at)
+FROM '/tmp/shards.csv'
+WITH (FORMAT csv, DELIMITER ',', NULL 'NULL');
+
+-- Rebuild indexes (parallel if possible)
+CREATE INDEX CONCURRENTLY idx_reality_shards_vector
+ON reality_shards
+USING ivfflat (vector_embedding vector_cosine_ops)
+WITH (lists = 100);
+
+CREATE INDEX CONCURRENTLY idx_domain_tag ON reality_shards (domain_tag);
+CREATE INDEX CONCURRENTLY idx_content_hash ON reality_shards (content_hash);
+
+-- Analyze
+ANALYZE reality_shards;
+```
+
+**Expected Performance:**
+- 100K shards: ~10 seconds
+- 1M shards: ~2 minutes
+- 10M shards: ~20 minutes
+
+### Strategy 2: Batched INSERT (More flexible, slightly slower)
+
+```rust
+// Rust implementation
+async fn batch_insert_shards(
+    adapter: &HagreAdapter,
+    shards: Vec<RealityShard>,
+    batch_size: usize,
+) -> Result<(), HagreError> {
+    for batch in shards.chunks(batch_size) {
+        let mut tx = adapter.pool.begin().await?;
+        
+        for shard in batch {
+            sqlx::query!(
+                "INSERT INTO reality_shards (...) VALUES (...)",
+                shard.id, shard.domain_tag, ...
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        
+        tx.commit().await?;
+    }
+    
+    Ok(())
+}
+
+// Recommended batch_size: 1000-5000
+// Risk: Transaction size (use 50-100 for safety)
+```
+
+### Strategy 3: Parallel Batch (Best for large ingests)
+
+```rust
+use tokio::spawn;
+use futures::stream::{self, StreamExt};
+
+async fn parallel_batch_insert(
+    adapter: Arc<HagreAdapter>,
+    shards: Vec<RealityShard>,
+    num_workers: usize,
+    batch_size: usize,
+) -> Result<(), HagreError> {
+    let chunks: Vec<_> = shards.chunks(batch_size).map(|c| c.to_vec()).collect();
+    
+    stream::iter(chunks)
+        .map(|batch| {
+            let adapter = adapter.clone();
+            async move {
+                batch_insert_shards(&adapter, batch, 100).await
+            }
+        })
+        .buffer_unordered(num_workers)
+        .collect::<Vec<_>>()
+        .await;
+    
+    Ok(())
+}
+
+// num_workers = min(num_cpus, 4)  // Don't overload DB
+```
+
+---
+
+## 🔍 Search Optimization
+
+### Query Optimization Tips
+
+```sql
+-- 1. Use EXPLAIN to see query plan
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT shard_id, domain_tag, vector_embedding <-> $1 as dist
+FROM reality_shards
+WHERE domain_tag = 'finance'
+ORDER BY dist ASC
+LIMIT 10;
+
+-- 2. Check if index is being used
+SELECT idx, idx_scan, idx_tup_read, idx_tup_fetch
+FROM pg_stat_user_indexes
+WHERE relname = 'reality_shards';
+
+-- 3. If index_scan=0, force it
+SET enable_seqscan = OFF;
+EXPLAIN ...;
+
+-- 4. If still slow, increase effective_cache_size
+ALTER SYSTEM SET effective_cache_size = '20GB';
+SELECT pg_reload_conf();
+```
+
+### Caching Strategy (Rust level)
+
+```rust
+use std::sync::Arc;
+use tokio::sync::RwLock;
+use std::collections::HashMap;
+
+pub struct CachedSearch {
+    cache: Arc<RwLock<HashMap<String, Vec<ShardResult>>>>,
+    ttl: std::time::Duration,
+}
+
+impl CachedSearch {
+    pub async fn search(
+        &self,
+        query_vector: Vec<f32>,
+        domain: &str,
+    ) -> Result<Vec<ShardResult>, HagreError> {
+        let key = format!("{:?}:{}", query_hash(&query_vector), domain);
+        
+        // Try cache
+        if let Some(cached) = self.cache.read().await.get(&key) {
+            return Ok(cached.clone());
+        }
+        
+        // Fetch from DB
+        let results = adapter.search_vector(query_vector, 10).await?;
+        
+        // Store in cache
+        self.cache.write().await.insert(key, results.clone());
+        
+        Ok(results)
+    }
+}
+```
+
+---
+
+## 📈 Monitoring & Diagnostics
+
+### Key Metrics to Monitor
+
+```sql
+-- 1. Table size growth over time
+SELECT
+  pg_size_pretty(pg_total_relation_size('reality_shards')) as table_size;
+
+-- 2. Index fragmentation
+SELECT
+  idx,
+  round(100.0 * pg_relation_size(idx) / pg_relation_size('reality_shards')) as idx_pct
+FROM pg_stat_user_indexes
+WHERE relname = 'reality_shards'
+ORDER BY pg_relation_size(idx) DESC;
+
+-- 3. Cache hit ratio (target: > 99%)
+SELECT
+  round(100.0 * sum(heap_blks_read) /
+    NULLIF(sum(heap_blks_read) + sum(heap_blks_hit), 0), 2) as cache_miss_pct
+FROM pg_statio_user_tables;
+
+-- 4. Connection pool usage
+SELECT
+  usename,
+  application_name,
+  state,
+  COUNT(*) as count
+FROM pg_stat_activity
+GROUP BY usename, application_name, state;
+
+-- 5. WAL usage (replication)
+SELECT * FROM pg_stat_replication;
+```
+
+### Alerting Rules
+
+```yaml
+alerts:
+  - metric: cache_hit_ratio
+    threshold: "< 95%"
+    action: "Increase shared_buffers or effective_cache_size"
+  
+  - metric: table_size
+    threshold: "> 80% of disk"
+    action: "Archive old shards or expand storage"
+  
+  - metric: index_scan_rate
+    threshold: "== 0"
+    action: "Verify index usage or rebuild"
+  
+  - metric: connection_pool_saturation
+    threshold: "> 80%"
+    action: "Increase max_connections or optimize queries"
+```
+
+---
+
+## 🛠️ Maintenance Schedule
+
+### Daily
+
+```sql
+-- Check replication lag
+SELECT
+  NOW() - pg_last_wal_receive_lsn() as replication_lag;
+
+-- Monitor lock contention
+SELECT * FROM pg_locks WHERE NOT granted;
+```
+
+### Weekly
+
+```sql
+-- Analyze table for query planner
+ANALYZE reality_shards;
+
+-- Vacuum for space recovery
+VACUUM ANALYZE reality_shards;
+```
+
+### Monthly
+
+```sql
+-- Full vacuum (maintenance window)
+VACUUM FULL reality_shards;
+
+-- Reindex if needed
+REINDEX TABLE reality_shards;
+
+-- Backup (already automated via docker service)
+pg_dump -h localhost -U postgres -F c hagre_db > /backups/hagre_$(date +%Y%m%d).dump
+```
+
+---
+
+## ⚖️ Trade-offs Summary
+
+| Tuning Parameter | More = | Less = | Best For |
+|:---|:---|:---|:---|
+| `lists` (IVFFLAT) | Better recall, slower build | Faster build, lower recall | 100-200 for Hagre |
+| `shared_buffers` | Better cache hit, slower writes | Faster writes, more disk I/O | 25% of RAM |
+| `work_mem` | Faster sorts, more RAM usage | Lower RAM, slower sorts | (RAM - shared) / max_conn / 2 |
+| `max_connections` | More concurrent users | Lower memory | 100-200 for Hagre |
+
+---
+
+## 🎯 Quick Start Config (Copy-Paste Ready)
+
+For **Hagre on PI-Device (8GB RAM, 100K shards)**:
+
+```yaml
+postgresql:
+  shared_buffers: "2GB"
+  effective_cache_size: "6GB"
+  work_mem: "32MB"
+  maintenance_work_mem: "512MB"
+  max_connections: "100"
+  wal_buffers: "16MB"
+  random_page_cost: "1.1"
+
+indexes:
+  ivfflat_lists: 100
+  
+connection_pool:
+  min: 3
+  max: 10
+  timeout: "5s"
+  
+cache:
+  enabled: true
+  ttl: "5m"
+```

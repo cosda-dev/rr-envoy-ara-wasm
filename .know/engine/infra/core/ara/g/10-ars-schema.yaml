@@ -1,0 +1,368 @@
+# ARS — Authority Rights Set Schema
+# Artifact: infra/core/ara/g/csa/10-ars-schema.yaml
+# Author: CSA | Version: v1.0 | Status: CANONICAL_DRAFT
+# Ref: 09-ars-crd.md
+
+---
+
+meta:
+  description: >
+    Machine-readable schema cho ARS (Authority Rights Set) của Actor AG.
+    14 quyền nguyên tử trên 6 lớp, chuẩn hóa cường độ [0.0, 1.0].
+  version: "1.0"
+
+---
+
+# ============================================================
+# 14 AR RIGHTS — CANONICAL DEFINITIONS
+# ============================================================
+ar_rights:
+
+  # LAYER 1 — NORMATIVE POWER
+  AR_LEGISLATE:
+    code: L
+    layer: normative_power
+    description: "Ban hành luật / regulation / chuẩn mực bắt buộc"
+    tác_động: "Rule_Space → Modified_Rule_Space"
+    rust_analogy: "impl Trait — defines interface others must implement"
+    risk_level: CRITICAL
+
+  AR_INTERPRET:
+    code: I
+    layer: normative_power
+    description: "Diễn giải nghĩa cuối cùng của rule khi tranh chấp"
+    tác_động: "Meaning(Rule) → Modified_Meaning"
+    note: "Có thể effectively rewrite rule không cần amend"
+    risk_level: HIGH
+
+  # LAYER 2 — ENFORCEMENT POWER
+  AR_ENFORCE:
+    code: E
+    layer: enforcement_power
+    description: "Cưỡng chế thực thi — reactive, triggered by non-compliance"
+    tác_động: "NonCompliance → Sanction"
+    consent_required: false
+    risk_level: CRITICAL
+
+  AR_SANCTION:
+    code: Sn
+    layer: enforcement_power
+    description: "Trừng phạt có mục tiêu — proactive, strategic"
+    tác_động: "Target → Targeted_Consequence"
+    note: "Khác AR_ENFORCE: proactive không cần vi phạm trước"
+    risk_level: HIGH
+
+  # LAYER 3 — JURISDICTION POWER
+  AR_JURISDICT:
+    code: Jd
+    layer: jurisdiction_power
+    description: "Xác lập phạm vi tài phán — tuyên bố Actor thuộc jurisdiction"
+    tác_động: "Actor → Actor ∈ Jurisdiction(AG)"
+    risk_level: MEDIUM
+
+  AR_EXTRATERRITORIAL:
+    code: Ex
+    layer: jurisdiction_power
+    description: "Áp dụng luật ngoài lãnh thổ vật lý"
+    tác_động: "Actor_outside_territory → Jurisdiction_extended"
+    note: "Nguồn gốc của phần lớn jurisdictional collision"
+    examples: ["GDPR", "CLOUD_Act", "OFAC_secondary_sanctions"]
+    risk_level: HIGH
+
+  # LAYER 4 — STRUCTURAL OVERRIDE
+  AR_OVER_RIGHT:
+    code: Ov
+    layer: structural_override
+    description: "Rewrite quyền của Actor — meta-level right"
+    tác_động: "Rights(Actor_i) → Modified_Rights"
+    risk_level: CRITICAL
+
+  AR_REVOKE_EXISTENCE:
+    code: Rv
+    layer: structural_override
+    description: "Giải thể pháp nhân / tước giấy phép / cấm hoàn toàn"
+    tác_động: "Actor_i → Actor_i ∈ Null_Domain"
+    note: "Quyền mạnh nhất trong structural override — irreversible"
+    risk_level: CRITICAL
+
+  # LAYER 5 — ECONOMIC CONTROL
+  AR_TAX:
+    code: Tx
+    layer: economic_control
+    description: "Đánh thuế — buộc chuyển giá trị kinh tế cho AG"
+    tác_động: "Economic_flow → Economic_transfer_to_AG"
+    risk_level: MEDIUM
+
+  AR_FREEZE:
+    code: Fr
+    layer: economic_control
+    description: "Phong tỏa tài sản — ngăn Actor tiếp cận assets"
+    tác_động: "Assets(Actor) → Assets_Frozen"
+    risk_level: HIGH
+
+  AR_LICENSE:
+    code: Li
+    layer: economic_control
+    description: "Cấp phép hoạt động — gating access via permit"
+    tác_động: "Activity → Permitted(Actor | conditions)"
+    risk_level: MEDIUM
+
+  # LAYER 6 — SYMBOLIC / CULTURAL POWER
+  AR_DEFINE_STANDARD:
+    code: Ds
+    layer: symbolic_cultural
+    description: "Xác lập chuẩn mực kỹ thuật / normative"
+    tác_động: "Technical_Domain → Standard"
+    enforcement_mechanism: "Market lock-in, certification dependency"
+    risk_level: MEDIUM
+
+  AR_EXCLUDE_MEMBERSHIP:
+    code: Em
+    layer: symbolic_cultural
+    description: "Loại khỏi ecosystem / tổ chức"
+    tác_động: "Member → Member ∉ AG_ecosystem"
+    risk_level: HIGH
+
+  AR_NORMATIVE_OVERRIDE:
+    code: No
+    layer: symbolic_cultural
+    description: "Chuẩn mực tín ngưỡng/văn hóa override hành vi cá nhân"
+    tác_động: "Faith_norm → Individual_behavior_overridden"
+    note: "Không cần territory, không cần legal enforcement. Internal conviction."
+    risk_level: MEDIUM
+
+---
+
+# ============================================================
+# AG TIER DEFINITIONS + ARS PROFILES
+# ============================================================
+ag_tiers:
+
+  tier_1_sovereign:
+    label: "Sovereign Political AG"
+    description: "Quốc gia / chính phủ với lãnh thổ và hệ thống pháp luật"
+    full_ars:
+      AR_LEGISLATE:           1.0
+      AR_INTERPRET:           0.9
+      AR_ENFORCE:             1.0
+      AR_SANCTION:            0.8
+      AR_JURISDICT:           1.0
+      AR_EXTRATERRITORIAL:    0.6   # Varies by power projection
+      AR_OVER_RIGHT:          1.0
+      AR_REVOKE_EXISTENCE:    1.0
+      AR_TAX:                 1.0
+      AR_FREEZE:              1.0
+      AR_LICENSE:             1.0
+      AR_DEFINE_STANDARD:     0.3   # Can mandate national standards
+      AR_EXCLUDE_MEMBERSHIP:  0.5
+      AR_NORMATIVE_OVERRIDE:  0.1
+
+  tier_2_supranational:
+    label: "Supranational / Military AG"
+    description: "EU-type unions, NATO, WTO"
+    profiles:
+      eu_union:
+        AR_LEGISLATE:           0.9
+        AR_INTERPRET:           0.85
+        AR_ENFORCE:             0.8
+        AR_SANCTION:            0.7
+        AR_JURISDICT:           0.9
+        AR_EXTRATERRITORIAL:    0.9   # GDPR Brussels Effect
+        AR_OVER_RIGHT:          0.7
+        AR_REVOKE_EXISTENCE:    0.6
+        AR_TAX:                 0.5   # Indirect (member state tax)
+        AR_FREEZE:              0.8
+        AR_LICENSE:             0.8
+        AR_DEFINE_STANDARD:     0.7   # ETSI, CE marking
+        AR_EXCLUDE_MEMBERSHIP:  0.3
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      nato_military:
+        AR_LEGISLATE:           0.2
+        AR_INTERPRET:           0.2
+        AR_ENFORCE:             0.95  # Coercive military force
+        AR_SANCTION:            0.8
+        AR_JURISDICT:           0.7
+        AR_EXTRATERRITORIAL:    0.3
+        AR_OVER_RIGHT:          0.6
+        AR_REVOKE_EXISTENCE:    0.3
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.6
+        AR_LICENSE:             0.2
+        AR_DEFINE_STANDARD:     0.2
+        AR_EXCLUDE_MEMBERSHIP:  0.4
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      wto_trade:
+        AR_LEGISLATE:           0.6
+        AR_INTERPRET:           0.7
+        AR_ENFORCE:             0.5   # DSB authorized retaliation
+        AR_SANCTION:            0.6
+        AR_JURISDICT:           0.6
+        AR_EXTRATERRITORIAL:    0.3
+        AR_OVER_RIGHT:          0.5
+        AR_REVOKE_EXISTENCE:    0.2
+        AR_TAX:                 0.4   # Trade tariffs
+        AR_FREEZE:              0.3
+        AR_LICENSE:             0.3
+        AR_DEFINE_STANDARD:     0.4
+        AR_EXCLUDE_MEMBERSHIP:  0.5
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+  tier_3_normative:
+    label: "Standards / Professional / Faith AG"
+    profiles:
+      iso:
+        AR_LEGISLATE:           0.2
+        AR_INTERPRET:           0.3
+        AR_ENFORCE:             0.1
+        AR_SANCTION:            0.1
+        AR_JURISDICT:           0.3
+        AR_EXTRATERRITORIAL:    0.1
+        AR_OVER_RIGHT:          0.0
+        AR_REVOKE_EXISTENCE:    0.0
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.0
+        AR_LICENSE:             0.7
+        AR_DEFINE_STANDARD:     0.95
+        AR_EXCLUDE_MEMBERSHIP:  0.7
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      itu:
+        AR_LEGISLATE:           0.3
+        AR_INTERPRET:           0.3
+        AR_ENFORCE:             0.2
+        AR_SANCTION:            0.2
+        AR_JURISDICT:           0.4
+        AR_EXTRATERRITORIAL:    0.2
+        AR_OVER_RIGHT:          0.1
+        AR_REVOKE_EXISTENCE:    0.0
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.0
+        AR_LICENSE:             0.8
+        AR_DEFINE_STANDARD:     0.95
+        AR_EXCLUDE_MEMBERSHIP:  0.6
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      w3c:
+        AR_LEGISLATE:           0.1
+        AR_INTERPRET:           0.2
+        AR_ENFORCE:             0.1
+        AR_SANCTION:            0.1
+        AR_JURISDICT:           0.1
+        AR_EXTRATERRITORIAL:    0.0
+        AR_OVER_RIGHT:          0.0
+        AR_REVOKE_EXISTENCE:    0.0
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.0
+        AR_LICENSE:             0.3
+        AR_DEFINE_STANDARD:     0.9
+        AR_EXCLUDE_MEMBERSHIP:  0.5
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      fifa:
+        AR_LEGISLATE:           0.3
+        AR_INTERPRET:           0.3
+        AR_ENFORCE:             0.6
+        AR_SANCTION:            0.6
+        AR_JURISDICT:           0.4
+        AR_EXTRATERRITORIAL:    0.0
+        AR_OVER_RIGHT:          0.3
+        AR_REVOKE_EXISTENCE:    0.5   # Lifetime bans
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.2
+        AR_LICENSE:             0.3
+        AR_DEFINE_STANDARD:     0.2
+        AR_EXCLUDE_MEMBERSHIP:  0.9
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      fatf:
+        AR_LEGISLATE:           0.3
+        AR_INTERPRET:           0.3
+        AR_ENFORCE:             0.5
+        AR_SANCTION:            0.7
+        AR_JURISDICT:           0.5
+        AR_EXTRATERRITORIAL:    0.3
+        AR_OVER_RIGHT:          0.4
+        AR_REVOKE_EXISTENCE:    0.3
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.5
+        AR_LICENSE:             0.4
+        AR_DEFINE_STANDARD:     0.3
+        AR_EXCLUDE_MEMBERSHIP:  0.8
+        AR_NORMATIVE_OVERRIDE:  0.0
+
+      islam_faith:
+        AR_LEGISLATE:           0.5   # Religious law (Sharia) binding on members
+        AR_INTERPRET:           0.7   # Fatwas, scholarly consensus (ijma)
+        AR_ENFORCE:             0.3   # Social enforcement
+        AR_SANCTION:            0.4   # Excommunication-equivalent
+        AR_JURISDICT:           0.0   # No territory
+        AR_EXTRATERRITORIAL:    0.0
+        AR_OVER_RIGHT:          0.3   # Override individual rights perception
+        AR_REVOKE_EXISTENCE:    0.2   # Excommunication (takfir)
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.0
+        AR_LICENSE:             0.0
+        AR_DEFINE_STANDARD:     0.2
+        AR_EXCLUDE_MEMBERSHIP:  0.5
+        AR_NORMATIVE_OVERRIDE:  0.95   # Highest — internal conviction
+
+      catholic_church:
+        AR_LEGISLATE:           0.4
+        AR_INTERPRET:           0.6
+        AR_ENFORCE:             0.2
+        AR_SANCTION:            0.3
+        AR_JURISDICT:           0.0
+        AR_EXTRATERRITORIAL:    0.0
+        AR_OVER_RIGHT:          0.2
+        AR_REVOKE_EXISTENCE:    0.3   # Excommunication
+        AR_TAX:                 0.0
+        AR_FREEZE:              0.0
+        AR_LICENSE:             0.0
+        AR_DEFINE_STANDARD:     0.2
+        AR_EXCLUDE_MEMBERSHIP:  0.5
+        AR_NORMATIVE_OVERRIDE:  0.85
+
+---
+
+# ============================================================
+# ARS_BINDING — AG Binding Declaration for LA1
+# ============================================================
+ars_binding:
+  description: >
+    Khai báo trong LA1: AG nào đang binding và với quyền nào / domain nào.
+    Chi tiết hơn binding_ag_list trong AID schema cũ.
+
+  schema:
+    ag: AID_AG
+    active_rights:
+      type: Map[AR_Right, DomainBinding]
+      schema:
+        domains: [Domain]
+        strength: Float  # 0.0–1.0 — effective strength in this LA1 context
+        trigger: String  # What triggers this right (e.g. "non-compliance", "audit request")
+
+  example_la1_eu:
+    ag: "ag:union.EU"
+    active_rights:
+      AR_LEGISLATE:
+        domains: [data, competition, trade, AI]
+        strength: 0.9
+        trigger: "Regulation/Directive publication"
+      AR_ENFORCE:
+        domains: [data, competition]
+        strength: 0.8
+        trigger: "DPA investigation finding"
+      AR_EXTRATERRITORIAL:
+        domains: [data]
+        strength: 0.9
+        trigger: "Processing EU resident data"
+      AR_OVER_RIGHT:
+        domains: [digital_markets, AI]
+        strength: 0.7
+        trigger: "DMA/AI Act non-compliance"
+      AR_LICENSE:
+        domains: [financial, telecom]
+        strength: 0.8
+        trigger: "License renewal cycle"

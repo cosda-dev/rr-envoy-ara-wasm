@@ -1,0 +1,315 @@
+# RACE — RQM INTEGRATION
+## RACE ↔ RQM (Reality Queue Manager) — Deterministic Scheduling
+
+```yaml
+header:
+  id: RC://race.rqm-integration.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.rqm.integration"
+  lazy_type: "knowledge_reference"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  canon:
+    - "go:/c/ros/override-precedence-law.clo"
+    - "go:/c/ros/authority-boundary-law.clo"
+  knowledge:
+    - "ha:/k/engine/me/race/c/race-comet-layer.ail"
+    - "ha:/k/engine/me/race/c/race-module-architecture.ail"
+```
+
+---
+
+## 🎯 VÌ SAO CẦN RQM
+
+```yaml
+event_queue_problem:
+  traditional_queue:
+    ordering: "FIFO — không đủ"
+    priority: "static — không đủ"
+    isolation: "topic-based — không đủ"
+    consensus: "none — thiếu"
+    replay: "offset — không đủ"
+    determinism: "none — thiếu hoàn toàn"
+
+  unifeda_requirement:
+    ordering: "causal order — phải đảm bảo causality"
+    priority: "authority-weighted — HI > TI > PI > CI"
+    isolation: "actor/reactor — 1 intent = 1 reactor"
+    consensus: "ASC influence — governance-aware"
+    replay: "DIM snapshot — exact replay"
+    determinism: "RR-safe — deterministic execution"
+
+  conclusion: |
+    Queue trong ROSA là governance component, không phải
+    infrastructure component. RQM là Temporal Governance Engine.
+```
+
+---
+
+## 📐 RQM POSITION
+
+```yaml
+rqm_position:
+  diagram: |
+    Actor
+     │ RAC intent
+     ▼
+    RACE (receive rac_frame)
+     │ KernelEvent
+     ▼
+    RQM  ← ĐÂY — trước Kernel Event Loop
+     │ ordered events
+     ▼
+    Kernel Event Loop
+     │
+    NKC → AAGA
+     │
+    ACE / HKCS / ARM
+     │
+    RR (Reality Reactor)
+
+  why_before_kernel: |
+    Kernel phải nhận already-ordered events.
+    NKC không nên chịu trách nhiệm scheduling.
+    Determinism phải được đảm bảo trước khi vào RR.
+
+  reality_os_triangle:
+    RQM: "TIME — deterministic event ordering"
+    RR:  "STATE — state mutation"
+    PL:  "MEMORY — causality ledger"
+    note: "Ba thứ này = Time + State + Memory = Reality OS foundation"
+```
+
+---
+
+## 📦 RQM INTERNAL ARCHITECTURE
+
+```yaml
+rqm_architecture:
+  macro_engine:
+    id: "RQM"
+    class: "governance engine"
+    tier: "kernel-adjacent"
+    exec: "Rust no_std"
+    mother_engine: "g (Governance / scheduling)"
+    rfn_prefix: "_rq_"
+
+  modules:
+    IQB:
+      name: "Intent Queue Buffer"
+      role: "Nhận KernelEvent từ RACE — lock-free ring buffer"
+      data_structure: "LockFreeRingBuffer"
+      input: "KernelEvent từ RACE"
+
+    COS:
+      name: "Causal Ordering System"
+      role: "Sắp xếp event theo causal order"
+      algorithm: "partial order sort"
+      dependencies:
+        - "RCL causality refs"
+        - "DIM context dependencies"
+        - "actor lineage"
+      invariant: "E1→E3, E2→E3 → E3 chỉ chạy sau cả E1 và E2"
+
+    APS:
+      name: "Authority Priority Scheduler"
+      role: "Tính priority dựa trên ASC weight"
+      formula: |
+        priority_score =
+            base_priority
+            × authority_weight
+            × causal_depth_factor
+            × urgency
+            × fairness_factor
+      authority_weights:
+        HI: 0.40
+        TI: 0.30
+        PI: 0.20
+        CI: 0.10
+
+    RIC:
+      name: "Reactor Isolation Controller"
+      role: "Tách event theo reactor scope"
+      isolation_key: "actor_id + DIM_context + intent_hash"
+      rule: "1 intent = 1 reactor = 1 mutation scope"
+      shard_key: "hash(actor_id)"
+
+    TDM:
+      name: "Temporal Determinism Manager"
+      role: "Đảm bảo cross-node time ordering"
+      guarantees:
+        - "Same events → same time_slot → same execution"
+        - "time_slot issued per event for deterministic replay"
+      output: "deterministic_time_slot per event"
+
+    RDL:
+      name: "Deterministic Ledger Link"
+      role: "Ghi ordering proof vào Poly Ledger metadata"
+      record:
+        event_id: "UUID"
+        prev_event_hash: "SHA256 of previous event"
+        queue_position: "monotonic integer"
+        time_slot: "from TDM"
+      purpose: "Ledger replay → identical ordering"
+
+    EDE:
+      name: "Event Dispatch Engine"
+      role: "Dispatch ordered events sang Kernel Event Loop"
+      dispatch: "shard_queue.pop() → kernel.schedule()"
+```
+
+---
+
+## 📊 DATA SCHEMAS
+
+```yaml
+data_schemas:
+  kernel_event:
+    description: "Payload từ RACE → RQM"
+    fields:
+      event_id:     "UUID"
+      actor_id:     "DID"
+      intent_hash:  "SHA256 of rac_frame"
+      causality_ref: "Ref to parent events (COS)"
+      reactor_hint: "Suggested reactor_id (RIC)"
+      priority:     "base priority 0-100"
+      timestamp:    "ISO8601 UTC (wall clock)"
+      envelope:     "rac_frame bytes (opaque)"
+
+  queue_record:
+    description: "Internal RQM record after processing"
+    fields:
+      event_id:        "UUID (same as KernelEvent)"
+      actor_id:        "DID"
+      reactor_id:      "Assigned by RIC"
+      authority_weight: "float — from APS"
+      causality_ref:   "Causal dependencies"
+      time_slot:       "Deterministic slot from TDM"
+      enqueue_ts:      "ISO8601 (RQM receive time)"
+
+  ordering_proof:
+    description: "Ghi vào Poly Ledger bởi RDL"
+    fields:
+      event_id:        "UUID"
+      prev_event_hash: "SHA256"
+      queue_position:  "monotonic uint64"
+      time_slot:       "deterministic_time_slot"
+```
+
+---
+
+## 🔄 RACE → RQM INTERACTION FLOW
+
+```yaml
+race_rqm_flow:
+  diagram: |
+    RACE
+     │ produce KernelEvent { event_id, actor_id, intent_hash,
+     │                       causality_ref, reactor_hint,
+     │                       priority, timestamp, envelope }
+     ▼
+    RQM.IQB  ← enqueue (~1µs)
+     │
+    RQM.COS  ← causal sort (~5µs)
+     │
+    RQM.APS  ← authority priority compute
+     │
+    RQM.TDM  ← assign time_slot
+     │
+    RQM.RIC  ← assign reactor_id + isolate shard
+     │
+    RQM.RDL  ← write ordering_proof → Poly Ledger
+     │
+    RQM.EDE  ← dispatch to Kernel Event Loop (~3µs)
+     ▼
+    Kernel Event Loop → NKC
+
+  latency_budget:
+    enqueue:    "~1 µs"
+    causal_sort: "~5 µs"
+    dispatch:   "~3 µs"
+    total_rqm:  "≈ 10 µs (Rust lock-free)"
+    target_rr:  "RR spawn latency < 50 µs"
+
+  dispatch_order:
+    1: "causal dependency (must respect E1→E3)"
+    2: "time_slot (TDM deterministic)"
+    3: "authority_weight (HI > TI > PI > CI)"
+    4: "FIFO (tie-break)"
+```
+
+---
+
+## 🏗️ RFN STRUCTURE (PRODUCTION)
+
+```yaml
+rfn_structure:
+  path: "ha:/e/infra/rfn/_rq_/"
+  layout: |
+    _rq_/
+    ├── core/
+    │   └── rqm_engine.rs         # RQM orchestrator
+    │
+    ├── mod/
+    │   ├── iqb_buffer.rs         # IQB — lock-free ring
+    │   ├── causal_order.rs       # COS — partial order sort
+    │   ├── authority_scheduler.rs # APS — weighted priority
+    │   ├── reactor_isolation.rs  # RIC — shard + isolate
+    │   └── temporal_manager.rs   # TDM — deterministic time
+    │
+    ├── store/
+    │   └── shard_queue.rs        # Shard reactor queues
+    │
+    └── api/
+        ├── enqueue.rs            # RACE → RQM entry point
+        └── dispatch.rs           # RQM → Kernel output
+
+  concurrency_model:
+    sharding: "hash(actor_id) → shard_N"
+    per_shard: "Single-threaded ordered queue"
+    cross_shard: "COS handles cross-actor causality"
+    guarantee: "Within-actor: total order | Cross-actor: causal order"
+```
+
+---
+
+## 🔐 DETERMINISTIC GUARANTEE
+
+```yaml
+deterministic_guarantee:
+  conditions:
+    - "Same KernelEvent input sequence"
+    - "Same causal dependency graph"
+    - "Same authority weights (from constitution)"
+    - "Same TDM time_slot assignment"
+  then:
+    - "Same queue ordering"
+    - "Same reactor assignments"
+    - "Same Poly Ledger ordering_proofs"
+    - "Same RR execution sequence"
+    - "Identical state after replay"
+
+  test:
+    description: "Build twice, different machines"
+    input: "Same sequence of KernelEvents"
+    expected: "Identical ordering_proof hashes in Poly Ledger"
+
+  replay_guarantee:
+    mechanism: "DIM snapshot + ordering_proofs"
+    use_case: "Audit, debugging, state recovery"
+    exactness: "Bit-exact replay"
+```
+
+---
+
+**END: race/r/race-rqm-integration.ail v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

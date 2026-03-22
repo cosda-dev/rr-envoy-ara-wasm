@@ -1,0 +1,308 @@
+# ACTOR RIGHT ACTIONS — CATALOGUE
+## Danh mục đầy đủ các hành động quyền Actor
+
+```yaml
+header:
+  id: RC://ara.actor-right-actions.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.actor.right.actions"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "authority-boundary-law.clo"
+    - "override-precedence-law.clo"
+  rule:
+    - "no-runtime-authority-elevation.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**ARA (Actor Right Actions)** là catalogue đầy đủ mọi hành động có thể thực thi trong hệ ROS, phân loại theo:
+- Actor type được phép
+- Authority level yêu cầu
+- Phạm vi áp dụng
+- AIR opcode tương ứng
+- S-B3R requirement
+
+---
+
+## 📋 OWNERSHIP ACTIONS
+
+```yaml
+ownership_actions:
+  ar_own:
+    name: "ar-own"
+    label: "Sở hữu Actor"
+    permitted_actors: ["A1"]
+    required_ara: "OWN"
+    description: "Xác lập quyền sở hữu A3"
+    air_opcode: "OWN_CHECK"
+    sb3r_required: true
+    ledger_commit: true
+
+  ar_transfer:
+    name: "ar-transfer"
+    label: "Chuyển nhượng sở hữu"
+    permitted_actors: ["A1"]
+    required_ara: "OWN"
+    description: "Chuyển A3 sang A1 khác"
+    requires_mutual_consent: true
+    air_opcode: "OWN_CHECK + SB3R_VERIFY"
+    sb3r_required: true
+    ledger_commit: true
+
+  ar_destroy:
+    name: "ar-destroy"
+    label: "Hủy Actor"
+    permitted_actors: ["A1"]
+    required_ara: "DELETE + OWN"
+    description: "Xóa vĩnh viễn A3"
+    irreversible: true
+    hrh_review: true
+    air_opcode: "OWN_CHECK + RELEASE"
+    ledger_commit: true
+```
+
+---
+
+## 📋 DELEGATION ACTIONS
+
+```yaml
+delegation_actions:
+  ar_delegate:
+    name: "ar-delegate"
+    label: "Ủy quyền"
+    permitted_actors: ["A1", "AO"]
+    required_ara: "DELEGATE"
+    description: "Tạo delegation δ cho A2"
+    air_opcode: "BORROW_MUT | BORROW_READ"
+    sb3r_required: true
+    ttl_required: true
+    ledger_commit: true
+
+  ar_revoke:
+    name: "ar-revoke"
+    label: "Thu hồi ủy quyền"
+    permitted_actors: ["A1", "HI"]
+    required_ara: "OWN | DELEGATE"
+    description: "Hủy delegation đang active"
+    air_opcode: "RELEASE"
+    immediate_effect: true
+    ledger_commit: true
+
+  ar_extend_ttl:
+    name: "ar-extend-ttl"
+    label: "Gia hạn TTL"
+    permitted_actors: ["A1"]
+    required_ara: "DELEGATE"
+    description: "Gia hạn TTL của delegation hiện tại"
+    constraint: "new_ttl ≤ MAX per mode"
+    air_opcode: "TTL_VERIFY + BORROW_READ"
+```
+
+---
+
+## 📋 OPERATION ACTIONS
+
+```yaml
+operation_actions:
+  ar_operate:
+    name: "ar-operate"
+    label: "Vận hành"
+    permitted_actors: ["A1", "A2"]
+    required_ara: "EXECUTE"
+    description: "Thực thi NFP/logic trên A3"
+    air_opcode: "BORROW_READ"
+    scope_check: true
+    ttl_check: true
+    sb3r_required: true
+
+  ar_read:
+    name: "ar-read"
+    label: "Đọc trạng thái"
+    permitted_actors: ["A1", "A2"]
+    required_ara: "READ"
+    description: "Đọc state hiện tại của A3"
+    air_opcode: "BORROW_READ"
+    scope_check: true
+
+  ar_write:
+    name: "ar-write"
+    label: "Ghi trạng thái"
+    permitted_actors: ["A1", "A2"]
+    required_ara: "WRITE"
+    description: "Cập nhật state của A3"
+    air_opcode: "BORROW_MUT"
+    exclusive_check: true
+    sb3r_required: true
+```
+
+---
+
+## 📋 CONNECTION ACTIONS
+
+```yaml
+connection_actions:
+  ar_connect:
+    name: "ar-connect"
+    label: "Kết nối Actor"
+    permitted_actors: ["A1", "A2"]
+    required_ara: "CONNECT"
+    description: "Thiết lập kênh A3a ↔ A3b"
+    preconditions:
+      - "ar-operate(Ax, A3a) valid"
+      - "accept(Ay, A3b) valid"
+      - "compat(A3a, A3b) = true"
+    air_opcode: "CONNECT_CHECK"
+    sb3r_required: true
+    ledger_commit: true
+
+  ar_disconnect:
+    name: "ar-disconnect"
+    label: "Ngắt kết nối"
+    permitted_actors: ["A1", "A2"]
+    required_ara: "CONNECT"
+    description: "Ngắt kênh giữa A3a và A3b"
+    air_opcode: "RELEASE"
+    ledger_commit: true
+```
+
+---
+
+## 📋 FEDERATION ACTIONS
+
+```yaml
+federation_actions:
+  ar_contract:
+    name: "ar-contract"
+    label: "Hợp đồng thẩm quyền"
+    permitted_actors: ["A1"]
+    required_ara: "OWN (both parties)"
+    description: "Song phương thỏa thuận giữa A1a và A1b"
+    hi_oversight: true
+    air_opcode: "SB3R_VERIFY + REALM_MASK_VERIFY"
+    sb3r_required: true
+    ledger_commit: true
+
+  ar_license:
+    name: "ar-license"
+    label: "Cấp phép"
+    permitted_actors: ["A1"]
+    required_ara: "OWN (licensor)"
+    description: "Đơn phương cấp phép cho A1 khác"
+    air_opcode: "SB3R_VERIFY + TTL_VERIFY"
+    sb3r_required: true
+    ledger_commit: true
+
+  ar_federate:
+    name: "ar-federate"
+    label: "Liên bang hóa"
+    permitted_actors: ["A1", "AO", "AC"]
+    required_ara: "OWN + DELEGATE (both)"
+    description: "Tạo liên minh có shared governance"
+    consensus_required: true
+    hi_oversight: true
+    air_opcode: "SB3R_VERIFY + REALM_MASK_VERIFY"
+    sb3r_required: true
+    ledger_commit: true
+```
+
+---
+
+## 📋 GOVERNANCE ACTIONS
+
+```yaml
+governance_actions:
+  ar_seal:
+    name: "ar-seal"
+    label: "Niêm phong"
+    permitted_actors: ["A1", "HI"]
+    required_ara: "SEAL"
+    description: "Seal artifact/state — LOCKED status"
+    irreversible: true
+    air_opcode: "SB3R_VERIFY"
+    alue_protocol: true
+
+  ar_audit:
+    name: "ar-audit"
+    label: "Kiểm toán"
+    permitted_actors: ["A1", "HI", "CRD"]
+    required_ara: "READ (+ AUDIT bit)"
+    description: "Truy vết lịch sử action trên Poly-Ledger"
+    read_only: true
+    air_opcode: "BORROW_READ"
+
+  ar_escalate_to_hi:
+    name: "ar-escalate-to-hi"
+    label: "Leo thang lên HI"
+    permitted_actors: ["A1", "A2", "ARME"]
+    required_ara: "NONE (emergency)"
+    description: "Alert HI khi gặp ca vượt thẩm quyền"
+    non_blocking: true
+    priority: "CRITICAL"
+```
+
+---
+
+## 📊 ARA PERMISSION SUMMARY TABLE
+
+```yaml
+permission_table:
+  format: "action: [A1, A2, A3, AO, AC, HI]"
+  legend: "✓=allowed, ✗=forbidden, D=via delegation"
+
+  ownership:
+    ar_own:      [✓, ✗, ✗, ✓, ✓, ✗]
+    ar_transfer: [✓, ✗, ✗, ✓, ✗, ✓]
+    ar_destroy:  [✓, ✗, ✗, ✓, ✗, ✓]
+
+  delegation:
+    ar_delegate:    [✓, D, ✗, ✓, ✗, ✓]
+    ar_revoke:      [✓, ✗, ✗, ✓, ✗, ✓]
+    ar_extend_ttl:  [✓, ✗, ✗, ✓, ✗, ✗]
+
+  operation:
+    ar_operate: [✓, D, ✗, ✓, ✓, ✓]
+    ar_read:    [✓, D, ✗, ✓, ✓, ✓]
+    ar_write:   [✓, D, ✗, ✓, ✓, ✓]
+
+  connection:
+    ar_connect:    [✓, D, ✗, ✓, ✓, ✓]
+    ar_disconnect: [✓, D, ✗, ✓, ✓, ✓]
+
+  federation:
+    ar_contract:  [✓, ✗, ✗, ✓, ✗, ✓]
+    ar_license:   [✓, ✗, ✗, ✓, ✗, ✗]
+    ar_federate:  [✓, ✗, ✗, ✓, ✓, ✓]
+
+  governance:
+    ar_seal:            [✓, ✗, ✗, ✓, ✗, ✓]
+    ar_audit:           [✓, ✗, ✗, ✓, ✓, ✓]
+    ar_escalate_to_hi:  [✓, ✓, ✗, ✓, ✓, ✓]
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  catalogue_authority: "CSA + CRD"
+  amendment: "Thêm ARA mới cần CRD + HI approval"
+  principle: "Mọi action đều có tên, có owner, có ledger trace"
+```
+
+---
+
+**END: ara/12-actor-right-actions.ail v1.0.0**

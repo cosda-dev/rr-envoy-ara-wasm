@@ -1,0 +1,211 @@
+# Runtime: State + Strategy + Primitives Canon
+
+```yaml
+header:
+  id: OLYM://infra.core.runtime.state-strategy.v1.0.0
+  type: canon_spec
+  intent: DECLARE_STATE_STRATEGY_PRIMITIVES_CANON
+  status: ACTIVE
+  source_ids:
+    state:    AR://rr.infra.core.delegation_state_machine.v1
+    strategy: AR://rr.infra.core.strategy.rsm.v1
+    runtime:  AR://rr.infra.core.runtime_primitives.v1
+  source_path: ha:/engine/rr/infra/core/{state,strategy,runtime}/
+  source_date: 2026-03-14
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CTO]
+```
+
+---
+
+## I. Delegation State Machine
+
+```yaml
+source: rr/infra/core/state/delegation_state_machine.ail
+
+happy_path_states:
+  EVENT_RECEIVED:
+    entry: event arrives at system boundary
+    next: KERNEL_VALIDATED
+
+  KERNEL_VALIDATED:
+    trigger: NKC validates structure + schedules
+    checks: [schema_valid, no_malformed_payload, schedulable]
+    next: AUTHORITY_VERIFIED
+
+  AUTHORITY_VERIFIED:
+    trigger: trust/ layer passes (boundary + ARM + ACM)
+    checks: [authority_boundary_ok, arm_verdict=allowed, acm_decision=approve]
+    next: GOVERNANCE_APPROVED
+
+  GOVERNANCE_APPROVED:
+    trigger: ACM ConsensusDecision = approve
+    note: có thể overlap với AUTHORITY_VERIFIED (sequential hoặc parallel)
+    next: REACTOR_EXECUTION
+
+  REACTOR_EXECUTION:
+    trigger: RSM selects executor, CKC envelope active
+    note: đây là window duy nhất execution xảy ra
+    next: REALITY_COMMIT
+
+  REALITY_COMMIT:
+    trigger: execution complete, BCA generated
+    actions: [bca_record_created, pl_anchor_submitted]
+    next: FINALIZED
+
+  FINALIZED:
+    terminal: true
+    immutable: true
+    note: không có rollback từ FINALIZED
+
+fail_states:
+  AUTHORITY_REJECTED:
+    trigger: ARM returns denied hoặc authority_boundary violated
+    action: log BCA_Record (rejected), transition to QUARANTINE
+    terminal: true
+
+  GOVERNANCE_REJECTED:
+    trigger: ACM ConsensusDecision = reject
+    action: log, notify actor, transition to QUARANTINE
+    terminal: true
+
+  EXECUTION_ABORTED:
+    trigger: runtime error during REACTOR_EXECUTION
+    action: log evidence, emit anomaly, transition to QUARANTINE
+    terminal: true
+
+state_machine_rules:
+  one_way_transitions: true      # không có reverse transition
+  no_re_enter_quarantine: true   # từ QUARANTINE không vào lại happy path
+  evidence_at_every_transition: true  # mọi transition sinh evidence log
+```
+
+---
+
+## II. RSM — Royal Strategy Manager
+
+```yaml
+source: rr/infra/core/strategy/rsm.ail
+id: AR://rr.infra.core.strategy.rsm.v1
+
+role: executor selection và routing — bridge giữa RFN target và executor
+
+input:
+  RealityResult:
+    desc: kết quả từ reality resolution (sau RFN resolve)
+    type: resolved target object
+
+  RFN_target:
+    desc: Reality Feature Name — "muốn làm gì"
+    type: RFN address
+    ref: ha:/k/engine/infra/core/rfn/
+
+  resource_constraints:
+    desc: available memory/compute/time budget
+    type: ResourceBudget
+
+output:
+  ExecutionPlan:
+    selected_executor: ReactorId | APEId | MEId
+    routing_path: Vec<HopId>
+    resource_allocation: ResourceMap
+    timeout: Duration
+    fallback_strategy: Option<ExecutionPlan>
+    evidence_hash: Hash256
+
+strategy_algorithm:
+  1: resolve RFN → candidate executors
+  2: filter by resource_constraints
+  3: rank by [latency, cost, authority_level]
+  4: select optimal + define fallback
+  5: output ExecutionPlan
+
+integration:
+  called_after: trust/ (RuleResolution received)
+  called_before: REACTOR_EXECUTION state
+  uses_rfn: ha:/k/engine/infra/core/rfn/c/rfn-registry-system.ail
+```
+
+---
+
+## III. Runtime Primitives
+
+```yaml
+source: rr/infra/core/runtime/runtime_primitives.ail
+id: AR://rr.infra.core.runtime_primitives.v1
+
+required_types:
+  RuntimeConfig:
+    fields: [executor_id, resource_budget, hook_manifest, tick_policy]
+    note: immutable sau khi initialized
+
+  RoydaRuntime:
+    fields: [config, state: ExecState, tick: ScheduleTick]
+    role: runtime context wrapper per execution
+
+  ScheduleTick:
+    type: logical_time       # KHÔNG dùng wall clock
+    monotonic: true
+    deterministic: true
+    ref: ha:/k/engine/infra/core/  # atd::time
+
+  ExecState:
+    enum: [Idle, Running, Suspended, Committed, Aborted]
+    transitions: one_way_forward_only
+
+required_hooks:
+  pre_event_admission:
+    when: trước khi event vào kernel queue
+    use: filtering, rate-limiting, pre-logging
+
+  post_event_admission:
+    when: sau khi event được accept bởi NKC
+    use: metrics, admission logging
+
+  pre_authority_check:
+    when: trước trust/ layer
+    use: context enrichment, pre-audit
+
+  post_authority_check:
+    when: sau trust/ layer (cả pass và fail)
+    use: verdict logging, alerting
+
+  pre_execution:
+    when: trước REACTOR_EXECUTION
+    use: resource check, last-chance veto (evidence required)
+
+  post_execution:
+    when: sau execution complete
+    use: result logging, metrics, anomaly detection
+
+  pre_commit:
+    when: trước BCA + PL commit
+    use: validation, integrity check
+
+  post_commit:
+    when: sau FINALIZED
+    use: notification, cache invalidation, downstream triggers
+
+hook_constraints:
+  all_hooks_must_produce_evidence_log: true
+  hooks_cannot_mutate_authority: true
+  hooks_cannot_bypass_kernel: true
+  hooks_are_synchronous_by_default: true
+
+language_neutral: true     # data model không bind Rust/Python/Dart
+no_std: true
+no_unsafe: true
+```
+
+---
+
+## IV. Primitive × Hook × State Alignment
+
+```yaml
+alignment:
+  RuntimeConfig     → drives hook_manifest (which hooks are active)
+  ScheduleTick      → drives state machine timing
+  ExecState         → mirrors delegation state machine states
+  8_hooks           → fire at each state transition boundary
+  evidence_per_hook → feeds into BCA_Record (causality chain)
+```

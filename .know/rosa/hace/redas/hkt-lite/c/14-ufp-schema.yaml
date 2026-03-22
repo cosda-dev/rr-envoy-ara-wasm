@@ -1,0 +1,446 @@
+# UFP — Unified Feature Particle Schema
+# Artifact: 14-ufp-schema.yaml
+# Layer: Formal Spec | Status: CANONICAL_DRAFT
+
+---
+
+meta:
+  version: "1.0"
+  description: >
+    Formal YAML schema cho UFP (Unified Feature Particle).
+    Mọi particle type (RIP/LIP/KIP/KIB/RDP/RAP/REP/RFP/CAP/CEP/CFP/SAP/SEP/SFP/SDP/HIP)
+    đều là instance của schema này với type discriminant khác nhau.
+
+---
+
+# ============================================================
+# TOP-LEVEL UFP SCHEMA
+# ============================================================
+UFP:
+  description: "Unified Feature Particle — base type for all HKT knowledge particles"
+  required: [type, name, pid, actor, ara, feh, status, layer, created_at]
+
+  fields:
+
+    # ── Identity ─────────────────────────────────────────
+    type:
+      type: ParticleType
+      description: "Discriminant — defines which variant this UFP is"
+      enum:
+        # Cognitive layer (0x00N)
+        - { value: 0x0001, symbol: RIP, name: "Raw Idea Particle",          layer: cognitive }
+        - { value: 0x0002, symbol: LIP, name: "Logic Intent Particle",      layer: cognitive }
+        - { value: 0x0003, symbol: KIP, name: "Knowledge Insight Particle", layer: cognitive }
+        - { value: 0x0004, symbol: KIB, name: "Knowledge Insight Block",    layer: cognitive }
+        - { value: 0x0005, symbol: RDP, name: "Reality Demand Particle",    layer: cognitive }
+        # Realization layer (0x01N)
+        - { value: 0x0011, symbol: RAP, name: "Realized Artifact Particle", layer: realization }
+        - { value: 0x0012, symbol: REP, name: "Realized Execute Particle",  layer: realization }
+        - { value: 0x0013, symbol: RFP, name: "Realized Feature Particle",  layer: realization }
+        # Crystallized layer (0x02N — UP-128 mandatory)
+        - { value: 0x0021, symbol: CAP, name: "Cryst Artifact Particle",    layer: crystallized, compile: .ae }
+        - { value: 0x0022, symbol: CEP, name: "Cryst Execute Particle",     layer: crystallized, compile: .ae }
+        - { value: 0x0023, symbol: CFP, name: "Cryst Feature Particle",     layer: crystallized, compile: .wasm }
+        # Surface layer (0x03N)
+        - { value: 0x0031, symbol: SAP, name: "Surface Artifact Particle",  layer: surface }
+        - { value: 0x0032, symbol: SEP, name: "Surface Execute Particle",   layer: surface }
+        - { value: 0x0033, symbol: SFP, name: "Surface Feature Particle",   layer: surface }
+        - { value: 0x0034, symbol: SDP, name: "Surface Decoration Particle",layer: surface }
+        - { value: 0x0035, symbol: HIP, name: "Hyper Information Particle", layer: surface }
+
+    name:
+      type: String
+      format: "<prefix>-<slug>"
+      pattern: "^[a-z]+-[a-z0-9-]+$"
+      examples: ["spc-sdme-v1", "code-qite-engine", "feat-fts5-overlay"]
+
+    pid:
+      type: PID
+      description: "Particle ID — derived, not user-set"
+      derivation: "BLAKE3(feh || encode(type) || actor.id_bytes || created_at_u64)[0:32]"
+      format: "hex string (64 chars) or URI: hkt://<layer>/<type>/<lane>/<actor>/<name>"
+      immutable: true  # PID changes only if FEH changes (new UFP)
+
+    # ── Authorship ───────────────────────────────────────
+    actor:
+      type: ActorRef
+      description: "The creating/contributing actor"
+      fields:
+        id:
+          type: String
+          format: "<category>.<identifier>"
+          examples: ["hi.t3g", "aia.trae", "aia.claude", "sys.extractor"]
+        category:
+          type: Enum
+          values: [hi, aia, sys]
+          description: "hi=Human, aia=AI Actor, sys=system/automation"
+        display_name:
+          type: String
+          optional: true
+
+    # ── Rights: ARA ──────────────────────────────────────
+    ara:
+      type: ARA
+      description: >
+        Actor Right Actions — Rust ownership/borrowing model
+        applied to knowledge particles.
+        ar_owner = T (owned value)
+        ar_operate = &mut T (mutable borrow with lifetime)
+        ar_copyright = Clone (opt-in derivation)
+        ar_connect = &T (immutable borrow)
+        ar_teleport = Send (cross-context transfer)
+
+      fields:
+
+        ar_owner:
+          type: OwnerRecord
+          description: "Exactly ONE actor owns this UFP at all times"
+          invariant: "COUNT(ar_owner) == 1 always"
+          rust_analogy: "T — owned value"
+          fields:
+            actor: ActorRef
+            since: Timestamp
+            transfer_history:
+              type: TransferRecord[]
+              optional: true
+              fields:
+                - from: ActorRef
+                - to: ActorRef
+                - at: Timestamp
+                - reason: String
+          operations:
+            seal: "Freeze particle permanently — equivalent to Rust drop"
+            transfer: "Move ownership to another actor — Rust move semantics"
+            grant_operate: "Issue ar_operate lease — like giving &mut to borrower"
+            revoke_operate: "Force-revoke all operate leases"
+            destroy_draft: "Delete (only if not sealed)"
+
+        ar_operate:
+          type: OperateLease[]
+          description: "Time-bounded write access leases"
+          rust_analogy: "&mut T with lifetime 'a"
+          default: []
+          item_schema:
+            holder: ActorRef
+            granted_by: ActorRef   # must be ar_owner
+            scope:
+              type: MutationScope[]
+              allowed_values:
+                - update_content     # change raw content
+                - add_tag            # append tag
+                - add_dependency     # add dep edge
+                - update_status      # advance status
+            valid_until: Timestamp  # REQUIRED — no indefinite leases
+            exclusive:
+              type: Boolean
+              default: false
+              description: >
+                true → EXCLUSIVE mutable borrow (only this lease active).
+                Rust: only one &mut T at a time.
+                HKT: blocks new ar_operate leases + blocks ar_teleport_open.
+          constraints:
+            - "IF any exclusive=true lease active → reject all new exclusive leases"
+            - "IF any exclusive=true lease active → ar_teleport_open SHOULD = false"
+            - "Lease auto-expires at valid_until (SDME enforced)"
+
+        ar_copyright:
+          type: CopyrightPolicy
+          description: "Rights to derive/clone new particles from this one"
+          rust_analogy: "Clone trait — explicit opt-in"
+          fields:
+            derive_allowed:
+              type: Boolean
+              default: true
+              description: "Can others create child particles referencing this?"
+            attribution:
+              type: Enum
+              values: [required, optional, none]
+              default: required
+            commercial_use:
+              type: Boolean
+              default: false
+            share_alike:
+              type: Boolean
+              default: false
+              description: >
+                true → derived particles MUST carry same CopyrightPolicy.
+                Rust analogy: "impl Clone where Clone: Send" constraint propagation.
+            license_id:
+              type: String
+              optional: true
+              examples: ["hkt-canon-v1", "cc-by-4.0", "proprietary"]
+
+        ar_connect:
+          type: ConnectPolicy
+          description: "Who can create dependency edges pointing TO this particle"
+          rust_analogy: "&T — shared immutable reference (Sync)"
+          fields:
+            allowed_actors:
+              type: ActorFilter
+              description: "Who may connect"
+              schema:
+                mode:
+                  type: Enum
+                  values: [any, none, allowlist, domain_only]
+                actors: ActorRef[]   # used when mode=allowlist
+                domains: String[]    # used when mode=domain_only
+              default: { mode: any }
+            allowed_edge_types:
+              type: EdgeType[]
+              default: [depends_on, refines, supersedes, derives_from]
+              available_values:
+                - depends_on
+                - refines
+                - supersedes
+                - derives_from
+                - conflicts_with
+                - crystallizes_to
+            max_in_degree:
+              type: Integer | "unlimited"
+              default: unlimited
+
+        ar_teleport:
+          type: TeleportPolicy
+          description: "Who can QITE-teleport this particle (semantic projection)"
+          rust_analogy: "Send — can cross context/thread boundaries"
+          fields:
+            allowed_actors:
+              type: ActorFilter
+              default: { mode: any }
+            allowed_perspectives:
+              type: PerspectiveID[]
+              description: "Which QITE teleport lenses are permitted"
+              default: []  # empty = all perspectives allowed
+              examples: ["runtime.ARE", "surface.UI", "governance.audit"]
+            record_teleport:
+              type: Boolean
+              default: false
+              description: "If true, each teleport logged to MLB as audit event"
+            blocked_while_exclusive_operate:
+              type: Boolean
+              default: true
+              description: >
+                If ar_operate[exclusive=true] active,
+                TELEPORT_OPEN automatically becomes false.
+                Rust analogy: can't Send &mut T without Sync.
+
+        ar_actions:
+          type: CustomAction[]
+          description: "Extensible rights for future or domain-specific actions"
+          default: []
+          item_schema:
+            action_id: String       # e.g. "ar-audit-read", "ar-are-load"
+            description: String
+            allowed_actors: ActorFilter
+            requires_seal: Boolean  # can only be exercised after sealing
+            revocable: Boolean
+
+    # ── Content Identity ─────────────────────────────────
+    feh:
+      type: FEH
+      description: "Feature Entity Hash — Merkle hash tree encoding full identity"
+      immutable_after_seal: true
+      derivation: |
+        FEH = SHA256(
+          content_hash    = SHA256(canonical_content_bytes),
+          type_hash       = SHA256(encode(particle_type)),
+          actor_hash      = SHA256(actor.id),
+          timestamp_u64   = created_at.unix_ms,
+          parent_feh      = parent.feh  // ZERO_HASH if no parent
+        )
+      properties:
+        content_addressed: true
+        actor_bound: true     # same content + different actor = different FEH
+        type_sensitive: true  # promoting type creates new FEH
+        lineage_chained: true # parent_feh embeds ancestry
+
+    # ── Immutability ─────────────────────────────────────
+    seal:
+      type: Seal | null
+      description: >
+        null = mutable (can update content, feh may change).
+        Seal = frozen forever (Rust: value dropped, cannot mutate).
+      fields:
+        sealed_by: ActorRef
+        sealed_at: Timestamp
+        seal_type:
+          type: Enum
+          values: [hi_direct, quorum, system]
+        content_feh: FEH        # FEH at time of sealing (snapshot)
+        signature: String       # ed25519 sig of {pid, feh, sealed_at}
+        quorum_detail:
+          type: QuorumRecord | null
+          fields:
+            participants: ActorRef[]
+            vote_weights: Float[]
+            total_weight: Float
+            threshold: Float
+
+    # ── Lineage ───────────────────────────────────────────
+    parent_pid:
+      type: PID | null
+      description: "PID of the particle this was derived/promoted from"
+      default: null
+
+    deps:
+      type: PID[]
+      description: "Declared dependencies — particles this UFP depends on"
+      default: []
+      note: >
+        Dep order matters if ara.ar_operate has ARAF_DEP_ORDERED flag.
+        PDE (Particle Dependency Extractor) auto-populates this field.
+
+    # ── Lifecycle ─────────────────────────────────────────
+    status:
+      type: Enum
+      values:
+        draft:
+          code: 0x01
+          description: "Being written, no review"
+          feh_mutable: true
+          seal: null
+        candidate:
+          code: 0x02
+          description: "Under review, eligible for crystallization"
+          feh_mutable: true
+          seal: null
+        crystallized:
+          code: 0x03
+          description: "FEH frozen, awaiting canonical promotion"
+          feh_mutable: false
+          seal: null
+          requires: "UP-128 header generated by APE"
+        canonical:
+          code: 0x04
+          description: "HI-sealed or quorum-sealed, in FRBE as C-block"
+          feh_mutable: false
+          seal: required
+          storage: FRBE
+        block:
+          code: 0x05
+          description: "Anchored on PLB — hash-locked forever"
+          feh_mutable: false
+          seal: required
+          storage: PLB
+
+    layer:
+      type: Enum
+      values: [cognitive, realization, crystallized, surface]
+      derived_from: particle_type
+      note: "Layer is inferred from type — do not set manually"
+
+    created_at:
+      type: Timestamp
+      format: ISO8601
+      immutable: true
+
+    updated_at:
+      type: Timestamp
+      format: ISO8601
+      auto_update: true
+
+    crystallized_at:
+      type: Timestamp | null
+      format: ISO8601
+      set_when: status transitions to crystallized
+
+---
+
+# ============================================================
+# UFP FRACTAL RULES
+# (Invariants that must hold across the particle graph)
+# ============================================================
+fractal_invariants:
+
+  I1_feh_consistency: >
+    ∀ UFP p: p.feh = SHA256(content, type, actor, parent.feh)
+    If ANY input changes → p.feh changes → p.pid changes → new UFP
+
+  I2_layer_monotonicity: >
+    ∀ UFP p where p.parent_pid != null:
+    layer_rank(p.layer) >= layer_rank(p.parent.layer)
+    (cognitive < realization < crystallized < surface)
+    A particle can never regress to a lower layer.
+
+  I3_owner_uniqueness: >
+    ∀ UFP p: COUNT(p.ara.ar_owner) == 1 AT ALL TIMES
+    During transfer: atomic swap, no gap window with 0 owners.
+
+  I4_seal_irreversibility: >
+    ∀ UFP p: IF p.seal != null THEN
+      p.feh MUST equal p.seal.content_feh (content cannot change)
+      p.ara.ar_operate MUST be empty (all leases void)
+      p.status ∈ {canonical, block}
+
+  I5_exclusive_borrow_uniqueness: >
+    ∀ UFP p: AT MOST ONE ar_operate lease may have exclusive=true active
+    (Rust: only one &mut T at a time)
+
+  I6_crystallized_requires_up128: >
+    ∀ UFP p where p.layer == crystallized:
+    p MUST have a valid UP-128 binary header in its compiled form
+
+  I7_pid_stability: >
+    PID changes IFF FEH changes.
+    FEH changes IFF content or type or actor or parent changes.
+    Therefore: PID is stable for the lifetime of a particle in a given state.
+
+---
+
+# ============================================================
+# UFP EXAMPLE INSTANCES
+# ============================================================
+examples:
+
+  example_rip:
+    _comment: "Raw idea from HI, no structure yet"
+    type: RIP
+    name: "rip-sdme-idea-01"
+    pid: "hkt://cognitive/rip/x/hi.t3g/rip-sdme-idea-01"
+    actor: { id: "hi.t3g", category: hi }
+    ara:
+      ar_owner: { actor: { id: "hi.t3g" }, since: "2025-01-01T09:00:00Z" }
+      ar_operate: []
+      ar_copyright: { derive_allowed: true, attribution: required }
+      ar_connect: { allowed_actors: { mode: any } }
+      ar_teleport: { allowed_actors: { mode: any }, record_teleport: false }
+      ar_actions: []
+    feh: "a1b2c3d4..."   # hash of raw idea content
+    seal: null
+    parent_pid: null
+    deps: []
+    status: draft
+    layer: cognitive
+    created_at: "2025-01-01T09:00:00Z"
+    updated_at: "2025-01-01T09:00:00Z"
+    crystallized_at: null
+
+  example_cap_canonical:
+    _comment: "Canonical artifact — HI-sealed, stored in FRBE"
+    type: CAP
+    name: "spc-sdme-v1"
+    pid: "hkt://crystallized/cap/canon/hi.t3g/spc-sdme-v1"
+    actor: { id: "hi.t3g", category: hi }
+    ara:
+      ar_owner: { actor: { id: "sys.canonical_authority" }, since: "2025-01-10T14:00:00Z" }
+      ar_operate: []   # ALL REVOKED on seal
+      ar_copyright: { derive_allowed: true, attribution: required, share_alike: false }
+      ar_connect: { allowed_actors: { mode: any }, allowed_edge_types: [depends_on, refines] }
+      ar_teleport: { allowed_actors: { mode: any }, record_teleport: true }
+      ar_actions: []
+    feh: "deadbeef..."
+    seal:
+      sealed_by: { id: "hi.t3g", category: hi }
+      sealed_at: "2025-01-10T14:00:00Z"
+      seal_type: hi_direct
+      content_feh: "deadbeef..."
+      signature: "<ed25519>"
+    parent_pid: "hkt://cognitive/kip/x/t3c.trae/spc-sdme-v1"
+    deps:
+      - "hkt://crystallized/cep/canon/hi.t3g/code-mlb-engine"
+      - "hkt://crystallized/cap/canon/hi.t3g/spc-rrp-paths"
+    status: canonical
+    layer: crystallized
+    created_at: "2025-01-05T10:00:00Z"
+    updated_at: "2025-01-10T14:00:00Z"
+    crystallized_at: "2025-01-09T18:00:00Z"

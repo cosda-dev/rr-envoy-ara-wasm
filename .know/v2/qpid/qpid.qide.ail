@@ -1,0 +1,585 @@
+# QIDE — Queryable ID Engine (Macro Engine)
+<!-- AIL Document | SMF://hk.qpid.qide.v1 | vi-85 -->
+
+---
+
+```yaml
+header:
+  id: SMF://hk.qpid.qide.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  domain: identity.engine
+  created: "2025-11-01"
+  tags: [qide, macro-engine, qpid, codec, routing, validation, hooks]
+```
+
+---
+
+## 1. Định nghĩa & Vai trò
+
+**QIDE (Queryable ID Engine)** là macro engine trung tâm của toàn bộ QPID framework. Mọi interaction với QPID — generate, detect, decode, validate, route, hook — đều bắt buộc đi qua QIDE.
+
+QIDE không phải một service riêng lẻ. Đây là **embedded engine** trong mỗi node/module của ROS, được compile-time inject thông qua trait system.
+
+```yaml
+qide_definition:
+  full_name: "Queryable ID Engine"
+  role: macro_engine
+  deployment: embedded_per_module
+  no_std_compatible: true
+  deterministic: true
+
+  responsibilities:
+    detect:   "Nhận diện loại ID từ input string / bytes"
+    encode:   "Tạo ID mới từ data theo schema"
+    decode:   "Giải mã ID thành structured data"
+    validate: "Kiểm tra tính hợp lệ đa tầng"
+    route:    "Xác định routing path từ ID pattern"
+    hook:     "Kích hoạt event hooks theo QIA-H"
+
+  non_responsibilities:
+    - "QIDE không sinh entropy — entropy inject từ caller"
+    - "QIDE không lưu trữ state — stateless engine"
+    - "QIDE không tự quyết định business logic — chỉ thực thi schema"
+```
+
+---
+
+## 2. Kiến trúc tổng thể
+
+```yaml
+architecture:
+  core_components:
+    Detector:
+      purpose: "Nhận diện loại ID và trích xuất metadata"
+      input: "raw string hoặc bytes"
+      output: "{type, confidence, version, components}"
+
+    Encoder:
+      purpose: "Tạo ID chuẩn từ structured data"
+      modes: [text, binary_compact]
+      entropy_source: "injected by caller — NEVER internal"
+
+    Decoder:
+      purpose: "Giải mã ID thành structured data"
+      security_aware: true
+      note: "Output khác nhau tùy actor permission"
+
+    Validator:
+      purpose: "Kiểm tra tính hợp lệ theo 4 tầng"
+      layers: [schema, business_logic, security, trust]
+
+    Router:
+      purpose: "Định tuyến không cần inspect payload"
+      mechanism: "prefix pattern match"
+      relay_registry: external_inject
+
+    HookEngine:
+      purpose: "Xử lý QIA-H hooks"
+      trigger_types: [on_state_change, on_threshold, on_schedule, on_query]
+
+  schema_registry:
+    name: SchemaCB
+    role: "Nguồn sự thật duy nhất cho mọi ID schema"
+    criticality: critical_infrastructure
+    resilience:
+      - canon_seal
+      - version_pinning
+      - offline_snapshot
+```
+
+---
+
+## 3. Detector — Nhận diện loại ID
+
+**Detector** là component đầu tiên trong pipeline. Không có loại ID nào bypass Detector.
+
+```yaml
+detector_spec:
+  input: "string hoặc &[u8]"
+  output:
+    type: enum_QidFamily
+    confidence: "f32 0.0-1.0"
+    schema_version: string
+    components: dict
+
+  confidence_algorithm:
+    base_score: 0.9          # Pattern match thành công
+    checksum_bonus: 0.05     # Nếu checksum verify thành công
+    entropy_bonus: 0.03      # Nếu entropy đủ mạnh
+    max: 1.0
+
+  detection_patterns:
+    QPID:  "^QPID:v\\d+\\.[A-Z]+\\.[A-Z0-9]{3,8}\\.\\d{1,3}\\.[A-Za-z0-9]{8,16}\\.\\d{12,15}(?:\\..+)?$"
+    AID:   "^AID:[HAO]\\.[A-Z]{1,2}\\.\\d{3}\\.[A-Z]{3,8}\\.\\d{1,3}\\.[a-f0-9]{4}$"
+    QIA_S: "^qia://[A-Za-z0-9\\.\\-]+@[A-Za-z0-9\\&\\=\\_\\-]+$"
+    QIA_M: "^qia://[A-Za-z0-9\\.\\-]+@\\[[^\\]]+\\]$"
+    QIA_Q: "^qia://[A-Za-z0-9\\.\\*\\?]+@[^?]+(?:\\?[A-Za-z0-9\\&\\=\\_\\-]+)?$"
+    QIA_H: "^qia://[^@]+@[^#]+#.+$"
+    QED:   "^QED:[A-Z]{3,8}\\.[A-Z]{3,8}\\.[A-Za-z0-9\\+\\/\\=]+\\.[a-f0-9]{6}(?:\\.[A-Za-z0-9\\=\\;]+)?$"
+    QCA:   "^QCA:[A-Z\\.]+\\.[A-Z]+\\.[A-Z\\-]+\\.[A-Z]{3,8}\\.[A-F0-9]{16}\\.[A-Z0-9\\-]+\\.[0-9]{14}$"
+    QTX:   "^QTX:[A-Z\\.]+\\.[A-Z\\.]+\\.[A-Z\\-]+\\.[A-Z\\-]+\\.[A-Z]{3,8}\\.[0-9]{14}\\.[A-Za-z0-9]{6,8}$"
+    QQ:    "^QQ://[A-Z0-9]{3,5}/[A-Za-z0-9\\&\\=\\<\\>\\_\\*\\?]+@v\\d+$"
+    QA:    "^QA://[A-Za-z0-9]+(?:/[A-Za-z0-9\\:]+)*@v\\d+$"
+    CVID:  "^cvid://v\\d+-[A-Z]-[A-Z]+-[A-Z0-9:\\-]+-[A-Z0-9:\\-]+-[A-Z0-9:\\-]+$"
+```
+
+---
+
+## 4. Encoder — Tạo ID
+
+**Encoder** tạo ID mới từ structured data. Deterministic: cùng input + entropy + timestamp → cùng output.
+
+```yaml
+encoder_spec:
+  determinism_guarantee:
+    - "Timestamp provided externally — không bao giờ lấy từ system clock trong engine"
+    - "Entropy provided externally — không bao giờ sinh trong engine"
+    - "Encoding canonical — không phụ thuộc locale"
+    - "Version fixed — không auto-detect"
+    - "No randomness inside engine"
+
+  encode_pipeline:
+    step_1: "Validate required fields có đủ không"
+    step_2: "Apply ADMT compression cho region và namespace"
+    step_3: "Build string theo schema format"
+    step_4: "Generate checksum (blake3 truncated 8 bytes)"
+    step_5: "Append checksum"
+    step_6: "Verify output length trong bounds"
+    step_7: "Return encoded string"
+
+  modes:
+    text_mode:
+      encoding: base58
+      length_range: "24-128 bytes"
+      human_readable: true
+    binary_compact_mode:
+      max_bytes: 48
+      layout: "version(1) + family(1) + ns_hash(4) + region_hash(4) + timestamp(8) + entropy(variable) + checksum(8)"
+      human_readable: false
+      use_cases: [network_protocol, low_memory_device, high_throughput]
+
+  encode_methods:
+    encode_qpid:
+      input: "{namespace, entity_type, region, trust, entropy, timestamp, options?}"
+      output: "QPID string"
+
+    encode_aid:
+      input: "{actor_class, region, trust, entropy}"
+      output: "AID string"
+
+    encode_qtx:
+      input: "{rc_type, caller_aid, callee_aid, timestamp, entropy}"
+      output: "QTX string"
+
+    encode_qca:
+      input: "{domain, content_bytes, version}"
+      output: "QCA string (hash computed internally)"
+
+    encode_qia:
+      input: "{stable, dynamic, variant}"
+      output: "QIA-S / QIA-M / QIA-Q / QIA-H string"
+      variant_logic:
+        S: "qia://{stable}@{dynamic_simple}"
+        M: "qia://{stable}@[{timeline_array}]"
+        Q: "qia://{stable}@{query}?{options}"
+        H: "qia://{stable}@{dynamic}#{hooks}"
+```
+
+---
+
+## 5. Decoder — Giải mã ID
+
+**Decoder** giải mã chuỗi ID thành structured data, với bảo mật phân cấp theo actor.
+
+```yaml
+decoder_spec:
+  decode_pipeline:
+    step_1: "Detect loại ID (gọi Detector)"
+    step_2: "Load schema từ SchemaCB"
+    step_3: "Parse string theo schema"
+    step_4: "Apply security context (actor permission)"
+    step_5: "Validate parsed data"
+    step_6: "Return structured dict"
+
+  security_context:
+    actor_levels:
+      public:
+        access_code: 0
+        sees: "public fields only"
+        redact_pattern: "***"
+      protected:
+        access_code: 1
+        sees: "public + protected"
+        redact_pattern: "***"
+      confidential:
+        access_code: 2
+        sees: "public + protected + confidential"
+        redact_pattern: "[REDACTED]"
+      authority:
+        access_code: 3
+        sees: "all fields"
+
+  cvid_example:
+    raw: "cvid://v1-V-HMN-A:237607764r8y-E:ja5s-G:902h"
+    decoded_public:
+      ASTC: "237607764r8y"
+      EMO: "***"
+      GOV: "***"
+    decoded_authority:
+      ASTC:
+        position: "10.8231,106.6297"
+        time: "202510311430"
+      EMO:
+        anger: 0.8
+        calm: 0.2
+      GOV:
+        trust_score: 90
+        compliance: true
+```
+
+---
+
+## 6. Validator — Kiểm tra tính hợp lệ
+
+**Validator** kiểm tra 4 tầng độc lập. Mọi tầng đều chạy, không short-circuit.
+
+```yaml
+validator_spec:
+  layers:
+
+    layer_1_schema:
+      name: "Schema Validation"
+      checks:
+        - "required fields có đủ không"
+        - "type của từng field đúng không"
+        - "version có trong supported set không"
+        - "prefix match đúng family không"
+      result: "{valid: bool, issues: [string]}"
+
+    layer_2_business_logic:
+      name: "Business Logic Validation"
+      checks:
+        trust_score:
+          rule: "0 ≤ trust ≤ 100"
+          reject_if: "out of range"
+        timestamp:
+          rule: "không quá khứ > 30 ngày, không tương lai > 5 phút"
+          reject_if: "ngoài window"
+        entropy:
+          rule: "≥ 8 bytes sau decode"
+          reject_if: "< 8 bytes"
+      result: "{valid: bool, issues: [string]}"
+
+    layer_3_security:
+      name: "Security Validation"
+      checks:
+        checksum: "nếu có → verify blake3 truncated"
+        entropy_sufficiency: "min 8 bytes"
+        replay_detection: "timestamp window + entropy uniqueness check"
+      result: "{valid: bool, issues: [string]}"
+
+    layer_4_trust:
+      name: "Trust Assessment"
+      note: "Không fail validation — chỉ trả trust score"
+      algorithm:
+        historical_trust: "lấy từ ledger theo AID"
+        combined_score: "(current_trust + historical_trust) / 2"
+        threshold: 30
+      result:
+        valid: "combined_score >= threshold"
+        trust_score: float
+        historical: float
+        current: float
+```
+
+---
+
+## 7. Router — Định tuyến Zero-Query
+
+**Router** quyết định đường đi của một ID chỉ dựa trên pattern — không inspect payload.
+
+```yaml
+router_spec:
+  principle: "Zero-Query Routing — relay quyết định từ prefix pattern"
+  mechanism: "wildcard-dot-notation prefix match"
+
+  routing_hints_extraction:
+    QTX:
+      extracts: [src_chain, dst_chain, tx_type]
+      from: "field positions trong chuỗi QTX"
+    QCA:
+      extracts: [chain, content_type]
+    QIA:
+      extracts: [domain, current_state]
+      split_on: "@"
+
+  relay_selection_algorithm:
+    step_1: "Match pattern → get routing rule"
+    step_2: "Get required_capability từ rule"
+    step_3: "Query relay_registry theo capability"
+    step_4: "Filter theo min_trust threshold (từ context)"
+    step_5: "Select optimal relay (load, latency, trust)"
+    step_6: "Execute routing"
+
+  relay_registry_schema:
+    relay_id:
+      type: string
+      example: "AIRX-01"
+    relay_type:
+      type: enum
+      values: [AIRX, RAC, ALINK, FUGA, APBX, HookEngine, QueryRouter]
+    capabilities:
+      type: list
+    chains:
+      type: list
+    trust_score:
+      type: u8
+    latency_ms:
+      type: u32
+    load:
+      type: f32
+      range: "0.0-1.0"
+
+  example_routing:
+    input: "QTX:AABC.LOG.VN1.AABC.LOG.US3.AID-VN-LOG001.AID-US-LOG999.SHIP.202511011230.8xR4Z1"
+    extracted_hints:
+      src_chain: "AABC"
+      dst_chain: "AABC"
+      tx_type: "SHIP"
+    matched_rule: "QTX:*.AABC→AAFC.*"
+    relay_path: "DAGE → RAC → AIRX"
+    selected_relay: "AIRX-01"
+    result:
+      status: routed
+      latency_ms: 87
+```
+
+---
+
+## 8. Hook Engine — Xử lý QIA-H
+
+**Hook Engine** xử lý các trigger từ QIA-H definitions.
+
+```yaml
+hook_engine_spec:
+  trigger_types:
+    on_state_change:
+      fires_when: "dynamic part của QIA thay đổi"
+      example: "on_state_change=notify"
+    on_threshold:
+      fires_when: "giá trị vượt ngưỡng định sẵn"
+      example: "on_temp_high=alert | on_hr_above_100=emergency"
+    on_schedule:
+      fires_when: "theo cron schedule"
+      example: "on_schedule=daily@08:00"
+    on_query:
+      fires_when: "khi ID được truy vấn"
+      example: "on_query=log"
+
+  hook_actions:
+    alert: "Gửi cảnh báo tới actor được chỉ định"
+    notify: "Notification thông thường"
+    emergency: "Kích hoạt emergency protocol"
+    log: "Ghi vào audit log"
+    exec: "Thực thi QA call"
+
+  example:
+    qia_h: "qia://HP789@BV108&ST&095#on_hr_above_100=emergency|on_spo2_below_90=alert"
+    parsed_hooks:
+      - trigger: on_hr_above_100
+        action: emergency
+        target: "BV108 emergency system"
+      - trigger: on_spo2_below_90
+        action: alert
+        target: "BV108 nursing station"
+```
+
+---
+
+## 9. Rust Implementation Skeleton
+
+Thiết kế `qid-core` crate cho ROS:
+
+```yaml
+rust_crate_spec:
+  name: qid_core
+  no_std: true
+  alloc_optional: true
+  std_optional: true
+
+  cargo_features:
+    default: []
+    alloc: []
+    std: [alloc]
+
+  dependencies:
+    blake3:
+      version: "1"
+      default_features: false
+    heapless:
+      version: "0.8"
+    itoa:
+      version: "1"
+      note: "No-heap integer to string"
+
+  module_layout:
+    lib_rs:        "Feature gates, extern crate alloc"
+    error_rs:      "QidError enum"
+    types_rs:      "QidFamily, Timestamp, Entropy structs"
+    qide_rs:       "QideEngine trait + QidePolicy trait"
+    encoder_rs:    "QIDEncoder implementation"
+    decoder_rs:    "QIDDecoder implementation"
+    detector_rs:   "QIDDetector with regex patterns"
+    validator_rs:  "QIDValidator 4-layer"
+    router_rs:     "QIDRouter with pattern match"
+    binary_rs:     "Binary compact codec"
+    entropy_rs:    "EntropyProvider trait (no generation inside)"
+
+  key_traits:
+    QideEngine:
+      methods:
+        - "fn generate(family, namespace, timestamp, entropy, output) → Result<usize, QidError>"
+        - "fn validate(input) → Result<(), QidError>"
+        - "fn to_binary(input, output) → Result<usize, QidError>"
+        - "fn from_binary(input, output) → Result<usize, QidError>"
+
+    QidePolicy:
+      methods:
+        - "fn min_entropy(family) → usize"
+        - "fn max_future_drift_ms() → u64"
+      note: "Inject vào QideCore — policy thay đổi không cần recompile engine"
+
+    IdentityProvider:
+      methods:
+        - "fn generate_aid(data: AidData) → String"
+        - "fn generate_qpid(data: QpidData) → String"
+        - "fn generate_qtx(data: QtxData) → String"
+        - "fn validate(id: &str) → bool"
+      enforcement: "mọi ROS module inject trait này — compile-time enforcement"
+
+  determinism_guarantees:
+    - "Timestamp: external inject, không lấy từ system clock"
+    - "Entropy: external inject, không sinh trong engine"
+    - "Encoding: canonical, không phụ thuộc locale"
+    - "Version: explicit, không auto-detect"
+    - "Output: identical cho cùng input + entropy + timestamp"
+
+  feature_matrix:
+    no_std:
+      generate: true
+      validate: true
+      binary_codec: true
+      base58_text: false
+      os_rng: false
+    alloc:
+      generate: true
+      validate: true
+      binary_codec: true
+      base58_text: true
+      os_rng: false
+    std:
+      generate: true
+      validate: true
+      binary_codec: true
+      base58_text: true
+      os_rng: true
+```
+
+---
+
+## 10. Rủi ro & Cảnh báo vận hành
+
+```yaml
+operational_risks:
+
+  schema_registry_criticality:
+    risk: "SchemaCB lỗi → toàn hệ thống decode sai"
+    severity: critical
+    mitigations:
+      - canon_seal: "schema phải có CRD seal trước khi production"
+      - version_pinning: "mỗi module pin schema version tại compile time"
+      - offline_snapshot: "mỗi node lưu snapshot schema để hoạt động khi SchemaCB offline"
+
+  id_length_inflation:
+    risk: "QPID dài hơn UUID (32-96 vs 16 bytes)"
+    severity: medium
+    mitigations:
+      - compact_mode: "dùng binary 32-48 bytes cho network"
+      - hash_projection: "hash QID xuống 16 bytes cho low-level storage index"
+      - admt_compression: "region và namespace compress 70-83%"
+
+  entropy_weakness:
+    risk: "Entropy yếu → predictability → collision / attack"
+    severity: high
+    mitigations:
+      - minimum: "8 bytes entropy bắt buộc"
+      - recommended: "12 bytes entropy"
+      - source: "os_secure_rng (std feature) hoặc hardware RNG"
+      - forbidden: "pseudo-random, sequential counter, timestamp-only entropy"
+
+  replay_attack:
+    risk: "ID cũ bị replay trong window"
+    severity: medium
+    mitigations:
+      - timestamp_window: "reject timestamp ngoài ±5 phút"
+      - entropy_uniqueness: "index entropy + timestamp, reject duplicate"
+
+  migration_regression:
+    risk: "Module không migrate → UUID leak vào production"
+    severity: high
+    mitigations:
+      - compile_time_enforcement: "IdentityProvider trait buộc QPID"
+      - linting: "custom clippy lint cấm uuid::Uuid::new_v4()"
+      - ci_gate: "CI fail nếu detect UUID generation"
+```
+
+---
+
+## 11. ZK Integration Points
+
+```yaml
+zk_integration:
+  purpose: "QIDE hỗ trợ Zero-Knowledge Proof mà không tiết lộ giá trị"
+
+  proof_types:
+    prove_trust_threshold:
+      claim: "trust >= threshold"
+      reveals: "chỉ boolean — không tiết lộ trust thực"
+      inputs:
+        private: [actual_trust, security_level]
+        public: [threshold, qid_hash]
+
+    prove_ownership:
+      claim: "sở hữu QID này"
+      reveals: "chỉ hash của QID — không tiết lộ secret key"
+      inputs:
+        private: [secret_key, entropy]
+        public: [qid_hash]
+
+    prove_membership:
+      claim: "thuộc về một tập thực thể"
+      reveals: "boolean — không tiết lộ ID cụ thể"
+
+  engine_hooks:
+    note: "ZK circuit được register vào QIDE dưới dạng plugin"
+    interface: "ZkPlugin trait — inject vào QideCore"
+```
+
+---
+
+```yaml
+# --- References ---
+related_docs:
+  - SMF://hk.qpid.overview.v1
+  - SMF://hk.qpid.variants.v1
+  - SMF://hk.qpid.id-canon.v1
+
+changelog:
+  - version: "1.0.0"
+    date: "2025-11-01"
+    note: "Initial release — QIDE Macro Engine full specification"
+```

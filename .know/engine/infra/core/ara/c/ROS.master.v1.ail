@@ -1,0 +1,313 @@
+---
+header:
+  id: AR://system.ros-overview.v1
+  intent: DECLARE_SCHEMA
+  layer: System Model
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  depends_on:
+    - AR://ontology.glossary.v1
+    - AR://logic.authority-right-action.v1
+  exposes:
+    - interface: ROSLayerStack
+      contract: "Mô tả đầy đủ kiến trúc phân tầng RDA → MDA → NFP/CFP trên nền ARE"
+      stability: stable
+    - interface: ExecutionPipeline
+      contract: "Sequence thực thi canonical: Atrino → ... → Poly Ledger commit"
+      stability: stable
+  checksum: sha256:pending
+---
+
+# 🏗️ ROS Overview — Kiến trúc Hệ thống Reality Operating System
+> **Lớp:** System Model | **Phiên bản:** v1.0.0
+
+---
+
+## I. Định vị RDA trong Hệ sinh thái
+
+```yaml
+rda_definition:
+  là: "Modern App/Program chạy native trên device thông qua ARE"
+  tương_đương: "Android App / Windows Program — nhưng authority-bound"
+  không_phải: "Code thuần, không có authority surface"
+
+  stack:
+    surface: "AVS (Dart/Flutter) — UI shell, không mang authority"
+    runtime: "ARE — authority isolation, RCME binding, Poly-Ledger"
+    functional: "MDA — domain capability modules"
+
+  phân_phối:
+    public_stores: [Google Play, Apple App Store, Windows Store]
+    native_market: Helio Market  # Authority-native distribution
+```
+
+---
+
+## II. Layer Stack Chuẩn hóa
+
+```yaml
+layer_stack:
+
+  L1_Surface:
+    tên: AVS (Authority Visual Surface)
+    công_nghệ: Dart / Flutter
+    vai_trò:
+      - UI projection
+      - Interaction gateway (HI ↔ RDA)
+      - Event emitter → Atrino trigger
+      - Authority context binder
+    quy_tắc: "Flutter chỉ là shell. Authority nằm trong ARE, không trong AVS."
+
+  L2_Runtime:
+    tên: ARE (Authority Runtime Environment)
+    vị_trí: "Giữa Device OS và RDA Execution Context"
+    đảm_bảo:
+      - Authority isolation
+      - Deterministic rule execution via RCME
+      - Particle governance
+      - Poly-Ledger commit (local hoặc federated)
+    diagram: |
+      Device OS
+        ↓
+       ARE
+        ↓
+      RDA Execution Context
+        ↓
+      MDA modules
+
+  L3_Functional:
+    tên: MDA (Macro Device Actor)
+    mô_tả: "Vendor-registered domain capability module — không phải app"
+    reuse: "1 MDA có thể được load bởi nhiều RDA"
+```
+
+---
+
+## III. Phân rã Cấu trúc: RDA → MDA → NFP/CFP
+
+```yaml
+decomposition:
+
+  RDA:
+    vai_trò: "Container + Coordinator (không mang domain logic chi tiết)"
+    chức_năng:
+      - Quản lý session và identity binding
+      - Authority context gateway
+      - Load/Unload MDA theo RCME
+    property: true
+
+  MDA:
+    vai_trò: "Domain capsule chứa tính năng cụ thể"
+    ví_dụ: [Wallet MDA, Governance MDA, Messaging MDA, Analytics MDA]
+    thành_phần:
+      - "Core (NEP/CEP Engine)"
+      - "Surface (NSP/CSP Projection)"
+      - "Intent (NIP/CIP Model)"
+      - "Policy (Authority Scope riêng)"
+      - "Ledger Hook"
+    shared_rule: "1 MDA có thể reuse across RDA nhưng không share execution context"
+    property: true
+
+  NFP:
+    vai_trò: "Atomic feature logic — runtime particle"
+    ví_dụ: [createAccount(), signTransaction(), verifyBalance(), estimateGas()]
+    đặc_tính: "Dynamic execution, có intent model, có policy, có surface binding (optional)"
+    crystallize: "NFP → compile → seal → emit CFP → publish"
+
+  CFP:
+    vai_trò: "Artifact hóa của NFP — static, immutable, hash-bound"
+    loại:
+      execution: {extensions: [.ae, .rco, .amo], mô_tả: "Deterministic logic"}
+      surface:   {extensions: [.ase, .aso, .ade], mô_tả: "UI projection & decoration"}
+      integration: {extensions: [.sio], mô_tả: "Distribution bundle"}
+    publish_unit: "CFP là đơn vị publish lên Helio Market"
+```
+
+---
+
+## IV. RDA Classification Matrix
+
+```yaml
+rda_classes:
+  RDA-O:
+    intent: Observe
+    mô_tả: Monitor Reality State
+    ví_dụ: Analytics dashboard, sensor reader
+
+  RDA-E:
+    intent: Execute
+    mô_tả: Actuate Change
+    ví_dụ: Smart contract executor, automation runner
+
+  RDA-C:
+    intent: Contract
+    mô_tả: Deterministic Rule VM (RCME)
+    ví_dụ: Legal contract enforcer, rule engine
+
+  RDA-X:
+    intent: Experience
+    mô_tả: UI/Reality Forge
+    ví_dụ: AR/VR interface, immersive app
+
+  RDA-G:
+    intent: Governance
+    mô_tả: Policy & Multisig Engine
+    ví_dụ: DAO governance app, multisig wallet
+```
+
+---
+
+## V. Canonical Execution Pipeline
+
+```yaml
+execution_pipeline:
+  trigger: "AVS Event (user interaction hoặc external signal)"
+  sequence:
+    1:
+      step: Atrino
+      mô_tả: Trigger — khởi tạo execution intent
+    2:
+      step: Aton
+      mô_tả: Stateless execution setup
+    3:
+      step: Algo
+      mô_tả: Authority-bound logic evaluation
+    4:
+      step: Aconx
+      mô_tả: Firewall / Context gate
+    5:
+      step: Alue
+      mô_tả: Seal — authority signature
+    6:
+      step: Ahron
+      mô_tả: Chron consistency (temporal ordering)
+    7:
+      step: Poly_Ledger_Commit
+      mô_tả: Immutable record (optional cho read-only operations)
+
+  rule: "Không bước nào được bỏ qua nếu RDA là canonical"
+  fallback: "Nếu bất kỳ bước nào REJECT → execution halted, error logged"
+```
+
+---
+
+## VI. Shared Capacity Protocol (SCP)
+
+```yaml
+scp_v1:
+  mô_tả: "Cơ chế share capacity an toàn giữa các MDA/RDA"
+  phạm_vi:
+    áp_dụng: [AI inference engine, GPU pool, Secure signer, Network tunnel, RCO]
+    không_áp_dụng: [Execution state, Authority scope, Runtime context]
+
+  vai_trò:
+    Capacity_Owner: Chủ sở hữu capacity (Provider/Vendor/Royal)
+    Capacity_Operator: Đơn vị vận hành resource
+    Capacity_Consumer: MDA/RDA yêu cầu sử dụng
+    ARE: Arbitration layer
+
+  flow:
+    1: "Consumer (MDA) → Capacity Request"
+    2: "ARE validates authority"
+    3: "SCP Broker checks policy"
+    4: "Lease token issued"
+    5: "Isolated execution session"
+    6: "Metering"
+    7: "Release"
+
+  lease_token:
+    contains: [Capacity_ID, Owner_ID, Consumer_Namespace, Quota, Expiry, Permission_Level, Metering_Flag]
+    rule: "Không có lease → không execute"
+
+  isolation_guarantee:
+    memory: isolated
+    thread: isolated
+    authority_namespace: isolated
+    shared_only: [Engine binary, Hardware resource pool]
+
+  3_models:
+    artifact_sharing:
+      mô_tả: "Cùng CFP hash, khác execution instance — mô hình mặc định"
+      an_toàn: true
+
+    capacity_sharing:
+      mô_tả: "Share GPU/compute resource qua Capacity Broker + quota"
+      cần: [Tokenized capacity lease, Runtime scheduler, Deterministic arbitration]
+
+    cross_rda_federation:
+      mô_tả: "ARE Global Registry cho phép cross-RDA CFP sharing"
+      cần: ARE-level global registry
+      rule: "CFP chỉ load một lần vào memory, execution context vẫn riêng"
+```
+
+---
+
+## VII. RDA Packaging Model
+
+```yaml
+packaging:
+  ".rda":
+    loại: Editable Spec
+    format: Markdown + YAML
+    seal: false
+
+  ".rdx":
+    loại: Executable Bundle
+    format: Compiled + Sealed + Hash
+    seal: true
+
+  ".rdp":
+    loại: Published Device
+    format: Immutable projection snapshot
+    seal: true
+    immutable: true
+```
+
+---
+
+## VIII. Store Distribution
+
+```yaml
+distribution:
+  public_stores:
+    - Google Play Store
+    - Apple App Store
+    - Windows Store
+    content: RDA binary (Flutter + ARE binding)
+
+  helio_market:
+    mô_tả: Authority-native market — native distribution layer của AA DEC
+    có_thể_publish: [RDA, MDA, CFP, Authority Contract, RCME package]
+    yêu_cầu: Authority seal (Alue) + Identity binding + Hash commitment
+
+  publish_requirements:
+    - Identity binding (RW entity)
+    - Authority seal (Alue)
+    - Hash commitment
+    - Declared mode (private/public/restricted/federated)
+    - SCP capability declaration
+```
+
+---
+
+## IX. Actor 3A Model
+
+```yaml
+actor_3a:
+  mô_tả: >
+    Mọi thực thể trong ARE đều được phân loại theo 3 trục Authority:
+    Authority, Agent, Artifact
+
+  Authority:
+    định_nghĩa: Chủ thể có quyền root (Owner, Royal)
+    đặc_tính: Source of truth cho ownership
+
+  Agent:
+    định_nghĩa: Chủ thể được ủy quyền hành động (Operator, Provider, Vendor)
+    đặc_tính: Hoạt động trong scope được cấp, không vượt quyền
+
+  Artifact:
+    định_nghĩa: Tài sản số (RDA, MDA, CFP...)
+    đặc_tính: Immutable identity, hash-bound, traceable
+```

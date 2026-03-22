@@ -1,0 +1,246 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.no_std_reference.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-07-NOSTD
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Rust no_std Reference Skeleton
+
+## Crate Layout
+
+```
+srm/
+├── Cargo.toml
+└── src/
+    ├── lib.rs              // #![no_std] entry, feature gates
+    ├── storage.rs          // trait StorageBackend
+    ├── shard.rs            // SrmShard<N>
+    ├── merkle.rs           // Merkle tree (no_std, no heap by default)
+    ├── proposal.rs         // SrmUpdateProposal, state machine
+    ├── bft.rs              // BftQuorum, vote aggregation
+    ├── feh.rs              // FEH binding, hash-lock validation
+    ├── hookpoints.rs       // trait definitions for 4 hooks
+    └── engine.rs           // SrmUpdateEngine — orchestrates all above
+```
+
+Toàn bộ crate là `#![no_std]`. Feature flag `alloc` cho phép dùng `core::alloc` khi môi trường có allocator. Không có feature nào kéo vào `std`.
+
+## trait StorageBackend
+
+```rust
+#![no_std]
+
+/// Abstraction layer cho storage. Không assume implementation.
+/// Có thể là in-memory [u8] array, TEE-protected SRAM, embedded flash.
+pub trait StorageBackend {
+    /// Đọc giá trị tại key. Return None nếu không tồn tại.
+    fn get(&self, key: &[u8]) -> Option<&[u8]>;
+
+    /// Ghi giá trị vào key. Overwrite nếu đã tồn tại.
+    fn put(&mut self, key: &[u8], value: &[u8]);
+
+    /// Xoá entry tại key. No-op nếu không tồn tại.
+    fn delete(&mut self, key: &[u8]);
+
+    /// Kiểm tra key có tồn tại không (có thể optimize với index).
+    fn contains(&self, key: &[u8]) -> bool {
+        self.get(key).is_some()
+    }
+}
+```
+
+## trait AcmeValidator
+
+```rust
+/// Validate rằng một proposal có authority từ ACME governance.
+/// Implementation inject từ ACME layer qua static dispatch.
+pub trait AcmeValidator {
+    /// Return Ok(()) nếu proposal có ACME authority signature hợp lệ.
+    /// Return Err với reason string nếu không hợp lệ.
+    fn validate_authority(
+        &self,
+        proposal_id: &[u8; 32],
+        proposer_sig: &[u8; 64],
+    ) -> Result<(), &'static str>;
+}
+```
+
+## SrmShard struct
+
+```rust
+/// Shard chứa schema records của một partner.
+/// Const generic N = max số bytes cho shard root (luôn = 32 cho SHA3-256).
+pub struct SrmShard<const N: usize> {
+    /// Merkle root hiện tại của shard. Là [0u8; 32] nếu shard rỗng.
+    pub root: [u8; N],
+    /// Phiên bản monotonic. Tăng sau mỗi BFT commit thành công.
+    pub version: u64,
+    /// Epoch tại thời điểm seal. Monotonic, không reuse.
+    pub epoch: u64,
+    /// True nếu đã có BFT certificate hợp lệ.
+    pub sealed: bool,
+    /// Số schema record (leaf nodes) trong shard này.
+    pub leaf_count: u32,
+}
+
+impl<const N: usize> SrmShard<N> {
+    /// Tạo shard mới (rỗng, chưa seal).
+    pub const fn new() -> Self {
+        Self {
+            root: [0u8; N],
+            version: 0,
+            epoch: 0,
+            sealed: false,
+            leaf_count: 0,
+        }
+    }
+
+    /// Kiểm tra shard có thể dùng cho FEH computation không.
+    pub fn is_feh_eligible(&self) -> bool {
+        self.sealed && self.version > 0
+    }
+}
+```
+
+## Update Engine Skeleton
+
+```rust
+/// Engine điều phối toàn bộ SRM update pipeline.
+/// Generic over StorageBackend và AcmeValidator để inject dependencies.
+pub struct SrmUpdateEngine<S, V>
+where
+    S: StorageBackend,
+    V: AcmeValidator,
+{
+    storage: S,
+    validator: V,
+    current_epoch: u64,
+    cluster_size: u32,   // N = 3f+1
+    max_faulty: u32,     // f
+}
+
+impl<S, V> SrmUpdateEngine<S, V>
+where
+    S: StorageBackend,
+    V: AcmeValidator,
+{
+    /// Khởi tạo engine. Không alloc, không OS call.
+    pub fn new(storage: S, validator: V, cluster_size: u32) -> Self {
+        let max_faulty = (cluster_size.saturating_sub(1)) / 3;
+        Self {
+            storage,
+            validator,
+            current_epoch: 0,
+            cluster_size,
+            max_faulty,
+        }
+    }
+
+    /// Quorum threshold = 2f + 1
+    pub fn quorum_threshold(&self) -> u32 {
+        2 * self.max_faulty + 1
+    }
+
+    /// Submit proposal. Validate ACME authority trước.
+    pub fn submit_proposal(
+        &mut self,
+        proposal_id: &[u8; 32],
+        shard_id: &[u8; 32],
+        new_root: &[u8; 32],
+        epoch: u64,
+        proposer_sig: &[u8; 64],
+    ) -> Result<(), &'static str> {
+        // 1. Validate ACME authority
+        self.validator.validate_authority(proposal_id, proposer_sig)?;
+
+        // 2. Check epoch monotonic
+        if epoch <= self.current_epoch {
+            return Err("epoch_replay");
+        }
+
+        // 3. Store proposal (key: "proposal::{proposal_id}")
+        // Format key deterministically — no format! macro (no_std)
+        let mut key = [0u8; 41]; // "proposal::" = 10 bytes + 32 bytes id
+        key[..10].copy_from_slice(b"proposal::");
+        key[10..42].copy_from_slice(proposal_id);
+        // Store new_root as value (simplified, real impl stores full proposal)
+        self.storage.put(&key, new_root);
+
+        Ok(())
+    }
+
+    /// Kiểm tra proposal có đủ votes để advance state không.
+    pub fn has_quorum(&self, vote_count: u32) -> bool {
+        vote_count >= self.quorum_threshold()
+    }
+}
+```
+
+## Assumptions
+
+- Không có heap (nếu không enable `alloc` feature)
+- Không có float (tất cả computation dùng integer hoặc fixed-point)
+- Không có OS dependency: không có `std::time`, `std::fs`, `std::thread`
+- Panic không được phép trong production path — mọi error phải qua `Result`
+- Key encoding là deterministic byte slice, không dùng `format!` hoặc `String`
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmNoStdCrate
+  fields:
+    crate_name:
+      type: string
+      label: "Tên crate"
+      default: "srm"
+    no_std:
+      type: boolean
+      label: "Khai báo #![no_std]"
+      default: true
+    alloc_feature:
+      type: boolean
+      label: "Feature flag cho alloc (optional)"
+      default: false
+    float_allowed:
+      type: boolean
+      label: "Phép tính float được phép"
+      default: false
+    panic_allowed:
+      type: boolean
+      label: "Panic được phép trong production path"
+      default: false
+    os_dependency:
+      type: boolean
+      label: "Phụ thuộc OS (time, fs, thread)"
+      default: false
+    traits_defined:
+      type: array
+      label: "Danh sách trait cốt lõi"
+      items: string
+      values: [StorageBackend, AcmeValidator, PreValidateHook, PostCommitHook, ProofExportHook, AnchorSyncHook]
+
+validation:
+  no_std:
+    rule: "MUST be true — no exception"
+    failure: STD_CRATE_REJECTED
+  float_allowed:
+    rule: "MUST be false — use integer arithmetic only"
+    failure: FLOAT_DEPENDENCY_REJECTED
+  panic_allowed:
+    rule: "MUST be false in production path — use Result<T, E>"
+    failure: PANIC_IN_PRODUCTION_PATH
+  os_dependency:
+    rule: "MUST be false — no std::time, std::fs, std::thread"
+    failure: OS_DEPENDENCY_FOUND
+```

@@ -1,0 +1,113 @@
+# RACE — Remote Actor Call Engine
+## Macro Engine: RACE | Comet Network Orchestrator
+
+```yaml
+header:
+  id: ACPS://engine.me.race.v2
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "2.0.0"
+  updated: "2026-03-16"
+
+metadata:
+  layer: "processing"
+  stage: "remote_execution"
+  input: "rac_frame (from Comet RAX)"
+  output: "RACResponse + Poly Ledger commit"
+  owned_by: "PI (Physical Infrastructure)"
+
+functions:
+  - receive_rac_frame          # từ Comet RAX
+  - governance_route           # Owner / Operator / Federation / OrgCluster
+  - arme_compile_verify        # ARME Bridge → AIR bytecode
+  - rqm_schedule               # RQM → deterministic event ordering
+  - are_execute                # ARE Execution Gate
+  - poly_ledger_commit         # mandatory — kể cả failure
+  - respond_to_caller          # RACResponse
+
+output_contract:
+  type: "RACResponse + LedgerRecord"
+  next: ["PLME", "DIM", "Actor caller"]
+```
+
+---
+
+## 🎯 RACE = ACTOR INTERNET ORCHESTRATOR
+
+```
+COMET LAYER (Actor Internet)
+  RAC — Protocol (carrier)
+  RAB — Binding (capability)
+  RAM — Address (resolve)
+  RAX — Exchange (fabric)
+        │
+        ▼
+      RACE  ← nhận và điều phối
+        │
+    ┌───┴────┐
+   ARME    ARE
+ (compile) (execute)
+        │
+       RQM  → Kernel → RR → Poly Ledger
+```
+
+**Pipeline:** `rac_frame → [RACE] → [ARME + ARE via RQM] → [PLME + DIM]`
+
+---
+
+## 📁 KNOWLEDGE STRUCTURE
+
+```
+ha:/k/engine/me/race/
+├── readme.ail                    # Tổng quan (file này)
+│
+├── c/  ← CONCEPT (lý thuyết cốt lõi)
+│   ├── 00-index.md               # Index + links
+│   ├── race-comet-layer.ail      # RACE trong Comet/Actor Internet
+│   ├── race-module-architecture.ail # RAC/RAB/RAM/RAX spec
+│   └── race-actor-oae.ail        # O-A-E: Ownership/Authority/Execute
+│
+├── r/  ← REFERENCE (spec kỹ thuật)
+│   ├── race-rqm-integration.ail  # RACE ↔ RQM scheduling
+│   └── race-transport-plugin.ail # Adapter/Transport/Plugin spec
+│
+└── x/  ← EXTENDED EXAMPLES
+    └── race-flow-examples.ail    # E2E scenarios (AH→AG→AT, cross-space, MCP)
+
+legacy_files_at_root:
+  - race-e2e-governance.ail       # E2E pipeline 8 bước (governance)
+  - race-engine-binding.ail       # RACE ↔ ARME ↔ ARE binding
+  - race-federation-contract.ail  # Federation A1↔A1 contracts
+```
+
+---
+
+## 🔗 KEY CONCEPTS
+
+| Concept     | Mô tả                                         | File                              |
+|-------------|-----------------------------------------------|-----------------------------------|
+| Actor Internet | Comet = RAC/RAB/RAM/RAX stack                | race-comet-layer.ail              |
+| 4 Modules   | RAC/RAB/RAM/RAX chi tiết                      | race-module-architecture.ail      |
+| O-A-E       | Universal Actor structure (Rust ownership)    | race-actor-oae.ail                |
+| RQM         | Deterministic event scheduling                | race-rqm-integration.ail          |
+| Adapters    | MCP/gRPC/A2A/Hostcall transport plugins       | race-transport-plugin.ail         |
+| E2E flows   | AH→AG→AT, cross-space, MCP carrier            | race-flow-examples.ail            |
+| Pipeline    | 8-step governance pipeline                    | race-e2e-governance.ail           |
+| Binding     | RACE↔ARME↔ARE execution context seal          | race-engine-binding.ail           |
+| Federation  | AR_CONTRACT / AR_LICENSE / AR_FEDERATE        | race-federation-contract.ail      |
+
+---
+
+## 📊 REALITY OS FOUNDATION
+
+```
+RAC  → Comet Network transport
+RQM  → TIME: deterministic event ordering
+NKC  → AUTHORITY: kernel gate
+RR   → STATE: mutation (RAD→REH→RSC→RMB→RHB)
+PL   → MEMORY: causality ledger
+
+4 trụ: RTA (clock) + RQM (time) + RR (state) + PL (memory)
+     = Deterministic Reality Infrastructure
+```

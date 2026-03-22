@@ -1,0 +1,128 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.evolution_roadmap.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-09-ROADMAP
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Evolution Roadmap
+
+## Nguyên tắc Evolution
+
+Mọi cải tiến SRM phải:
+1. **Backward compatible** — Engine đã bind FEH từ epoch cũ không bị invalidate
+2. **Determinism-preserving** — Không có cải tiến nào phá vỡ deterministic root computation
+3. **Quorum-gated** — Mọi thay đổi protocol phải qua BFT quorum, kể cả thay đổi quorum rule
+4. **no_std-first** — Feature mới phải chạy được trong no_std trước, std wrapper là optional
+
+## Target 1: ACME Dynamic Reweight
+
+Cho phép ACME governance điều chỉnh trọng số voting power của validator node mà không cần restart cluster. Hiện tại mỗi node có trọng số bằng nhau (1 vote). Dynamic reweight cho phép:
+
+- Validator có trust score cao hơn có weighted vote
+- Slashing mechanism giảm weight của node bị phát hiện Byzantine
+- ACME propose weight update qua standard `SrmUpdateProposal` path
+
+Yêu cầu: Quorum calculation phải generalize từ `count ≥ 2f+1` sang `weight_sum ≥ 2W/3` (W = tổng weight).
+
+## Target 2: Poly-Ledger Anchor
+
+Sau mỗi epoch, global root được anchor vào Poly Ledger (external timestamp). Hiện tại `anchor-sync` hookpoint chỉ emit event — Target 2 implement actual Poly Ledger write:
+
+- Global root + epoch được signed và submitted tới Poly Ledger
+- External verifier có thể prove SRM state tại bất kỳ epoch nào mà không cần access SRM node
+- Cross-ecosystem verification: Poly Ledger proof → SRM proof → schema proof → FEH proof
+
+## Target 3: Multi-region Federation
+
+Mở rộng BFT cluster ra multi-region với latency compensation:
+
+- Validator node trong nhiều geographic region
+- Adaptive timeout based on network latency measurement
+- Regional shard caching: region gần shard owner được cache shard root
+- Global root vẫn single canonical, không có regional fork
+
+Constraint: Latency compensation không được phép làm quorum calculation non-deterministic.
+
+## Target 4: CRDT Compatibility
+
+Cho một số loại schema operation có tính chất commutative (thêm field, không xoá), áp dụng CRDT (Conflict-free Replicated Data Type) để giảm BFT round trip:
+
+- Additive-only schema changes → CRDT merge, không cần quorum
+- Destructive changes (xoá field, rename type) → vẫn phải qua BFT
+- CRDT state được periodically sealed bởi BFT checkpoint
+
+CRDT phải deterministic: merge order không ảnh hưởng kết quả cuối.
+
+## Target 5: Hardware Secure Enclave Target
+
+Deploy SRM core vào TEE (Intel SGX, ARM TrustZone):
+
+- `StorageBackend` implementation backed bởi enclave-protected memory
+- BFT voting chạy trong enclave — kẻ tấn công có quyền OS không thể tamper votes
+- FEH computation trong enclave → leaked FEH không tiết lộ schema content
+- Attestation report từ enclave = proof rằng SRM đang chạy đúng binary không bị modify
+
+no_std requirement hiện tại là prerequisite cho Target 5 — TEE environment không có OS.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmEvolutionTarget
+  fields:
+    target_id:
+      type: string
+      label: "Định danh evolution target"
+      values:
+        - ACME_DYNAMIC_REWEIGHT
+        - POLY_LEDGER_ANCHOR
+        - MULTI_REGION_FEDERATION
+        - CRDT_COMPATIBILITY
+        - HARDWARE_SECURE_ENCLAVE
+    status:
+      type: string
+      label: "Trạng thái hiện tại"
+      values: [PLANNED, IN_DESIGN, IN_DEVELOPMENT, COMPLETED]
+      default: PLANNED
+    backward_compatible:
+      type: boolean
+      label: "Backward compatible với epoch cũ"
+      default: true
+    determinism_preserved:
+      type: boolean
+      label: "Giữ nguyên determinism"
+      default: true
+    no_std_first:
+      type: boolean
+      label: "Implement no_std trước"
+      default: true
+    quorum_gated:
+      type: boolean
+      label: "Yêu cầu BFT quorum để activate"
+      default: true
+    prerequisite_targets:
+      type: array
+      label: "Target phải hoàn thành trước"
+      items: string
+
+validation:
+  backward_compatible:
+    rule: "MUST be true for all evolution targets"
+    failure: BREAKING_CHANGE_REJECTED
+  determinism_preserved:
+    rule: "MUST be true — no nondeterministic feature"
+    failure: NONDETERMINISM_INTRODUCED
+  no_std_first:
+    rule: "MUST be true — std wrapper is optional, no_std is mandatory"
+    failure: STD_FIRST_FEATURE_REJECTED
+```

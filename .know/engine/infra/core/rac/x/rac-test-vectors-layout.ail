@@ -1,0 +1,39 @@
+---
+id: AIL://hace.k.engine.infra.core.rac.test-vectors-layout.v1
+intent: SPECIFY_TEST_VECTORS
+status: EXTENSION
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "RAC Test Vectors Layout (Multi-Runtime)"
+  vi: "Bố cục test vectors RAC (đa runtime)"
+canon:
+  level: x
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/determinism-matrix-verification.ail"
+    - "ha:/k/engine/infra/core/rac/r/rac-envelope-core-contract.ail"
+---
+
+# RAC test vectors layout (multi-runtime)
+
+Goal: ensure Python/Rust/Wasm/Dart implementations match canonical bytes **byte-for-byte**.
+
+Recommended layout:
+
+```text
+tests/vectors/rac/
+  envelope_v1/
+    case01.json            # structured input (actor_id, scope, rc_id, payload, nonce, ...)
+    case01.envelope.hex    # expected canonical bytes (no signature)
+    case01.sig.hex         # expected signature (if deterministic signer)
+    case01.merkle.hex      # expected merkle root (if federation)
+    case01.fee.json        # expected fee minor units (if enabled)
+```
+
+Notes:
+- Do not store transport framing here (MCP/HTTP wrapper is non-canonical).
+- Rust output should be treated as the reference for expected bytes.
+

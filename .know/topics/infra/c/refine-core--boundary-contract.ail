@@ -1,0 +1,239 @@
+---
+id: "CRD://infra.refine.core-boundary.v1.0"
+intent: DECLARE_ARCHITECTURE_CONTRACT
+type: boundary_specification
+status: SEALED
+domain: "refine-core-separation"
+authority: "CRD"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 📜 REFINE/CORE Boundary Contract v1.0 (CANON)
+
+**Document ID:** `CRD://infra.refine.core-boundary.v1.0`  
+**Status:** ✅ SEALED (Immutable)  
+**Authority:** CRD (Chief Research Director)  
+**Topic:** Topics/Infra/c/refine-core--boundary-contract.ail  
+**Scope:** ARE Runtime Execution Context
+
+---
+
+## I. Design Intent
+
+**Refine Layer** exists to:
+> **Harden, Adapt, and Execute Standard Technologies** without redefining Authority or Canon Logic.
+
+**Core Layer** exists to:
+> **Define Authority, Governance, and Execution Truth.**
+
+**DNA Layer** exists to:
+> **Govern Mutation and Evolution.**
+
+---
+
+## II. Layer Responsibility Matrix
+
+| Capability | Refine | Core | DNA |
+|---|---|---|---|
+| Async scheduling | ✔ | ✖ | ✖ |
+| Deterministic sandbox | ✔ | ✖ | ✖ |
+| Tensor execution | ✔ | ✖ | ✖ |
+| Authority validation | ✖ | ✔ | ✖ |
+| Evidence signing | ✖ | ✔ | ✖ |
+| Governance rule definition | ✖ | ✔ | ✖ |
+| AMO registration | ✖ | ✖ | ✔ |
+| Mutation policy | ✖ | ✖ | ✔ |
+
+---
+
+## III. Absolute Prohibitions (Hard Boundary)
+
+**Refine Layer MUST NOT:**
+
+1. Define Authority Rules
+2. Validate ASC Weight
+3. Sign Evidence Bundles
+4. Mutate Atom Structures
+5. Register AMO directly
+6. Persist Governance State
+7. Override RC Canon
+
+**Violation of any above = Kernel Integrity Breach.**
+
+---
+
+## IV. Communication Contract
+
+All cross-layer interaction follows:
+
+```
+Studio (AS)
+   ↓
+NEP
+   ↓
+Refine Layer
+   ↓
+Core Layer
+   ↓
+DNA Layer (when mutation involved)
+```
+
+Reverse invocation (core → refine) only allowed for:
+- Execution dispatch
+- Async callback completion
+
+---
+
+## V. Refine → Core Call Interface
+
+Refine modules may only call:
+
+```rust
+pub trait CoreAuthorityBridge {
+    fn request_execution_permit(&self, intent: ExecutionIntent) -> PermitToken;
+    fn report_execution_event(&self, event: ExecutionEvent);
+    fn request_authority_ticket(&self, syscall: SyscallIntent) -> AuthorityTicket;
+}
+```
+
+Refine MUST NOT:
+- Inspect internal Authority state
+- Modify PermitToken
+- Cache AuthorityTicket beyond request scope
+
+---
+
+## VI. Core → Refine Invocation
+
+Core may invoke refine through:
+
+```rust
+pub trait ExecutionAdapter {
+    fn execute_capsule(&self, capsule: WasmCapsule);
+    fn run_tensor(&self, tensor_job: TensorJob);
+    fn schedule_async(&self, task: KernelTask);
+}
+```
+
+Core cannot:
+- Directly manipulate async runtime internals
+- Inject tasks bypassing ExecutionAdapter
+
+---
+
+## VII. Fuel & AoP Mapping Rule
+
+Flow:
+```
+Wasmhace.consume_fuel()
+   ↓
+emit FuelEvent
+   ↓
+core.acm.map_fuel_to_aop()
+```
+
+**Refine must NOT compute AoP.**
+
+---
+
+## VIII. Token Emission Gate
+
+```
+Hacedle.generate_token()
+   ↓
+Refine emits TokenEvent
+   ↓
+core.acm.token_gate()
+   ↓
+Permit / Reject
+```
+
+**Model never decides emission.**
+
+---
+
+## IX. AMO Loading Contract
+
+Correct flow:
+```
+dna.register(AMO)
+   ↓
+core.validate(AMO)
+   ↓
+core.authorize_load()
+   ↓
+refine.load(AMO)
+```
+
+Direct load = violation.
+
+---
+
+## X. State Ownership
+
+| State | Owner |
+|---|---|
+| Async task state | refine |
+| Fuel counters | refine |
+| Authority state | core |
+| Governance history | core |
+| Mutation registry | dna |
+
+Refine state must be:
+- Ephemeral
+- Non-authoritative
+- Recoverable
+
+---
+
+## XI. Failure Containment Rule
+
+- If refine crashes: Core remains authoritative
+- If core crashes: Refine must suspend execution
+- No fallback authority mode allowed
+
+---
+
+## XII. Compile-Time Enforcement
+
+1. No `core::*` mutable imports in refine
+2. No `dna::*` imports except registry query traits
+3. Refine crate must not expose public Authority types
+4. Cross-layer traits defined in `core/bridge.rs`
+
+---
+
+## XIII. Teleport Integrity Test
+
+System passes if:
+
+1. Removing `core/*` causes refine to fail compilation
+2. Removing `dna/*` prevents AMO loading
+3. Removing `refine/*` leaves governance compile-intact
+
+---
+
+## XIV. Formal Statement
+
+**Refine Layer is:** Execution Substrate under Authority Supervision  
+**Core Layer is:** Authority Source of Truth  
+**DNA Layer is:** Evolution Governor
+
+Refine shall NEVER become Authority, Governance, or Canon.
+
+---
+
+## XV. Seal Condition
+
+Contract sealed when:
+- ExecutionAdapter implemented ✔
+- CoreAuthorityBridge implemented ✔
+- No direct cross-import between refine and dna ✔
+- Token emission passes through core gate ✔
+
+---
+
+**Status:** 🔒 SEALED & IMMUTABLE  
+**Authority:** CRD + CGE  
+**Date Sealed:** 2026-03-19

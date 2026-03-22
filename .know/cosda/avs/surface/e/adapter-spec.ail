@@ -1,0 +1,82 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.adapter-spec.v3
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# ADAPTER SPEC — Surface ↔ APE/ROS Bridge
+
+## Rule
+
+```
+Surface (Flutter) -> Adapter Layer -> APE / AMO -> NKC / ACM -> Verdict
+Surface NEVER calls APE/NKC directly.
+```
+
+## Adapter Registry
+
+```yaml
+adapters:
+  rosa_adapter:
+    file: lib/adapters/rosa_adapter.dart
+    purpose: "Sync leftbar workspace tree with local Rosa filesystem"
+    methods:
+      - fetchWorkspaceTree() -> List<LeftbarItem>
+      - watchFileChanges() -> Stream<FileChangeEvent>
+
+  qpi_adapter:
+    file: lib/adapters/qpi_adapter.dart
+    purpose: "Send A-QPI commands to QPVM, receive execution results"
+    methods:
+      - executeCommand(String cmd) -> ExecutionResult
+      - streamPipelineEvents() -> Stream<ExecutionEvent>
+      - getLatencyMs() -> double
+
+  sdme_adapter:
+    file: lib/adapters/sdme_adapter.dart
+    purpose: "Knowledge search via SDME engine"
+    methods:
+      - query(String q) -> List<KnowledgeParticle>
+      - fetchParticleDetail(String id) -> ParticleDetail
+
+  allia_adapter:
+    file: lib/adapters/allia_adapter.dart
+    purpose: "HIA chat relay (Sodina, Hace, Trae)"
+    methods:
+      - sendMessage(String hia, String text) -> void
+      - streamResponses(String hia) -> Stream<TalkMessage>
+
+  authority_adapter:
+    file: lib/adapters/authority_adapter.dart
+    purpose: "Fetch AuthorityContext from ACM"
+    methods:
+      - getContext(String qid) -> AuthorityContext
+      - watchContextChanges() -> Stream<AuthorityContext>
+```
+
+## Mock Adapter (Dev Mode)
+
+```dart
+// Use for development without live Rosa connection
+class MockRosaAdapter implements RosaAdapter {
+  @override
+  Future<List<LeftbarItem>> fetchWorkspaceTree() async {
+    return CosdaLeftbar.defaultTree;  // Static mock
+  }
+}
+```
+
+## Adapter Wiring
+
+```dart
+// In main.dart or providers:
+// DEV mode
+ref.read(rosaAdapterProvider.notifier).state = MockRosaAdapter();
+
+// PROD mode
+ref.read(rosaAdapterProvider.notifier).state = LiveRosaAdapter(
+  endpoint: 'ha://vn.hcm.cosda.node-1',
+);
+```

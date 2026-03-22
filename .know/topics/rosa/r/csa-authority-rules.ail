@@ -1,0 +1,293 @@
+# ROSA: Authority Rules & Governance Rules Engine
+# SMF://csa.rosa-rules.v1.0
+# LOCALE: vi-85
+
+---
+
+## Authority Rules System
+
+Authority rules are stored in constitutional form and enforced by ARM (Authority Right Manager).
+
+---
+
+## Right Matrix Model
+
+```rust
+struct RightMatrix {
+    /// Actor identity
+    actor: ActorID,
+    
+    /// Rights granted
+    rights: Vec<Right>,
+    
+    /// Revocation time
+    revoked_at: Option<Timestamp>,
+}
+
+struct Right {
+    /// Resource this right applies to
+    resource_id: ObjectID,
+    
+    /// Right type
+    right_type: RightType,
+    
+    /// Scope constraints
+    scope: Scope,
+    
+    /// Duration
+    duration: RightDuration,
+}
+
+enum RightType {
+    Read,           // View state
+    Write,          // Modify state
+    Execute,        // Invoke action
+    Delegate,       // Grant right to others
+    Govern,         // Change rules
+    Transfer,       // Move ownership
+}
+
+struct Scope {
+    /// Objects in scope
+    object_filter: ObjectFilter,
+    
+    /// Fields in scope
+    field_filter: FieldFilter,
+    
+    /// Time range
+    time_window: TimeWindow,
+    
+    /// Frequency limits
+    frequency: FrequencyLimit,
+}
+
+enum ObjectFilter {
+    Specific(ObjectID),
+    Type(TypeName),
+    Own,            // Objects owned by actor
+    Delegated,      // Objects delegated to actor
+    All,            // All objects (dangerous)
+}
+
+struct FrequencyLimit {
+    max_ops_per_hour: u32,
+    max_ops_per_day: u32,
+    max_concurrent: u32,
+}
+```
+
+---
+
+## Governance Rules
+
+Rules defining what is allowed by constitution.
+
+```yaml
+rule_registry:
+  
+  rule_001_no_privilege_escalation:
+    guid: "rule_001"
+    rule: "No actor can grant themselves higher privilege"
+    enforcement:
+      check: "Comparison(new_right_level > current_level)"
+      action: "DENY if true"
+  
+  rule_002_minimum_consensus:
+    guid: "rule_002"
+    rule: "Governance changes require 66% consensus"
+    enforcement:
+      check: "consensus_score >= 0.66"
+      action: "DENY if false"
+  
+  rule_003_causality_chain:
+    guid: "rule_003"
+    rule: "All mutations must be traceable to authorized action"
+    enforcement:
+      check: "causality_proof.validates()"
+      action: "REJECT execution if fails"
+  
+  rule_004_authority_immutability:
+    guid: "rule_004"
+    rule: "Authority verdicts cannot be changed after sealing"
+    enforcement:
+      check: "! evidence_bundle.is_sealed() OR immutable"
+      action: "FREEZE reactor if violated"
+  
+  rule_005_rate_limiting:
+    guid: "rule_005"
+    rule: "No actor can exceed resource quotas"
+    enforcement:
+      rule_expr: "actor_usage <= quota_for_actor"
+      action: "THROTTLE or DENY"
+  
+  rule_006_cross_domain_approval:
+    guid: "rule_006"
+    rule: "Cross-domain operations require explicit approval"
+    enforcement:
+      check: "approval_from_domain_owner"
+      action: "DENY without approval"
+```
+
+---
+
+## ARM Decision Logic
+
+```yaml
+arm_verification_process:
+  
+  step_1_ownership_check:
+    question: "Does actor own the resource?"
+    logic: |
+      if actor == resource.owner OR
+         actor in resource.delegates
+        then "YES"
+      else "NO"
+    verdict_affects: "arm_verdict"
+  
+  step_2_right_type_check:
+    question: "Does actor have the right type?"
+    logic: |
+      right = lookup_right(actor, resource)
+      if right AND right.type.includes(action.type)
+        then "YES"
+      else "NO"
+    verdict_affects: "arm_verdict"
+  
+  step_3_scope_validation:
+    question: "Is action within scope?"
+    logic: |
+      if in_scope(action, right.scope)
+        then "YES"
+      else "NO (constraint applied)"
+    verdict_affects: "constraints"
+  
+  step_4_time_window:
+    question: "Is action within allowed time?"
+    logic: |
+      if current_time within right.duration
+        then "YES"
+      else "EXPIRED"
+    verdict_affects: "arm_verdict"
+  
+  step_5_frequency_limit:
+    question: "Does action exceed frequency limit?"
+    logic: |
+      if actor_ops_this_hour < limit
+        then "YES"
+      else "THROTTLED"
+    verdict_affects: "constraints"
+```
+
+---
+
+## Delegation Pattern
+
+Rights can be delegated to sub-actors:
+
+```rust
+struct DelegatedRight {
+    /// Original right owner
+    original_owner: ActorID,
+    
+    /// Delegated to
+    delegate: ActorID,
+    
+    /// Scope reduction (must be subset)
+    delegated_scope: Scope,
+    
+    /// Duration limit (must be shorter)
+    delegation_duration: Duration,
+    
+    /// Can delegate further?
+    transitive: bool,
+}
+
+rule_delegation:
+  - Delegated scope MUST be subset of original
+  - Delegated duration MUST be shorter than original
+  - Original owner can revoke at any time
+  - Transitive delegation only if explicitly allowed
+```
+
+---
+
+## Revocation
+
+```yaml
+right_revocation:
+  
+  immediate_revocation:
+    trigger: "Security breach detected"
+    action:
+      - "Mark right as revoked"
+      - "Timestamp revocation"
+      - "Block new operations immediately"
+      - "Allow in-flight to complete (can't interrupt)"
+  
+  scheduled_revocation:
+    trigger: "Lease expires"
+    action:
+      - "Notify actor 24h before"
+      - "Block new operations after expiry"
+      - "Close existing connections gracefully"
+  
+  delegated_revocation:
+    trigger: "Delegator revokes delegation"
+    action:
+      - "Cascade to all delegated sub-actors"
+      - "Update right matrix transitively"
+```
+
+---
+
+## Examples
+
+### Example 1: Read-Only Access
+
+```yaml
+actor: "bob@alliance.ai"
+resource: "document_001"
+right:
+  type: "Read"
+  scope:
+    object: "document_001"
+    fields: ["title", "content"]
+    time: ["2026-03-16", "2026-03-23"]
+  duration: "7 days"
+  
+verdict:
+  arm_verdict: true
+  constraints: []
+```
+
+### Example 2: Delegated Write with Constraints
+
+```yaml
+actor: "alice@alliance.ai"  
+delegate: "agent_x"
+resource: "ledger_account"
+right:
+  type: "Write"
+  scope:
+    object: "ledger_account"
+    fields: ["balance"]
+    frequency:
+      max_per_hour: 100
+      max_per_day: 1000
+    time: ["2026-03-16", "2026-06-16"]
+  transitive: false
+  
+verdict:
+  arm_verdict: true
+  constraints:
+    - type: "FrequencyLimit"
+      max_ops_per_hour: 100
+```
+
+---
+
+## Cross-References
+
+- [Authority System](../c/csa-authority-system.ail)
+- [Governance Rules](../g/csa-governance-decision.ail)
+- [Data Types](../d/csa-datatypes.ail)

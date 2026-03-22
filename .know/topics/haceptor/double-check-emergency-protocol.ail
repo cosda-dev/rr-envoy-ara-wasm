@@ -1,0 +1,488 @@
+---
+id: "AIL://ha.know.topics.haceptor.double_check.emergency.v1"
+intent: DECLARE_PROTOCOL
+type: safety_protocol
+status: ACTIVE
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CGE (Gà Tổng) + Safety Council"
+classification: CSA
+depends_on:
+  - hyda-coda-system-architecture.ail
+  - mirror-sync-protocol-spec.ail
+---
+
+# Double-Check & Emergency Cut-off Protocol — Giao thức Kiểm Soát Kép & Dừng Khẩn cấp
+
+> **Status:** ACTIVE SAFETY PROTOCOL | **Date:** 2026-03-19
+>
+> Defines two critical safety mechanisms:
+> 1. **Double-Check:** Hyda validates before destructive actions
+> 2. **Emergency Cut-off:** Sodina (HI) can freeze all Hyda nodes instantly
+
+---
+
+## 1. Double-Check Mechanism — Kiểm tra Kép
+
+### 1.1 Purpose & Philosophy
+
+```yaml
+Purpose:
+  short: "Prevent accidental destructive actions via misunderstood Intent"
+  long: |
+    Even with ASC authentication, an Intent might be malformed, ambiguous,
+    or based on stale Coda state. Before Hyda executes a destructive action
+    (delete file, click 'Pay', submit form), it pauses and asks:
+    "Is THIS what you really want?"
+
+Philosophy:
+  principle_1: "Verification is not distrust; it's respect for consequences"
+  principle_2: "Sodina remains in control; Hyda is helpful, not blind"
+  principle_3: "Double-Check adds ~500ms-1s latency but prevents disasters"
+
+Destructive_Actions_Requiring_Check:
+  file_system:
+    - "Delete file or folder"
+    - "Move / rename (could break app dependencies)"
+    - "Chmod / change permissions"
+  
+  financial:
+    - "Click 'Pay' or 'Transfer' button"
+    - "Submit tax report"
+    - "Authorize purchase > threshold"
+  
+  authentication:
+    - "Enter password (could lockout account on failure)"
+    - "Revoke API key or OAuth token"
+    - "Change account recovery email"
+  
+  system:
+    - "Shutdown / restart device"
+    - "Install software (could break compatibility)"
+    - "Modify system settings"
+  
+  communication:
+    - "Send email with sensitive content"
+    - "Post public message with account"
+    - "Delete message or conversation history"
+
+Non_Destructive_Actions_Skipping_Check:
+  - "Read file"
+  - "Capture screenshot"
+  - "Query database"
+  - "Scroll page"
+  - "Hover over element"
+  - Actions marked with skip_double_check: true in IntentAtron
+```
+
+### 1.2 Double-Check Flow
+
+```yaml
+IntentAtron_Arrives:
+  {
+    action: "click_payment_button",
+    params: {
+      amount: 1000000,  # 1 million (suspicious!)
+      currency: "VND",
+      recipient: "IRS"
+    },
+    authority_hash: "<ASC-signed>",
+    skip_double_check: false  # default
+  }
+
+Step_1_PassFilters:
+  • Filter 1: ASC signature ✓
+  • Filter 2: Resources available ✓
+  • Filter 3: Skill installed ✓
+  → PROCEED (not DROPPED or POSTPONED)
+
+Step_2_CheckDestructiveness:
+  action = "click_payment_button"
+  is_destructive(action) → YES
+  skip_double_check → false
+  → TRIGGER DOUBLE-CHECK
+
+Step_3_HydaActuatorGuard_Pauses:
+  Create DoubleCheckRequest:
+  {
+    intent_id: "bc-2026-0319-042",
+    action: "click_payment_button",
+    visual_info: {
+      ui_element: {
+        text: "Pay 1,000,000 VND to IRS",
+        position: {x: 512, y: 400},
+        screenshot_id: "frame-f-2026-0319-789"
+      },
+      current_state: "Payment confirmation page displayed"
+    },
+    params_summary: {
+      amount: 1000000,
+      currency: "VND",
+      recipient: "IRS"
+    },
+    question: "Verify: Click 'Pay 1,000,000 VND to IRS'? (Y/N/Abort)"
+  }
+
+Step_4_Sodina_Reviews:
+  channel: "Hace Studio → Mobile notification OR inline prompt"
+  display: Shows screenshot with element highlighted
+  timeout: "30 seconds (if no response, auto-ABORT)"
+  options:
+    - "✓ CONFIRM": proceed with action
+    - "✗ ABORT": cancel intent immediately
+    - "? DETAILS": show full Intent + evidence (expert mode)
+
+Step_5_Sodina_Response:
+  if_confirm:
+    • Hyda executes action immediately
+    • Write CommitLog: "Action confirmed by HI"
+    • Send Evidence Bundle: include confirmation timestamp
+  
+  if_abort:
+    • Hyda stops execution
+    • Emit to Ant Tubes: "Intent ABORTED by HI confirmatio rejection"
+    • Write CommitLog: "Action aborted by HI"
+    • Coda receives abort signal → report to Sodina
+  
+  if_timeout:
+    • Hyda aborts after 30s (fail-safe to SAFE_STATE)
+    • Write CommitLog: "Action timeout (no HI response)"
+    • Coda alerts Sodina: "Pending confirmation timeout"
+
+Step_6_CommitLog_Record:
+  {
+    broadcast_id: "bc-2026-0319-042",
+    action: "click_payment_button",
+    status: "CONFIRMED" | "ABORTED" | "TIMEOUT",
+    double_check_required: true,
+    sodina_confirmation: {
+      timestamp: "<iso8601>",
+      response: "CONFIRM",
+      device_used: "mobile"
+    },
+    execution: {
+      timestamp: "<iso8601>",
+      duration_ms: 145
+    }
+  }
+```
+
+### 1.3 Configuration & Edge Cases
+
+```yaml
+IntentAtron_Flags:
+  skip_double_check:
+    values: [true, false]
+    default: false
+    when_true: "No pause; execute immediately (dangerous!)"
+    when_use: "Coda can only set true for low-risk actions (read, scroll)"
+    authorization: "Requires ASC authority + skill tagged as safe"
+    example: "action: 'scroll_page' → can have skip_double_check: true"
+
+  infer_destructive:
+    values: [true, false]
+    default: true
+    when_true: "Hyda auto-detects destructive actions via keyword/rule"
+    when_false: "Trust Coda's assessment; skip auto-detection"
+    use_case: "For complex custom actions where pattern matching fails"
+
+Timeout_Tuning:
+  default_timeout_seconds: 30
+  can_override_in_intent: "Yes, but max 60 seconds"
+  too_long: "User distracted, Intent stale"
+  too_short: "User can't respond in time"
+
+Multiple_Confirmations:
+  for_high_value_actions: "Can chain multiple Double-Checks"
+  example: "amount > 100M VND → ask twice (once for amount, once for recipient)"
+  implementation: "IntentAtron.double_check_levels: ['amount', 'recipient']"
+
+Interrupting_HigherPriority:
+  scenario: "Sodina pressing Emergency button while Double-Check pending"
+  behavior: "Emergency preempts; pending confirmation ABORTED"
+  result: "Intent marked FROZED (not executed); Hyda → SAFE_STATE"
+```
+
+### 1.4 Security Properties of Double-Check
+
+```yaml
+Prevents:
+  - Coda sending malformed Intent with typo
+  - Attacker spoofing URI to trick Hyda (screenshot confirms UI)
+  - Network replay (timestamp on confirmation)
+  - User's finger slip on keyboard
+
+Does_NOT_Prevent:
+  - Sodina intentionally authorizing destructive action
+  - Compromised Sodina device sending confirmation
+  - Coda correctly sending malicious Intent (Sodina oversight)
+
+Trust_Model:
+  assumption: "Sodina device (Hace Studio) is trusted"
+  if_violated: "Confirmation becomes useless (attacker confirms)"
+  mitigation: "Encourage Sodina to use hardware security key + MFA"
+```
+
+---
+
+## 2. Emergency Cut-off Protocol — Giao thức Dừng Khẩn cấp
+
+### 2.1 Activation & Propagation
+
+```yaml
+TriggerEvent:
+  who: "Sodina (HI Agent Actor) only"
+  where: "Hace Studio UI → big RED BUTTON"
+  label: "EMERGENCY STOP / Dừng khẩn cấp"
+  confirmation: "Requires confirmation: 'I understand all tasks will freeze'"
+
+Coda_Action:
+  step_1: "Receive Emergency Cut-off command (priority: ASC_PRIORITY_MAX)"
+  step_2: "Immediately stop accepting new intents"
+  step_3: "Compose CASCADE_KILL packet:"
+    {
+      command: "SAFE_STATE",
+      authority: "ASC_PRIORITY_MAX",
+      issued_by: "Sodina (HI)",
+      timestamp: "<iso8601>",
+      target_regions: ["*"],        # ALL regions
+      ttl_seconds: 3600,             # 1-hour lockdown
+      signature: "<coda.asc.sign(...)>"
+    }
+  step_4: "Broadcast on Ant Tubes [ALL LISTENING HYDA NODES]"
+    "haceptor.ras.emergency.kill"
+  step_5: "Wait for ACKs from Hyda nodes"
+
+AntBus_Propagation:
+  subject: "haceptor.rosa.emergency.kill"
+  transport: "RAC broadcast (priority preemption)"
+  latency: "~10-100ms global propagation"
+  guarantee: "At-least-once delivery to all subscribed Hyda nodes"
+```
+
+### 2.2 Hyda Behavior on CASCADE_KILL
+
+```yaml
+Reception:
+  listen: "Every Hyda node continuously listens on haceptor.rosa.emergency.kill"
+  filter: "ASC_PRIORITY_MAX bypasses all other filters (no 3-filter check)"
+
+On_Receive:
+  action: "IMMEDIATE (preempts ongoing execution)"
+  cleanup_sequence:
+    step_1: "Stop current IntentAtron execution (at next checkpoint)"
+    step_2: "Release held resources (file handles, etc.)"
+    step_3: "Return actuators to neutral:"
+      - "Mouse: move to center of screen, release all buttons"
+      - "Keyboard: release all held keys"
+      - "Windows/Apps: close any opened by Hyda"
+    step_4: "Commit final CommitLog: 'FROZEN by Emergency Cut-off'"
+    step_5: "Send ACK to Coda: 'I am in SAFE_STATE'"
+    step_6: "Enter LISTEN_ONLY mode (see section 2.3)"
+
+Timeline:
+  t=0ms: Sodina presses RED BUTTON
+  t=10ms: Coda broadcasts CASCADE_KILL
+  t=50ms: Hyda Node A receives, starts cleanup
+  t=200ms: Hyda Nodes B,C,D receive, cleanup
+  t=1000ms: All Hyda nodes confirmed SAFE_STATE
+  t=1000ms+: Sodina sees "All devices FROZEN" in Hace Studio
+
+Partial_Cleanup:
+  if_hyda_slow_to_respond:
+    - Coda waits up to 5 seconds for ACKs
+    - Non-responsive nodes logged as "OFFLINE_IN_EMERGENCY"
+    - Sodina informed: "Device X did not acknowledge; may not be offline"
+```
+
+### 2.3 SAFE_STATE & LISTEN_ONLY Mode
+
+```yaml
+SAFE_STATE_Definition:
+  device_status: "All operations halted; no code executing user-facing logic"
+  actuators: "All neutral (mouse idle, keyboard released)"
+  data_integrity: "Last CommitLog written; no in-flight writes"
+  persistence: "RockDB accessible for read (audit trail inspection)"
+
+LISTEN_ONLY_Mode:
+  duration: "From Emergency trigger until Sodina issues RESUME"
+  timeout_auto_unlock: "3600 seconds (1 hour) auto-reset to normal"
+  what_hyda_accepts:
+    - "Continue heartbeat (HealthCheck)"
+    - "Accept RESUME command (ASC_PRIORITY_MAX)"
+    - "Respond to diagnostic queries (read-only)"
+    - "Accept Emergency Cut-off update (cascade renewal)"
+  what_hyda_refuses:
+    - "Any normal IntentAtron (returns SILENT_DROP)"
+    - "Any state mutations (RMB updates, DELETE)"
+    - "Any actuator commands (mouse, keyboard, file writes)"
+
+RESUME_Command:
+  who: "Only Sodina (HI)"
+  where: "Hace Studio → UNFREEZE button"
+  authorization: "ASC_PRIORITY_MAX"
+  payload:
+    {
+      command: "RESUME",
+      authority: "ASC_PRIORITY_MAX",
+      issued_by: "Sodina",
+      timestamp: "<iso8601>",
+      target_regions: ["VN"] OR ["*"],
+      signature: "<coda.asc.sign(...)>"
+    }
+  hyda_response: "Exit LISTEN_ONLY → resume normal operation"
+```
+
+### 2.4 Post-Emergency Recovery
+
+```yaml
+Inspection_Phase:
+  sodina_action: "Review evidence in Hace Studio"
+  what_visible:
+    - All CommitLogs from before Emergency (immutable)
+    - All EvidenceBatches (screen frames before freeze)
+    - ZE-Proofs (cryptographic evidence of what ran)
+  decision_point: "Investigate what went wrong?"
+
+Resubmit_Phase:
+  if_intent_was_valid: "Sodina re-enters Intent into Hace Studio"
+  if_intent_was_invalid: "Sodina modifies and resubmits"
+  new_intent_id: "Receives fresh broadcast_id; treated as new task"
+  retry_safety: "Coda can inject higher Double-Check levels for retry"
+
+Audit_Phase:
+  automatic: "Hace system logs entire Emergency event"
+  retention: "1 year minimum (legal requirement)"
+  access: "Sodina + CSA can review"
+  content:
+    - Who triggered (Sodina fingerprint)
+    - When (timestamp)
+    - Which devices affected
+    - What was running (CommitLog snapshot)
+    - Cleanup duration
+```
+
+### 2.5 Cascading Emergencies
+
+```yaml
+Scenario:
+  "Sodina's Hace Studio is compromised; attacker issues fake Emergency"
+
+Protection:
+  mechanism: "Require hardware signature (e.g., YubiKey tap)"
+  implementation: "Sodina must tap security key before Emergency sent"
+  enforcement: "Coda verifies hardware signature in ASC payload"
+
+Emergency_Rate_Limiting:
+  max_per_hour: "1 emergency per Sodina account per hour"
+  after_limit_hit: "Require manual CSA approval for next Emergency"
+  rationale: "Prevents abuse; allows legitimate use (rare)"
+
+Cascading_Recovery:
+  if_multiple_emergencies_in_short_time:
+    - Log as "Potential attack vector"
+    - Alert CSA automatically
+    - Consider temporary "Hyda node quarantine"
+```
+
+---
+
+## 3. Combined Flow: Intent → Double-Check → Execution → Emergency
+
+```
+Sodina (HI)
+    │
+    ├─── Normal Intent ────────────┐
+    │                             │
+    ├─── Emergency Button ────┐   │
+    │                        │   │
+    ▼                        ▼   ▼
+Hace Studio
+    │                        │   │
+    ├─── Issues intent ──────┼───┪─ [broadcasts Emergency]
+    │   (ASC-signed)         │   │
+    │                        │   ▼
+    ▼                        │  Coda
+Coda Wide                    │   │
+    │                        │   ├─ Stop new broadcasts
+    ├─ Receive intent        │   ├─ Emit CASCADE_KILL
+    ├─ Map to target Hyda ──┐│   │
+    ├─ Wrap IntentAtron      ││   ▼
+    ├─ Broadcast on AntBus ──┼┼─ AntBus/RAC
+    │                        ││
+    ▼                        ││
+AntBus (Pub/Sub)             ││
+    │                        ││
+    ├─ NORMAL priority ──┐   ││
+    │                  │   ││
+    ▼                  │   ││
+Hyda Nodes             │   ││
+    │                  │   ││   Emergency subject
+    ├─ [Filter 1-3] ✓  │   ││   ↓
+    ├─ Is destructive? ─┼─┐ ││
+    │   YES → Double-  │ │ ││
+    │   Check          │ │ ││
+    │   NO → Execute   │ │ ││
+    │   immediately    │ │ ││
+    │                  │ └─┼┼─ CASCADE_KILL received
+    ├─ [Double-Check]  │  ││
+    │   Display in HI ─┼──┼┼─ [Filter → ASC_PRIORITY_MAX ✓]
+    │   Wait 30s       │  ││
+    │   Sodina confirms│  ││
+    │                  │  ││ → ENTER SAFE_STATE
+    ├─ [Execute action]   ││  → LISTEN_ONLY mode
+    ├─ [CommitLog] ───────┘│  → Cleanup
+    ├─ [Evidence Bundle] ──┼─ ACKNOWLEDGE to Coda
+    │                      │
+    ▼                      ▼
+RockDB (local)         Hagre (cloud)
+    │                      │
+    ├─ Immutable log        ├─ Evidence stored
+    ├─ Available for audit  ├─ Visible in Hace Studio
+```
+
+---
+
+## 4. Implementation Checklist
+
+```yaml
+Hyda_Implementation:
+  - [ ] ActuatorGuard module (destructiveness detection)
+  - [ ] DoubleCheckRequest generator
+  - [ ] Timeout handler (30s countdown)
+  - [ ] Response parsing (CONFIRM/ABORT/TIMEOUT)
+  - [ ] Cleanup sequence on CASCADE_KILL
+  - [ ] SAFE_STATE lock (prevents any execution)
+  - [ ] LISTEN_ONLY filter (accept only emergency/health/read)
+  - [ ] Auto-timeout 3600s reset logic
+  - [ ] Tests: destructive action detection, cleanup order, resilience
+
+Coda_Implementation:
+  - [ ] Destruc detectiveness registry (per action)
+  - [ ] IntentAtron parameterization (skip flag, levels)
+  - [ ] Emergency receiver (ASC signature check)
+  - [ ] CASCADE_KILL broadcaster
+  - [ ] ACK timeout monitor (5s window)
+  - [ ] Sodina notification (Double-Check + Emergency status)
+  - [ ] Tests: cascade timing, ACK collection, timeout scenarios
+
+Mobile_App (Hace Studio):
+  - [ ] Double-Check notification + UI (screenshot with highlight)
+  - [ ] 30s countdown timer
+  - [ ] CONFIRM/ABORT buttons
+  - [ ] Emergency RED BUTTON (hardware key confirmation)
+  - [ ] Recovery UI (inspect evidence, resubmit intent)
+  - [ ] Tests: UX responsiveness, accidental trigger prevention
+
+System:
+  - [ ] Audit log schema (who, when, what, outcome)
+  - [ ] Emergency rate limiting (1/hour default)
+  - [ ] CSA notification system
+  - [ ] Load test (1000 devices × emergency trigger)
+  - [ ] Security test (fake emergency attempt)
+```
+
+---
+
+**END OF DOUBLE-CHECK & EMERGENCY PROTOCOL**

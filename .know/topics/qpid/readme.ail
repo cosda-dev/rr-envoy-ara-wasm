@@ -1,0 +1,223 @@
+---
+id: "AIL://ha.know.topics.qpid.readme.v1"
+intent: DECLARE_README
+type: readme
+status: ACTIVE
+topic: "qpid"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "CSA"
+---
+
+# QPID Framework
+
+> **Topic ID:** `qpid`  
+> **Owner:** `CSA`  
+> **Status:** ACTIVE  
+> **Path:** `ha:/k/topics/qpid/`  
+> **Tier:** F1 — Foundation Canon
+
+---
+
+## 📖 Mô tả
+
+**QPID (Queryable Position ID)** là hệ thống danh tính thế hệ mới cho ROS Ecosystem, thay thế UUID/ULID/random-ID truyền thống.
+
+Nguyên lý cốt lõi: **vị trí segment = ngữ nghĩa bất biến** — đọc ID là hiểu entity, không cần DB lookup.
+
+```yaml
+qpid_essence:
+  replaces: [UUID, ULID, ObjectId, random-id]
+  nature:
+    deterministic:  true   # cùng input → cùng output
+    offline_decode: true   # không cần network
+    self_describing: true  # schema IS documentation
+    position_semantic: true # segment[n] = field[n]
+
+  three_schemes:
+    "qid://": "1:1 — danh tính tĩnh bất biến"
+    "qia://": "1:N — truy vấn động, hook event"
+    "qed://": "offline payload — QR/NFC/BLE"
+
+  nine_families:
+    QPID: "Generic entity (government, supply chain, ...)"
+    AID:  "Actor Identity (HI/BIZ/AIA/APE/...)"
+    CVID: "Context Vector (hierarchical security)"
+    QIA:  "Queryable Address (static/dynamic/hook)"
+    QED:  "Embedded Data (QR/NFC/BLE)"
+    QCA:  "Content Address (media/proof)"
+    QTX:  "Transaction Record"
+    QQ:   "Query as Asset"
+    QA:   "Action Invocation"
+
+  key_engines:
+    QIPE: "Queryable Identity Processing Engine — 11-state pipeline"
+    QIDE: "Queryable ID Engine — macro engine (Detector/Encoder/Decoder/Validator/Router)"
+    SDM:  "Schema Decode Memory — 4-tier offline cache"
+```
+
+**Vì sao QPID thay thế UUID?**
+
+- UUID là opaque: `550e8400-e29b-41d4-a716-446655440000` — không mang ngữ nghĩa
+- QPID là position-semantic: `qid://gov.vn/gvct.v1.0123456789abcdef.20240101.vn` → biết ngay: citizen ID, gov.vn namespace, entity code, date, region
+- Decode offline — không phụ thuộc network, phù hợp IoT/edge/air-gap
+
+---
+
+## 🏛️ Thẩm quyền quản trị
+
+```yaml
+governance:
+  owner: "CSA"
+  co_owners: ["CRD", "CTO"]
+
+  review_gate:
+    weekly:  "CSA"
+    monthly: [CSA, CGE]
+    seal:    [CSA, CEO]
+
+  promote_authority:
+    d_x_to_c:    [CSA, CEO]
+    r_to_engine: [CSA, CTO]
+    g_to_gopia:  [CGE, CEO]
+    a_to_allio:  [CGE, CEO]
+
+  amendment:
+    condition: "Breaking change hoặc version bump"
+    approval: "CSA + CRD + CTO consensus"
+```
+
+---
+
+## 🎭 Member Actors
+
+```yaml
+members:
+  - actor: CSA
+    role: owner
+    zones_allowed: [c, d, r]
+    joined: "2026-03-14"
+    duties: "Canon authoring, greenpager, engine spec"
+
+  - actor: CRD
+    role: contributor
+    zones_allowed: [d, g]
+    joined: "2026-03-14"
+    duties: "Schema governance rules, CLO integration"
+
+  - actor: CTO
+    role: contributor
+    zones_allowed: [d, r]
+    joined: "2026-03-14"
+    duties: "Runtime spec, Rust implementation guidance"
+
+  - actor: T3C_AIA_Cogen
+    role: contributor
+    zones_allowed: [d, x]
+    joined: "2026-03-14"
+    duties: "AIA learning extensions, schema proposals"
+```
+
+---
+
+## 📅 Release Schedule
+
+```yaml
+release:
+  d_x_to_c:
+    cadence: monthly
+    gate: [CSA, CEO]
+    next: "2026-04-14"
+
+  r_to_engine:
+    cadence: sprint
+    gate: [CSA, CTO]
+    target: "ha:/e/qid/core/"
+    next: "2026-03-28"
+    notes: "qid-core Rust crate — first sprint deliverable"
+
+  github_sync:
+    enabled: false
+    repo: "ho:/hkt/tank"
+    branch: "topics/qpid"
+```
+
+---
+
+## 🗂️ Zone Overview
+
+| Zone | Mục đích | Trạng thái | Files |
+|:-----|:---------|:-----------|:------|
+| `c/` | Canon — sealed, ground truth | ACTIVE | 2 |
+| `d/` | Draft — CSA insights & specs | ACTIVE | 3 |
+| `x/` | Extends — AIA Cogen suggestions | ACTIVE | 2 |
+| `r/` | Runtime spec → qid-core engine | ACTIVE | 0 |
+| `g/` | Gov policy | INACTIVE | 0 |
+| `a/` | Actor spec | INACTIVE | 0 |
+
+---
+
+## 📚 Canon Reference (Source)
+
+Greenpager và canon đầy đủ tại `ha:/k/v2/qpid/`:
+
+| File | Nội dung |
+|:-----|:---------|
+| `qipe-greenpager.ail` | QIPE state machine S0→S11, hooks, extensions |
+| `qide-greenpager.ail` | QIDE macro engine, Detector/Encoder/Router |
+| `01-qpid-overview.ail` | Framework overview v1.2 |
+| `qpid.id-canon.ail` | ID Canon Spec — binary layout, routing |
+| `sug/csa/insight-qpid-design.ail` | 9 design insights |
+| `sug/csa/pseudo-qipe-pipeline.ail` | Pseudo code S0→S11 |
+| `sug/csa/boilerplate-qide-rust.ail` | Rust crate skeleton |
+
+---
+
+## 🔗 Related Topics
+
+```yaml
+related:
+  topics:
+    - "caem"         # CAEM execution map — QPID routing nodes
+    - "dim"          # DIM — Data ID Matrix, dùng QPID
+    - "ara"          # ARA — Actor Right Actions, AID-based
+    - "rc"           # Rule Contract — QTX-based
+    - "nkc-ckc"      # NKC — Nano Kernel Core, CEP uses QPID
+  external:
+    - "RFC 4122 (UUID — legacy)"
+    - "RFC 8785 (JSON Canonicalization — dùng cho SDM)"
+    - "RFC 8949 (CBOR deterministic — schema bundles)"
+```
+
+---
+
+## 📝 Contribute
+
+```
+1. Đọc c/ trước — nắm ground truth
+2. Draft → d/<topic-aspect>-draft-v1.ail
+3. Extension → x/<topic-aspect>-suggest-v1.ail
+4. Notify CSA hoặc submit PR → ho:/hkt/tank
+5. Monthly review → promote d/x → c/
+```
+
+---
+
+## 📊 Quick Stats
+
+```yaml
+stats:
+  created: "2026-03-14"
+  total_files: 7
+  canon_files: 2
+  active_drafts: 3
+  active_extends: 2
+  last_release: null
+  last_seal: null
+  source_greenpager_version: "v1.0.0"
+```
+
+---
+
+*"Position-as-Semantic — đọc ID là hiểu entity"*

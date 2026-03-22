@@ -1,0 +1,234 @@
+# SDM Canon Overview
+
+```yaml
+header:
+  id: OLYM://infra.core.sdm.canon.overview.v1.0.0
+  type: canon_overview
+  intent: DECLARE_SDM_CANON
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.sdm.v1.0.0
+  write_authority: [CSA, CTO]
+  created: 2026-03-22
+  author: CSA
+```
+
+---
+
+## I. SDM trong Cosda Architecture
+
+SDM là tầng lưu trữ **sovereign** — mọi data đi qua SDM đều được gắn `AuthorityId` và tuân thủ RC (Rule Contract).
+
+```
+Cosda Actors (Alliah/Alliag/Alliab)
+      ↓
+  ARA Gate (rights check)
+      ↓
+  SDM Write/Read
+      ↓
+  Storage Backend (flat/rock/sand/hagre)
+      ↓
+  PL (Poly Ledger) anchor (future)
+```
+
+---
+
+## II. Bốn Module Cốt lõi
+
+### 2.1 `flat` — Flatbase Core
+
+```yaml
+crate: flatbase-core
+runtime: no_std
+pattern: key-value slab (binary layout)
+layout: |
+  [u16 count][records...]
+  record = [u16 klen][u16 vlen][k bytes][v bytes]
+features:
+  - zero allocation reads
+  - file-backend via sdm-file-core trait
+  - BackendFactory trait để inject backend
+use_case: nano/micro device, config embed, WASM bundle
+```
+
+### 2.2 `rock` — Rockbase Core
+
+```yaml
+crate: rockbase-core
+runtime: no_std (rocksdb via feature=std)
+pattern: StorageProvider fn-ptr (C-safe)
+key_types:
+  - StorageProvider: { authority, ctx, read_fn, write_fn }
+  - AuthorityId: newtype u64
+  - QCA routing key: "qca:/<px>-<qx>"
+features:
+  - no heap allocation in core path
+  - authority-tagged all operations
+  - smoke_roundtrip test built-in
+use_case: edge/mini device, authority-bound K/V
+```
+
+### 2.3 `sand` — Sandbase Core
+
+```yaml
+crate: sandbase-core
+runtime: no_std core + optional std features
+pattern: adapter layer trên nhiều backend
+features:
+  default: [] (pure no_std)
+  std: enables std features
+  flat: flatbase-core backend
+  local: std + flat + sdm-file-core
+  sqlite: std + rusqlite (bundled)
+  mysql: (stub)
+  mongo: (stub)
+  postgre: (stub)
+key_modules:
+  qca: QCA v2.0 encode/decode (fixed buffers, no_std)
+  adapter: backend trait
+  runtime: std runtime helpers
+use_case: mini→mega, switchable backend, QCA-addressed storage
+```
+
+### 2.4 `hagre` — PostgreSQL + pgvector Engine
+
+```yaml
+crate: hagre
+runtime: std + async (tokio 1.37)
+backend: PostgreSQL via sqlx 0.7 + pgvector IVFFLAT
+role: RMB.Storage.Engine (Reality Memory Bank)
+version: 0.1.0
+key_modules:
+  types:      RealityShard, SearchResult, SearchRequest, ShardStats
+  sql_adapter: HagreAdapter (connection pool, CRUD)
+  queries:    insert, search (vector), validate
+  vector:     chunking, embedding bridge, normalize, embed_pipeline
+  pipeline:   ipo (Input/Process/Output), peg (Port/Execute/Gate), orch
+  authority:  ajo (AJO gate), rc (RC validator stubs)
+use_case: macro scale, semantic search, knowledge graph
+```
+
+---
+
+## III. QCA Addressing Scheme
+
+Tất cả sub-module đều dùng **QCA (Querable Composite Address)** format:
+
+```
+qca:/<px>-<qx>
+
+px: 2-byte prefix (namespace code)
+qx: variable content identifier
+
+ví dụ:
+  qca:/sn-e4a12c59   ← namespace "sn", shard id
+  qca:/fi-doc001     ← namespace "fi" (finance), doc id
+  qca:/kg-node42     ← namespace "kg" (knowledge graph)
+```
+
+Encode/decode: `sand/src/qca.rs` — no_std, fixed buffer.
+
+---
+
+## IV. RealityShard (Core Data Unit)
+
+```yaml
+RealityShard:
+  shard_id: Uuid          # immutable, auto-generated
+  domain_tag: String      # classification (finance, legal, ...)
+  vector_embedding: Vec<f32>  # semantic vector (default 1536-dim)
+  file_path: String       # source reference
+  dim_ref: Uuid           # DIM snapshot context
+  content_hash: String    # SHA256 (deduplication)
+  created_at: DateTime<Utc>
+  updated_at: Option<DateTime<Utc>>
+
+constraints:
+  vector_dimension: 1536 (default, configurable: 384/768/1536)
+  norm: L2 unit norm (enforced by normalize.rs)
+```
+
+---
+
+## V. Embedding Pipeline (Hagre v0.1)
+
+```
+ingest(id, text)
+  ↓
+BackpressureControl  ← queue depth check (default: 320 slots)
+  ↓
+BatchQueue           ← async batching, HACETO pattern (default: 32 items / 100ms)
+  ↓
+EmbeddingClient      ← HTTP bridge → Python model service
+  ↓
+DimRouter            ← 384/768/1536 → PostgreSQL table routing
+  ↓
+HagreAdapter         ← UPSERT to pgvector table
+  ↓
+EmbedMetrics         ← HACETIME lock-free atomic counters
+```
+
+**Phase 1 (MVP):** HTTP backend.
+**Phase 2 (roadmap):** Soul-Link ATD pool + Python `@portal_listen`.
+
+---
+
+## VI. Authority Binding (Phase 1 Stubs)
+
+```yaml
+ajo_gate:
+  struct: AJOGate
+  status: MVP_STUB
+  checks: actor_id non-empty
+  todo: bind to RC authority system
+
+rc_validator:
+  struct: RCValidator
+  checks:
+    rc_d: Data compliance (domain validation)
+    rc_k: Knowledge compliance (vector dimension)
+  status: MVP_STUB
+  todo: bind to core/rc canon ruleset
+
+peg_gate:
+  trait: ExecutionGate { validate(actor) }
+  impl: DefaultGate (no-op MVP)
+  todo: bind to AJO
+```
+
+---
+
+## VII. Performance Targets (Hagre)
+
+```yaml
+performance:
+  single_insert: <100ms   # includes validation
+  batch_insert_1k: <5s    # transactional
+  vector_search_top10: <50ms  # IVFFLAT index
+  embedding_generation: 10-50ms  # via Python bridge
+  embed_pipeline_backpressure_default: 320 items
+  embed_pipeline_batch_default: 32 items / 100ms flush
+```
+
+---
+
+## VIII. Roadmap
+
+```yaml
+phase_1_done:
+  - hagre: PostgreSQL adapter + pgvector
+  - embed_pipeline: 8 modules, 17 tests, HTTP backend
+  - flat: no_std slab complete
+  - rock: no_std SPI + smoke test
+  - sand: QCA encode/decode + multi-backend feature flags
+
+phase_2_todo:
+  - hagre: Soul-Link ATD pool binding (soul_embed_bridge.rs)
+  - hagre: Python @portal_listen handler
+  - hagre: DIM integration
+  - hagre: RC authority binding (rc.rs)
+  - hagre: HNSW index support
+  - rock: AJO authority binding
+  - sand: mysql/mongo/postgre impl
+  - all: PL (Poly Ledger) anchor integration
+```

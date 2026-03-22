@@ -1,0 +1,211 @@
+# ARA LATTICE EXTENDED
+## Đại số hạng trật tự mở rộng cho Quyền hành động Actor
+
+```yaml
+header:
+  id: RC://ara.lattice-extended.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.lattice.extended"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "authority-boundary-law.clo"
+    - "override-precedence-law.clo"
+  rule:
+    - "deterministic-build-rule.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**ARA (Actor Right Action / Authority Right Action)** là tập hợp các quyền hành động mà một Actor được phép thực thi trong một context cụ thể. ARA không chỉ là bitmask — ARA là **typed algebra** có cấu trúc **lattice** (hạng trật tự đầy đủ).
+
+Lattice structure đảm bảo:
+- Partial order (≤) trên tập ARA
+- Join (∨) — hợp quyền: quyền ít nhất bao gồm cả hai
+- Meet (∧) — giao quyền: quyền tối đa chứa trong cả hai
+- Bottom (⊥) — no authority
+- Top (⊤) — full owner authority
+
+---
+
+## 📐 ARA LATTICE DEFINITION
+
+```yaml
+ara_lattice:
+  carrier_set: "Tất cả quyền hành động khả dĩ"
+
+  partial_order:
+    notation: "a ≤ b"
+    meaning: "Quyền a yếu hơn hoặc bằng quyền b"
+    examples:
+      - "READ ≤ OPERATE"
+      - "OPERATE ≤ OWN"
+      - "CONNECT ≤ OPERATE"
+
+  join:
+    notation: "a ∨ b"
+    meaning: "Quyền tối thiểu bao gồm cả a và b"
+    use_case: "Merge quyền khi federate"
+
+  meet:
+    notation: "a ∧ b"
+    meaning: "Quyền tối đa nằm trong cả a lẫn b"
+    use_case: "Intersection khi delegate"
+    formula: "scope(g∘f) = scope(f) ∧ scope(g)"
+
+  bottom:
+    notation: "⊥"
+    meaning: "Không có quyền — rejected"
+    maps_to: "bitmask = 0x0000...0000"
+
+  top:
+    notation: "⊤"
+    meaning: "Toàn quyền owner"
+    maps_to: "bitmask = 0xFFFF...FFFF"
+    access: "A1 only"
+```
+
+---
+
+## 🔢 ARA BIT REPRESENTATION
+
+```yaml
+ara_representation:
+  format_32:
+    bits: 32
+    use_case: "Standard actor interaction"
+    layout:
+      bits_0_7: "Core rights (READ, WRITE, EXECUTE, DELETE, CONNECT, DELEGATE, SEAL, ADMIN)"
+      bits_8_15: "Domain rights (per domain assignment)"
+      bits_16_23: "Temporal rights (TTL tiers)"
+      bits_24_31: "Governance rights (VOTE, VETO, PROPOSE, AUDIT)"
+
+  format_64:
+    bits: 64
+    use_case: "Extended federation and realm alignment"
+    layout:
+      bits_0_31: "All format_32 rights"
+      bits_32_47: "Realm-specific rights"
+      bits_48_55: "Cross-federation rights"
+      bits_56_63: "Reserved for Era 6"
+
+  format_vector:
+    bits: "N × 64"
+    use_case: "Multi-realm, multi-domain AO/AC contexts"
+    structure: "Array of 64-bit authority segments"
+```
+
+---
+
+## 📊 CORE ARA ELEMENTS
+
+```yaml
+core_ara_elements:
+  READ:
+    bit: 0
+    label: "Đọc"
+    description: "Xem trạng thái A3"
+    lattice_level: 1
+    requires: []
+
+  WRITE:
+    bit: 1
+    label: "Ghi"
+    description: "Thay đổi state của A3"
+    lattice_level: 2
+    requires: [READ]
+
+  EXECUTE:
+    bit: 2
+    label: "Thực thi"
+    description: "Trigger NFP/logic trên A3"
+    lattice_level: 2
+    requires: [READ]
+
+  DELETE:
+    bit: 3
+    label: "Xóa"
+    description: "Xóa hoặc archive A3"
+    lattice_level: 3
+    requires: [READ, WRITE]
+
+  CONNECT:
+    bit: 4
+    label: "Kết nối"
+    description: "ar-connect giữa A3 instances"
+    lattice_level: 2
+    requires: [READ]
+
+  DELEGATE:
+    bit: 5
+    label: "Ủy quyền"
+    description: "Tạo delegation δ cho A2"
+    lattice_level: 3
+    requires: [READ, WRITE, EXECUTE]
+
+  SEAL:
+    bit: 6
+    label: "Niêm phong"
+    description: "Seal artifact/state"
+    lattice_level: 3
+    requires: [READ, WRITE]
+
+  OWN:
+    bit: 7
+    label: "Sở hữu"
+    description: "Full owner authority"
+    lattice_level: 4
+    requires: [READ, WRITE, EXECUTE, DELETE, CONNECT, DELEGATE, SEAL]
+    restricted_to: "A1 only"
+```
+
+---
+
+## 🔐 LATTICE THEOREMS
+
+```yaml
+lattice_theorems:
+  theorem_1_no_escalation:
+    statement: "∀ a ∈ ARA(A2): a ≤ scope(delegation)"
+    proof_sketch: "A2's ARA is always ≤ delegation scope, which is ≤ owner_mask(A1)"
+
+  theorem_2_meet_preserved:
+    statement: "If f: A→B and g: B→C, then ARA(g∘f) = ARA(f) ∧ ARA(g)"
+
+  theorem_3_join_federation:
+    statement: "For ar-federate(A1a, A1b): shared_ARA = ARA(A1a) ∧ ARA(A1b)"
+    meaning: "Shared scope is intersection — không bên nào gain quyền"
+
+  theorem_4_bottom_reject:
+    statement: "If ARA(action) = ⊥ then action is REJECTED"
+
+  theorem_5_top_owner_only:
+    statement: "ARA(actor) = ⊤ iff actor is A1 owner of target"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  typed_algebra: "ARA là algebra — không chỉ là bitmask"
+  compile_time: "ATS (Authority Type System) enforces lattice at compile"
+  runtime: "ARME verifies lattice invariants at execution"
+  principle: "Không quyền nào tự nhiên mà có — mọi quyền phải từ owner chain"
+```
+
+---
+
+**END: ara/10-ara-lattice-extended.ail v1.0.0**

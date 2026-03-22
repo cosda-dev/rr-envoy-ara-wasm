@@ -1,0 +1,519 @@
+---
+header:
+  id: SMF://infra.core.fan.runtime-registry.v1
+  intent: DECLARE_RUNTIME
+  status: RUNTIME_SPEC
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA
+  date: 2026-03-15
+---
+
+# FAN RUNTIME REGISTRY — RUNTIME KNOWLEDGE v1.0
+
+## 🎯 PURPOSE
+
+FAN Runtime Registry là hệ thống tracking và quản lý FANs tại runtime, providing:
+- FAN discovery
+- Dependency resolution
+- Version management
+- Health monitoring
+- Performance tracking
+
+---
+
+## 🗂️ REGISTRY STRUCTURE
+
+### Registry Schema
+
+```yaml
+registry_location: T:/hace/.know/infra/core/fan/r/
+
+structure:
+  registry.yaml:        # Main registry index
+  fans/:               # Individual FAN records
+    atrust/:
+      aso/:
+        identity_adapter/:
+          google.yaml
+          apple.yaml
+          email.yaml
+    rada/:
+      crypto/:
+        hash.yaml
+    # ... more FANs
+```
+
+---
+
+## 📋 FAN RECORD
+
+### Standard FAN Record
+
+```yaml
+# File: fans/atrust/aso/identity_adapter/google.yaml
+
+fan_id: atrust.aso.identity_adapter.google
+version: 2.1.0
+status: stable
+
+metadata:
+  name: "Google OAuth Identity Adapter"
+  description: "Handles Google OAuth 2.0 authentication flow"
+  type: adapter
+  layer: integration
+  complexity: medium
+  
+  owner: atrust_team
+  maintainer: auth_squad
+  created_at: "2025-01-15"
+  updated_at: "2026-03-10"
+
+ipo:
+  input:
+    - oauth_callback
+    - auth_code
+    - state_parameter
+    
+  process:
+    - validate_state
+    - exchange_code_for_token
+    - fetch_user_profile
+    - normalize_identity
+    
+  output:
+    - normalized_identity
+    - provider_metadata
+
+dependencies:
+  internal:
+    - fan_id: atrust.aso.aoc_mapper
+      version: "^3.0.0"
+      
+    - fan_id: atrust.storage.session_manager
+      version: "^2.5.0"
+      
+  external:
+    - fan_id: helio.aoc.registry
+      version: "^1.5.0"
+      
+  library:
+    - name: google-auth-library
+      version: "8.7.0"
+
+runtime:
+  implementation: rust
+  entry_point: "atrust::aso::identity_adapter::google::authenticate"
+  
+  config:
+    google_client_id: env.GOOGLE_CLIENT_ID
+    google_client_secret: env.GOOGLE_CLIENT_SECRET
+    redirect_uri: env.OAUTH_REDIRECT_URI
+
+performance:
+  avg_latency_ms: 250
+  p95_latency_ms: 450
+  p99_latency_ms: 800
+  throughput_rps: 500
+  error_rate: 0.02%
+
+health:
+  status: healthy
+  last_check: "2026-03-15T10:00:00Z"
+  uptime_percent: 99.95
+```
+
+---
+
+## 🔍 FAN DISCOVERY
+
+### Discovery Methods
+
+```yaml
+by_id:
+  method: "registry.get_fan(fan_id)"
+  example: "registry.get_fan('atrust.aso.identity_adapter.google')"
+  returns: FAN record
+  
+by_pattern:
+  method: "registry.find_fans(pattern)"
+  examples:
+    - "atrust.*" → All Atrust FANs
+    - "*.aso.*" → All ASO FANs
+    - "*.identity_adapter.*" → All identity adapters
+  returns: List of FAN records
+  
+by_dependency:
+  method: "registry.find_dependents(fan_id)"
+  example: "registry.find_dependents('atrust.aso.aoc_mapper')"
+  returns: FANs that depend on this FAN
+  
+by_metadata:
+  method: "registry.find_by_metadata(criteria)"
+  examples:
+    - layer: integration
+    - owner: atrust_team
+    - status: stable
+  returns: Matching FAN records
+```
+
+---
+
+## 🔄 DEPENDENCY RESOLUTION
+
+### Resolution Algorithm
+
+```yaml
+algorithm: "Topological Sort with Version Constraints"
+
+steps:
+  1. Collect all required FANs
+  2. Build dependency graph
+  3. Check for circular dependencies
+  4. Resolve version conflicts
+  5. Sort in dependency order
+  6. Load FANs in order
+```
+
+### Example Resolution
+
+```yaml
+requested: atrust.aso.workflow
+
+resolution_process:
+  step_1_collect:
+    - atrust.aso.workflow
+    - atrust.aso.identity_adapter.google (dep)
+    - atrust.aso.aoc_mapper (dep)
+    - atrust.storage.session_manager (dep)
+    - helio.aoc.registry (external dep)
+    
+  step_2_graph:
+    workflow → identity_adapter → aoc_mapper → helio.registry
+    workflow → session_manager
+    
+  step_3_check_cycles:
+    result: no_cycles
+    
+  step_4_resolve_versions:
+    aoc_mapper: "^3.0.0" → 3.2.1 (latest compatible)
+    
+  step_5_load_order:
+    1. helio.aoc.registry
+    2. atrust.storage.session_manager
+    3. atrust.aso.aoc_mapper
+    4. atrust.aso.identity_adapter.google
+    5. atrust.aso.workflow
+```
+
+---
+
+## 📊 VERSION MANAGEMENT
+
+### Version Resolution
+
+```yaml
+version_constraints:
+  exact:
+    constraint: "2.1.0"
+    meaning: "Exactly version 2.1.0"
+    
+  caret:
+    constraint: "^2.1.0"
+    meaning: ">=2.1.0 <3.0.0 (compatible)"
+    
+  tilde:
+    constraint: "~2.1.0"
+    meaning: ">=2.1.0 <2.2.0 (patch updates)"
+    
+  range:
+    constraint: ">=2.0.0 <3.0.0"
+    meaning: "Any version in range"
+```
+
+### Conflict Resolution
+
+```yaml
+scenario: "A requires B@2.0, C requires B@3.0"
+
+resolution_strategies:
+  
+  strategy_1_upgrade:
+    action: "Try upgrading A to support B@3.0"
+    if_success: "Use B@3.0 for both"
+    
+  strategy_2_downgrade:
+    action: "Try downgrading C to use B@2.0"
+    if_success: "Use B@2.0 for both"
+    
+  strategy_3_fail:
+    action: "Report incompatibility"
+    message: "Cannot resolve: A and C have incompatible B versions"
+```
+
+---
+
+## 🏥 HEALTH MONITORING
+
+### Health Checks
+
+```yaml
+health_check_types:
+  
+  liveness:
+    question: "Is the FAN running?"
+    check: "Ping endpoint"
+    interval: 30s
+    
+  readiness:
+    question: "Is the FAN ready to serve?"
+    check: "Check dependencies available"
+    interval: 10s
+    
+  startup:
+    question: "Has the FAN started successfully?"
+    check: "Initialization complete"
+    timeout: 60s
+```
+
+### Health Status
+
+```yaml
+status_levels:
+  
+  healthy:
+    condition: "All checks passing"
+    color: green
+    
+  degraded:
+    condition: "Some non-critical failures"
+    color: yellow
+    
+  unhealthy:
+    condition: "Critical failures"
+    color: red
+    
+  unknown:
+    condition: "Cannot determine status"
+    color: gray
+```
+
+---
+
+## 📈 PERFORMANCE TRACKING
+
+### Metrics Collected
+
+```yaml
+latency_metrics:
+  - avg_latency_ms
+  - p50_latency_ms
+  - p95_latency_ms
+  - p99_latency_ms
+  
+throughput_metrics:
+  - requests_per_second
+  - bytes_per_second
+  
+error_metrics:
+  - error_rate
+  - error_count_by_type
+  
+resource_metrics:
+  - cpu_usage_percent
+  - memory_usage_mb
+  - open_connections
+```
+
+### Performance Alerts
+
+```yaml
+alert_rules:
+  
+  high_latency:
+    condition: "p99_latency_ms > 1000"
+    severity: warning
+    
+  high_error_rate:
+    condition: "error_rate > 1%"
+    severity: critical
+    
+  low_throughput:
+    condition: "requests_per_second < 100"
+    severity: warning
+```
+
+---
+
+## 🔧 REGISTRY OPERATIONS
+
+### Register New FAN
+
+```yaml
+operation: register_fan
+
+input:
+  fan_id: string
+  version: string
+  metadata: object
+  dependencies: object
+  
+process:
+  1. Validate fan_id format
+  2. Check for conflicts (existing FAN with same ID+version)
+  3. Validate dependencies exist
+  4. Create FAN record
+  5. Update registry index
+  
+output:
+  registration_id: string
+  status: registered
+```
+
+### Update FAN
+
+```yaml
+operation: update_fan
+
+input:
+  fan_id: string
+  version: string
+  changes: object
+  
+process:
+  1. Find existing FAN record
+  2. Validate version (must increment)
+  3. Apply changes
+  4. Update dependents if breaking change
+  5. Save updated record
+  
+output:
+  status: updated
+```
+
+### Deprecate FAN
+
+```yaml
+operation: deprecate_fan
+
+input:
+  fan_id: string
+  version: string
+  reason: string
+  sunset_date: date
+  replacement: string (optional)
+  
+process:
+  1. Mark FAN as deprecated
+  2. Set sunset date
+  3. Notify dependents
+  4. Update documentation
+  
+output:
+  status: deprecated
+```
+
+---
+
+## 🗺️ REGISTRY API
+
+### Query API
+
+```yaml
+GET /registry/fan/{fan_id}:
+  description: "Get FAN by ID"
+  returns: FAN record
+  
+GET /registry/fans?pattern={pattern}:
+  description: "Find FANs by pattern"
+  returns: List of FAN records
+  
+GET /registry/dependencies/{fan_id}:
+  description: "Get dependencies of FAN"
+  returns: Dependency graph
+  
+GET /registry/dependents/{fan_id}:
+  description: "Get FANs that depend on this FAN"
+  returns: List of dependent FANs
+```
+
+### Admin API
+
+```yaml
+POST /registry/fan:
+  description: "Register new FAN"
+  body: FAN record
+  returns: Registration ID
+  
+PUT /registry/fan/{fan_id}:
+  description: "Update FAN"
+  body: Updated record
+  returns: Status
+  
+DELETE /registry/fan/{fan_id}:
+  description: "Deprecate/retire FAN"
+  body: Deprecation info
+  returns: Status
+```
+
+---
+
+## 📊 REGISTRY STATISTICS
+
+### Registry Metrics
+
+```yaml
+total_fans: 150
+by_status:
+  stable: 120
+  development: 25
+  deprecated: 5
+  
+by_scope:
+  atrust: 45
+  rada: 30
+  studio: 35
+  cosda: 20
+  helio: 20
+  
+by_layer:
+  presentation: 20
+  business_logic: 50
+  integration: 40
+  security: 25
+  data: 15
+  
+dependency_stats:
+  avg_dependencies_per_fan: 3.5
+  max_dependencies: 12
+  circular_dependencies: 0
+```
+
+---
+
+## ✅ REGISTRY VALIDATION
+
+```yaml
+validation_checks:
+  
+  fan_id_format:
+    rule: "Must match {scope}.{domain}.{feature}(.{variant})?"
+    
+  version_format:
+    rule: "Must be valid SemVer (X.Y.Z)"
+    
+  dependencies_exist:
+    rule: "All dependencies must be registered FANs"
+    
+  no_circular_deps:
+    rule: "Dependency graph must be acyclic"
+    
+  unique_fan_version:
+    rule: "FAN ID + Version must be unique"
+```
+
+---
+
+**STATUS:** ✅ RUNTIME SPEC COMPLETE  
+**VERSION:** v1.0  
+**DATE:** 2026-03-15

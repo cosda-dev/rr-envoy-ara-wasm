@@ -1,0 +1,254 @@
+---
+id: "AIL://infra.refine.are-kernel.v1"
+intent: DECLARE_ARCHITECTURE
+type: development_specification
+status: ACTIVE
+domain: "are-kernel-refinement"
+authority: "CSA"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 🏗️ ARE Kernel Refinement Architecture (Development)
+
+**Document ID:** `AIL://infra.refine.are-kernel.v1`  
+**Status:** ACTIVE DEVELOPMENT  
+**Authority:** CSA + CRD  
+**Topic:** topics/infra/d/are-kernel--refinement-stack.ail  
+**Scope:** Authority Runtime Environment + Technology Hardening
+
+---
+
+## I. ARE Refinement Stack (5-Layer System)
+
+### Core Components
+
+| Component | Refine Target | EFC Definition | Role in ARE | Path |
+|---|---|---|---|---|
+| **Runtime** | Haceto (Tokio) | `EFC-Async-OS` | Concurrency orchestrator | `ros/infra/refine/haceto/` |
+| **Sandbox** | Wasmhace (Wasmtime) | `EFC-Secure-Exec` | Expert AIA execution | `ros/infra/refine/wasmhace/` |
+| **Interface** | HASI (WASI) | `EFC-Auth-Gate` | Authority syscall bridge | `ros/infra/refine/hasi/` |
+| **Inference** | Hacedle (Candle) | `EFC-Tensor-Forge` | Intelligence engine | `ros/infra/refine/hacedle/` |
+| **Memory** | Hacetral (Mistral) | `EFC-Neural-DNA` | Knowledge model | `ros/infra/refine/hacetral/` |
+
+---
+
+## II. Component Specifications
+
+### 1. **Haceto** (Tokio Refinement)
+
+**Purpose:** Authority-aware async orchestration for PI Heavy Scale
+
+**Refinements:**
+- Wrap Tokio Runtime in Authority-aware Scheduler
+- Use `tokio::sync::watch` for State Broadcast
+- Use `AtomicBool` for Emergency Kill Switch (HI Enforcement)
+- Single-producer, multi-consumer state channel
+
+**Capabilities:**
+- Async task scheduling
+- State broadcast to Studio/CLI
+- Cancellation (HI-level interrupt)
+- Structured task tree (no orphan tasks)
+
+**Restrictions:**
+- No direct authority computation
+- No governance persistence
+- No AMO loading decisions
+
+**Key Type:**
+```rust
+pub struct ZeusBrain {
+    state_tx: watch::Sender<ZeusState>,
+    is_cancelled: Arc<AtomicBool>,
+    reactor: Arc<RealityReactor>,
+}
+```
+
+---
+
+### 2. **Wasmhace** (Wasmtime Refinement)
+
+**Purpose:** Deterministic execution capsule for Expert AIA
+
+**Refinements:**
+- Disable dynamic host capabilities
+- Inject Authority Gate into every import
+- Deterministic memory limits
+- No ambient authority
+
+**Capabilities:**
+- Run Authority Algorithms
+- Execute Adeco-wrapped functions
+- Validate ASC logic
+- Compute weights (read-only)
+
+**Restrictions:**
+- No filesystem direct access
+- No process spawning
+- No raw network calls
+- No authority validation
+
+**Fuel System:**
+- Maps to AoP (Authority of Production)
+- Controls resource usage on PI
+- Enforces execution limits
+
+---
+
+### 3. **HASI** (WASI Refinement) 
+
+**Purpose:** Authority Hardened Syscall Interface
+
+**Refinements:**
+- Replace `wasi-common` with `hasi-core`
+- Expose only controlled syscalls:
+  - `stdout_write` (controlled)
+  - `monotonic_clock`
+  - `memory-limited_env`
+- Inject Authority context (Aconx)
+
+**Capabilities:**
+- Request execution permit
+- Emit syscall events
+- Read authority context (read-only)
+
+**New Syscalls:**
+- `sign_evidence()` → bridged to core
+- `verify_authority()` → bridged to core
+- `request_hi_approval()` → bridged to core
+
+**Restrictions:**
+- No direct OS calls
+- No persistence
+- No authority decision-making
+
+---
+
+### 4. **Hacedle** (Candle Refinement)
+
+**Purpose:** Lightweight tensor calculation engine for PI ARM
+
+**Refinements:**
+- Optimize kernels for ARM CPU
+- Integrate `Hacetral.amo` decoder
+- Token streaming hookable
+- Interrupt-safe loop
+- Stateless session
+
+**Capabilities:**
+- Generate tokens from prompt
+- Stream computation results
+- Accept interrupt signals
+- Report tensor metrics
+
+**Restrictions:**
+- No policy application
+- No authority filtering
+- No external emission
+- No state persistence
+
+---
+
+### 5. **Hacetral** (Mistral Refinement)
+
+**Purpose:** Authority-aware probabilistic inference model
+
+**Refinements:**
+- Teleport weights from Mistral → Hacedle-native format
+- Fine-tune Governance-Head for Era 5
+- Understand authority semantics
+- NO direct decision-making authority
+
+**Capabilities:**
+- Inference generation
+- Context understanding
+- Governance semantic awareness
+- Token probability
+
+**Restrictions:**
+- Cannot bypass authority gates
+- Cannot self-publish tokens
+- Cannot modify authority state
+- Cannot validate signatures
+
+---
+
+## III. Execution Flow (Simplified)
+
+```
+User/Studio Request
+   ↓
+HASI (request_execution_permit)
+   ↓
+Core (authority validation)
+   ↓
+Haceto (schedule task)
+   ↓
+Wasmhace OR Hacedle (execute)
+   ↓
+Event emission
+   ↓
+Core (reconciliation)
+   ↓
+HASI (response)
+   ↓
+Studio/Client
+```
+
+---
+
+## IV. Integration Points with ros/infra/core/
+
+| Core Module | Refine Interface | Flow |
+|---|---|---|
+| `acm` (Auth Cert) | `token_gate()` | Hacetral → core.acm.gate() |
+| `rc` (Reality Contract) | `rc_verify()` | Wasmhace calls core.rc.check() |
+| `atom` (Atoms) | atom_read() | Refine reads atoms (immutable) |
+| `nkc` (Nano Kernel) | `kernel_policy()` | Haceto respects nkc policies |
+| `dage` (DAG) | `emit_event()` | All layers emit to dage |
+| `nep` (Network) | `socket_control()` | Haceto (UDS) via core.nep |
+
+---
+
+## V. Teleport Integrity Check
+
+**Refine layer PASSES if:**
+
+1. ✔ Haceto coordinates but doesn't define authority
+2. ✔ Wasmhace executes but doesn't validate authority
+3. ✔ HASI bridges but doesn't authorize
+4. ✔ Hacedle infers but doesn't decide
+5. ✔ Hacetral understands but doesn't gatekeep
+
+No layer can survive without core.
+
+---
+
+## VI. Implementation Phases
+
+### Phase 1: Foundation (Month 1-2)
+- [ ] Haceto wrapper (Tokio + watch channel)
+- [ ] HASI bridge (basic syscalls)
+- [ ] Wasm sandbox setup (Wasmhace minimal)
+
+### Phase 2: Intelligence (Month 3-4)
+- [ ] Hacedle loader (Candle for ARM)
+- [ ] Hacetral fine-tune (Mistral for Era 5)
+- [ ] Token gate integration
+
+### Phase 3: Hardening (Month 5-6)
+- [ ] Full Fuel→AoP mapping
+- [ ] Cross-layer boundary enforcement
+- [ ] Security audit
+
+### Phase 4: Production (Month 7-8)
+- [ ] Performance optimization
+- [ ] Failover mechanisms
+- [ ] Documentation + training
+
+---
+
+**Status:** 🟢 ACTIVE DEVELOPMENT  
+**Next Review:** 2026-04-19  
+**Authority:** CSA + CRD

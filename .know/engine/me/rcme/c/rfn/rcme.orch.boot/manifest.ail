@@ -1,0 +1,64 @@
+# rcme.orch.boot — Manifest
+# Khai báo ports, gates, hooks, authority
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.orch.boot.manifest.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  date: 2026-03-10
+
+manifest:
+  rfn_id: "rcme.orch.boot"
+  rfn_version: "1.0.0"
+  engine_path: "ha/e/rcme/core/orch"
+
+  ports:
+    - id: "port.boot.request"
+      protocol: [A2A, RPC, Hostcall]
+      direction: IN
+      schema: "blueprint.spec.ail#input"
+
+  gates:
+    - id: "gate.boot.rcvm_dispatch"
+      direction: OUT
+      target: "rcvm.dispatcher"
+      condition: "all_validation_passed"
+
+    - id: "gate.boot.alr_emit"
+      direction: OUT
+      target: "poly_ledger.alr_writer"
+      condition: "always — success or abort"
+
+    - id: "gate.boot.result"
+      direction: OUT
+      target: "caller"
+      schema: "blueprint.spec.ail#output"
+
+  hooks:
+    declared:
+      - id: "hook.pre_load"
+        description: "Intercept trước khi load RC — dùng cho audit/monitoring"
+        allowed_callers: ["RC-M (rcme monitoring)"]
+      - id: "hook.post_seal"
+        description: "Notify sau khi seal evidence — dùng cho observer"
+        allowed_callers: ["RC-M", "RC-A"]
+
+  dependencies:
+    mandatory:
+      - "rfn://engine.me.rcme.l1.constitution.v1.0"
+      - "rfn://engine.me.rcme.sdm.hot_cache.v1.0"
+    optional:
+      - "rfn://engine.me.rcme.sdm.hot_cache.v1.0 (warm_cache)"
+
+  authority:
+    mode: asc
+    tee: RTE
+    aop: [execute, endorse]
+    refine_policy:
+      rr: "core/src — immutable after ratify"
+      big_tech_partner: "core/refine — allowed if manifest permits"
+      vendor_cogen: "x/* only"
+```

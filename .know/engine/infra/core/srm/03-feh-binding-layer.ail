@@ -1,0 +1,126 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.feh_binding_layer.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-03-FEH
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — FEH Binding Layer
+
+## Hook Hash-Lock Model
+
+FEH (Functional Existence Hash) Binding Layer là cổng kiểm tra cuối cùng trước khi bất kỳ Engine nào được phép claim một FEH từ SRM. Layer này hoạt động theo mô hình **hash-lock**: Engine phải prove rằng FEH của nó là hàm deterministic của schema record được seal trong SRM.
+
+Formula hash-lock:
+
+```
+FEH_valid = SHA3_256(
+    schema_bytes   || // nội dung schema đã seal
+    shard_root     || // Merkle root của shard tương ứng
+    epoch_le_u64   || // epoch dưới dạng little-endian u64
+)
+```
+
+Nếu Engine cung cấp FEH không khớp với computation này → binding bị reject ngay lập tức, không có fallback, không có partial accept.
+
+## Runtime Validation Rule
+
+Khi Engine gửi `FehBindingRequest`:
+
+1. Extract `shard_id` và `epoch` từ request
+2. Load `shard_root` tại epoch đó từ SRM storage
+3. Load `schema_bytes` từ shard record
+4. Compute expected FEH theo formula
+5. Compare với `feh_claimed` từ request
+6. Nếu match → emit `FehBindingAccepted`
+7. Nếu mismatch → emit `FehBindingRejected` (log toàn bộ context)
+
+Validation diễn ra **at load time**, không phải runtime lazy. Engine không được phép hoạt động cho đến khi binding được accept.
+
+## Reject Condition
+
+FEH binding bị reject trong các trường hợp:
+
+- `feh_claimed` không khớp computed hash
+- `epoch` trong request nhỏ hơn current sealed epoch (stale)
+- `shard_id` không tồn tại trong SRM
+- `shard_root` tại epoch đó chưa đạt SEALED state
+- Request thiếu proposer signature hợp lệ
+- Schema record tại shard đã bị revoked
+
+Tất cả reject đều là **hard reject** — không có graceful degradation, không có "try older epoch".
+
+## Replay Resistance
+
+Binding request phải có `nonce` (u64 monotonic per Engine instance) và `timestamp`. SRM binding layer duy trì **seen_nonces** set per Engine ID. Nonce đã thấy → reject ngay lập tức. Timestamp nằm ngoài cửa sổ 5 phút → reject.
+
+Đây đảm bảo kẻ tấn công không thể capture và replay một binding request hợp lệ từ trước.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: FehBinding
+  fields:
+    engine_id:
+      type: string
+      label: "Định danh Engine yêu cầu binding"
+      example: "TI.infra.srm.validator.v1"
+    feh_claimed:
+      type: bytes32
+      label: "FEH mà Engine claim"
+    shard_id:
+      type: bytes32
+      label: "Shard chứa schema record"
+    epoch:
+      type: u64
+      label: "Epoch của schema record tham chiếu"
+    nonce:
+      type: u64
+      label: "Monotonic nonce chống replay"
+    timestamp_ms:
+      type: u64
+      label: "Timestamp milliseconds (UTC)"
+    engine_signature:
+      type: bytes64
+      label: "Chữ ký của Engine trên toàn bộ request"
+    binding_state:
+      type: string
+      label: "Kết quả binding"
+      values: [PENDING, ACCEPTED, REJECTED]
+    reject_reason:
+      type: string
+      label: "Lý do reject (nếu có)"
+      values:
+        - FEH_HASH_MISMATCH
+        - STALE_EPOCH
+        - UNKNOWN_SHARD
+        - UNSEALED_SHARD
+        - INVALID_SIGNATURE
+        - SCHEMA_REVOKED
+        - NONCE_REPLAY
+        - TIMESTAMP_EXPIRED
+
+validation:
+  feh_claimed:
+    rule: "MUST equal SHA3_256(schema_bytes || shard_root || epoch_le_u64)"
+    failure: FEH_HASH_MISMATCH
+  epoch:
+    rule: "MUST be >= current_sealed_epoch of target shard"
+    failure: STALE_EPOCH
+  nonce:
+    rule: "MUST NOT have been seen before for this engine_id"
+    failure: NONCE_REPLAY
+  timestamp_ms:
+    rule: "MUST be within 300_000ms (5 minutes) of server time"
+    failure: TIMESTAMP_EXPIRED
+```

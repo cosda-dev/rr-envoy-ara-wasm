@@ -1,0 +1,242 @@
+# ROSA: Strategy Selection & Resource Optimization
+# SMF://csa.rosa-strategy.v1.0
+# LOCALE: vi-85
+
+---
+
+## RSM (Royal Strategy Manager)
+
+**Layer 7** selects optimal execution strategy after governance approval.
+
+### Inputs
+
+```rust
+struct StrategyInput {
+    /// Reality result from reactor
+    reality_result: RealityResult,
+    
+    /// Target execution framework
+    rfn_target: RFNPath,
+    
+    /// Available resources
+    resources: ResourcePool,
+    
+    /// Performance constraints
+    constraints: PerformanceConstraints,
+}
+```
+
+### Outputs
+
+```rust
+struct ExecutionPlan {
+    /// Chosen strategy
+    strategy: ExecutionStrategy,
+    
+    /// Resource allocation
+    allocation: ResourceAllocation,
+    
+    /// Estimated cost
+    cost_estimate: CostEstimate,
+    
+    /// Scheduling plan
+    schedule: ExecutionSchedule,
+}
+```
+
+---
+
+## Strategy Options
+
+```yaml
+strategies:
+  local_execution:
+    description: "Execute on local engine"
+    use_case: "Simple, low-latency operations"
+    resources: "Minimal CPU/memory"
+    cost: "Base rate"
+    latency: "< 100ms"
+    
+  distributed_execution:
+    description: "Distribute across multiple engines"
+    use_case: "Parallel operations"
+    resources: "Multiple GPU/CPU nodes"
+    cost: "2-5x base rate"
+    latency: "100ms - 1s"
+    
+  relay_execution:
+    description: "Route through relay network (Rada)"
+    use_case: "Cross-domain operations"
+    resources: "Network hops"
+    cost: "3-10x base rate"
+    latency: "1s - 10s"
+    
+  lite_execution:
+    description: "IoT / embedded devices"
+    use_case: "Bandwidth-constrained"
+    resources: "Minimal"
+    cost: "0.1x - 1x base rate"
+    latency: "> 10s"
+    
+  web_proxy_execution:
+    description: "Browser-based execution"
+    use_case: "Client-side validation"
+    resources: "Browser resources"
+    cost: "0.5x base rate"
+    latency: "Varies"
+```
+
+---
+
+## Cost Model
+
+```yaml
+total_cost = (
+  base_execution_cost +
+  resource_usage_cost +
+  network_cost +
+  governance_cost +
+  profit_margin
+)
+
+base_execution_cost:
+  calculation: "cycles_used * price_per_cycle"
+  example: "1M cycles * 10 pAPA/cycle = 10,000 pAPA"
+
+resource_usage_cost:
+  cpu: "cpu_duration_ms * cpu_rate"
+  memory: "peak_memory_mb * memory_rate"
+  storage: "bytes_written * storage_rate"
+  
+network_cost:
+  hops: "num_relay_hops * hop_cost"
+  bandwidth: "bytes_transmitted * bandwidth_rate"
+
+governance_cost:
+  consensus_overhead: "consensus_participants * consensus_fee"
+  evidence_storage: "evidence_size * storage_rate"
+
+profit_margin:
+  engine_profit: "total_cost * 0.1"  # 10% margin for operators
+```
+
+---
+
+## Resource Allocation
+
+```rust
+struct ResourceAllocation {
+    /// CPU time milliseconds
+    cpu_time_ms: u32,
+    
+    /// Memory bytes
+    memory_bytes: u64,
+    
+    /// Storage bytes
+    storage_bytes: u64,
+    
+    /// Network bandwidth
+    bandwidth_bps: u64,
+    
+    /// Assigned executor
+    executor_id: String,
+    
+    /// Redundancy level
+    redundancy: u8,  // 1 = single, 3 = triple
+}
+```
+
+---
+
+## Scheduling
+
+```yaml
+execution_schedule:
+  phase_1_immediate:
+    - "Execute critical path (ACE/HKCS/ARM)"
+    - "Duration: < 50ms"
+    
+  phase_2_parallel:
+    - "Run ACM/RCM/BCA in parallel"
+    - "Duration: < 150ms"
+    
+  phase_3_reactor:
+    - "Spawn Reality Reactor"
+    - "Duration: RSC-dependent"
+    
+  phase_4_commitment:
+    - "Seal EvidenceBundle"
+    - "Commit to Poly Ledger"
+    - "Duration: < 100ms"
+    
+  deadline_total: "Sum of all phases + buffer"
+```
+
+---
+
+## Examples
+
+### Example 1: Simple Read Operation
+
+```yaml
+operation: "Read document from object store"
+strategy: "local_execution"
+resources:
+  cpu_time_ms: 5
+  memory_bytes: 100_000
+  bandwidth_bps: 10_000_000
+cost: "50 pAPA"
+latency: "25ms"
+```
+
+### Example 2: Complex Governance Decision
+
+```yaml
+operation: "Multi-stakeholder approval for policy change"
+strategy: "distributed_execution"
+resources:
+  cpu_time_ms: 500
+  memory_bytes: 50_000_000
+  bandwidth_bps: 100_000_000
+  validators: 7
+cost: "50,000 pAPA"  # Governance overhead
+latency: "2.5s"  # Consensus time
+```
+
+### Example 3: Cross-Domain Transfer
+
+```yaml
+operation: "Transfer APA between domains"
+strategy: "relay_execution"
+resources:
+  relay_hops: 3
+  bandwidth_bps: 50_000_000
+  storage_bytes: 10_000
+cost: "1,000 pAPA"
+latency: "750ms"
+```
+
+---
+
+## Strategy Constraints
+
+```yaml
+constraints:
+  max_execution_time: "10s"
+  max_cost: "100,000 pAPA"
+  min_confidence: "0.95"
+  required_reliability: "99.9%"
+  
+validation:
+  if plan_violates_any_constraint:
+    action: "REJECT execution"
+    error: "Strategy violation"
+```
+
+---
+
+## Cross-References
+
+- [Reality Reactor](./csa-executor-design.ail)
+- [Execution Layer](./csa-rfn-ape.ail)
+- [Cost Accounting](../g/csa-governance-decision.ail)

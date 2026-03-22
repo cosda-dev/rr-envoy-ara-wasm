@@ -1,0 +1,128 @@
+# SDM Extract — CSA Suggestions & Open Questions
+
+```yaml
+header:
+  id: OLYM://infra.core.sdm.extract.v1.0.0
+  type: csa_extract
+  intent: CSA_OBSERVATIONS_AND_SUGGESTIONS
+  status: DRAFT
+  parent: OLYM://infra.core.sdm.v1.0.0
+  write_authority: [CSA]
+  created: 2026-03-22
+  note: >
+    Đây là x/ (experimental/suggestion) — không phải canon.
+    CSA submit để CTO/CRD review. Không implement trước khi ratify.
+```
+
+---
+
+## I. Gaps Phát Hiện Khi Sync
+
+### 1.1 `sdm-file-core` — chưa có knowledge doc
+
+```yaml
+gap: ha:/engine/rr/infra/core/sdm/file
+status: referenced by flat + sand nhưng chưa có .know doc
+suggestion: CSA scan rr/infra/core/sdm/file và tạo knowledge tại
+            ha:/k/engine/infra/core/sdm/sdm-file-core.ail
+priority: P1 (flat + sand depend vào đây)
+```
+
+### 1.2 `hagre_impl/` — còn trống
+
+```yaml
+gap: ha:/engine/hace/infra/core/sdm/hagre_impl/src/ (empty)
+status: folder tồn tại, src/ trống
+suggestion: Đây có thể là integration wrapper hoặc mock impl.
+            CTO xác nhận intent trước khi tạo knowledge.
+priority: P2
+```
+
+### 1.3 Authority Layer chưa bind thực sự
+
+```yaml
+gap:
+  ajo.rs: stub — chỉ check actor_id.is_empty()
+  rc.rs:  stub — pass-through hoàn toàn
+risk: |
+  Nếu Phase 2 bị delay, production Hagre sẽ không có
+  real authorization enforcement.
+suggestion: |
+  CTO set Phase 2 milestone cụ thể cho AJO + RC binding.
+  Tạm thời có thể add rate-limit + actor allowlist vào AJO.
+priority: P0 (security)
+```
+
+### 1.4 `sand` postgre feature là stub
+
+```yaml
+gap: sandbase postgre feature không implement
+risk: |
+  Nếu code gọi sand với feature=postgre mà không có Hagre routing,
+  sẽ silent fail hoặc panic.
+suggestion: |
+  Add explicit compile-time error hoặc runtime panic với message rõ
+  "postgre feature requires Hagre adapter — see ha:/k/engine/infra/core/sdm/hagre"
+priority: P1
+```
+
+---
+
+## II. Design Observations
+
+### 2.1 QCA tập trung ở sand — có thể cần elevate
+
+```yaml
+observation: |
+  QCA encode/decode hiện chỉ ở sand/src/qca.rs.
+  rock dùng hardcoded b"qca:/sn-smoke" trong smoke test.
+  flat không dùng QCA format.
+suggestion: |
+  Xem xét elevate QCA codec lên atd crate (rr/infra/refine/atd)
+  để tất cả T0-T3 đều dùng chung 1 implementation.
+  Hiện tại: code duplication risk giữa rock (manual) và sand (canonical).
+```
+
+### 2.2 embed_pipeline kích thước lớn
+
+```yaml
+observation: |
+  embed_pipeline là 8 modules × ~130 LOC = ~1000 LOC core.
+  Đây là module phức tạp nhất trong sdm/.
+suggestion: |
+  Xem xét tách embed_pipeline thành crate riêng
+  (hagre-embed-pipeline) để giảm compile time và
+  cho phép reuse ở các non-Hagre backend.
+```
+
+### 2.3 Soul-Link bridge skeleton nhưng chưa có Soul spec
+
+```yaml
+observation: |
+  soul_embed_bridge.rs reference SoulCommand/PortalVerdict
+  nhưng soul-link spec chưa finalize theo .know.
+suggestion: |
+  Block Phase 2 embedding cho đến khi soul-link canon được ratify.
+  Tag soul_embed_bridge.rs với #[cfg(feature="soul_link")]
+  để tránh compile confusion.
+```
+
+---
+
+## III. Recommended Next Knowledge Docs
+
+```yaml
+recommended_creates:
+  - ha:/k/engine/infra/core/sdm/c/sdm-file-core-canon.ail
+    reason: flat + sand dep, missing entirely
+  - ha:/k/engine/infra/core/sdm/c/sdm-qca-spec.ail
+    reason: QCA là cross-cutting concern, cần standalone spec
+  - ha:/k/engine/infra/core/sdm/c/sdm-authority-roadmap.ail
+    reason: AJO + RC Phase 2 plan, cần ratify trước implement
+  - ha:/k/engine/infra/core/soul/                         
+    reason: soul-link spec cần trước khi Phase 2 hagre embed
+```
+
+---
+
+*x/ — CSA suggestion draft · 2026-03-22 · pending CTO review*

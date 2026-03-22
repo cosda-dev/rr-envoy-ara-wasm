@@ -1,0 +1,321 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.x.feh-architecture.v1_0
+  intent: DRAFT_SPEC
+  status: DRAFT
+  locale: vi-85
+  canon_ref: FEH-ARCHITECTURE-DRAFT
+  authority: CRD / CORE
+  seal_state: DRAFT
+  applies_to:
+    - infra/core/x/feh-architecture
+  version: 1.0.0
+  canon_type: DRAFT_ARTIFACT
+
+---
+
+# 🏗️ FEH Architecture - Draft
+
+## 🎯 Draft Purpose
+
+Tài liệu này định nghĩa **FEH (Feature Execution Hub)** - trung tâm thực thi đặc trưng trong Era 5, kết nối RFN features với execution pipeline.
+
+```yaml
+draft_status: "Under Review"
+purpose: "Define FEH architecture and integration patterns"
+target: "infra/core/c/feh-architecture.ail"
+```
+
+---
+
+## 🔗 FEH Core Concepts
+
+### FEH Position in Era 5
+
+```yaml
+layer: "Execution Coordination Layer"
+relationship: "FEH → RFN → Mother Engines"
+authority: "Coordinates execution but doesn't enforce"
+seal_ceiling: "Varies by deployment context"
+```
+
+### FEH Responsibilities
+
+```yaml
+primary_responsibilities:
+  - "Feature execution scheduling and coordination"
+  - "Execution context management"
+  - "Feature dependency resolution"
+  - "Execution result aggregation"
+  - "Performance monitoring and optimization"
+  
+secondary_responsibilities:
+  - "Feature lifecycle management"
+  - "Execution resource allocation"
+  - "Error propagation and handling"
+  - "Execution telemetry collection"
+```
+
+---
+
+## 🧬 FEH-RFN Integration
+
+### Feature Execution Flow
+
+```yaml
+execution_flow:
+  1: "FEH receives execution request with feature identifiers"
+  2: "FEH resolves feature dependencies from URG"
+  3: "FEH creates execution context for each feature"
+  4: "FEH delegates to RFN layer for actual execution"
+  5: "FEH aggregates results from RFN executions"
+  6: "FEH returns coordinated execution results"
+```
+
+### Context Propagation
+
+```yaml
+context_propagation:
+  upstream: "FEH → RFN → Mother Engine → Feature"
+  downstream: "Feature → Mother Engine → RFN → FEH"
+  metadata: "Execution ID, timestamps, dependencies"
+  state: "Intermediate results, error states, completion status"
+```
+
+---
+
+## ⚡ Execution Coordination
+
+### Scheduling Algorithm
+
+```rust
+pub struct FEHScheduler {
+    pub dependency_graph: URGGraph,
+    pub execution_contexts: HashMap<FeatureID, ExecutionContext>,
+    pub resource_allocator: ResourceAllocator,
+}
+
+impl FEHScheduler {
+    pub fn schedule_features(&self, features: Vec<FeatureID>) -> Result<ExecutionPlan, FEHError> {
+        // Build dependency graph from URG
+        let graph = self.build_dependency_graph(&features)?;
+        
+        // Topological sort for execution order
+        let execution_order = self.topological_sort(&graph)?;
+        
+        // Allocate resources based on feature requirements
+        let resource_plan = self.allocate_resources(&execution_order)?;
+        
+        // Create execution plan with timing
+        Ok(ExecutionPlan {
+            features: execution_order,
+            resources: resource_plan,
+            estimated_duration: self.estimate_duration(&execution_order),
+        })
+    }
+}
+```
+
+### Resource Management
+
+```yaml
+resource_types:
+  - "CPU cycles (weighted by complexity)"
+  - "Memory allocation (bounded by container)"
+  - "I/O bandwidth (shared pool)"
+  - "Energy budget (from ARE allocation)"
+  - "Evidence generation capacity"
+
+allocation_strategy:
+  - "Fair sharing across concurrent features"
+  - "Priority-based allocation for critical features"
+  - "Dynamic adjustment based on actual usage"
+  - "Reserve capacity for error handling"
+```
+
+---
+
+## 📊 Performance Optimization
+
+### Execution Optimization
+
+```yaml
+optimization_strategies:
+  - "Parallel execution of independent features"
+  - "Caching of intermediate results"
+  - "Lazy evaluation where possible"
+  - "Batch processing for similar features"
+  - "Resource pooling and reuse"
+
+metrics_collected:
+  - "Execution time per feature"
+  - "Resource utilization efficiency"
+  - "Dependency resolution overhead"
+  - "Error rate and recovery time"
+  - "Energy consumption patterns"
+```
+
+### Adaptive Behavior
+
+```yaml
+adaptive_mechanisms:
+  - "Dynamic thread pool sizing"
+  - "Intelligent caching strategies"
+  - "Load balancing across execution units"
+  - "Predictive resource allocation"
+  - "Failure pattern recognition and mitigation"
+```
+
+---
+
+## 🛡️ Error Handling & Recovery
+
+### Error Categories
+
+```yaml
+error_types:
+  scheduling_errors:
+    - "Circular dependency detection"
+    - "Resource allocation failure"
+    - "URG graph inconsistency"
+    
+  execution_errors:
+    - "Feature execution timeout"
+    - "Resource exhaustion"
+    - "Evidence generation failure"
+    
+  coordination_errors:
+    - "Result aggregation failure"
+    - "Context propagation error"
+    - "State synchronization issue"
+```
+
+### Recovery Strategies
+
+```yaml
+recovery_mechanisms:
+  - "Graceful degradation for non-critical features"
+  - "Retry with exponential backoff"
+  - "Alternative execution paths"
+  - "Partial result acceptance"
+  - "RC-M decision for complex failures"
+```
+
+---
+
+## 🔗 Integration Points
+
+### ARE Integration
+
+```yaml
+are_integration:
+  - "FEH runs within ARE boundaries"
+  - "ARE provides authority context"
+  - "ARE enforces energy budgets"
+  - "ARE captures execution evidence"
+  - "ARE handles quarantine decisions"
+```
+
+### RFN Integration
+
+```yaml
+rfn_integration:
+  - "FEH delegates to RFN for actual execution"
+  - "RFN provides feature-specific context"
+  - "RFN enforces mother engine boundaries"
+  - "RFN generates feature-level evidence"
+  - "RFN reports execution status"
+```
+
+### DNA Integration
+
+```yaml
+dna_integration:
+  - "FEH uses DNA for feature identification"
+  - "DNA provides canonical feature paths"
+  - "DNA enforces structural constraints"
+  - "DNA enables cross-feature communication"
+  - "DNA supports evidence correlation"
+```
+
+---
+
+## 📋 FEH Compliance Requirements
+
+### Constitutional Requirements
+
+```yaml
+constitutional_requirements:
+  - "Must not exceed authority boundaries"
+  - "Must maintain evidence integrity"
+  - "Must support deterministic replay"
+  - "Must preserve sovereignty principles"
+  - "Must enable audit trail generation"
+```
+
+### Performance Requirements
+
+```yaml
+performance_requirements:
+  - "Sub-millisecond scheduling overhead"
+  - "Scalable to thousands of concurrent features"
+  - "Memory efficient with bounded growth"
+  - "Energy proportional to feature complexity"
+  - "Graceful degradation under load"
+```
+
+---
+
+## 🚧 Open Design Questions
+
+### Architecture Decisions
+
+```yaml
+open_questions:
+  - "Centralized vs distributed FEH deployment?"
+  - "How to handle cross-FEH feature dependencies?"
+  - "What is the optimal granularity for scheduling?"
+  - "How to balance fairness vs priority execution?"
+  - "Should FEH be aware of feature semantics?"
+```
+
+### Implementation Challenges
+
+```yaml
+challenges:
+  - "Maintaining low overhead at scale"
+  - "Handling dynamic feature addition/removal"
+  - "Coordinating across multiple ARE instances"
+  - "Optimizing for different feature types"
+  - "Providing meaningful execution metrics"
+```
+
+---
+
+## 📝 Next Steps
+
+### Development Roadmap
+
+```yaml
+phase_1: "Core scheduling and coordination"
+phase_2: "Resource management and optimization"
+phase_3: "Advanced error handling and recovery"
+phase_4: "Performance monitoring and analytics"
+phase_5: "Cross-instance coordination"
+```
+
+### Stakeholder Involvement
+
+```yaml
+stakeholders:
+  - "RFN Architecture Team"
+  - "ARE Core Team"
+  - "Performance Optimization Team"
+  - "Reliability Engineering Team"
+  - "Constitutional Compliance Team"
+```
+
+---
+
+**END OF FEH ARCHITECTURE DRAFT**
+*📝 DRAFT - UNDER REVIEW*

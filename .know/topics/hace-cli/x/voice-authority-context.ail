@@ -1,0 +1,374 @@
+---
+id: "AIL://hacecli.voice.authority-context.x1"
+intent: DECLARE_SPECIFICATION
+type: authority_spec
+status: EXPERIMENTAL
+domain: "hace-cli-voice-interface"
+authority: "CRD"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 🔐 Voice Authority Context Framework
+
+**Document ID:** `AIL://hacecli.voice.authority-context.x1`  
+**Status:** EXPERIMENTAL  
+**Authority:** CRD + CSA  
+**Topic:** topics/hace-cli/x/voice-authority-context.ail  
+**Scope:** Authority binding in voice-driven execution
+
+---
+
+## I. Voice Session Authority Model
+
+### Session Establishment
+
+```
+1. User initiates voice session (mic activation)
+   ↓
+2. System identifies speaker (voice biometric + logged-in user)
+   ↓
+3. Query core.acm: actor_authority_level = ?
+   ↓
+4. Bind ExecutionContext with actor's authority
+   ↓
+5. voice_session.authority = T[level]
+```
+
+### Authority Levels in Voice Context
+
+| Level | Capabilities | Voice Examples |
+|---|---|---|
+| **Open** | Public queries, help | "What's the status?" |
+| **T1** | Inference, read logs | "Run inference on this" |
+| **T2** | ROSA workflows, resource mgmt | "Increase CPU for 1 hour" |
+| **T3** | Deterministic code, policy mods | "Enable debug mode" |
+| **T4** | Governance, authority changes | "Upgrade user access" |
+| **Admin** | Kernel changes, system override | "Restart the kernel" |
+
+---
+
+## II. Authority-Gated Intent Execution
+
+### Gate Pattern for Each Intent
+
+```
+Voice Intent Recognized
+  ↓
+Extract Required Authority Level
+  ↓
+Check voice_session.authority
+  ├─ Sufficient? → Proceed to execution
+  └─ Insufficient? → Deny + offer alternatives
+```
+
+### Authority Requirement Mapping
+
+| Intent | Min Level | Confirmation Required | Audit Log |
+|---|---|---|---|
+| QUERY_STATUS | Open | No | Yes |
+| EXECUTE_INFERENCE | T1 | Voice confirm | Yes |
+| MANAGE_RESOURCE | T2 | Voice confirm | Yes |
+| MANAGE_PROCESS | T2 | Voice confirm | High |
+| EXECUTE_WORKFLOW | T1-T3 | Depends on workflow | Yes |
+| REQUEST_AUTHORITY | ≥Current | Multi-factor auth | Critical |
+| GOVERNANCE_CHANGE | T4 | Multi-factor + CSA | Critical |
+
+---
+
+## III. Authority Context Binding
+
+### ExecutionContext Structure
+
+```rust
+pub struct VoiceExecutionContext {
+    // Actor identity
+    actor_id: String,
+    voice_session_id: UUID,
+    
+    // Authority
+    authority_level: AuthorityLevel,
+    permissions: Vec<Permission>,
+    
+    // Constraints
+    resource_limit: ResourceQuota,
+    time_window: Duration,
+    
+    // Audit
+    audit_trail: Vec<Action>,
+    iv_timestamp: Timestamp,
+}
+```
+
+### Per-Intent Authority Check (HASI)
+
+```
+Haceto receives intent
+  ↓
+HASI checks:
+  1. Is actor_id valid?
+  2. Can voice_session authenticate actor?
+  3. Does authority_level permit this action?
+  4. Are resource limits sufficient?
+  ↓
+core.acm gates execution
+  ├─ Permit → ExecutionAdapter.execute()
+  └─ Deny → Return authority_denied event
+```
+
+---
+
+## IV. Voice Authentication for High-Risk Operations
+
+### Multi-Factor Voice Authentication
+
+For T3+ operations, require additional verification:
+
+```
+User Intent: "Upgrade my authority to T3"
+System: "Confirm your identity. Repeat this phrase: [PASSPHRASE]"
+
+Voice Biometric Check:
+  1. Speaker ID match (voiceprint)?
+  2. Phrase match (content)?
+  3. Confidence > 99%?
+
+Result:
+  ✓ All checks pass → Routes to CSA approval
+  ✗ Any check fails → Request alternative auth
+```
+
+### Voice Phrase Bank (User-Enrolled)
+
+Each user enrolls 5-10 security phrases:
+
+```
+User enrollment:
+  "My authority code is [random_phrase]"
+  "I authorize this with [phrase2]"
+  "Security confirm: [phrase3]"
+  
+For high-risk ops:
+  System: "Repeat your security phrase #3"
+  User: [Voice input]
+  core.auth.voice_verify(user_id, phrase_id, audio) → Boolean
+```
+
+---
+
+## V. Resource Constraints by Authority Level
+
+### CPU Allocation
+
+| Level | Base | Extended Request | Max Concurrent |
+|---|---|---|---|
+| Open | 0 (query only) | N/A | N/A |
+| T1 | 2 cores | Up to 4 | 1 job |
+| T2 | 4 cores | Up to 8 | 2 jobs |
+| T3 | 8 cores | Up to 16 | 4 jobs |
+| T4 | 16 cores | Unlimited | Unlimited |
+
+### Memory Allocation
+
+| Level | Base | Extended | Notes |
+|---|---|---|---|
+| Open | 0 | N/A | Queries only |
+| T1 | 4 GB | 8 GB | Inference only |
+| T2 | 8 GB | 16 GB | Workflows allowed |
+| T3 | 16 GB | 32 GB | Deterministic code |
+| T4 | 32+ GB | Unlimited | Full system access |
+
+### Time Windows
+
+```
+Default execution maxima:
+  T1: 15 minutes per inference
+  T2: 1 hour per workflow
+  T3: 8 hours per job
+  T4: Unlimited
+```
+
+---
+
+## VI. Authority Escalation via Voice
+
+### Request Workflow
+
+```
+User: "Can I request T3 authority?"
+System: Recognize REQUEST_AUTHORITY intent
+
+Step 1: Verify current identity
+  voice_verify(actor_id, current_session) → T1
+
+Step 2: Capture escalation reason
+  System: "Why do you need T3 access?"
+  User: "I need to run deterministic financial analysis"
+  
+Step 3: Multi-factor confirmation
+  System: "Speak your security phrase"
+  User: [Voice biometric]
+  System: voice_verify() → Confirmed
+  
+Step 4: Route to CSA
+  Create escalation_request {
+    actor: user@xyz.com,
+    from_level: T1,
+    to_level: T3,
+    reason: "Deterministic financial analysis",
+    voice_authenticated: true,
+    timestamp: now(),
+    path: VOICE_INITIATED
+  }
+  
+Step 5: CSA reviews + approves
+  core.acm.grant_authority(user, T3)
+  
+Step 6: Notify user
+  System (Voice): "Your T3 access has been approved."
+```
+
+---
+
+## VII. Audit Logging for Voice Operations
+
+### Event Structure
+
+```json
+{
+  "event_id": "voice_exec_f48d3c92",
+  "timestamp": "2026-03-19T14:32:15Z",
+  "actor_id": "user@xyz.com",
+  "authority_level": "T2",
+  "voice_session_id": "vsess_abc123",
+  "intent": "EXECUTE_WORKFLOW",
+  "workflow": "ROSA",
+  "result": "SUCCESS",
+  "resources_used": {
+    "cpu_seconds": 1824,
+    "memory_gb": 12.5,
+    "wall_time_seconds": 305
+  },
+  "authority_checks": {
+    "actor_verified": true,
+    "authority_sufficient": true,
+    "resource_available": true,
+    "rate_limit_ok": true
+  },
+  "audit_trail": [
+    {"step": "voice_session_init", "status": "ok"},
+    {"step": "intent_recognition", "confidence": 0.94},
+    {"step": "authority_check", "result": "PERMIT"},
+    {"step": "execution", "result": "SUCCESS"},
+    {"step": "resource_release", "status": "ok"}
+  ]
+}
+```
+
+### Compliance Requirements
+
+Voice operations logged with:
+- ✓ User identity (voice biometric + logged-in user)
+- ✓ Authority level at time of execution
+- ✓ Full intent + parameters
+- ✓ Resource consumption
+- ✓ Success/failure status
+- ✓ Timestamp + session ID
+
+---
+
+## VIII. Safety Guardrails
+
+### Automatic Authority Restrictions (Production)
+
+```
+If voice command execution fails for suspicious reasons:
+  1. Increase log level to CRITICAL
+  2. Restrict actor's subsequent commands
+  3. Alert CSA on dashboard
+  4. Require re-authentication for next command
+```
+
+### Rate Limiting by Authority Level
+
+| Level | Commands/Hour | Concurrent | Recovery |
+|---|---|---|---|
+| T1 | 180 | 1 | Silent queue |
+| T2 | 360 | 2 | Interactive approve |
+| T3 | Unlimited | 4 | Immediate |
+| T4 | Unlimited | Unlimited | N/A |
+
+### Abuse Detection
+
+```
+If detected:
+  - Repeated unauthorized requests (5 in 1 min)
+  - Authority escalation loops (cycling request/deny)
+  - Unusual access patterns from voice
+  
+Response:
+  1. Pause voice session
+  2. Route to CSA review
+  3. Notify actor
+  4. Require strong re-auth
+```
+
+---
+
+## IX. Integration with ARE Refine Layer
+
+### HASI Authority Bridging
+
+```
+Haceto receives voice intent
+  ↓
+HASI.request_execution_permit()
+  ├─ actor_id: user@xyz.com
+  ├─ authority_level: T2
+  ├─ required_permission: EXECUTE_WORKFLOW
+  └─ explanation: "Running ROSA via voice"
+  ↓
+core.acm.check_authority()
+  ├─ T2 ≥ required? → PERMIT
+  └─ T2 < required? → DENY
+  ↓
+Return to Haceto
+  ├─ PERMIT → schedule_async(task)
+  └─ DENY → emit_error_event(authority_denied)
+```
+
+---
+
+## X. Future Enhancements
+
+### Contextual Authority Strengthening
+- Analyze voice stress patterns for authentication
+- Require higher-confidence auth if environmental risks detected
+- Time-aware escalation (higher auth at night/off-hours)
+
+### Delegation Model
+- Allow T4 users to delegate temporary authority via voice prompt
+- "Grant user xyz T2 access for 2 hours"
+- Automatic expiration + audit
+
+### Interactive Authority Negotiation
+- System proposes lower-privilege alternative: "Can I run this as T1 instead of T3?"
+- User accepts/denies in voice
+- Streamlines common escalations
+
+---
+
+## XI. Reference Documentation
+
+**See Also:**
+- `voice-intent-parsing.ail` (Intent recognition)
+- `voice-command-mapping.ail` (Command mapping)
+- `../../infra/g/refine-layer--governance-rules.ail` (Core governance)
+- `../../infra/c/refine-core--boundary-contract.ail` (Authority contract)
+
+---
+
+**Status:** 🟡 EXPERIMENTAL  
+**Deployment Target:** Stage 2 (after intent parsing + command mapping proven)  
+**Authority:** CRD + CSA  
+**Review Date:** 2026-04-30

@@ -1,0 +1,427 @@
+---
+id: "AIL://ha.know.topics.ape.d.dev-onboarding-guide.v1"
+intent: EXECUTE_LOGIC
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: d
+topic: ape
+promote_to: c
+---
+
+# APE Dev Onboarding Guide — Bootstrap Protocol
+
+## Narrative
+
+Đây **không phải doc thường** — đây là **bootstrap protocol** 6 bước
+để deploy APE đầu tiên của bạn lên Rosa và bắt đầu kiếm APA.
+
+```
+"Không viết thêm lý thuyết. Chỉ build những gì chạy được."
+— CGE
+```
+
+**Thời gian ước tính:** 30–60 phút cho APE đơn giản.
+
+---
+
+## Technical
+
+```yaml
+dev_onboarding:
+  version: "1.0"
+  type: "bootstrap_protocol"
+  target: "Developer muốn build APE đầu tiên"
+
+  # ============================================================
+  # PREREQUISITES
+  # ============================================================
+  prerequisites:
+    knowledge:
+      - "Hiểu AIL format (Markdown + YAML, vi-85)"
+      - "Biết ít nhất 1 tool language: Python / Rust / Wasm"
+    accounts:
+      - "HI identity (RNA address)"
+      - "Allio đã register RWL legal entity"
+      - "APA wallet (tối thiểu 5 APA để test)"
+    tools:
+      - "Rosa node running (localhost:3618)"
+      - "MCP filesystem access"
+      - "Text editor với YAML support"
+
+  # ============================================================
+  # STEP 1: CREATE APE MANIFEST
+  # ============================================================
+  step_1_manifest:
+    name: "Tạo APE Manifest — Khai sinh APE"
+    time: "5 phút"
+    output: "manifest.ail trong folder APE"
+
+    folder_structure: |
+      /ha/{alliag_name}/ape/{ape_name}/
+      ├── manifest.ail        ← Step 1 tạo file này
+      ├── alliag/
+      │   └── rc_prompt.ail   ← Rule Contract (Step 3)
+      ├── alliat/
+      │   └── tool.py         ← Execution tool (Step 2)
+      ├── knowledge/
+      │   └── resources.ail   ← Context data
+      └── skills/
+          └── (empty — populated after first executions)
+
+    template: |
+      # manifest.ail
+      ---
+      id: "AIL://ape.{your_domain}.{ape_name}.v1"
+      intent: DECLARE_SCHEMA
+      status: DRAFT
+      version: "1.0.0"
+      locale: vi-85
+      ---
+
+      identity:
+        amid: "qid://ape/{your_domain}.{ape_name}.v1"
+        afn: "{ape_name}"
+        current_version: "1.0.0"
+
+      oae:
+        ownership:
+          creator: "{your_rna}"
+          owner: "{your_rna}"
+          operator: "{your_rna}"
+          listed_on_marda: false
+
+        authority:
+          actor_class: "Hybrid_APE"
+          ara_binding:
+            authority_class: "protected"
+            permitted_actions:
+              read_scope: ["/ha/{your_name}/ape/{ape_name}/**"]
+              write_scope: ["/ha/{your_name}/ape/{ape_name}/skills/**"]
+              call_scope:
+                ipc: ["*"]
+                lan: []
+                wan: []
+
+        execute:
+          capability_profile:
+            efc_codes: ["APE.{DOMAIN}.{SEQ}"]
+            skill_domains:
+              - domain: "{primary_skill}"
+                level: 0.7
+            alliat_formats: [".py"]
+          capacity:
+            max_concurrent_tasks: 1
+            max_input_tokens: 8192
+            max_execution_ms: 30000
+            rmb_memory_mb: 256
+          execution_state: UNINITIALIZED
+
+      fdl:
+        feh_baseline: "{{to_be_computed}}"
+        invariants:
+          - id: "APE_4ATOMS"
+            class: "§STRUCT"
+
+    checklist:
+      - "Thay {your_domain}, {ape_name}, {your_rna} bằng giá trị thật"
+      - "EFC code format: APE.DOMAIN.NNN (xem artifact-feature-code.clo)"
+      - "ara_binding: bắt đầu với protected + IPC only — mở rộng sau"
+
+  # ============================================================
+  # STEP 2: BIND OAE — Verify 3 Dimensions
+  # ============================================================
+  step_2_bind_oae:
+    name: "Bind OAE — Kiểm tra 3 chiều"
+    time: "10 phút"
+    purpose: "Đảm bảo APE có đầy đủ X-O + X-A + X-E trước khi active"
+
+    validation_script: |
+      # oae_validator.py — chạy để verify manifest.ail
+      import yaml, sys
+
+      def validate_oae(manifest_path):
+          with open(manifest_path) as f:
+              content = f.read().split('---')[2]  # skip yaml front matter
+              m = yaml.safe_load(content)
+
+          oae = m.get('oae', {})
+          errors = []
+
+          # X-O: Ownership
+          o = oae.get('ownership', {})
+          if not o.get('creator'): errors.append("X-O: missing creator")
+          if not o.get('owner'):   errors.append("X-O: missing owner")
+
+          # X-A: Authority
+          a = oae.get('authority', {})
+          ara = a.get('ara_binding', {})
+          if not a.get('actor_class'):           errors.append("X-A: missing actor_class")
+          if not ara.get('authority_class'):     errors.append("X-A: missing authority_class")
+          if not ara.get('permitted_actions'):   errors.append("X-A: missing permitted_actions")
+
+          # X-E: Execute
+          e = oae.get('execute', {})
+          cap = e.get('capability_profile', {})
+          if not cap.get('efc_codes'):       errors.append("X-E: missing efc_codes")
+          if not cap.get('skill_domains'):   errors.append("X-E: missing skill_domains")
+          if not e.get('capacity'):          errors.append("X-E: missing capacity")
+
+          if errors:
+              print("❌ OAE INVALID:")
+              for err in errors: print(f"  - {err}")
+              sys.exit(1)
+          else:
+              print("✅ OAE valid — 3 dimensions complete")
+
+      validate_oae("manifest.ail")
+
+    run: "py oae_validator.py"
+    expected: "✅ OAE valid — 3 dimensions complete"
+
+  # ============================================================
+  # STEP 3: REGISTER AFN — Đăng ký Tên chức năng
+  # ============================================================
+  step_3_register_afn:
+    name: "Register AFN — Đăng ký vào QIDE"
+    time: "5 phút"
+    purpose: "APE được discover qua QIA queries"
+
+    afn_format: "{verb}-{domain}-{qualifier}"
+    examples:
+      - "py-know-extractor"
+      - "ail-schema-validator"
+      - "doc-summarizer-vi"
+
+    registration_call: |
+      # Gọi QIDE registration endpoint (Rosa localhost)
+      POST http://localhost:3618/qide/register
+      Content-Type: application/json
+
+      {
+        "amid": "qid://ape/{your_domain}.{ape_name}.v1",
+        "afn": "{ape_name}",
+        "efc_codes": ["APE.{DOMAIN}.{SEQ}"],
+        "skill_domains": [{"domain": "{primary_skill}", "level": 0.7}],
+        "rna": "rna://vn.{city}.{sodina}/{node_hash}/ha/{alliag}/ape/{ape_name}",
+        "authority_class": "protected",
+        "status": "READY"
+      }
+
+    expected_response: |
+      {
+        "status": "registered",
+        "amid": "qid://ape/...",
+        "qide_index_id": "...",
+        "discoverable": true
+      }
+
+    tip: "node_hash = HID (hardware) + FAH (sẽ compute sau step 4)"
+
+  # ============================================================
+  # STEP 4: DEPLOY TO ROSA — Khởi động APE
+  # ============================================================
+  step_4_deploy_rosa:
+    name: "Deploy to Rosa — Kích hoạt APE runtime"
+    time: "10 phút"
+
+    alliat_example:
+      desc: "Ví dụ tool.py cho APE extract knowledge từ AIL"
+      file: "alliat/tool.py"
+      code: |
+        # alliat/tool.py — Executable Alliat tool
+        # Input: AIL document content
+        # Output: Extracted knowledge schema
+
+        import sys, yaml, json
+
+        def extract_knowledge(input_data: dict) -> dict:
+            """
+            IPO contract:
+            Input:  {"ail_content": str, "schema_ref": str}
+            Output: {"knowledge": dict, "quality_score": float}
+            """
+            ail_content = input_data.get("ail_content", "")
+            schema_ref  = input_data.get("schema_ref", "")
+
+            if not ail_content:
+                return {"error": "empty_input", "quality_score": 0.0}
+
+            # Parse YAML blocks from AIL
+            knowledge = {}
+            try:
+                parts = ail_content.split("```yaml")
+                for part in parts[1:]:
+                    yaml_block = part.split("```")[0]
+                    parsed = yaml.safe_load(yaml_block)
+                    if isinstance(parsed, dict):
+                        knowledge.update(parsed)
+            except Exception as e:
+                return {"error": str(e), "quality_score": 0.2}
+
+            quality = min(1.0, len(knowledge) / 5)  # simple heuristic
+            return {
+                "knowledge": knowledge,
+                "schema_ref": schema_ref,
+                "quality_score": quality,
+                "extracted_keys": list(knowledge.keys())
+            }
+
+        if __name__ == "__main__":
+            input_data = json.load(sys.stdin)
+            result = extract_knowledge(input_data)
+            print(json.dumps(result))
+
+    rosa_deploy_command: |
+      # Deploy APE vào Rosa node
+      POST http://localhost:3618/rosa/ape/deploy
+      {
+        "manifest_path": "/ha/{alliag}/ape/{ape_name}/manifest.ail",
+        "autostart": true
+      }
+
+    verify_running: |
+      GET http://localhost:3618/ha/{alliag}/ape/{ape_name}/status
+      # Expected: {"state": "READY", "amid": "...", "fah": "SHA256:..."}
+
+    fah_compute: |
+      # FAH được compute tự động bởi Rosa sau deploy
+      # Update vào manifest.ail:
+      # identity.current_fah: "SHA256:{computed}"
+      # fdl.feh_baseline: "SHA256:{computed}"
+
+  # ============================================================
+  # STEP 5: TEST RAC CALL — Verify hoạt động
+  # ============================================================
+  step_5_test_rac:
+    name: "Test RAC Call — Gọi APE lần đầu"
+    time: "5 phút"
+
+    test_intent_capsule: |
+      {
+        "capsule_id": "IC-TEST-001",
+        "class": "EXECUTE",
+        "goal": "Extract knowledge từ sample AIL document",
+        "constraints": [],
+        "expected_output": {
+          "schema_ref": "qid://schema/ail.knowledge-extract.v1",
+          "quality_threshold": 0.5,
+          "format": "json"
+        },
+        "trust_requirement": {
+          "min_atp": 0.0,
+          "required_segments": ["ATP"],
+          "authority_class": "public"
+        },
+        "context": {
+          "input_ref": "inline",
+          "input_data": {
+            "ail_content": "```yaml\ntest:\n  key: value\n  count: 42\n```",
+            "schema_ref": "test"
+          },
+          "timeout_ms": 10000
+        },
+        "issuer": {
+          "rna": "{your_rna}",
+          "role": "HI",
+          "timestamp_utc": "2026-03-22T00:00:00Z"
+        }
+      }
+
+    rac_call: |
+      POST http://localhost:3618/rac/call
+      Content-Type: application/json
+      {body: test_intent_capsule above}
+
+    expected_response: |
+      {
+        "status": "SUCCESS",
+        "quality_score": 0.6,
+        "result": {"knowledge": {"test": {"key": "value", "count": 42}}, ...},
+        "execution_ms": 150,
+        "fah": "SHA256:..."
+      }
+
+    troubleshooting:
+      "state != READY": "Check Rosa deploy log: localhost:3618/rosa/logs"
+      "quality < threshold": "Check tool.py logic — step 4"
+      "timeout": "Check rmb_memory_mb + max_execution_ms trong manifest"
+      "ARA deny": "Check ara_binding.permitted_actions — add read scope"
+
+  # ============================================================
+  # STEP 6: LIST ON MARDA — Bắt đầu kiếm APA
+  # ============================================================
+  step_6_list_marda:
+    name: "List on Marda — Mở cửa hàng"
+    time: "5 phút"
+    prerequisite: "Tối thiểu 5 executions thành công (step 5 × 5)"
+
+    listing_call: |
+      POST http://localhost:3618/marda/list
+      {
+        "amid": "qid://ape/{your_domain}.{ape_name}.v1",
+        "listing_config": {
+          "price_apa": 0.005,
+          "max_concurrent": 1,
+          "availability": "on_demand",
+          "service_region": ["vn", "local"],
+          "description": "Extract structured knowledge từ AIL documents",
+          "tags": ["knowledge", "ail", "extraction"]
+        }
+      }
+
+    after_listing:
+      - "APE xuất hiện trong Marda search"
+      - "Consumers có thể discover qua QIA: qia://marda/find?skill=knowledge_extraction"
+      - "Executions bắt đầu generate APA"
+      - "ATP được update sau mỗi execution"
+
+    monitor: |
+      GET http://localhost:3618/marda/ape/{amid}/stats
+      # Returns: {atp, executions_24h, apa_earned_24h, listing_tier}
+
+  # ============================================================
+  # QUICK REFERENCE
+  # ============================================================
+  quick_reference:
+    endpoints:
+      rosa_status: "GET localhost:3618/ha/{alliag}/ape/{name}/status"
+      rac_call:    "POST localhost:3618/rac/call"
+      qide_query:  "GET localhost:3618/qide?skill={domain}"
+      marda_list:  "POST localhost:3618/marda/list"
+      marda_stats: "GET localhost:3618/marda/ape/{amid}/stats"
+
+    common_efc_codes:
+      knowledge: "APE.KNOW.001"
+      parsing:   "APE.PARSE.001"
+      analysis:  "APE.ANAL.001"
+      transform: "APE.XFORM.001"
+      generate:  "APE.GEN.001"
+
+    rc_frame_minimal: |
+      # alliag/rc_prompt.ail
+      ---
+      id: "RC://ape.{name}.rc.v1"
+      intent: EXECUTE_LOGIC
+      ---
+      ## Rules
+      - Input MUST be valid AIL or JSON
+      - Output MUST include quality_score (0.0–1.0)
+      - NEVER access resources outside ARA scope
+      - ALWAYS emit IPO trace
+
+    debug_commands:
+      check_oae: "py oae_validator.py"
+      check_fah: "GET localhost:3618/ha/{alliag}/ape/{name}/fah"
+      check_cvid: "GET localhost:3618/qide/cvid/{amid}"
+      check_atp:  "GET localhost:3618/marda/ape/{amid}/atp"
+
+  canon:
+    statement: "6 bước, 30–60 phút, APE chạy và kiếm APA"
+    rule_1: "OAE phải valid trước bước 4 — validate.py không pass → không deploy"
+    rule_2: "Tối thiểu 5 executions trước khi list Marda"
+    rule_3: "Bắt đầu với IPC only — mở WAN sau khi ATP >= 0.75"
+    anti_pattern: "Đừng hardcode RNA/AMID — dùng manifest.ail làm source of truth"
+```

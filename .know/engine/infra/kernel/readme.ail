@@ -1,0 +1,266 @@
+# INFRA/KERNEL: Execution Materialization Layer
+
+```yaml
+header:
+  id: OLYM://infra.kernel.v2.0.0
+  intent: DEFINE_KERNEL_MATERIALIZATION
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+KERNEL là stage materialization - chuyển Target DNA thành Execution Blueprint. Đây là stage đầu tiên có side effects (filesystem, runtime binding).
+
+---
+
+## II. Position in Pipeline
+
+```
+dna → [KERNEL] → avs
+```
+
+Input: `target_dna`
+Output: `execution_blueprint`
+
+---
+
+## III. Materialization Process
+
+```yaml
+kernel_materialize:
+  input: target_dna
+  output: execution_blueprint
+  effects:
+    - resolve_sysroot
+    - bind_runtime_objects
+    - freeze_capabilities
+```
+
+---
+
+## IV. Execution Blueprint Structure
+
+```yaml
+execution_blueprint:
+  identity:
+    triple: string
+    dna_hash: sha3
+    blueprint_hash: sha3
+  
+  sysroot:
+    path: path
+    created_at: iso8601
+  
+  runtime_flags:
+    deterministic_exec: true
+    evidence_mode: required
+    verification_level: enum
+  
+  memory_layout:
+    region_model: enclave|bounded|flat
+    regions:
+      - name: string
+        start: address
+        size: bytes
+        permissions: [r|w|x]
+  
+  capability_seal:
+    hasi: {}
+    haceto: {}
+    atd: {}
+    hacetime: {}
+  
+  bindings:
+    scheduler: path
+    memory_manager: path
+    io_subsystem: path
+  
+  metadata:
+    materialized_at: iso8601
+    frozen: true
+```
+
+---
+
+## V. Sysroot Resolution
+
+```yaml
+resolve_sysroot:
+  algorithm:
+    - compute_sysroot_path from triple
+    - create_if_not_exists
+    - populate_structure
+  
+  structure:
+    sysroot/
+    ├── bin/
+    ├── lib/
+    ├── etc/
+    ├── var/
+    └── .are/
+        ├── dna.lock
+        └── blueprint.json
+```
+
+---
+
+## VI. Runtime Object Binding
+
+```yaml
+bind_runtime_objects:
+  objects:
+    scheduler:
+      source: kernel/schedulers/{type}
+      bind_to: sysroot/bin/scheduler
+    
+    memory_manager:
+      source: kernel/memory/{model}
+      bind_to: sysroot/bin/memory_manager
+    
+    io_subsystem:
+      source: kernel/io/{type}
+      bind_to: sysroot/bin/io
+  
+  binding_strategy:
+    copy: for small objects
+    symlink: for large objects
+    hardlink: for shared objects
+```
+
+---
+
+## VII. Capability Freezing
+
+```yaml
+freeze_capabilities:
+  process:
+    - read dna.merged_capabilities
+    - generate capability_seal
+    - write to blueprint
+    - mark as frozen
+  
+  guarantee:
+    - no mutation after freeze
+    - hash verifiable
+    - attestation ready
+```
+
+---
+
+## VIII. Memory Layout
+
+### 8.1 Enclave Model
+
+```yaml
+enclave_model:
+  regions:
+    - name: code
+      permissions: [r, x]
+    - name: data
+      permissions: [r, w]
+    - name: stack
+      permissions: [r, w]
+    - name: heap
+      permissions: [r, w]
+  isolation: strict
+```
+
+### 8.2 Bounded Model
+
+```yaml
+bounded_model:
+  regions:
+    - name: unified
+      permissions: [r, w, x]
+  bounds:
+    max_size: configured
+  isolation: soft
+```
+
+### 8.3 Flat Model
+
+```yaml
+flat_model:
+  regions:
+    - name: all
+      permissions: [r, w, x]
+  isolation: none
+```
+
+---
+
+## IX. Blueprint Hash
+
+```yaml
+blueprint_hash:
+  algorithm: sha3-256
+  input: |
+    JSON canonical serialization of execution_blueprint
+  purpose:
+    - integrity verification
+    - cache invalidation
+    - reproducibility guarantee
+```
+
+---
+
+## X. Freeze Guarantee
+
+```yaml
+freeze_guarantee:
+  after_materialization:
+    - no_mutation: true
+    - hash_stable: true
+    - reproducible: true
+  
+  violation_response:
+    action: hard_error
+    log: critical
+```
+
+---
+
+## XI. Error Handling
+
+```yaml
+error_handling:
+  sysroot_creation_failed:
+    code: KERNEL_001
+    message: "Cannot create sysroot at {path}"
+  
+  binding_failed:
+    code: KERNEL_002
+    message: "Cannot bind {object} to {path}"
+  
+  freeze_violation:
+    code: KERNEL_003
+    message: "Attempted mutation after freeze"
+  
+  hash_mismatch:
+    code: KERNEL_004
+    message: "Blueprint hash mismatch"
+```
+
+---
+
+## XII. Implementation Notes
+
+- First side-effect stage: filesystem writes occur here
+- Atomic materialization: all-or-nothing
+- Rollback support: can undo partial materialization
+- Idempotent: re-materialize produces same result
+
+---
+
+## XIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.v2.0.0
+  enforced_by: Kernel Materialization Engine
+```

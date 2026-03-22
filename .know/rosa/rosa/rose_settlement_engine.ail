@@ -1,0 +1,84 @@
+# ROSE SETTLEMENT ENGINE SPEC
+
+```yaml
+header:
+  id: RC://rose.settlement.spec.v1
+  intent: DECLARE_ARTIFACT
+  status: DRAFT
+  locale: en-85
+
+metadata:
+  fractal_name: "rose.settlement.spec"
+  lazy_type: "engine_spec"
+  version: "0.1.0"
+  era: "5-CAFE"
+  artifact_group: "rose_engine"
+  language_policy:
+    core: en
+    narrative: vi-85
+  owner: "Rose Engine Team"
+```
+
+---
+
+# Summary (EN core)
+
+The Settlement Engine consumes `Invoice` objects from Metering, coordinates payment/settlement, and anchors settlement evidence to poly-ledger. It supports multiple settlement channels (on-chain transactions, off-chain credit, internal APA transfers) via adapters.
+
+# Invoice Lifecycle (EN core)
+
+1. `Invoice` created (status: pending)
+2. `Settlement AO` selects preferred `channel` and creates `SettlementIntent`
+3. `SettlementAdapter` executes payment; adapter emits `SettlementReceipt`
+4. `Settlement AO` marks invoice `paid` and emits `StateEvent` evidence; optional `poly_adapter.anchor_state` called
+5. Dispute or reversal handled by `Revocation AO` + `Dispute AO`
+
+# SettlementIntent & Receipt (EN core)
+
+```yaml
+SettlementIntent:
+  intent_id: string
+  invoice_id: string
+  channel: string            # e.g., poly:onchain:eth, poly:onchain:ros-chain, aca:internal
+  instructions: object       # channel-specific params
+  created_at: iso8601
+
+SettlementReceipt:
+  receipt_id: string
+  intent_id: string
+  invoice_id: string
+  status: [submitted|confirmed|failed]
+  tx_ref: string?            # on-chain tx hash
+  settled_at: iso8601?
+  evidence: [signature_blob]
+```
+```
+
+# Channels & Adapters (VI ~85%)
+
+- `poly_adapter` — anchors state and optionally transfers on-chain tokens; returns `tx_hash`.
+- `internal_apa_adapter` — moves internal APA balances between Allix accounts.
+- `offchain_clearing_adapter` — integrates with external payment rails where required via custodians.
+
+Settlement adapters must be idempotent, retry-safe, and emit structured receipts. The engine tracks adapter attempts and applies exponential backoff for transient failures.
+
+# Security & Compliance (EN core)
+
+- Settlement operations require `Settlement AO` authorization; adapters must verify signatures on `SettlementIntent`.
+- All monetary state changes must be auditable and emit `StateEvent` anchors.
+- Reconciliation windows and dispute periods configurable per `Mada` charter.
+
+# Failure & Dispute Handling (VI ~85%)
+
+- If adapter reports `failed`, invoice moves to `disputed` and `Dispute AO` workflow begins.
+- For double-spend or fraud, `Revocation AO` may suspend related concessions and involve custodian Allix (`AC`).
+
+# Integration Notes
+
+- Settlement engine subscribes to `Metering AO` events; implements composer to build `SettlementIntent` per invoice rules.
+- Provide test harness for adapters simulating success/failure and ledger confirmations.
+
+# Next steps
+
+- Produce canonical `SettlementIntent` JSON Schema and adapter interface definitions (Rust traits + WASM ABI).
+- Implement simple `internal_apa_adapter` for testing (move APA between accounts) and wire to `adapters/poly_adapter`.

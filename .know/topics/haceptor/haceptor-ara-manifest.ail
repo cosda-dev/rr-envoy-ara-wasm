@@ -1,0 +1,471 @@
+---
+id: "AIL://ha.know.topics.haceptor.ara-manifest.v1"
+intent: DECLARE_MANIFEST
+type: right_actions_manifest
+status: CANONICAL
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CSA + CGE"
+classification: CORE—ALLIA
+depends_on:
+  - ara.d.ara-core-spec.ail
+  - hyda-coda-system-architecture.ail
+  - haceptor-o-a-e-model.ail
+---
+
+# Haceptor ARA Manifest — Actor Right Actions
+
+> **Status:** CANONICAL | **Date:** 2026-03-19
+>
+> Defines the **right actions** (ARA) that Haceptor (as an Allia actor)
+> can perform within the Era 5 ecosystem. These rights are **immutable,
+> cryptographically sealed, and auditable**.
+>
+> **O-A-E Alignment:** ARA defines the **A (Authority)** layer of the O-A-E model.
+> See [haceptor-o-a-e-model.ail](haceptor-o-a-e-model.ail) for the universal framework.
+
+---
+
+## 0. O-A-E Authority Framework (Mapping)
+
+This manifest exemplifies the **A (Authority)** layer of the O-A-E model:
+
+| O-A-E Component | Haceptor Instance | Details |
+|---|---|---|
+| **O (Ownership)** | Sodina (owns Haceptor) | Constitutional grant to CSA |
+| **A (Authority)** | **← ARA (THIS MANIFEST)** | R/W/X rights for Hyda/Coda/APE |
+| **E (Execute)** | APE + RR engine | How rights are enforced in execution |
+
+**Authority Hierarchy (Monotonic Narrowing):**
+```
+CSA (Constitutional authority)
+  ↓ narrows
+Sodina (Global authority: can delegate)
+  ↓ narrows
+Hyda (Local authority: cannot delegate)
+  ↓ narrows
+APE (Metered authority: resource limits)
+  ↓ narrows
+Shadow (Shadow executor: lowest privilege)
+```
+
+**Key Principle:** Authority can only narrow as you go down the hierarchy. 
+- Hyda cannot expand authority back to Global
+- APE cannot make Hyda's rights larger
+- This monotonic property ensures safety (see [haceptor-o-a-e-model.ail](haceptor-o-a-e-model.ail) for enforcement)
+
+---
+
+## 1. Haceptor Actor Identity
+
+```yaml
+haceptor_identity:
+  actor_name: "Haceptor"
+  actor_type: "Alliah_Collective"  # Collective of Hyda + Coda entities
+  
+  # Functional ID (uniquely identifying this Allia)
+  fid: "FID:allia:haceptor.hyda.coda.v1"
+  
+  # Trust anchor (from Era 5 Core Trust)
+  cvid_atp: "CVID:era5:haceptor:001"
+  
+  # Operational Entities
+  sub_actors:
+    Hyda_Collective:
+      description: "Rosa physical execution nodes"
+      type: "Alliar_Cluster"  # Robot/Device cluster
+      fid: "FID:rosa:hyda.local.*"
+      role: "Executor (read-write-execute on local device)"
+    
+    Coda_Wide:
+      description: "Cosda cloud cognitive layer"
+      type: "Alliag_Cluster"  # AI/Agent cluster
+      fid: "FID:cosda:coda.wide.*"
+      role: "Proposer (read-only mirror, intent generator)"
+    
+    AntBus:
+      description: "Communication medium (Ant Tubes)"
+      type: "Alliat"  # Technical artifact
+      fid: "FID:infra:ant.tubes.rac"
+      role: "Message broker (passive)"
+
+  # Governance
+  governed_by: [CSA, CGE, CEO]
+  constitution: "ha:/gopia/c/haceptor/constitution.ail"
+```
+
+---
+
+## 2. Right Actions — Haceptor as Allia
+
+### 2.1 Hyda (Rosa) — Execution Rights
+
+```yaml
+hyda_right_actions:
+  actor: "FID:rosa:hyda.local.*"
+  
+  # What Hyda CAN do (explicitly granted ARA rights)
+  can_do:
+
+    action_1_receive_intent:
+      name: "Receive Intent from Ant Tubes"
+      ara_right: "R"  # Read
+      scope: "haceptor.allia.intent.*"
+      description: |
+        Hyda listens on Ant Tubes for Intent broadcasts from Coda.
+        No authority required (anycast listening is passive).
+      audit_required: false
+
+    action_2_parse_intent:
+      name: "Parse & Validate Intent Structure"
+      ara_right: "R"  # Read
+      scope: "Intent JSON schema"
+      description: |
+        Hyda parses Intent payload, validates against JSON schema.
+        No external access; purely local processing.
+      audit_required: false
+
+    action_3_ara_check:
+      name: "Check Intent Against ARA Policy"
+      ara_right: "X"  # Execute (authority check logic)
+      scope: "local ARA policy database"
+      description: |
+        Hyda loads ARA policy for Intent source actor.
+        Verifies: source_ara_rights ⊇ target_required_rights.
+        Decision: PASS or FAIL (SILENT_DROP if fail).
+      audit_required: true  # Log failed ARA checks
+
+    action_4_rc_check:
+      name: "Validate Intent Against RC (Rule Contract)"
+      ara_right: "R"  # Read (RC document)
+      scope: "RC documents (local or from Cosda cache)"
+      description: |
+        Hyda retrieves RC document (from RockDB or Cosda).
+        Checks: Intent.goal ∈ RC.allowed_actions.
+        Constraints verified: duration, disk, external API calls.
+      audit_required: true  # Log RC violations
+
+    action_5_execute_skill:
+      name: "Execute OpenClaw Skill (AMO-wrapped)"
+      ara_right: "X"  # Execute
+      scope: "skills in ~/.openclaw/skills/"
+      description: |
+        Hyda invokes AMO (Authority Module Object) wrapping OpenClaw skill.
+        Metering enforced: CPU, memory, disk, network limits.
+        Resource limits come from RC or AMO config.
+      audit_required: true  # Log skill execution + result
+
+    action_6_actuator_control:
+      name: "Control Hardware Actuators"
+      ara_right: "W"  # Write (to hardware state)
+      scope: "mouse, keyboard, display, sensors"
+      description: |
+        Hyda controls physical I/O after Double-Check approval.
+        Destructive actions (delete, pay, etc.) require Sodina confirmation.
+      audit_required: true  # Always log actuator commands
+
+    action_7_commit_log:
+      name: "Write CommitLog Entries (Append-Only)"
+      ara_right: "W"  # Write (to RockDB)
+      scope: "RockDB local database (device-local)"
+      description: |
+        Hyda appends immutable evidence records to local RockDB.
+        No delete/update allowed (enforced by RockDB schema).
+      audit_required: false  # CommitLog itself is audit trail
+
+    action_8_ze_proof:
+      name: "Generate ZE-Proof (Cryptographic Evidence)"
+      ara_right: "X"  # Execute (crypto operation)
+      scope: "local cryptographic functions"
+      description: |
+        Hyda builds hash chain proving Intent was processed correctly.
+        Signs with AJO key.
+        No external communication; purely local computation.
+      audit_required: false
+
+    action_9_mirror_sync:
+      name: "Send Mirror-Sync Data to Coda"
+      ara_right: "X"  # Execute (outbound communication)
+      scope: "Ant Tubes mirror-sync subject"
+      description: |
+        Hyda captures screen frame + device telemetry.
+        Packages into MirrorFrame struct.
+        Sends to Coda (via Ant Tubes) every 500ms or after task completion.
+      audit_required: true  # Log frame send times
+
+    action_10_emergency_response:
+      name: "Respond to Emergency Cut-off (CASCADE_KILL)"
+      ara_right: "X"  # Execute (safety protocol)
+      scope: "Ant Tubes emergency.kill subject"
+      description: |
+        Hyda listens for CASCADE_KILL broadcast (ASC_PRIORITY_MAX).
+        Immediately: stops current execution, releases resources, → SAFE_STATE.
+        No validation needed (Emergency preempts policy).
+      audit_required: true  # Log Emergency events
+
+  # What Hyda CANNOT do (explicitly forbidden)
+  cannot_do:
+
+    forbidden_1_modify_rmb:
+      name: "Modify Its Own RMB (DNA)"
+      reason: "RMB must be immutable; only owner (Sodina) can change"
+      consequence: "Any attempt is rejected; logged as security event"
+
+    forbidden_2_bypass_ara:
+      name: "Execute Intent Violating ARA Policy"
+      reason: "ARA is constitutional; no exceptions"
+      consequence: "Intent SILENT_DROP; no argument"
+
+    forbidden_3_bypass_rc:
+      name: "Execute Intent Violating RC Constraints"
+      reason: "RC defines legal bounds; cryptosealed"
+      consequence: "Intent rejected; logged; escalated to CSA if repeated"
+
+    forbidden_4_forge_ze_proof:
+      name: "Fabricate Evidence or ZE-Proof"
+      reason: "Evidence must be authentic (signed with AJO)"
+      consequence: "Cryptographic check fails; device marked COMPROMISED"
+
+    forbidden_5_unilateral_action:
+      name: "Execute Destructive Action Without Sodina Confirmation"
+      reason: "Double-Check ensures user retains control"
+      consequence: "Double-Check timeout → auto-abort; action not executed"
+
+    forbidden_6_network_data_exfil:
+      name: "Send Unencrypted PII Over Network"
+      reason: "Privacy is constitutional right"
+      consequence: "Firewall policy enforced; connection rejected"
+
+    forbidden_7_offline_operation:
+      note: "Hyda CAN operate offline temporarily, but:"
+      requirement: "Must buffer evidence; sync on reconnect"
+
+  # Delegation model
+  hyda_delegation:
+    can_hyda_delegate: false
+    reason: "Hyda is executor; not authorized to delegate further"
+    exception: "Sodina can revoke rights; not delegation"
+```
+
+### 2.2 Coda (Cosda) — Cognitive Rights
+
+```yaml
+coda_right_actions:
+  actor: "FID:cosda:coda.wide.*"
+  
+  # What Coda CAN do
+  can_do:
+
+    action_1_receive_intent:
+      name: "Receive Intent from Sodina (HI)"
+      ara_right: "R"  # Read
+      scope: "Hace Studio UI interface"
+      description: |
+        Coda receives Sodina's intent via HTTPS from Hace Studio.
+        Parsed and authenticated with session token.
+      audit_required: true
+
+    action_2_arme_mapping:
+      name: "Map Intent to Target Hyda Nodes (ARME)"
+      ara_right: "R"  # Read (target registry)
+      scope: "RNA registry (Rosa Node Address)"
+      description: |
+        Coda uses ARME (Association Mapping Engine) to find Hyda nodes.
+        Filters by: region, role, skill affinity, resource availability.
+      audit_required: false  # Mapping is deterministic
+
+    action_3_create_intent_atron:
+      name: "Package IntentAtron (Signed Broadcast)"
+      ara_right: "X"  # Execute (signing operation)
+      scope: "Intent → IntentAtron transformation"
+      description: |
+        Coda wraps Intent with ASC signature, RC binding, ARA proof.
+        Serializes to MessagePack and base64.
+      audit_required: false
+
+    action_4_broadcast_intent:
+      name: "Broadcast IntentAtron via Ant Tubes"
+      ara_right: "X"  # Execute (publish operation)
+      scope: "haceptor.allia.intent"
+      description: |
+        Coda publishes IntentAtron to Ant Tubes.
+        Multiple Hyda nodes may pick it up (broadcast).
+      audit_required: true  # Log each broadcast
+
+    action_5_receive_evidence:
+      name: "Receive Evidence Bundles from Hyda"
+      ara_right: "R"  # Read
+      scope: "haceptor.mirror.sync, haceptor.evidence"
+      description: |
+        Coda subscribes to incoming Evidence Bundles.
+        Receives ZE-Proofs, CommitLog summaries,  screen frames.
+      audit_required: false
+
+    action_6_verify_ze_proof:
+      name: "Verify ZE-Proof Cryptographically"
+      ara_right: "X"  # Execute (crypto operation)
+      scope: "ZE-Proof validation logic"
+      description: |
+        Coda verifies hash chain, signature, timestamp.
+        Rejects evidence if verification fails.
+      audit_required: true  # Log verification results
+
+    action_7_hagre_storage:
+      name: "Store Evidence in Hagre (Postgres)"
+      ara_right: "W"  # Write
+      scope: "Hagre cloud database"
+      description: |
+        Coda persists verified evidence (append-only).
+        Indexes for query: by device, by intent_id, by timestamp.
+      audit_required: false  # Postgres logs this
+
+    action_8_report_generation:
+      name: "Generate Reports for Sodina"
+      ara_right: "R"  # Read (Hagre) + X (synthesis)
+      scope: "Evidence aggregation → report"
+      description: |
+        Coda synthesizes results for Hace Studio.
+        Aggregates multiple device results.
+        Example: "Tax scan complete; 50 documents processed."
+      audit_required: true  # Track report generation
+
+    action_9_emergency_broadcast:
+      name: "Broadcast Emergency Cut-off (CASCADE_KILL)"
+      ara_right: "X"  # Execute (emergency authority)
+      scope: "haceptor.rosa.emergency.kill"
+      description: |
+        Coda broadcasts CASCADE_KILL on Sodina's request (RED BUTTON).
+        Signed with ASC_PRIORITY_MAX authority.
+        Reaches all subscribed Hyda nodes instantly.
+      audit_required: true  # Always log emergencies
+
+    action_10_double_check_prompt:
+      name: "Show Double-Check Confirmation to Sodina"
+      ara_right: "X"  # Execute (UI interaction via Hace Studio)
+      scope: "Sodina's mobile/desktop device"
+      description: |
+        Coda sends Double-Check request (with screenshot) to Sodina.
+        Sodina has 30 seconds to CONFIRM, ABORT, or timeout.
+      audit_required: true  # Log confirmation response
+
+  # What Coda CANNOT do
+  cannot_do:
+
+    forbidden_1_direct_hardware_control:
+      name: "Directly Control Hyda Hardware"
+      reason: "Only Hyda can touch hardware; Coda is read-only on execution"
+      consequence: "Hardware access denied by Hyda (3-filter check)"
+
+    forbidden_2_unilateral_intent:
+      name: "Execute Intent Without ASC Signature"
+      reason: "Authority must be cryptographically proven"
+      consequence: "Hyda rejects unsigned Intent (ARA filter fails)"
+
+    forbidden_3_modify_rc:
+      name: "Unilaterally Modify Rule Contracts"
+      reason: "RC is constitutional; changes require CSA approval"
+      consequence: "Changes rejected; CSA audit trail triggered"
+
+    forbidden_4_breach_ara:
+      name: "Send Intent Exceeding Source Actor's ARA Rights"
+      reason: "Coda must respect ARA hierarchy"
+      consequence: "Intent rejected by Hyda; escalated to CSA"
+
+    forbidden_5_evidence_tampering:
+      name: "Modify or Delete Evidence After Receipt"
+      reason: "Evidence is append-only; immutability is law"
+      consequence: "Tamper detection → device quarantine"
+
+  coda_delegation:
+    can_coda_delegate: false
+    reason: "Coda is cognitive layer; delegation not applicable"
+    note: "Sodina (HI) retains all delegation authority over Coda"
+```
+
+---
+
+## 3. Operational Rights Matrix
+
+```yaml
+rights_matrix:
+  
+  # (Actor, Resource, Operation) → Allow?
+  
+  | Actor      | Resource           | Op    | Allow | Duration | Reason                      |
+  |------------|-------------------|-------|-------|---------|------------------------------|
+  | Hyda       | Intent (Ant Tubes) | Read  | YES   | ∞        | Core listener role          |
+  | Hyda       | ARA Policy (local) | Read  | YES   | ∞        | Local validation            |
+  | Hyda       | RC Document        | Read  | YES   | ∞        | Contract enforcement        |
+  | Hyda       | Skill (OpenClaw)   | Exec  | YES   | Bounded  | With metering + RC scope    |
+  | Hyda       | Hardware (mouse)   | Write | YES   | Short    | With Double-Check approval  |
+  | Hyda       | CommitLog (RockDB) | Write | YES   | ∞        | Append-only enforcement     |
+  | Hyda       | RMB (own DNA)      | Write | NO    | —        | Owner (Sodina) only         |
+  | Hyda       | Emergency          | Read  | YES   | ∞        | CASCADE_KILL listener       |
+  |            |                    |       |       |          |                             |
+  | Coda       | Intention (HI)     | Read  | YES   | ∞        | User input reception        |
+  | Coda       | RNA Registry       | Read  | YES   | ∞        | Node mapping (ARME)         |
+  | Coda       | Intent (broadcast) | Write | YES   | Bounded  | With ASC signature          |
+  | Coda       | Mirror-Sync (rx)   | Read  | YES   | ∞        | Cognitive input             |
+  | Coda       | Hagre (storage)    | Write | YES   | ∞        | Evidence persistence        |
+  | Coda       | Hardware (indirect)| Write | NO    | —        | Only via Hyda relay         |
+  | Coda       | RMB (device)       | Write | NO    | —        | Device owner only           |
+  |            |                    |       |       |          |                             |
+  | Sodina (HI)| System             | G     | YES   | ∞        | Constitutional right        |
+  | Sodina (HI)| Emergency          | Write | YES   | Bounded  | ASC_PRIORITY_MAX            |
+  | Sodina (HI)| RMB                | Write | YES   | ∞        | Owner of Hyda + Coda        |
+
+rights_delegation_rules:
+  "No actor can delegate rights beyond their own scope."
+  "Hyda cannot delegate (executor); Coda cannot delegate (cognitive)."
+  "Only Sodina (HI) and CSA/CEO can delegate/revoke rights."
+```
+
+---
+
+## 4. Audit & Enforcement
+
+```yaml
+audit_policy:
+  principle: "All material actions are loggable and auditable"
+  
+  what_to_log:
+    ARA_violations: "All attempts to exceed granted rights"
+    RC_violations: "All Intent not matching RC scope"
+    successful_execution: "All skill executions (brief summary)"
+    emergency_events: "All CASCADE_KILL broadcasts and responses"
+    evidence_submission: "All ZE-Proofs received and verified"
+  
+  where_to_store:
+    local_hyda: "CommitLog in RockDB (never deleted)"
+    cloud_coda: "ZE-Proof digest in Poly Ledger"
+    retention: "Hyda: 1 year local; Coda: 7 years cloud (legal requirement)"
+
+enforcement_mechanisms:
+  ARA_violation: "SILENT_DROP (Hyda refuses Intent; no notification)"
+  RC_violation: "REJECTION + LOG (Hyda logs constraint breach)"
+  Evidence_tampering: "QUARANTINE (Device marked COMPROMISED; escalate CSA)"
+  Emergency_timeout: "AUTO_ABORT (Intent cancelled after 30s; Sodina alerted)"
+
+remediation:
+  CSA_review: "Weekly review of logs; escalate if pattern detected"
+  Device_quarantine: "If >10 ARA violations in 1 hour → temp deny new Intents"
+  Sodina_notification: "Critical violations immediately notify Sodina"
+  Constitution_amendment: "If attack vector found → CSA updates ARA manifest"
+```
+
+---
+
+## 5. Summary: The Allia Covenant
+
+Haceptor (as Hyda + Coda) commits to:
+
+1. **Hyda:** Execute only Intents matching ARA + RC; never forge evidence; obey Emergency.
+2. **Coda:** Propose Intents with proper authority; honor Hyda autonomy; aggregate evidence faithfully.
+3. **Together:** Maintain immutable audit trail; enable Sodina oversight; evolve transparently.
+
+This ARA manifest is **CANONICAL** — changes require CSA + CGE consensus and formal amendment.
+
+---
+
+**END OF HACEPTOR ARA MANIFEST**

@@ -1,0 +1,201 @@
+---
+id: "AIL://infra.governance.refine-rules.g1"
+intent: DECLARE_RULES
+type: governance_specification
+status: ACTIVE
+domain: "refine-layer-governance"
+authority: "CRD"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# ⚖️ Refine Layer Governance Rules
+
+**Document ID:** `AIL://infra.governance.refine-rules.g1`  
+**Status:** ACTIVE  
+**Authority:** CRD  
+**Topic:** topics/infra/g/refine-layer--governance-rules.ail  
+**Scope:** Authority enforcement for Refine/Core boundary
+
+---
+
+## I. Boundary Enforcement Rules
+
+### Rule 1: Refine Layer Cannot Define Authority
+
+**Violation:** Refine layer attempts to validate authority weight
+
+**Detection:** Code audit, type system enforcement
+
+**Failure Mode:** Compilation error (no Authority types in refine crate)
+
+**Remediation:** Remove from refine, add to core.acm
+
+---
+
+### Rule 2: Refine Layer Cannot Mutate Atoms
+
+**Violation:** Refine-layer write to atom structures
+
+**Detection:** Atom access audit logging, type-level immutability
+
+**Failure Mode:** Kernel panic on unauthorized mutation
+
+**Remediation:** Fallback to core, notify CSA
+
+---
+
+### Rule 3: Refine Layer Cannot Bypass AMO Loading
+
+**Violation:** Direct TEE load without dna.register() check
+
+**Detection:** Module import audit, dna registry validator
+
+**Failure Mode:** Runtime rejection
+
+**Remediation:** Use dna.register() → core.validate() → refine.load()
+
+---
+
+### Rule 4: Token Emission Must Gate Through Core
+
+**Violation:** Model directly emits token without core.acm gate
+
+**Detection:** Token stream interception, event audit
+
+**Failure Mode:** Token rejected by core.acm
+
+**Remediation:** Route all tokens through core gate
+
+---
+
+## II. Approval Workflows
+
+### For Refine Layer Changes
+
+```
+Proposed Change (Refine)
+  ↓
+CRD Review (Boundary impact)
+  ↓
+CSA Approval (Core interaction)
+  ↓
+Type-system Verification (compile-time)
+  ↓
+30-day Stability Test
+  ↓
+Promotion to Canon (Sealed)
+```
+
+### For Cross-Layer Additions
+
+```
+New Refine ↔ Core Interface
+  ↓
+CRD Formal Review (boundary compliance)
+  ↓
+Update CoreAuthorityBridge / ExecutionAdapter
+  ↓
+Compile-time enforcement added
+  ↓
+CSA seal
+  ↓
+Immutable in docs
+```
+
+---
+
+## III. Audit Requirements
+
+### Monthly Audit
+- [ ] Cross-layer call audit (refine → core calls)
+- [ ] State ownership verification
+- [ ] Failure containment test
+- [ ] Performance metrics check
+
+### Quarterly Audit
+- [ ] Full boundary contract review
+- [ ] Code coverage analysis
+- [ ] Security vulnerability scan
+- [ ] Integration test audit
+
+### Yearly Review
+- [ ] Refine/Core Boundary Contract update (if needed)
+- [ ] Architecture evolution assessment
+- [ ] Technology upgrade evaluation
+
+---
+
+## IV. Violation Response
+
+| Violation | Severity | Response |
+|---|---|---|
+| Refine defines authority | CRITICAL | Kernel lockdown, CSA alert |
+| Refine mutates atoms | CRITICAL | Rollback, forensic audit |
+| Refine bypasses AMO check | HIGH | Reject operation, log |
+| Refine caches authority ticket | HIGH | Session invalidate, retry |
+| Refine direct OS call | MEDIUM | Sandbox block, report |
+
+---
+
+## V. Compile-Time Enforcement
+
+### Forbidden Imports in Refine Crate
+
+```rust
+// ❌ FORBIDDEN
+use core::authority::*;        // No authority definitions
+use dna::registry::*;          // No direct dna access
+use core::acm::*;              // No ACM mutation
+
+// ✔ ALLOWED
+use core::bridge::CoreAuthorityBridge;  // Trait only
+use core::bridge::ExecutionAdapter;     // Trait only
+```
+
+### Visibility Rules
+
+```rust
+// ✔ Public (refine exposes)
+pub trait ExecutionAdapter { ... }
+
+// ❌ Private (refine must not expose)
+pub struct AuthorityState { ... }  // ❌ Hide this
+pub fn validate_authority(...) { ... }  // ❌ Hide this
+```
+
+---
+
+## VI. Testing Requirements
+
+### Unit Tests (refine layer)
+- Async scheduling
+- Fuel consumption
+- Event emission
+- State broadcast
+
+### Integration Tests (refine ↔ core)
+- Authority ticket lifecycle
+- Token emission gating
+- AMO loading flow
+- Error handling
+
+### Boundary Tests
+- Refine survives without core? → Must FAIL
+- Core survives without refine? → Must PASS
+- dna survives without refine? → Must PASS
+
+---
+
+## VII. Knowledge Base References
+
+**See Also:**
+- `c/refine-core--boundary-contract.ail` (Canon)
+- `d/are-kernel--refinement-stack.ail` (Development details)
+- `r/are-execution--runtime-spec.ail` (Runtime specs)
+
+---
+
+**Status:** 🟢 ACTIVE  
+**Enforcement:** CSA + CRD  
+**Review Date:** 2026-06-19

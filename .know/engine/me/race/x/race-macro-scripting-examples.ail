@@ -1,0 +1,722 @@
+---
+id: AIL://hace.k.engine.me.race.macro-scripting-examples.v1
+intent: PROVIDE_EXAMPLES
+status: EXTENSION
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "RACE Macro Scripting Examples"
+  vi: "Ví dụ macro scripting cho RACE"
+canon:
+  level: x
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# RACE Macro Scripting Examples
+
+## Purpose
+
+This document provides concrete, executable examples of RAC workflows implemented using RACE engine abstractions. 
+All examples are written in pseudo-Python with equivalent Rust and TypeScript variants.
+
+**Tiếng Việt**: Tài liệu này cung cấp các ví dụ cụ thể về workflow RAC được thực hiện bằng các abstraction 
+của RACE engine, có thể được thực thi trực tiếp.
+
+---
+
+## Example 1: Single-Hop Invoice Approval
+
+**Scenario**: Invoice approval request from Finance Server to Compliance Service.
+
+```python
+# Python pseudo-code using RACE engine API
+# Tiếng Việt: Code giả Python sử dụng RACE engine API
+
+from race.engine import RACEngine
+from race.ledger import IdempotencyLedger
+
+class InvoiceApprovalMacro:
+    """
+    Approve invoice with authority narrowing and fee tracking.
+    
+    Tiếng Việt: Phê duyệt hóa đơn với scope narrowing và fee tracking
+    """
+    
+    def __init__(self):
+        self.engine = RACEngine(
+            keyring="hsm://thales-hsm-1",  # Production: HSM-backed signing
+            ledger_uri="postgresql://ledger-db:5432/race",
+            carrier_binding="mcp://mcp-router",
+            determinism_mode="strict"  # Enforce byte-identical outputs
+        )
+        self.ledger = IdempotencyLedger(
+            db_url="postgresql://ledger-db:5432/race"
+        )
+
+    def approve_invoice(self, invoice_json: dict) -> ApprovalResult:
+        """
+        Main macro entry point.
+        
+        Trình tự:
+        1. Xây dựng envelope với authority narrowing
+        2. Ký envelope
+        3. Gửi đến Compliance Service
+        4. Xác nhận kết quả trả về
+        5. Ghi vào ledger
+        """
+        
+        # Step 1: Resolve actor and scope
+        actor_id = "finance-server-01"
+        scope = "invoices.approve"  # Narrower than "finance.*"
+        
+        # Step 2: Hash invoice payload (deterministic)
+        import hashlib
+        import json
+        invoice_canonical = json.dumps(invoice_json, sort_keys=True)
+        intent_hash = hashlib.sha256(invoice_canonical.encode()).digest()
+        
+        # Step 3: Generate deterministic nonce
+        # Tiếng Việt: Tạo nonce xác định từ invoice metadata
+        nonce_material = f"{invoice_json['invoice_id']}:{invoice_json['vendor_id']}"
+        nonce = hashlib.sha256(nonce_material.encode()).digest()[:16]
+        
+        # Step 4: Compute call_id (deterministic formula)
+        # call_id = SHA256(actor_id || scope || intent_hash || nonce)[0..16]
+        call_id_material = (
+            actor_id.encode() + 
+            scope.encode() + 
+            intent_hash + 
+            nonce
+        )
+        call_id = hashlib.sha256(call_id_material).digest()[:16]
+        
+        # Step 5: Check outbound ledger for duplicate
+        existing_entry = self.ledger.lookup_outbound(actor_id, call_id)
+        if existing_entry and existing_entry.status == "COMMITTED":
+            # Already executed successfully
+            return ApprovalResult(
+                status="CACHED",
+                call_id=call_id,
+                result=existing_entry.result_hash
+            )
+        
+        # Step 6: Build envelope with authority narrowing
+        envelope = self.engine.build_envelope(
+            actor_id=actor_id,
+            scope=scope,  # Narrower than what actor originally had
+            rc_id="invoice.approval",
+            intent=invoice_json,
+            federation=False,  # Single hop
+            call_id=call_id,  # Pass deterministic call_id
+            nonce=nonce
+        )
+        
+        """
+        Envelope structure (canonical bytes):
+        ├─ call_id (16 bytes) = hash of actor || scope || intent || nonce
+        ├─ correlation_id (16 bytes) = unique per session
+        ├─ rc_hash (32 bytes) = SHA256("invoice.approval" spec)
+        ├─ schema_hash (32 bytes) = SHA256(authority narrowing rules)
+        ├─ profile_hash (32 bytes) = SHA256(RC-T transport profile)
+        ├─ federation_flag (1 byte) = 0x00 (single hop)
+        ├─ authority_bytes (variable) = serialized narrowed scope
+        ├─ payload (variable) = invoice JSON
+        └─ signature (64 bytes) = Ed25519(envelope_bytes, private_key)
+        """
+        
+        # Step 7: Write to outbound ledger BEFORE dispatch
+        # Tiếng Việt: Ghi vào outbound ledger TRƯỚC khi gửi
+        self.ledger.record_outbound(
+            actor_id=actor_id,
+            call_id=call_id,
+            status="PENDING",
+            timestamp=time.time(),
+            correlation_id=envelope.correlation_id
+        )
+        
+        # Step 8: Dispatch via carrier (MCP)
+        return_envelope = self.engine.dispatch(
+            envelope=envelope,
+            target_actor="compliance-service",
+            timeout_ms=5000
+        )
+
+        # COMET note:
+        # - RAB: authority/capability binding already encoded in `authority_bytes`
+        # - RAM: `target_actor` is resolved to a routable target by the resolver policy
+        # - RAX: dispatch selects the exchange fabric + carrier binding (here: MCP)
+        
+        # Step 9: Verify return envelope
+        try:
+            verified = self.engine.verify_return(
+                return_bytes=return_envelope.bytes(),
+                call_id=call_id,
+                expected_merkle_root=None  # Single hop, no merkle
+            )
+        except Exception as e:
+            # Fee verification failed, or signature invalid
+            self.ledger.record_outbound(
+                actor_id=actor_id,
+                call_id=call_id,
+                status="REJECTED",
+                error=str(e)
+            )
+            raise
+        
+        # Step 10: Commit to ledger (idempotency guarantee)
+        result_hash = hashlib.sha256(return_envelope.result_payload).digest()
+        self.ledger.record_outbound(
+            actor_id=actor_id,
+            call_id=call_id,
+            status="COMMITTED",
+            result_hash=result_hash,
+            cumulative_fee=return_envelope.cumulative_fee
+        )
+        
+        return ApprovalResult(
+            status="APPROVED",
+            call_id=call_id,
+            approval_id=return_envelope.parse_result()["approval_id"],
+            fee_charged=return_envelope.cumulative_fee
+        )
+
+
+# Equivalent Rust implementation (trait-based)
+# Tiếng Việt: Triển khai tương đương trong Rust
+
+"""
+pub struct InvoiceApprovalMacro {
+    engine: Arc<RACEngine>,
+    ledger: Arc<IdempotencyLedger>,
+}
+
+impl InvoiceApprovalMacro {
+    pub async fn approve_invoice(
+        &self,
+        invoice: &Invoice,
+    ) -> Result<ApprovalResult, RACError> {
+        let actor_id = ActorId::from("finance-server-01");
+        let scope = Scope::from("invoices.approve");
+        
+        // Deterministic call_id computation
+        let intent_hash = sha256(invoice.canonical_bytes());
+        let nonce = {
+            let material = format!(
+                "{}:{}",
+                invoice.id(),
+                invoice.vendor_id()
+            );
+            sha256(material.as_bytes())[0..16].to_vec()
+        };
+        let call_id = sha256(
+            &[actor_id.as_bytes(), scope.as_bytes(), 
+              &intent_hash, &nonce].concat()
+        )[0..16].to_vec();
+        
+        // Check ledger for duplicate
+        if let Some(entry) = self.ledger.lookup_outbound(&actor_id, &call_id).await? {
+            if entry.status == LedgerStatus::Committed {
+                return Ok(ApprovalResult::Cached(entry.result_hash));
+            }
+        }
+        
+        // Build, sign, dispatch, verify (same steps as Python)
+        let envelope = self.engine.build_envelope(
+            &actor_id,
+            &scope,
+            &RcId::from("invoice.approval"),
+            &invoice.payload(),
+            false,  // no federation
+            Some(&call_id),
+            Some(&nonce),
+        ).await?;
+        
+        self.ledger.record_outbound(&actor_id, &call_id, 
+            LedgerStatus::Pending).await?;
+        
+        let return_envelope = self.engine.dispatch(
+            &envelope,
+            timeout_ms(5000),
+        ).await?;
+        
+        self.engine.verify_return(
+            &return_envelope,
+            &call_id,
+            None,  // no merkle for single hop
+        )?;
+        
+        let result_hash = sha256(&return_envelope.result_payload());
+        self.ledger.record_outbound(&actor_id, &call_id, 
+            LedgerStatus::Committed { result_hash }).await?;
+        
+        Ok(ApprovalResult::Approved(ApprovalData {
+            approval_id: return_envelope.parse::<ApprovalId>()?,
+            fee_charged: return_envelope.cumulative_fee(),
+        }))
+    }
+}
+"""
+```
+
+---
+
+## Example 2: Multi-Hop Federation with Path Sealing
+
+**Scenario**: Payment processing across three systems: Finance → Risk → Execution
+
+```yaml
+RACMacro:
+  name: "multi_hop_payment_macro"
+  description: "Process payment through federated systems with authority narrowing"
+  locale_vi: "Xử lý thanh toán qua các hệ thống liên kết với authority narrowing"
+
+  workflow:
+    step_1_initiate:
+      operation: build_envelope
+      parameters:
+        actor_id: "finance-server"
+        scope: "payments.process"  # Narrower than "finance.*"
+        rc_id: "payment.execute"
+        federation: true
+        federation_path:
+          - gateway_id: "risk-gateway-1"
+            authority_scope: "payments.verify"  # Further narrowing
+          - gateway_id: "execution-gateway-1"
+            authority_scope: "payments.settle"  # Final narrowing
+      output: sealed_envelope
+      locale_vi: |
+        - Hiện tại: Finance authority = "payments.process"
+        - Sau hop 1: Risk authority = "payments.verify" (narrower)
+        - Sau hop 2: Execution authority = "payments.settle" (narrowest)
+
+    step_2_merkle_sealing:
+      operation: "Merkle root computed over federation path BEFORE signing"
+      reason: "Prevent path tampering (authority expansion)"
+      merkle_structure:
+        leaf_hash_hop_1: "SHA256(gateway_1_id || authority_1 || fee_1 || rc_t_hash)"
+        leaf_hash_hop_2: "SHA256(gateway_2_id || authority_2 || fee_2 || rc_t_hash)"
+        merkle_root: "SHA256(CONCAT_TREE(leaf_1, leaf_2))"
+      guardrail: |
+        Any modification to authority_scope at any hop 
+        → Merkle root changes → Signature (which covers merkle root) becomes invalid
+        → Gateway rejects with MERKLE_PATH_INVALID
+
+    step_3_fee_accumulation:
+      locale_vi: "Tích lũy phí xác định qua các hop"
+      flow:
+        - hop_1_base_fee: 50 (configured at risk-gateway)
+        - hop_1_multiplier: 1.2 (from RC-T transport profile)
+        - hop_1_priority: 1.0 (normal priority)
+        - hop_1_computed: "50 × 1.2 × 1.0 = 60 credits"
+        
+        - hop_2_base_fee: 75 (configured at execution-gateway)
+        - hop_2_multiplier: 1.1
+        - hop_2_priority: 1.0
+        - hop_2_computed: "75 × 1.1 × 1.0 = 82.5 credits"
+        
+        - cumulative_fee: "60 + 82.5 = 142.5 credits"
+      
+      proof: "fee_proof = {merkle_root, cumulative_fee, hop_count}"
+      determinism: "Same inputs always compute same fees (no floating-point in critical path)"
+
+    step_4_dispatch_hop1:
+      operation: "Send envelope to risk-gateway"
+      envelope_update:
+        cumulative_fee: 60  # After hop 1
+        current_hop_index: 0
+      carrier: "MCP with HTTP fallback"
+      timeout_ms: 5000
+
+    step_5_gateway1_processing:
+      location: "risk-gateway-1"
+      workflow:
+        - receive envelope
+        - verify signature (using finance-server public key)
+        - validate authority narrowing: "payments.process" → "payments.verify" ✓
+        - validate merkle path (proof shows this hop + next hop)
+        - accumulate fee: cumulative = 0 + 60 = 60
+        - route_decision: is_last_hop = false → FORWARDING
+        - forward to execution-gateway with updated cumulative_fee
+
+    step_6_dispatch_hop2:
+      operation: "Forward envelope to execution-gateway"
+      envelope_state:
+        call_id: (unchanged)
+        cumulative_fee: 60  # Updated with hop 1 fee
+        current_hop_index: 1
+      carrier: "MCP"
+      timeout_ms: 5000
+
+    step_7_gateway2_processing:
+      location: "execution-gateway-1"
+      workflow:
+        - receive envelope
+        - verify signature (finance-server public key) ✓
+        - validate authority narrowing: "payments.verify" → "payments.settle" ✓
+        - validate merkle path ✓
+        - accumulate fee: cumulative = 60 + 82.5 = 142.5
+        - route_decision: is_last_hop = true → DELIVERING
+        - deliver to RC client for execution
+
+    step_8_return_verification:
+      operation: "Verify return envelope from execution gateway"
+      checks:
+        - signature_valid: "Gateway signature over return envelope ✓"
+        - call_id_match: "Return call_id == outbound call_id ✓"
+        - merkle_root_match: "Return merkle = sealed path from request ✓"
+        - fee_proof_valid: "Cumulative fee = 142.5 (matches computation) ✓"
+        - replay_check: "Call_id not in inbound ledger ✓"
+      result: "APPROVED with fee = 142.5"
+
+Determinism Guarantees:
+  invariant_1: "Authority narrowing is monotonic (cannot expand)"
+  invariant_2: "Merkle root prevents path tampering"
+  invariant_3: "Fee computation deterministic (no floating-point)"
+  invariant_4: "Signature deterministic (Ed25519 RFC 8032)"
+  invariant_5: "Call ID deterministic (SHA256 formula)"
+```
+
+---
+
+## Example 3: Idempotent Retry After Crash
+
+**Scenario**: What happens when the finance server crashes between dispatch and return?
+
+```python
+# Pseudo-code showing ledger-based idempotency
+
+class FinanceServerWithCrashRecovery:
+    """
+    Demonstrates how RACE ledger ensures no double-execution 
+    even after crashes.
+    
+    Tiếng Việt: Chứng minh cách ledger RACE đảm bảo 
+    không thực thi hai lần ngay cả khi bị crash
+    """
+    
+    def process_payment(self, payment: Payment):
+        """Main transaction entry point."""
+        
+        # On startup, check if we're recovering from crash
+        recovery_mode = self.check_recovery_needed(payment)
+        if recovery_mode:
+            return self.recover_from_crash(payment)
+        
+        # Normal path
+        return self.process_payment_normal(payment)
+    
+    def process_payment_normal(self, payment: Payment):
+        """Normal execution path."""
+        
+        # 1. Deterministic call_id from payment metadata
+        call_id = self.compute_call_id(payment)
+        
+        # 2. Check outbound ledger
+        existing = self.ledger.lookup_outbound("finance-server", call_id)
+        if existing and existing.status == "COMMITTED":
+            # Already executed, return cached result
+            return Result(status="CACHED", fee=existing.cumulative_fee)
+        
+        # 3. Build envelope
+        envelope = self.engine.build_envelope(...)
+        
+        # 4. CRITICAL: Write ledger BEFORE dispatch
+        self.ledger.record_outbound(
+            actor_id="finance-server",
+            call_id=call_id,
+            status="PENDING",
+            timestamp=now()
+        )
+        
+        # 5. Dispatch
+        # *** CRASH HAPPENS HERE (before return processing) ***
+        # The process dies, server restarts
+        return_envelope = self.engine.dispatch(...)
+        
+        # 6. Verify return (not executed due to crash)
+        self.engine.verify_return(...)
+        
+        # 7. Commit to ledger
+        self.ledger.record_outbound(
+            actor_id="finance-server",
+            call_id=call_id,
+            status="COMMITTED",
+            result_hash=hash(return_envelope)
+        )
+        
+        return Result(status="SUCCESS", fee=return_envelope.fee)
+    
+    def check_recovery_needed(self, payment: Payment) -> bool:
+        """Check if we're recovering from a crash."""
+        call_id = self.compute_call_id(payment)
+        entry = self.ledger.lookup_outbound("finance-server", call_id)
+        return entry is not None and entry.status == "PENDING"
+    
+    def recover_from_crash(self, payment: Payment):
+        """
+        Recover from crash by querying the gateway's ledger.
+        
+        Tiếng Việt: Phục hồi từ crash bằng cách truy vấn ledger của gateway
+        """
+        call_id = self.compute_call_id(payment)
+        
+        # Step 1: Query gateway to see if it processed our call
+        # Gateway stores idempotency ledger with call_id → result mapping
+        gateway_status = self.query_gateway_ledger(
+            call_id=call_id,
+            target_actor="execution-gateway"
+        )
+        
+        if gateway_status == "NOT_FOUND":
+            # Gateway never saw this call (dispatch timed out?)
+            # Safe to retry
+            print(f"Call {call_id} not found at gateway, retrying...")
+            return self.process_payment_normal(payment)
+        
+        elif gateway_status.status == "EXECUTED":
+            # Gateway already executed this call
+            # Fetch the cached result
+            result_payload = gateway_status.result_payload
+            cumulative_fee = gateway_status.cumulative_fee
+            
+            # Update our local ledger to reflect actual state
+            self.ledger.record_outbound(
+                actor_id="finance-server",
+                call_id=call_id,
+                status="COMMITTED",
+                result_hash=hash(result_payload),
+                cumulative_fee=cumulative_fee
+            )
+            
+            # Return the result to application
+            return Result(
+                status="RECOVERED",
+                fee=cumulative_fee,
+                payload=result_payload
+            )
+        
+        elif gateway_status.status == "PENDING":
+            # Gateway has it as PENDING (still processing?)
+            # Wait and retry
+            print(f"Call {call_id} still PENDING at gateway, waiting...")
+            time.sleep(1)
+            return self.recover_from_crash(payment)
+    
+    def query_gateway_ledger(self, call_id: bytes, target_actor: str) -> GatewayStatus:
+        """
+        Query the gateway's idempotency ledger.
+        
+        Returns: GatewayStatus with {status, result_payload, cumulative_fee}
+        
+        Protocol: Special RPC method "rac:query_ledger" 
+                  (auth required: must present proof of original call_id)
+        """
+        
+        # Build a query envelope (low-privilege, for read-only ledger lookup)
+        query_envelope = self.engine.build_envelope(
+            actor_id="finance-server",
+            scope="ledger.read",  # Minimal scope for read-only
+            rc_id="gateway.ledger_query",
+            intent={"call_id": call_id.hex()},
+            federation=False
+        )
+        
+        # Send query
+        response = self.engine.dispatch(query_envelope, timeout_ms=5000)
+        
+        # Parse response
+        return GatewayStatus.from_bytes(response.result_payload)
+```
+
+---
+
+## Example 4: Determinism Testing
+
+**Scenario**: Validating that envelope encoding is identical across Python, Rust, Wasm.
+
+```yaml
+Determinism Test Harness:
+  name: "race_cross_runtime_validator"
+  purpose: "Verify byte-for-byte determinism across runtimes"
+  locale_vi: "Xác minh tính xác định byte-for-byte qua các runtime"
+
+  test_vector_format:
+    description: "JSON with binary fields as hex strings"
+    example:
+      {
+        "test_id": "tv_001_single_hop_payment",
+        "inputs": {
+          "actor_id": "finance-server",
+          "scope": "payments.process",
+          "rc_id": "payment.execute",
+          "intent": {"amount": 1000, "currency": "USD"},
+          "nonce": "0x...",
+          "federation": false
+        },
+        "expected_outputs": {
+          "call_id": "0x550e8400e29b41d4a716446655440000",
+          "canonical_envelope_bytes": "0x52414301...",
+          "signature": "0x...",
+          "cumulative_fee": 147
+        }
+      }
+
+  test_execution_python:
+    step_1: "Load test vector"
+    step_2: "Execute RACEngine.build_envelope(inputs)"
+    step_3: "Extract call_id, envelope_bytes, signature"
+    step_4: "Compare with expected outputs:"
+    step_5:  |
+      assert computed_call_id == expected_call_id,
+             f"Call ID mismatch: {computed} vs {expected}"
+      assert computed_envelope == expected_envelope,
+             f"Envelope bytes differ at position X"
+      assert computed_signature == expected_signature,
+             f"Signature differs"
+    step_6: "PASS or FAIL"
+
+  test_execution_rust:
+    step_1: "Load test vector (from JSON)"
+    step_2: "Execute RACEngine::build_envelope(inputs)"
+    step_3: "Compare outputs byte-for-byte"
+    step_4: "Assert matches Python" 
+    step_5: "PASS or FAIL"
+
+  test_execution_wasm:
+    step_1: "Compile Rust to WebAssembly"
+    step_2: "Load in Node.js test harness"
+    step_3: "Execute via JavaScript bindings"
+    step_4: "Compare outputs"
+    step_5: "Assert matches Python + Rust"
+
+  ci_cd_automation:
+    trigger: "On commit to main branch"
+    matrix:
+      - {runtime: "python", version: "3.10"}
+      - {runtime: "python", version: "3.11"}
+      - {runtime: "rust", version: "1.70"}
+      - {runtime: "rust", version: "stable"}
+      - {runtime: "wasm", compiler: "wasm-pack"}
+    
+    failure_policy: |
+      If any test vector fails in any runtime:
+      → Block merge to main
+      → Alert determinism team
+      → Open incident
+    
+    reporting:
+      pass_rate: "Total tests passed / total tests"
+      divergences: "List any runtime-specific failures"
+      metrics: "Latency per runtime (informational)"
+
+  test_vector_coverage:
+    critical_paths:
+      - "single_hop_call"
+      - "3_hop_federation"
+      - "normal_return"
+      - "fee_accumulation"
+      - "authority_narrowing"
+      - "replay_detection"
+      - "error_scenarios"
+    
+    total_vectors: "> 50"
+    coverage_goal: "100% of execution paths"
+```
+
+---
+
+## Example 5: Policy Enforcement at Build Time
+
+**Scenario**: Preventing unsafe patterns before sending to gateway.
+
+```python
+# RACE engine catches policy violations at build_envelope() time
+
+class SafetyEnforcer:
+    """
+    Validates envelope against policy before signing and dispatch.
+    
+    Tiếng Việt: Xác nhận envelope theo chính sách trước khi ký và gửi
+    """
+    
+    def build_envelope_safe(self, request: CallRequest) -> SignedEnvelope:
+        """
+        Build envelope with safety checks.
+        
+        Kiểm tra an toàn:
+        1. Authority expansion check
+        2. Fee budget check
+        3. Scope validity check
+        4. RC existence check
+        5. Federation path validation
+        """
+        
+        # 1. Check authority expansion
+        # Can actor with current authority call the requested scope?
+        actor_authority = self.lookup_authority(request.actor_id)
+        requested_scope = request.scope
+        
+        if not self.authority_permits(actor_authority, requested_scope):
+            raise PolicyViolation(
+                f"Actor {request.actor_id} cannot call {requested_scope}. "
+                f"Actor's authority: {actor_authority}"
+            )
+        # Tiếng Việt: "Actor không được phép gọi scope này"
+        
+        # 2. Check fee budget
+        estimated_fee = self.estimate_fee(requested_scope)
+        actor_budget = self.lookup_fee_budget(request.actor_id)
+        
+        if estimated_fee > actor_budget:
+            raise PolicyViolation(
+                f"Call fee {estimated_fee} exceeds budget {actor_budget}"
+            )
+        # Tiếng Việt: "Phí vượt quá ngân sách"
+        
+        # 3. Validate requested scope
+        if not self.is_valid_scope_format(requested_scope):
+            raise PolicyViolation(f"Invalid scope format: {requested_scope}")
+        
+        # 4. Check RC exists
+        rc_spec = self.lookup_rc_spec(request.rc_id)
+        if rc_spec is None:
+            raise PolicyViolation(f"RC not found: {request.rc_id}")
+        
+        # 5. Validate federation path (if present)
+        if request.federation:
+            for hop in request.federation_path:
+                if not self.gateway_exists(hop.gateway_id):
+                    raise PolicyViolation(
+                        f"Gateway not found: {hop.gateway_id}"
+                    )
+                
+                # Check authority narrowing is monotonic
+                if hop.authority_scope not in self._get_valid_narrowings(
+                    request.scope
+                ):
+                    raise PolicyViolation(
+                        f"Authority expansion detected at {hop.gateway_id}"
+                    )
+        
+        # All checks passed, proceed with build
+        envelope = self.engine.build_envelope(
+            actor_id=request.actor_id,
+            scope=request.scope,
+            rc_id=request.rc_id,
+            intent=request.intent,
+            federation=request.federation
+        )
+        
+        return envelope
+```
+
+---
+
+**Document Status**: Examples Complete  
+**Last Updated**: Era 5, 2026  
+**Maintainer**: RACE Examples Team

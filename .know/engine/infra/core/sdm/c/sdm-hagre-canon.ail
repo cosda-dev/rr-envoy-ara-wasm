@@ -1,0 +1,320 @@
+# SDM Hagre — Canon Specification
+
+```yaml
+header:
+  id: OLYM://infra.core.sdm.hagre.canon.v1.0.0
+  type: canon_spec
+  intent: DECLARE_HAGRE_CANON
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.sdm.canon.overview.v1.0.0
+  write_authority: [CSA, CTO]
+  created: 2026-03-22
+  author: CSA
+  synced_from: ha:/engine/hace/infra/core/sdm/hagre/
+  crate_version: 0.1.0
+```
+
+---
+
+## I. Identity
+
+| Field | Value |
+|---|---|
+| Crate name | `hagre` |
+| Role | RMB.Storage.Engine — Era 5 |
+| Full form | PostgreSQL Refine Storage Engine |
+| Tier | T3 — macro/unia scale |
+| Runtime | `std` + `async` (tokio) |
+| Backend | PostgreSQL 15+ + pgvector |
+| Index | IVFFLAT (cosine distance) |
+
+> **Hagre = PostgreSQL (CEP) + ALLIA (Authority + Logic + IO + Schema)**
+
+---
+
+## II. Module Structure
+
+```
+hagre/src/
+├── lib.rs                  # public API surface + HagreError
+├── types.rs                # RealityShard, SearchResult, SearchRequest, ShardStats
+├── sql_adapter.rs          # HagreAdapter (sqlx pool, CRUD)
+├── error.rs                # HagreError enum
+├── queries/
+│   ├── insert.rs           # insert_shard, insert_batch
+│   ├── search.rs           # search_vector (pgvector <=> operator)
+│   └── validate.rs         # dimension check, content_hash dedup
+├── vector/
+│   ├── chunking.rs         # 512-token text chunker
+│   ├── embedding.rs        # EmbeddingBridge (HTTP → Python service)
+│   ├── normalize.rs        # L2 unit norm enforcement
+│   ├── embed_dispatcher.rs
+│   ├── backpressure.rs     # queue depth + adaptive batch sizing
+│   ├── circuit_breaker.rs
+│   ├── orchestrator.rs     # EmbeddingPipeline top-level
+│   ├── rac_embed_client.rs
+│   ├── rac_types.rs
+│   └── embed_pipeline/     # production embedding pipeline
+│       ├── mod.rs           # EmbedPipelineConfig + exports
+│       ├── batch_queue.rs   # HACETO-pattern async batching
+│       ├── embedding_client.rs # EmbeddingClient trait + HttpEmbedClient
+│       ├── dim_router.rs    # dimension → PostgreSQL table routing
+│       ├── embed_metrics.rs # HACETIME lock-free atomic metering
+│       ├── backpressure.rs  # CAS-based queue depth management
+│       ├── soul_embed_bridge.rs # Phase 2: Soul-Link ATD pool binding
+│       ├── orchestrator.rs  # pipeline coordinator
+│       └── integration_test.rs
+├── pipeline/
+│   ├── ipo.rs              # InputData / ProcessData / OutputData
+│   ├── peg.rs              # ExecutionGate trait + DefaultGate
+│   └── orch.rs             # PipelineOrchestrator (execute shards)
+└── authority/
+    ├── ajo.rs              # AJOGate (MVP stub)
+    └── rc.rs               # RCValidator: rc_d, rc_k (MVP stub)
+```
+
+---
+
+## III. Core Types (types.rs)
+
+```yaml
+RealityShard:
+  shard_id: Uuid                    # PK, auto v4
+  domain_tag: String                # "finance" | "legal" | ...
+  vector_embedding: Vec<f32>        # L2 normalized, dim=1536 default
+  file_path: String                 # source file reference
+  dim_ref: Uuid                     # DIM snapshot context
+  content_hash: String              # SHA256 for deduplication
+  created_at: DateTime<Utc>
+  updated_at: Option<DateTime<Utc>>
+  methods:
+    - new(domain, vector, path, dim_ref, hash) → Self
+    - validate_dimension(expected) → Result<()>
+    - vector_norm() → f32
+
+RealityShardMetadata:
+  shard_id: Uuid
+  language: String
+  token_count: i32
+  source_file_size: Option<i64>
+  processing_time_ms: Option<i32>
+  embedding_model: String
+  processed_by: Option<String>
+
+SearchResult:
+  shard: RealityShard
+  distance: f32             # cosine distance 0..2
+  similarity: f32           # 1 - distance (clamped 0..1)
+  rank: usize
+  methods:
+    - new(shard, distance, rank) → Self
+    - is_relevant(threshold) → bool
+
+SearchRequest:
+  vector: Vec<f32>
+  domain_filter: Option<String>
+  limit: i64
+  threshold: Option<f32>
+  builder:
+    - new(vector, limit)
+    - with_domain(domain) → Self
+    - with_threshold(threshold) → Self
+
+ShardStats:
+  total_shards: i64
+  domain_count: i32
+  avg_per_domain: f64
+  database_size: String
+```
+
+---
+
+## IV. SQL Schema (hagre/schema/)
+
+```sql
+-- init.sql: core tables
+CREATE TABLE reality_shards (
+  shard_id UUID PRIMARY KEY,
+  domain_tag TEXT NOT NULL,
+  vector_embedding vector(1536),   -- pgvector
+  file_path TEXT,
+  dim_ref UUID,
+  content_hash TEXT UNIQUE,
+  created_at TIMESTAMPTZ DEFAULT now(),
+  updated_at TIMESTAMPTZ
+);
+
+-- indexes.sql
+CREATE INDEX ON reality_shards
+  USING ivfflat (vector_embedding vector_cosine_ops)
+  WITH (lists = 100);
+
+-- extensions.sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+---
+
+## V. HagreAdapter API
+
+```yaml
+HagreAdapter:
+  constructor:
+    - new(url: &str) → Result<Self>        # default pool
+    - new_with_config(url, PoolConfig)     # custom pool
+
+  PoolConfig:
+    min_connections: 5
+    max_connections: 20
+    acquire_timeout: 5s
+
+  methods:
+    - insert_shard(shard: &RealityShard) → Result<Uuid>
+    - insert_batch(shards: &[RealityShard]) → Result<usize>
+    - search_vector(vector: &[f32], limit: i64) → Result<Vec<SearchResult>>
+    - search_with_domain(vector, domain, limit) → Result<Vec<SearchResult>>
+    - count_total() → Result<i64>
+    - get_stats() → Result<ShardStats>
+```
+
+---
+
+## VI. Embedding Pipeline
+
+```yaml
+EmbedPipelineConfig:
+  batch_size: 32          # default
+  flush_interval_ms: 100  # time-based flush
+  max_queue_depth: 320    # backpressure limit
+  embedding_endpoint: String
+
+modules:
+  BatchQueue:             # mpsc + tokio::spawn, size/time trigger
+  EmbeddingClient:        # trait: embed(text) + embed_batch + health_check
+  HttpEmbedClient:        # impl: POST /embed, JSON req/resp
+  DimRouter:              # HashMap<usize, table_name>
+    supported: [384, 768, 1536]
+  EmbedMetrics:           # Arc<AtomicU64> × 6 counters
+    counters: [ingested, embedded, stored, errors, latency_us, batch_count]
+  BackpressureControl:    # CAS-based depth guard
+    adaptive_batch:
+      0-50%  → 32 items
+      50-80% → 48 items
+      80-100% → 64 items
+  SoulEmbedBridge:        # Phase 2 ATD pool binding skeleton
+  EmbeddingPipeline:      # orchestrator: ingest() + flush() + metrics()
+
+flow:
+  ingest(id, text) → backpressure_check → batch_queue
+    → embedding_client(HTTP) → dim_router → hagre_adapter(UPSERT)
+    → embed_metrics
+```
+
+---
+
+## VII. IPO / PEG Model
+
+```yaml
+IPO_model:
+  InputData:
+    text_content: String
+    domain_tag: String
+    file_path: String
+    dim_snapshot: String
+  ProcessData:
+    chunks: Vec<String>       # 512-token chunks
+    embeddings: Vec<Vec<f32>>
+    shards: Vec<RealityShard>
+  OutputData:
+    inserted_shards: Vec<String>  # UUIDs
+    total_tokens: usize
+    processing_time_ms: u128
+
+PEG_model:
+  ExecutionGate (trait):
+    validate(actor: &str) → Result<()>
+  DefaultGate: no-op (MVP)
+  GateResult: { allowed: bool, reason: Option<String> }
+
+PipelineOrchestrator:
+  new(adapter: Arc<HagreAdapter>)
+  execute(shards: Vec<RealityShard>) → Result<ExecutionResult>
+  ExecutionResult: { inserted_count: usize, elapsed_ms: u128 }
+```
+
+---
+
+## VIII. Authority Layer (Phase 1 Stubs)
+
+```yaml
+AJOGate:
+  purpose: Authority Judicial Officer gate
+  status: MVP_STUB
+  current_check: actor_id.is_empty() → Unauthorized
+  phase_2: bind to RC authority system, log all ops
+
+RCValidator:
+  purpose: Rule Contract compliance
+  methods:
+    validate_rc_d(domain) → Result<()>  # RC-D: Data compliance
+    validate_rc_k(vector_dim) → Result<()>  # RC-K: Knowledge compliance
+  status: MVP_STUB (pass-through)
+  phase_2: bind to core/rc canon ruleset
+```
+
+---
+
+## IX. Dependencies
+
+```toml
+sqlx = "0.7"  # features: runtime-tokio, postgres, uuid, chrono, macros, json
+tokio = "1.37"  # features: full
+uuid = "1.6"  # features: v4, serde
+chrono = "0.4"  # features: serde
+serde / serde_json = "1.0"
+thiserror = "1.0"
+reqwest = "0.12"  # features: json
+async-trait = "0.1"
+parking_lot = "0.12"
+tracing / tracing-subscriber = "0.1"
+```
+
+---
+
+## X. Test Coverage
+
+```yaml
+unit_tests: 17
+  - types: shard_creation, vector_norm, search_result_similarity
+  - authority: ajo_gate_valid, ajo_gate_empty, rc_validator
+  - pipeline: ipo serialization, peg default_gate, orch result
+  - vector: embed_request_serialization
+
+integration_tests: 6 (embed_pipeline)
+  - pipeline_components_work_together
+  - dim_router_with_multiple_dimensions
+  - backpressure_with_metrics
+  - batch_queue_with_backpressure
+  - metrics_aggregation
+  - (+ qca roundtrip in sand)
+```
+
+---
+
+## XI. Phase 2 Roadmap
+
+```yaml
+immediate:
+  - Soul-Link ATD pool binding (soul_embed_bridge.rs)
+  - Python @portal_listen handler + FastAPI embedding service
+  - DIM (Data ID Matrix) integration
+  - RC authority full binding
+
+optimization:
+  - HNSW index support (very large datasets)
+  - Python FFI direct embedding (bypass HTTP)
+  - Replication to Helio Cloud (HO)
+  - Fine-grained caching layer
+  - Batch embedding parallelization
+```

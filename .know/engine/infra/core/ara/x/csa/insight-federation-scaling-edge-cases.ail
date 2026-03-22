@@ -1,0 +1,249 @@
+# CSA Insight — Federation Scaling & Edge Cases
+# Actor: csa (Chief System Architect)
+# Type: insight | Intent: federation-scaling-edge-cases
+# Ref: AR://authority.ara64.canon.v1
+
+---
+
+## INS-F01: Federation boundary — ARA mask phải mang cả hai domain bits
+
+Khi một call crosses federation boundary (Cluster A → Cluster B):
+
+```
+Cluster A caller: D3 (Economy, Cluster A)
+Cluster B port:   D3 (Economy, Cluster B) + D7 (Bridge)
+
+Required mask: D3 | D7 | (transfer) | (require_barrier)
+```
+
+Caller token PHẢI include D7 (Bridge) bit để cross boundary.
+Thiếu D7 → DENY, dù D3 matches.
+
+**Insight:** D7 (Bridge) không phải permission để "use bridge service."
+D7 là **authority declaration** rằng caller đã được granted cross-federation rights.
+Bridge engine verify bit này, không phải grant nó.
+
+---
+
+## INS-F02: Circular authority — Detect và prevent
+
+Edge case: Engine A grants token to Engine B, Engine B grants to Engine A,
+tạo ra authority loop.
+
+```
+CRD → A (D3|transfer)
+A → B (D3|transfer via delegation = AND)
+B → A (D3|transfer via delegation = AND)
+```
+
+Circular delegation KHÔNG tạo escalation (AND property giữ). Nhưng nó tạo:
+- Audit confusion (who is actually responsible?)
+- Revocation complexity (revoke A affects B affects A)
+
+**Prevention:** Capability token phải include `delegation_chain` field:
+```yaml
+capability_token:
+  delegation_chain:
+    - "raid:CRD"
+    - "raid:ENGINE-A"
+    - "raid:ENGINE-B"
+  max_delegation_depth: 3
+```
+
+Nếu `delegation_chain` contains caller's RAID → circular → reject.
+
+---
+
+## INS-F03: Clock skew trong federation — HLC beats wall clock
+
+Tokens có `expiry_hlc` (Hybrid Logical Clock). Trong federation:
+- Cluster A HLC: T=1000
+- Cluster B HLC: T=1050 (50ms ahead)
+
+Token issued at Cluster A với `expiry = T+300`:
+- Evaluated at Cluster B: `T_B=1050, expiry=1300` → still valid
+- Evaluated 1 second later: `T_B=1150, expiry=1300` → still valid
+
+HLC là **causally ordered**, không absolute. Khi token evaluated:
+```python
+def hlc_within_window(token_expiry_hlc: int, eval_hlc: int) -> bool:
+    # Token valid if eval time has not yet passed expiry
+    # HLC comparison is causal, handles clock skew
+    return eval_hlc <= token_expiry_hlc
+```
+
+Wall clock comparison `datetime.now() <= expiry` breaks với clock skew.
+Always use HLC for distributed token expiry.
+
+---
+
+## INS-F04: Revocation trong federation — Proactive vs Lazy
+
+Two revocation models:
+
+**Lazy (pull-based):**
+- Token valid until expiry unless revoked
+- Revocation list (CRL) fetched by evaluators periodically
+- Gap: token may be used after revocation but before CRL refresh
+
+**Proactive (push-based):**
+- Revocation event broadcast via cluster event bus
+- Evaluators subscribe, invalidate cache immediately
+- Gap: event delivery latency (ms, not seconds)
+
+**CSA recommendation for ARA-64:**
+```yaml
+revocation_strategy:
+  short_lived_tokens:        # expiry < 5 minutes
+    model: lazy
+    reason: "expiry is revocation; CRL unnecessary"
+
+  long_lived_tokens:         # expiry > 5 minutes (constitutional, CRD-level)
+    model: proactive
+    reason: "blast radius too high for lazy revocation"
+    max_revocation_latency: 500ms
+```
+
+Do NOT issue long-lived tokens for mutation actions (update, delete, freeze).
+Mutation tokens should expire in < 5 minutes — lazy revocation sufficient.
+
+---
+
+## INS-F05: Multi-tenant — Domain bits không cukup untuk isolation
+
+Dalam setup multi-tenant dimana tenant A dan tenant B menggunakan domain yang sama
+(misal keduanya di D3 Economy):
+
+```
+Tenant A token: D3 | transfer | require_barrier
+Tenant B token: D3 | transfer | require_barrier
+ARA eval: keduanya pass port yang sama!
+```
+
+ARA-64 tidak encode tenant identity — itu bukan tugasnya.
+Tenant isolation harus di-handle di **RAID layer**, bukan ARA layer:
+
+```
+Port A: raid:TENANT-A-ECONOMY#TRF@request  → required_mask = D3|transfer
+Port B: raid:TENANT-B-ECONOMY#TRF@request  → required_mask = D3|transfer
+```
+
+Same ARA masks, different RAIDs = natural isolation via port routing.
+ARA = permission type. RAID = identity. Keduanya orthogonal.
+
+---
+
+## INS-F06: Freeze window race condition — ARA evaluation adalah snapshot
+
+Scenario:
+1. T=100: Freeze window NOT active. Caller evaluates ARA → ALLOW
+2. T=101: Freeze window ACTIVATES
+3. T=102: Caller executes action (based on T=100 evaluation)
+
+Race condition: action executed after freeze.
+
+**CSA insight:** ARA evaluation adalah **instantaneous snapshot**. Rate to protect
+terhadap freeze race là bukan ARA problem — ini adalah execution ordering problem.
+
+Solution: token phải include `evaluated_at_hlc`. Execution layer verify:
+```python
+def execute(token: Token, action: Action, current_hlc: int) -> Result:
+    if freeze_active():
+        # Re-evaluate at execution time, not just at evaluation time
+        if not allow_ara64(token.mask, action.required_mask):
+            return DENY("FREEZE_ACTIVE_RECHECK")
+        if token.evaluated_at_hlc < freeze_start_hlc:
+            return DENY("TOKEN_PREDATES_FREEZE")
+    return execute_action(action)
+```
+
+Execution layer melakukan **re-check** pada freeze state, tidak hanya rely on
+pre-computed ARA result.
+
+---
+
+## INS-F07: ARA-64 dan Zero-Knowledge Proof compatibility
+
+Future consideration: ZK-proof untuk ARA token (prove you have permission
+without revealing the token itself).
+
+ARA-64 bitmask sangat kompatibel dengan ZK karena:
+- Fixed-width integer (64-bit) → easy ZK circuit
+- Evaluation = bitwise AND → low-depth arithmetic circuit
+- No string comparison, no dynamic lookup
+
+ZK statement: "I know a 64-bit value `τ` such that `(τ & required) == required`
+and `sign(τ, CRD_pubkey)` is valid, without revealing `τ`."
+
+Practical use case: Cross-federation calls dimana caller tidak mau reveal
+full token ke receiving cluster.
+
+**Not in scope for v1, tapi** bitmask design tidak block ini. Beberapa systems
+(string-based permissions, role names) sangat sulit di-ZK-proof.
+
+---
+
+## INS-F08: Audit trail completeness — Mask logging strategy
+
+Untuk audit, harus log **both** caller_mask dan required_mask per evaluation:
+
+```yaml
+audit_entry:
+  timestamp_hlc: 1735689600000000001
+  source_raid: "raid:CALLER:001"
+  target_afc: "raid:TARGET:001#FRZ@request"
+  caller_mask: "0x0020_0002_0000_040C"
+  required_mask: "0x0020_0002_0000_040C"
+  result: ALLOW
+  control_checks:
+    - barrier_crossed: true
+    - audit_mandatory: true
+  nonce: "a3f8c2d1e7b94f05"
+```
+
+Logging hanya `result: ALLOW/DENY` tidak cukup untuk forensic analysis.
+Logging full masks memungkinkan:
+- Detect privilege creep (caller always has much higher mask than required)
+- Detect over-permissioning (many calls ALLOW with unnecessary bits)
+- Detect probing attacks (repeated DENY on high-privilege ports)
+
+---
+
+## INS-F09: Bit assignment stability — Jangan reallocate bits
+
+Setelah canon v1 sealed, bit assignments TIDAK BOLEH diubah:
+- A17 = freeze SELAMANYA di v1
+- D5 = rc (Constitution) SELAMANYA di v1
+
+Kenapa ini penting: tokens di-store dalam databases, audit logs, HSMs.
+Reallocate A17 dari "freeze" ke "something_else" → semua stored tokens
+secara retroactively berubah semantics.
+
+**This is why reserved bits (A24–A31, C11–C15) exist:**
+Expansion tanpa reallocate = safe.
+Reallocate existing = breaking change = new canon ID.
+
+Commit: bit assignments di 03-ara64-spec.ail adalah **immutable** untuk v1.
+
+---
+
+## INS-F10: "Confused deputy" attack surface dalam ARA
+
+Classic confused deputy: Service A makes request on behalf of User B to Service C,
+using A's high-privilege token instead of B's limited token.
+
+ARA mitigation:
+```yaml
+capability_token:
+  issuer: "CRD"
+  subject_raid: "raid:USER-B"       # whose authority
+  acting_as_raid: "raid:SERVICE-A"  # who is acting
+  ara_mask: 0x0008_0000_0003_0000   # USER-B's actual mask
+```
+
+Service C enforces: `acting_as_raid` must have delegation authority
+from `subject_raid`. Service A cannot use its own high-privilege token
+as "on behalf of" User B — the token is bound to B's RAID and B's mask.
+
+Implementation: ARA evaluation checks `subject_raid` ownership chain,
+not just the mask value. Mask without valid subject binding = invalid.

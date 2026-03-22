@@ -1,0 +1,200 @@
+﻿```yaml
+# T:\hace\.know\cosda\avs\surface\c\surface.canon.ail
+header:
+  id: COSDA://avs.surface.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  source: T:\docs\rosa\rosa\Uni-fractal Surface Specification.html
+  extracted: 2026-03-21
+  sealed: false
+```
+
+# COSDA SURFACE FACTORY — Canon (c/)
+## Tầng bất biến — không ai được sửa không có HI approval
+
+---
+
+## 1. Reframe: Surface la gi?
+
+```text
+Surface != UI Framework
+Surface  = Authority-aware Runtime Contract
+           duoc render thanh giao dien
+```
+
+Moi component hien thi phai pass qua `SurfaceRuntime` truoc khi render.
+Khong co exception — ke ca `HI`.
+
+---
+
+## 2. Uni-Fractal Invariants (5 Rules bat bien)
+
+```yaml
+invariants:
+  - id: INV-001
+    name: surface_is_pure_view
+    rule: "Surface khong duoc thuc thi logic. Chi la View Layer cua NKC verdict."
+    severity: hard
+
+  - id: INV-002
+    name: authority_is_visualized_not_executed
+    rule: "Authority duoc hien thi len UI, KHONG duoc thuc thi tu Surface."
+    severity: hard
+
+  - id: INV-003
+    name: layout_is_fractal
+    rule: "5 regions la invariant. Local = Cloud = Mobile. Khong them, khong bot."
+    severity: hard
+
+  - id: INV-004
+    name: adapters_are_mandatory
+    rule: "Moi ket noi Surface <-> APE/Engine phai qua Adapter. No direct call."
+    severity: hard
+
+  - id: INV-005
+    name: semantic_color_immutable
+    rule: "Semantic colors (hi, policy, node, system) khong doi giua dark/light."
+    severity: hard
+```
+
+---
+
+## 3. UniSurface Entity Schema
+
+```yaml
+entity:
+  name: UniSurface
+  version: "1.0.0"
+  era: 5
+
+  regions:
+    leftbar:
+      id: REGION-001
+      role: structure
+      label: "The Structure"
+      maps_to: "workspace / SDB/SKB directory tree"
+      authority_required: node
+      width_default: 220
+      width_min: 120
+      width_max: 480
+
+    header:
+      id: REGION-002
+      role: authority
+      label: "The Authority"
+      maps_to: "QID display / Helio Zeus Cloud status / SDME search"
+      authority_required: system
+      height: 48
+      contains: [qid_display, connection_status, search_sdme, auth_badge]
+
+    stage:
+      id: REGION-003
+      role: execution
+      label: "The Reality Forge"
+      maps_to: "QPVM output / AIL editor / Allia Talks"
+      authority_required: node
+      modes: [codex, preview, allia_talks, node_map, receptor, console]
+
+    bottombar:
+      id: REGION-004
+      role: metrics
+      label: "The Foundation"
+      maps_to: "A-QPI latency / RTC Hardware Binding / ar-teleport state"
+      authority_required: system
+      height: 24
+      metrics: [aqpi_ms, rtc_binding, teleport_state, build_info]
+
+    overlay:
+      id: REGION-005
+      role: dynamic
+      label: "The Dynamic"
+      maps_to: "Enforce button / Aura Soul / HI approval alerts"
+      authority_required: hi
+      floats: true
+
+  activity_bar:
+    id: REGION-000
+    role: navigation
+    width: 44
+    pattern: "VS Code icon strip"
+    icons: [explorer, search, nodes, receptor, allia, authority, settings]
+```
+
+---
+
+## 4. Surface Runtime Contract
+
+```yaml
+surface_runtime:
+  class: SurfaceRuntime
+  role: "Single authority arbitrator for UI layer"
+  
+  flow:
+    UI_Event
+      → SurfaceRuntime
+        → AuthorityContext (ACM chain)
+          → canRender() / canExecute()
+            → NKC verdict
+              → Render / Deny
+
+  gates:
+    canRender:
+      desc: "Component chi render khi authority.hasAccess() = true"
+      hi_bypass: true
+
+    canExecute:
+      desc: "Action chi chay khi co permission"
+      hi_bypass: true
+
+  pipeline_enforcement:
+    rule: "Stage N khong chay neu Stage N-1 chua success"
+    stages: [pre_dispatch, inject_authority, verify, execute, commit]
+```
+
+---
+
+## 5. AVS <-> APE <-> ROS Connection
+
+```yaml
+integration_flow:
+  UI_Flutter
+    ↓ (View only)
+  Adapter_Layer     # rosa_adapter / qpi_adapter / sdme_adapter
+    ↓
+  APE / AMO
+    ↓
+  NKC / ACM
+    ↓
+  Execution_Result
+    ↓
+  Surface_Update
+
+rules:
+  - "No direct Surface -> Engine call"
+  - "No bypass authority chain"
+  - "No violate DAG evidence"
+  - "No break Fractal Invariance"
+```
+
+---
+
+## 6. Cross-Platform Fractal Contract
+
+```yaml
+platforms:
+  win:
+    entry: surfaces/win/main_win.dart
+    layout: full (activity_bar + leftbar + stage + allia + bottombar)
+
+  web:
+    entry: surfaces/web/main_web.dart
+    layout: full (identical to win)
+
+  app:
+    entry: surfaces/app/main_app.dart
+    layout: compact (drawer mode, no allia split)
+
+invariant: "Nhin dau cung thay cung 1 cau truc — Fractal"
+```

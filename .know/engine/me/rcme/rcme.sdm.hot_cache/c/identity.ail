@@ -1,0 +1,64 @@
+# RFN: rcme.sdm.hot_cache — Canon Identity
+# Bộ nhớ thực thi siêu tốc của RCME
+
+```yaml
+header:
+  id: "RFN://rcme.sdm.hot_cache.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANON_SHELL
+  version: "1.0.0"
+  era: 5
+  locale: vi-85
+  sealed: false
+  seal_pending: "NKC approval required"
+
+metadata:
+  rfn: "rcme.sdm.hot_cache"
+  full_name: "RCME State Delta Memory — Hot Cache"
+  role: "Cache validated RC artifacts, delta_buffer, và execution frames để tăng tốc re-execution"
+  layer: "Engine / Memory"
+  fap: "ha/e/rcme/sdm/hot_cache"
+  priority: P0
+  note: >
+    SDM = State Delta Memory.
+    Hot Cache lưu trữ RC artifacts đã validate + execution frames đã build
+    để tránh re-validate và re-build mỗi lần execute cùng RC.
+    Cache là ephemeral — không persistent sang epoch khác.
+    Tất cả entries phải có TTL và phải invalidated khi seal thay đổi.
+
+lineage:
+  parent_spec: "RC://engine.rcme.v2.spec"
+  aligned_with:
+    - "RCME-RCVM-SPEC-v1.0.ail §I.3 ipo/input (rco_loader)"
+    - "RCME-V2-SPEC.md §III.6 Composite Energy"
+    - "RC-INTEGRATION-SPEC-v1.0.ail §II Pipeline steps 1-6"
+  authority_root: "RC-L1"
+
+execution:
+  class: deterministic
+  energy_class: C1
+  rcme_compat: ">=2.0.0"
+  deployment_modes:
+    - native    # Hot cache ưu tiên native (in-memory)
+    - wasm      # WASM fallback
+
+particles:
+  required:
+    - id: "NEP://rcme.sdm.rc_cache.v1"
+      type: NEP
+      desc: "Validated RC artifact cache (hash-keyed, TTL-bound)"
+    - id: "NEP://rcme.sdm.frame_cache.v1"
+      type: NEP
+      desc: "Built ExecutionFrame cache — skip rebuild nếu RC unchanged"
+    - id: "NEP://rcme.sdm.delta_buffer.v1"
+      type: NEP
+      desc: "In-flight delta_buffer cho executing RCs"
+    - id: "CEP://rcme.sdm.hot_cache.core.v1"
+      type: CEP
+      target: "rcme-sdm-hot-cache.wasm"
+      status: PENDING_BUILD
+  optional:
+    - id: "KIP://rcme.sdm.eviction.policy.v1"
+      type: KIP
+      desc: "Eviction policy knowledge (LRU vs LFU vs TTL-first)"
+```

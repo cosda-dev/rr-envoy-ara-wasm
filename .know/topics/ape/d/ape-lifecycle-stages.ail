@@ -1,0 +1,206 @@
+---
+id: "AIL://ha.know.topics.ape.d.ape-lifecycle-stages.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: d
+topic: ape
+promote_to: c
+source_ref:
+  - "https://chatgpt.com/share/69bf4841-80f8-800a-9cee-189263a8ad20"
+  - "ha:/.know/topics/ape/c/ape-runtime-execution.ail"
+  - "ha:/.know/topics/ape/c/ape-evolution-protocol.ail"
+---
+
+# APE Lifecycle Stages — Deep Dive
+
+## Narrative
+
+Tài liệu này mô tả chi tiết từng giai đoạn vòng đời của APE,
+từ khởi tạo đến seal (đóng gói phiên bản), bao gồm cả trạng thái
+lỗi và cơ chế recovery.
+
+APE lifecycle gồm **2 chu kỳ lồng nhau**:
+- **Execution Cycle**: init → bind → execute → observe → refine → seal
+- **Evolution Cycle**: bên trong refine, khi Alliag phát hiện cần nâng cấp
+
+---
+
+## Technical
+
+```yaml
+ape_lifecycle:
+  version: "1.0"
+  cycle_type: "dual_nested"
+
+  # === EXECUTION LIFECYCLE ===
+  execution_lifecycle:
+    description: "Chu kỳ thực thi cơ bản của mỗi APE instance"
+
+    stage_init:
+      name: "init"
+      description: "Khởi tạo APE instance"
+      actions:
+        - "Load manifest.ail"
+        - "Verify APE integrity (FAH check)"
+        - "Allocate resource trong RMB (Reactor Micro Blackhole)"
+        - "Set authority context từ ARA"
+      output: "APE instance ready"
+      error:
+        condition: "FAH mismatch hoặc authority deny"
+        action: "REJECT + alert HI"
+
+    stage_bind:
+      name: "bind"
+      description: "Liên kết Alliag với Alliat và Knowledge"
+      actions:
+        - "Load Alliag (agent engine)"
+        - "Mount Alliat tools (Python/Rust/Wasm)"
+        - "Inject Knowledge (RC prompt + resources)"
+        - "Load Skills (CVID vectors)"
+      output: "Bound APE — sẵn sàng nhận task"
+      error:
+        condition: "Tool missing hoặc RC invalid"
+        action: "Partial bind + warn, hoặc REJECT nếu critical"
+
+    stage_execute:
+      name: "execute"
+      description: "Alliag nhận task, điều phối Alliat thực thi"
+      substeps:
+        - "Alliag interpret intent/task"
+        - "Select appropriate Alliat tool"
+        - "Execute tool với input"
+        - "Collect raw output"
+      ipo:
+        input: "Task (từ RAC call / Hyda / HI)"
+        process: "Alliag reasoning → Alliat execution"
+        output: "Raw result"
+      error:
+        condition: "Tool crash / timeout / exception"
+        action: "Capture error → trigger observe stage"
+
+    stage_observe:
+      name: "observe"
+      description: "Alliag quan sát và đánh giá kết quả"
+      evaluation:
+        correctness: "Kết quả có đúng objective không?"
+        efficiency: "Có đạt performance threshold không?"
+        compliance: "Có tuân thủ RC binding không?"
+      output: "ObservationReport{status, quality_score, issues[]}"
+      branches:
+        success: "→ seal (nếu không cần refine)"
+        needs_refine: "→ audit (nếu phát hiện vấn đề)"
+
+    stage_audit:
+      name: "audit"
+      description: "Alliag phân tích sâu nguyên nhân vấn đề"
+      analysis:
+        - "Root cause của lỗi / inefficiency"
+        - "Tool code có cần sửa không?"
+        - "RC prompt có cần update không?"
+        - "Skill gap nào cần bổ sung?"
+      output: "AuditFinding{root_cause, refinement_plan}"
+      authority_check:
+        question: "Refinement plan có trong autonomous_allowed không?"
+        if_yes: "→ refine tự động"
+        if_no: "→ request HI approval"
+
+    stage_refine:
+      name: "refine"
+      description: "Alliag thực hiện cải thiện (trong giới hạn authority)"
+      refinement_targets:
+        alliat_code:
+          allowed: "Fix bug, optimize logic"
+          forbidden: "Thay đổi authority boundary"
+        rc_prompt:
+          allowed: "Thêm edge case handling"
+          forbidden: "Thay đổi core governance rule"
+        skills:
+          allowed: "Add new task-pattern, update embeddings"
+          forbidden: "Xóa skill của APE khác"
+      output: "Refined APE components"
+      trigger_evolution: "Nếu refine tạo ra version mới → Evolution Cycle"
+
+    stage_seal:
+      name: "seal"
+      description: "Đóng gói phiên bản, cập nhật hash"
+      actions:
+        - "Compute new FAH = hash(input, FAN, output)"
+        - "Update Skills (CVID vector)"
+        - "Record audit log"
+        - "Commit to Poly Ledger (nếu significant change)"
+        - "Release RMB resources"
+      output: "Sealed APE version với FAH mới"
+      node_hash_update: "Nếu Skills hoặc Alliat thay đổi → RNA node_hash mới"
+
+  # === EVOLUTION LIFECYCLE (nested trong refine) ===
+  evolution_lifecycle:
+    description: "Triggered khi refine tạo ra major version change"
+    trigger_condition: "Major Alliat rewrite hoặc new Skill category"
+
+    version_bump:
+      minor: "Bug fix, skill addition (v1.0 → v1.1)"
+      major: "Alliat rewrite, new capability (v1.x → v2.0)"
+
+    hi_approval_required:
+      major_version: true
+      new_authority_scope: true
+      rc_core_change: true
+
+    autonomous_ok:
+      minor_version: true
+      skill_update: true
+      bug_fix: true
+
+  # === STATE MACHINE ===
+  state_machine:
+    states:
+      UNINITIALIZED: "Chưa init"
+      READY: "Đã bind, chờ task"
+      EXECUTING: "Đang execute"
+      OBSERVING: "Đang observe"
+      AUDITING: "Đang audit"
+      REFINING: "Đang refine"
+      SEALED: "Đã seal version"
+      ERROR: "Lỗi nghiêm trọng, cần HI"
+
+    transitions:
+      - from: UNINITIALIZED
+        to: READY
+        trigger: "init + bind success"
+      - from: READY
+        to: EXECUTING
+        trigger: "task received"
+      - from: EXECUTING
+        to: OBSERVING
+        trigger: "execution complete"
+      - from: OBSERVING
+        to: SEALED
+        trigger: "quality OK"
+      - from: OBSERVING
+        to: AUDITING
+        trigger: "quality issue detected"
+      - from: AUDITING
+        to: REFINING
+        trigger: "refinement plan approved"
+      - from: REFINING
+        to: SEALED
+        trigger: "refinement complete"
+      - from: [EXECUTING, AUDITING, REFINING]
+        to: ERROR
+        trigger: "authority violation / critical failure"
+
+  # === RESOURCE CONTAINMENT ===
+  resource_containment:
+    model: "RMB (Reactor Micro Blackhole)"
+    description: |
+      Rosa thay 'sandbox' bằng RMB — resource gravitational container.
+      Mọi resource và effect của APE bị 'hút' vào execution well của RMB.
+    guarantees:
+      - "APE không thể truy cập resource ngoài boundary"
+      - "Memory isolation giữa các APE instance"
+      - "Resource release sau seal"
+```

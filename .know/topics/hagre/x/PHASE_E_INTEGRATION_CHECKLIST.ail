@@ -1,0 +1,658 @@
+# PHASE E: SANDBASE BINDING INTEGRATION CHECKLIST
+## Era 5 Reality Shards × Sandbase Persistence Layer
+
+**Project:** Hagre + Sandbase Integration  
+**Phase:** E (Sandbase Binding)  
+**Duration:** 2 weeks  
+**Owner:** Platform Engineering  
+**Status:** Ready for Engineering Handoff  
+
+---
+
+## OVERVIEW
+
+This phase integrates Sandbase (multi-cloud storage abstraction) with Hagre (PostgreSQL + pgvector OLAP), creating a unified data layer supporting:
+
+- ✅ Structured query performance (Hagre)
+- ✅ Decentralized blob persistence (Sandbase)
+- ✅ Authority-bound consent enforcement (AJO)
+- ✅ Multi-region failover and eventual consistency
+
+**Architecture:** ADT-Hagre hybrid bridge (Rust FFI + Python orchestrator)
+
+---
+
+## CHECKLIST
+
+### SECTION E1: INFRASTRUCTURE SETUP
+
+#### E1.1 Sandbase Deployment
+- [ ] **E1.1.1** Deploy SRB (Sandbase Reference Backend)
+  - [ ] Review `t:\hace\engine\rr\infra\core\sdm\srb\` architecture
+  - [ ] Configure Rust build environment (Cargo 1.70+)
+  - [ ] Build SRB core: `cargo build --release`
+  - [ ] Assign port (default: 9999)
+  - [ ] Create systemd service (Linux) or equivalent for Windows/Mac
+  - **Owner:** Infrastructure  
+  - **Acceptance:** SRB responds to health check on port 9999
+
+- [ ] **E1.1.2** Deploy sand/ (Local Sandbase instance)
+  - [ ] Review `t:\hace\engine\hace\infra\core\sdm\sand\`
+  - [ ] Configure Cargo.toml features: `local = ["std", "flat", "dep:sdm-file-core"]`
+  - [ ] Build: `cargo build --release --features local`
+  - [ ] Mount `/ASD/SB` directory (10+ GB capacity)
+  - [ ] Set permissions: 0755 on `/ASD/SB/` and subdirectories
+  - **Owner:** Infrastructure  
+  - **Acceptance:** Can read/write to `/ASD/SB/` via File I/O
+
+- [ ] **E1.2 Multi-Cloud Provider Setup**
+  - [ ] **E1.2.1** AWS S3
+    - [ ] Create bucket: `rc-shards-prod` (or configured name)
+    - [ ] Enable versioning
+    - [ ] Enable server-side encryption (AES-256)
+    - [ ] Set lifecycle rules (90-day archive to Glacier)
+    - [ ] Create IAM role with S3:PutObject, S3:GetObject
+    - [ ] Test credentials from SRB/sand instances
+  - **Owner:** Cloud Ops  
+  - **Acceptance:** Can PUT/GET objects; encryption verified
+
+  - [ ] **E1.2.2** Google Cloud Storage (if enabled)
+    - [ ] Create bucket: `rc-shards-prod-gcs`
+    - [ ] Enable versioning + lifecycle policies
+    - [ ] Create service account with Compute::roles/storage.objectViewer
+    - [ ] Download key JSON
+    - [ ] Test from SRB: `gsutil ls gs://rc-shards-prod-gcs/`
+  - **Owner:** Cloud Ops  
+  - **Acceptance:** gsutil commands succeed from SRB container
+
+  - [ ] **E1.2.3** IPFS (Decentralized)
+    - [ ] Deploy IPFS node (local or Infura gateway)
+    - [ ] Configure API endpoint: `http://ipfs.node:5001`
+    - [ ] Test: `curl http://ipfs.node:5001/api/v0/version`
+    - [ ] Add firewall rules (if external)
+  - **Owner:** DevOps  
+  - **Acceptance:** IPFS API responds to version check
+
+#### E1.3 ASD Path Hierarchy
+- [ ] **E1.3.1** Create directory structure at `/ASD/SB/`
+  ```
+  /ASD/SB/
+  ├── F/          (File storage)
+  │   ├── L/      (Local)
+  │   ├── C/      (Cloud)
+  │   └── D/      (Decentralized)
+  ├── S/          (Structured/JSON)
+  │   ├── L/
+  │   ├── C/
+  │   └── D/
+  ├── K/          (Key-Value)
+  ├── J/          (JSON Documents)
+  ├── G/          (Graphs)
+  ├── C/          (Cells/CVED)
+  └── P/          (Pheromones)
+  ```
+  - [ ] Create all 21 directories (7 types × 3 modes)
+  - [ ] Set permissions: 0755
+  - [ ] Verify via `du -h /ASD/SB/`
+  - **Owner:** Infrastructure  
+  - **Acceptance:** All directories exist with correct permissions
+
+- [ ] **E1.3.2** Verify path resolution
+  - [ ] Test QCA → Path mapping for each type/mode
+  - [ ] Example: `qca://sn-abc123` → `/ASD/SB/F/L/qca-sb-sn-abc123`
+  - [ ] Run path resolver tests (from ADT-Hagre)
+  - **Owner:** QA  
+  - **Acceptance:** Resolver handles all 21 type/mode combinations
+
+#### E1.4 Database Setup
+- [ ] **E1.4.1** PostgreSQL 16 with pgvector
+  - [ ] Verify Hagre PostgreSQL is running (from Phase D)
+  - [ ] Confirm pgvector extension installed: `CREATE EXTENSION IF NOT EXISTS vector;`
+  - [ ] Verify reality_shards table exists with correct schema
+  - [ ] Create test user for ADT-Hagre: `CREATE USER adt_hagre WITH PASSWORD '...';`
+  - [ ] Grant permissions: `GRANT SELECT, INSERT, UPDATE ON reality_shards TO adt_hagre;`
+  - **Owner:** Database Admin  
+  - **Acceptance:** Test queries execute as adt_hagre user
+
+- [ ] **E1.4.2** Create ADT-Hagre projection tables
+  - [ ] Create `hagre_projections` table
+    ```sql
+    CREATE TABLE IF NOT EXISTS hagre_projections (
+      id UUID PRIMARY KEY,
+      commit_id BYTEA UNIQUE,
+      shard_id BYTEA,
+      status VARCHAR(20),
+      mutations_applied INT,
+      mutations_failed INT,
+      latency_ms INT,
+      created_at TIMESTAMP DEFAULT NOW(),
+      FOREIGN KEY (shard_id) REFERENCES reality_shards(id)
+    );
+    ```
+  - [ ] Create indexes on (commit_id, created_at)
+  - [ ] Test insert/select
+  - **Owner:** Database Admin  
+  - **Acceptance:** Table exists and accepts test inserts
+
+---
+
+### SECTION E2: ADT-HAGRE ADAPTER IMPLEMENTATION
+
+#### E2.1 Rust Core Bridge
+- [ ] **E2.1.1** Build Rust codebase
+  - [ ] Navigate to `t:\hace\partners\hace\engine\me\srbe\adt-hagre\rust\`
+  - [ ] Run: `cargo build --release`
+  - [ ] Verify no errors: `echo $?` should be 0
+  - [ ] Output library location: `target/release/libadt_hagre.so` (Linux)
+  - [ ] Test linking: `nm target/release/libadt_hagre.so | grep hagre_projector`
+  - **Owner:** Rust Dev  
+  - **Acceptance:** Compiled binary is 2-10 MB, contains expected symbols
+
+- [ ] **E2.1.2** Unit tests
+  - [ ] Run: `cargo test --release`
+  - [ ] Minimum coverage: 80% (use `cargo tarpaulin`)
+  - [ ] Verify these tests pass:
+    - [ ] `test_projector_creation`
+    - [ ] `test_consent_validation_empty_proof` (should fail)
+    - [ ] `test_consent_validation_non_empty_proof` (should pass)
+    - [ ] `test_qca_generation`
+    - [ ] `test_qca_parsing`
+    - [ ] `test_router_small_blob_to_hagre`
+    - [ ] `test_router_large_blob_to_sandbase`
+  - **Owner:** QA  
+  - **Acceptance:** All tests pass, coverage ≥ 80%
+
+- [ ] **E2.1.3** FFI Symbol Definition
+  - [ ] Define Rust FFI entry points:
+    ```rust
+    #[no_mangle]
+    pub extern "C" fn hagre_projector_new(...) -> *mut HagreProjector { ... }
+    
+    #[no_mangle]
+    pub extern "C" fn hagre_projector_project(...) -> ProjectionResult { ... }
+    
+    #[no_mangle]
+    pub extern "C" fn hagre_projector_free(...) { ... }
+    ```
+  - [ ] Create FFI module `src/ffi.rs`
+  - [ ] Test via ctypes in Python wrapper
+  - **Owner:** Rust Dev  
+  - **Acceptance:** ctypes can load and call bridging functions
+
+#### E2.2 Python Orchestrator
+- [ ] **E2.2.1** Create Python package structure
+  - [ ] Location: `t:\hace\partners\hace\engine\me\srbe\adt-hagre\soul\`
+  - [ ] Create files:
+    - [ ] `__init__.py` (package marker)
+    - [ ] `orch.py` (main orchestrator)
+    - [ ] `events.py` (event types)
+    - [ ] `routes.py` (routing logic)
+    - [ ] `tests/__init__.py`
+    - [ ] `tests/test_orch.py`
+    - [ ] `tests/test_routes.py`
+  - [ ] Create `requirements.txt`:
+    ```
+    ctypes  # (built-in)
+    pydantic==1.10+
+    psycopg2==2.9+
+    ```
+  - **Owner:** Python Dev  
+  - **Acceptance:** `python -m soul.orch` runs without import errors
+
+- [ ] **E2.2.2** Implement SrbeOrchestrator
+  - [ ] Load FFI library in `__init__`
+  - [ ] Implement `process_commit(event_dict) -> Dict`
+  - [ ] Implement `_route_mutations(mutations) -> (hagre, sandbase)`
+  - [ ] Implement `get_manifest(shard_id) -> Optional[Dict]`
+  - [ ] Add metrics tracking (projection_latency_ms, etc.)
+  - [ ] Add logging to INFO level
+  - **Owner:** Python Dev  
+  - **Acceptance:** `SrbeOrchestrator("path/to/libadt_hagre.so")` succeeds
+
+- [ ] **E2.2.3** Python unit tests
+  - [ ] Run: `pytest soul/tests/ -v`
+  - [ ] Test scenarios:
+    - [ ] Orthogonal tests (unit-level, no Hagre dep)
+    - [ ] Mock FFI calls (don't require compiled Rust)
+    - [ ] Assertion tests for routing logic
+  - [ ] Minimum tests: 15+ test cases
+  - **Owner:** QA  
+  - **Acceptance:** All tests pass when run with `pytest`
+
+#### E2.3 Example Programs
+- [ ] **E2.3.1** Basic projection example
+  - [ ] File: `examples/basic_projection.rs` (or `.py`)
+  - [ ] Functionality:
+    - [ ] Create sample HagreCommitEvent
+    - [ ] Call orch.process_commit()
+    - [ ] Print result (status, mutations_applied)
+    - [ ] Query manifest
+    - [ ] Display metrics
+  - [ ] Run: Test should complete in < 5 seconds
+  - **Owner:** Dev  
+  - **Acceptance:** Runs without errors, produces expected output
+
+- [ ] **E2.3.2** Failover recovery example
+  - [ ] File: `examples/failover_recovery.py`
+  - [ ] Scenarios:
+    - [ ] Normal commit (Hagre available)
+    - [ ] Fallback to Sandbase (simulate Hagre down)
+    - [ ] Rebase offline mutations
+  - [ ] Verify output shows 3 scenarios
+  - **Owner:** Dev  
+  - **Acceptance:** All 3 scenarios execute, output shows fallback behavior
+
+- [ ] **E2.3.3** Manifest operations example
+  - [ ] File: `examples/manifest_operations.py`
+  - [ ] Demonstrate:
+    - [ ] Create manifest structure
+    - [ ] Parse QCA → ASD paths
+    - [ ] Show version history
+    - [ ] Analyze storage distribution
+  - [ ] Expected output: manifest dump + path mappings
+  - **Owner:** Dev  
+  - **Acceptance:** Produces correctly formatted manifest dump
+
+---
+
+### SECTION E3: INTEGRATION TESTING
+
+#### E3.1 Roundtrip Testing
+- [ ] **E3.1.1** Shard → Metadata → Hagre
+  - [ ] Create test shard: `reality_shard_001`
+  - [ ] Insert via ADT-Hagre adapter
+  - [ ] Query via PostgreSQL: `SELECT * FROM reality_shards WHERE id = ...`
+  - [ ] Verify metadata matches
+  - [ ] Check timing: < 500ms roundtrip
+  - **Owner:** QA  
+  - **Acceptance:** Query returns inserted data, latency acceptable
+
+- [ ] **E3.1.2** Shard → Blob → Sandbase
+  - [ ] Create test blob: 50 MB file
+  - [ ] Call orch.process_commit with blob
+  - [ ] Verify file written to `/ASD/SB/F/L/...`
+  - [ ] Read back and verify hash matches
+  - [ ] Delete and verify cleanup
+  - **Owner:** QA  
+  - **Acceptance:** Blob roundtrip succeeds, no data corruption
+
+- [ ] **E3.1.3** QCA → Path → Data
+  - [ ] Generate QCA for test blob
+  - [ ] Resolve QCA to ASD path
+  - [ ] Write data to path
+  - [ ] Re-parse QCA, read data
+  - [ ] Verify data integrity
+  - **Owner:** QA  
+  - **Acceptance:** QCA resolution deterministic, data retrievable
+
+#### E3.2 Mutation Routing
+- [ ] **E3.2.1** Size-based routing (metadata < 10 MB)
+  - [ ] Create 5 mutations: sizes 1KB, 100KB, 1MB, 5MB, 20MB
+  - [ ] Route them
+  - [ ] Verify: 1KB, 100KB, 1MB, 5MB → Hagre
+  - [ ] Verify: 20MB → Sandbase
+  - **Owner:** QA  
+  - **Acceptance:** All 4 small mutations routed to Hagre, 1 large to Sandbase
+
+- [ ] **E3.2.2** Metadata flag override
+  - [ ] Create mutation: 10 GB, `is_blob=false`
+  - [ ] Route it
+  - [ ] Verify: sent to Hagre (metadata always goes to Hagre)
+  - [ ] Check Hagre can store large metadata (extended timeout)
+  - **Owner:** QA  
+  - **Acceptance:** Large metadata routes to Hagre despite size
+
+- [ ] **E3.2.3** Parallel routing
+  - [ ] Create 100 mutations (mixed small/large)
+  - [ ] Route all at once
+  - [ ] Measure split: expect ~90% Hagre, 10% Sandbase (typical)
+  - [ ] Verify no mutations lost
+  - **Owner:** QA  
+  - **Acceptance:** Routing is deterministic (same input → same output)
+
+#### E3.3 Manifest Operations
+- [ ] **E3.3.1** Manifest creation
+  - [ ] Create manifest for `shard_id = abc123`
+  - [ ] Verify structure:
+    - [ ] manifest_version = "v1.2"
+    - [ ] reality_shard_id = "abc123"
+    - [ ] current_version = 0
+    - [ ] authority.id matches expected AJO
+  - [ ] Write to file: `manifest-abc123.json`
+  - **Owner:** QA  
+  - **Acceptance:** Manifest file valid JSON, contains all required fields
+
+- [ ] **E3.3.2** Manifest updates
+  - [ ] Add 3 parts to manifest
+  - [ ] Increment version (0 → 1, 1 → 2, 2 → 3)
+  - [ ] Write updated manifest
+  - [ ] Read manifest back
+  - [ ] Verify parts array and current_version
+  - **Owner:** QA  
+  - **Acceptance:** Version increments correctly, all parts retained
+
+- [ ] **E3.3.3** Manifest as fence protocol
+  - [ ] Simulate concurrent writes (two clients)
+  - [ ] Both read manifest (version = 1)
+  - [ ] Both write mutations
+  - [ ] Reading manifest from fallback: which version is correct?
+  - [ ] Verify no split-brain (manifest authority field prevents it)
+  - **Owner:** QA  
+  - **Acceptance:** Manifest authority prevents concurrent writes from conflicting
+
+#### E3.4 Failover Scenarios
+- [ ] **E3.4.1** Hagre unavailable (network partition)
+  - [ ] Kill PostgreSQL process: `systemctl stop postgresql`
+  - [ ] Try to project commit
+  - [ ] Expected: Write fails, error message in result
+  - [ ] Fallback to read: query manifest from Sandbase
+  - [ ] Restart PostgreSQL: `systemctl start postgresql`
+  - [ ] Rebase offline mutations
+  - **Owner:** QA  
+  - **Acceptance:** Fallback to manifest works, rebase succeeds
+
+- [ ] **E3.4.2** Sandbase unavailable
+  - [ ] Unmount `/ADS/SB/`: `umount /ASD/SB`
+  - [ ] Try to write blob
+  - [ ] Expected: Blob write fails (queued for retry in production)
+  - [ ] Metadata still goes to Hagre (succeeds)
+  - [ ] Remount: `mount /mnt/disk /ASD/SB`
+  - [ ] Retry blob write
+  - **Owner:** QA  
+  - **Acceptance:** Metadata writes succeed despite Sandbase outage
+
+- [ ] **E3.4.3** Both unavailable
+  - [ ] Kill PostgreSQL + unmount `/ASD/SB`
+  - [ ] Try to project commit
+  - [ ] Expected: Fail gracefully with error message
+  - [ ] No data corruption on either system
+  - [ ] Recover both, verify integrity via checksums
+  - **Owner:** QA  
+  - **Acceptance:** Safe failure, recovers cleanly
+
+#### E3.5 Performance Testing
+- [ ] **E3.5.1** Projection latency
+  - [ ] Measure 100 projections (metadata + small blob)
+  - [ ] Target: p50 < 50ms, p95 < 200ms, p99 < 500ms
+  - [ ] Log latencies to CSV
+  - [ ] Plot histogram
+  - **Owner:** Perf Team  
+  - **Acceptance:** All percentiles meet targets
+
+- [ ] **E3.5.2** Throughput testing
+  - [ ] Measure sustained throughput: X commits/second
+  - [ ] Target: 100+ commits/sec with < 100ms latency (p95)
+  - [ ] Use load generator (e.g., Apache JMeter)
+  - [ ] Monitor CPU/memory on all components
+  - **Owner:** Perf Team  
+  - **Acceptance:** Meets throughput target without CPU bottleneck
+
+- [ ] **E3.5.3** Storage growth
+  - [ ] Measure disk usage after 10,000 commits
+  - [ ] Verify no unexpected growth (no leaks)
+  - [ ] Check manifest.json sizes (should be < 1 MB each)
+  - **Owner:** Ops  
+  - **Acceptance:** Storage grows predictably, no bloat
+
+---
+
+### SECTION E4: DEPLOYMENT VERIFICATION
+
+#### E4.1 Configuration Verification
+- [ ] **E4.1.1** Environment variables
+  - [ ] Create `.env.prod` file with all required vars:
+    ```
+    HAGRE_DB_URL=postgresql://...
+    SANDBASE_ROOT=/ASD/SB
+    AUTHORITY_ID=ajo-sodina-era5
+    ADT_HAGRE_BLOB_THRESHOLD=10485760
+    ADT_HAGRE_LOG_LEVEL=info
+    ```
+  - [ ] Source and test: `source .env.prod && python soul/orch.py`
+  - [ ] Verify no missing vars errors
+  - **Owner:** DevOps  
+  - **Acceptance:** All vars sourced, no undefined references
+
+- [ ] **E4.1.2** Docker Compose deployment
+  - [ ] Create `docker-compose.yml` with:
+    - [ ] PostgreSQL 16 + pgvector
+    - [ ] Sandbase local node
+    - [ ] ADT-Hagre bridge container
+  - [ ] Build: `docker-compose build`
+  - [ ] Start: `docker-compose up -d`
+  - [ ] Wait 30s for services to stabilize
+  - [ ] Health check: `curl localhost:5432` (postgres), `curl localhost:9999` (sandbase)
+  - **Owner:** DevOps  
+  - **Acceptance:** All containers running, health checks pass
+
+- [ ] **E4.1.3** Systemd service setup
+  - [ ] Create `adt-hagre.service`:
+    ```ini
+    [Unit]
+    Description=ADT-Hagre Adapter
+    After=postgresql.service sandbase.service
+    
+    [Service]
+    Type=simple
+    ExecStart=/usr/bin/python3 /opt/adt-hagre/soul/orch.py
+    Restart=on-failure
+    User=adt-hagre
+    
+    [Install]
+    WantedBy=multi-user.target
+    ```
+  - [ ] Install: `sudo systemctl enable adt-hagre`
+  - [ ] Start: `sudo systemctl start adt-hagre`
+  - [ ] Status: `sudo systemctl status adt-hagre` should be "active (running)"
+  - **Owner:** DevOps  
+  - **Acceptance:** Service starts and stays running
+
+#### E4.2 Consensus & Authority
+- [ ] **E4.2.1** AJO authority binding
+  - [ ] Verify authority_id matches AJO configuration
+  - [ ] Generate test consent proof (signature)
+  - [ ] Validate proof against authority
+  - [ ] Reject invalid proofs
+  - **Owner:** Security  
+  - **Acceptance:** Consent validation works correctly
+
+- [ ] **E4.2.2** Manifest authority sealing
+  - [ ] Manifest authority.signature field is populated
+  - [ ] Signature can be verified by external tools
+  - [ ] Tampering with manifest invalidates signature
+  - **Owner:** Security  
+  - **Acceptance:** Signature prevents manifest tampering
+
+#### E4.3 Monitoring & Alerting
+- [ ] **E4.3.1** Metrics collection
+  - [ ] Setup Prometheus scraper to collect:
+    - [ ] `adt_hagre_projection_latency_ms`
+    - [ ] `adt_hagre_mutations_routed_hagre`
+    - [ ] `adt_hagre_mutations_routed_sandbase`
+    - [ ] `adt_hagre_manifest_updates_total`
+  - [ ] Verify metrics are exported
+  - [ ] Grafana dashboard created
+  - **Owner:** Ops  
+  - **Acceptance:** Metrics visible in Prometheus + Grafana
+
+- [ ] **E4.3.2** Alerting rules
+  - [ ] Create alerts:
+    - [ ] `ProjectionLatencyHigh` (p95 > 500ms)
+    - [ ] `ConsentValidationFailureRate` (> 5%)
+    - [ ] `SandbaseWriteError` (any failure)
+  - [ ] Test alerting: trigger condition, verify alert fires
+  - [ ] Define escalation path
+  - **Owner:** Ops  
+  - **Acceptance:** Alerts fire and notify on-call engineer
+
+- [ ] **E4.3.3** Logging
+  - [ ] Verify logs written to: `/var/log/adt-hagre/`
+  - [ ] Log format includes: timestamp, level, message, context
+  - [ ] Log rotation configured (daily, 10 files retained)
+  - [ ] Verify no log files grow unbounded
+  - **Owner:** Ops  
+  - **Acceptance:** Logs collected, rotated, searchable
+
+#### E4.4 End-to-End Integration Test
+- [ ] **E4.4.1** Controlled environment setup
+  - [ ] All Phase E tasks (E1-E3) completed ✓
+  - [ ] Production-like configuration deployed
+  - [ ] 1GB test dataset prepared
+  - [ ] Network conditions stable
+  - **Owner:** QA Lead  
+  - **Acceptance:** All prerequisites met
+
+- [ ] **E4.4.2** Full workflow test
+  - [ ] Step 1: Create RC reality shard (mock data)
+  - [ ] Step 2: Project 1000 commits through ADT-Hagre
+  - [ ] Step 3: Verify:
+    - [ ] Metadata in Hagre (queryable)
+    - [ ] Large blobs in Sandbase (readable)
+    - [ ] Manifest catalogs exist and are consistent
+    - [ ] Zero data loss
+  - [ ] Step 4: Simulate failover (Hagre down)
+  - [ ] Step 5: Verify fallback to Sandbase metadata works
+  - [ ] Step 6: Recovery and rebase
+  - [ ] Total time: < 30 minutes
+  - **Owner:** QA Team  
+  - **Acceptance:** All steps pass, no data corruption, latencies acceptable
+
+#### E4.5 Documentation & Handoff
+- [ ] **E4.5.1** Operator runbook
+  - [ ] Document procedures:
+    - [ ] Starting/stopping services
+    - [ ] Diagnosing latency issues
+    - [ ] Handling Hagre outages
+    - [ ] Handling Sandbase outages
+    - [ ] Rebalancing data across cloud providers
+    - [ ] Manifest recovery from corruption
+  - [ ] Expected length: 10-15 pages
+  - **Owner:** Tech Writer  
+  - **Acceptance:** Comprehensive, actionable, reviewed by ops team
+
+- [ ] **E4.5.2** Architecture documentation
+  - [ ] Update: `SANDBASE_HAGRE_INTEGRATION_ARCHITECTURE.ail`
+  - [ ] Add deployment section with real network diagrams
+  - [ ] Add troubleshooting section
+  - [ ] Add performance tuning recommendations
+  - **Owner:** Tech Writer  
+  - **Acceptance:** Complete, technically accurate
+
+- [ ] **E4.5.3** Training session
+  - [ ] Conduct 2-hour workshop for ops/platform teams
+  - [ ] Topics: architecture, deployment, troubleshooting
+  - [ ] Q&A session
+  - [ ] Attendees: 5+ engineers
+  - **Owner:** Project Lead  
+  - **Acceptance:** All attendees pass comprehension check
+
+---
+
+## DELIVERABLES
+
+### Code
+- ✅ ADT-Hagre Rust bridge (`rust/src/`)
+- ✅ ADT-Hagre Python orchestrator (`soul/`)
+- ✅ Example programs (`examples/`)
+- ✅ Unit + integration tests
+
+### Documentation
+- ✅ Integration architecture document (SANDBASE_HAGRE_INTEGRATION_ARCHITECTURE.ail)
+- ✅ README.md (getting started)
+- ✅ Operator runbook (Phase E specific)
+- ✅ API reference (Rust + Python)
+
+### Infrastructure
+- ✅ Docker Compose for local dev
+- ✅ Systemd service configuration
+- ✅ Monitoring/alerting setup
+
+---
+
+## SUCCESS CRITERIA
+
+### Functional
+- [ ] All E1-E4 checklist items completed
+- [ ] End-to-end test (E4.4.2) passes
+- [ ] Zero known critical bugs
+- [ ] Performance targets met (E3.5)
+
+### Quality
+- [ ] Code coverage ≥ 80% (Rust + Python)
+- [ ] All unit tests pass
+- [ ] All integration tests pass
+- [ ] Documentation complete and reviewed
+
+### Operational
+- [ ] Services deployable via Docker Compose
+- [ ] Services deployable via systemd
+- [ ] Monitoring alerts working
+- [ ] Runbook enables ops team autonomous operation
+
+---
+
+## RISK MITIGATION
+
+### Risk: PostgreSQL bottleneck
+- **Indicator:** Projection latency > 1s
+- **Mitigation:** Enable connection pooling (pgbouncer), increase WAL buffers
+- **Fallback:** Scale to read replicas, route queries accordingly
+
+### Risk: Sandbase I/O bottleneck
+- **Indicator:** Blob writes fail or timeout
+- **Mitigation:** Enable async writes, implement retry queue
+- **Fallback:** Redirect large blobs to cloud (S3) temporarily
+
+### Risk: Manifest corruption
+- **Indicator:** Manifest JSON unreadable, authority signature invalid
+- **Mitigation:** Implement manifest versioning, keep multiple snapshots
+- **Fallback:** Recover manifest from Hagre metadata + SB file hashes
+
+### Risk: Authority misalignment
+- **Indicator:** Consent validation failures spike
+- **Mitigation:** Verify AJO key material before phase E
+- **Fallback:** Temporarily disable consent checks (unsafe), investigate root cause
+
+---
+
+## TIMELINE
+
+**Week 1 (Days 1-5)**
+- Days 1-2: Infrastructure setup (E1)
+- Days 2-3: ADT-Hagre implementation (E2)
+- Days 4-5: Initial testing (E3.1-E3.2)
+
+**Week 2 (Days 6-10)**
+- Days 6-7: Complete integration testing (E3.3-E3.5)
+- Days 8-9: Deployment verification (E4.1-E4.4)
+- Day 10: Documentation + training (E4.5)
+
+**Contingency**
+- +3-5 days if critical bugs found
+- +2-3 days if infrastructure setup delayed
+
+---
+
+## APPROVALS
+
+**Prepared by:** Platform Engineering (ADT-Hagre team)  
+**Reviewed by:** [QA Lead], [Ops Lead], [Security], [CTO]  
+**Approved by:** [CSA Sodina]  
+**Date:** [Phase E Start]  
+**Status:** ✅ Ready for execution  
+
+---
+
+## PHASE F PREREQUISITES
+
+Before starting Phase F (Production Scaling), verify:
+- [ ] All Phase E items complete ✓
+- [ ] Performance targets met (E3.5) ✓
+- [ ] Zero critical bugs in Phase E ✓
+- [ ] Ops team independently operating system ✓
+- [ ] 2 weeks of stable production telemetry collected ✓
+
+---
+
+**Next Phase:** [F] Production Scaling (Q2 2025)  
+**Contact:** Platform Engineering / ADT-Hagre Team

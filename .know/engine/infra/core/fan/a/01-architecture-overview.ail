@@ -1,0 +1,386 @@
+---
+header:
+  id: SMF://infra.core.fan.architecture-overview.v1
+  intent: DECLARE_ARCHITECTURE
+  status: ARCHITECTURE_COMPLETE
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA
+  date: 2026-03-15
+---
+
+# FAN ARCHITECTURE OVERVIEW — ARCHITECTURE KNOWLEDGE v1.0
+
+## 🎯 PURPOSE
+
+Tổng quan kiến trúc về hệ thống FAN (Features Artifact Name) trong Cosda Ecosystem.
+
+---
+
+## 🏗️ FAN SYSTEM ARCHITECTURE
+
+```
+┌─────────────────────────────────────────────────────┐
+│ FAN ECOSYSTEM                                       │
+├─────────────────────────────────────────────────────┤
+│                                                     │
+│  ┌────────────────────────────────────────────┐    │
+│  │ LAYER 4: Applications                      │    │
+│  │ • Atrust, Rada, Studio, etc.               │    │
+│  │ • Consume FANs                             │    │
+│  └────────────────┬───────────────────────────┘    │
+│                   │                                 │
+│                   ▼                                 │
+│  ┌────────────────────────────────────────────┐    │
+│  │ LAYER 3: FAN Registry                      │    │
+│  │ • Discovery                                │    │
+│  │ • Dependency Resolution                    │    │
+│  │ • Version Management                       │    │
+│  └────────────────┬───────────────────────────┘    │
+│                   │                                 │
+│                   ▼                                 │
+│  ┌────────────────────────────────────────────┐    │
+│  │ LAYER 2: FAN Runtime                       │    │
+│  │ • Dependency Graph                         │    │
+│  │ • Load Order                               │    │
+│  │ • Health Monitoring                        │    │
+│  └────────────────┬───────────────────────────┘    │
+│                   │                                 │
+│                   ▼                                 │
+│  ┌────────────────────────────────────────────┐    │
+│  │ LAYER 1: Individual FANs                   │    │
+│  │ • atrust.aso.identity_adapter.google       │    │
+│  │ • rada.crypto.hash.sha256                  │    │
+│  │ • studio.ui.render                         │    │
+│  └────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🔄 FAN LIFECYCLE
+
+```
+┌─────────────┐
+│ DRAFT       │ Design phase
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ DEVELOPMENT │ Implementation phase
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ TESTING     │ Quality assurance
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ STABLE      │ Production ready
+└──────┬──────┘
+       │
+       ├──────────────┐
+       │              │
+       ▼              ▼
+┌─────────────┐  ┌─────────────┐
+│ DEPRECATED  │  │ EVOLVED     │
+└──────┬──────┘  └──────┬──────┘
+       │                │
+       ▼                │
+┌─────────────┐         │
+│ RETIRED     │◄────────┘
+└─────────────┘
+```
+
+---
+
+## 📊 FAN ORGANIZATION
+
+### By Scope
+
+```
+Cosda Ecosystem
+├── atrust (Authority Trust)
+│   ├── avs (Visual Surface)
+│   ├── aso (Sign-On)
+│   ├── atk (Token Kernel)
+│   └── ... (9 modules total)
+│
+├── rada (Runtime Executor)
+│   ├── crypto
+│   ├── storage
+│   └── ...
+│
+├── studio (Build Surface)
+│   ├── ui
+│   ├── engine
+│   └── ...
+│
+└── helio (Cloud Services)
+    ├── aoc (Org Code)
+    ├── storage
+    └── ...
+```
+
+### By Layer
+
+```
+Presentation Layer
+├── *.avs.*
+└── *.ui.*
+
+Business Logic Layer
+├── *.aso.*
+├── *.ara.*
+└── *.rcs.*
+
+Integration Layer
+├── *.bridge.*
+└── *.adapter.*
+
+Security Layer
+├── *.trust.*
+└── *.crypto.*
+
+Data Layer
+├── *.storage.*
+└── *.cache.*
+```
+
+---
+
+## 🔗 DEPENDENCY ARCHITECTURE
+
+### Dependency Graph Example
+
+```
+atrust.aso.workflow
+ ├─→ atrust.aso.identity_adapter.google
+ │    ├─→ atrust.aso.aoc_mapper
+ │    │    └─→ helio.aoc.registry (external)
+ │    └─→ atrust.storage.session_manager
+ │
+ ├─→ atrust.trust.device_verifier
+ │    ├─→ windows.tpm (platform)
+ │    └─→ macos.secure_enclave (platform)
+ │
+ └─→ atrust.atk.minter
+      ├─→ atrust.ara.permission_loader
+      └─→ libsodium (library)
+```
+
+---
+
+## 🎭 INTEGRATION ARCHITECTURE
+
+### Integration Patterns
+
+```
+┌──────────────┐
+│ Direct Call  │  Same process, synchronous
+└──────────────┘
+
+┌──────────────┐
+│ Interface    │  Loose coupling, polymorphism
+└──────────────┘
+
+┌──────────────┐
+│ Event Bus    │  Async, pub/sub
+└──────────────┘
+
+┌──────────────┐
+│ API Call     │  Cross-system, network
+└──────────────┘
+```
+
+---
+
+## 📊 SCALABILITY MODEL
+
+### Fractal Architecture
+
+```
+TERA Scale (Cosda Ecosystem)
+ └─ MACRO Scale (Digital Nations)
+     └─ MEGA Scale (Macro Alliances)
+         └─ MINI Scale (Applications)
+             └─ MICRO Scale (Modules)
+                 └─ NANO Scale (FANs) ← FAN LEVEL
+                     └─ ATOMIC Scale (Functions)
+```
+
+### FAN Composition
+
+```yaml
+single_fan:
+  granularity: nano
+  example: atrust.aso.identity_adapter.google
+
+composite_fan:
+  granularity: micro
+  example: atrust.aso.social_login
+  composed_of:
+    - atrust.aso.identity_adapter.google
+    - atrust.aso.identity_adapter.apple
+    - atrust.aso.identity_adapter.facebook
+```
+
+---
+
+## 🔐 SECURITY ARCHITECTURE
+
+### Trust Boundaries
+
+```
+┌─────────────────────────────────────────┐
+│ External FANs                           │
+│ (helio.*, external systems)             │
+└────────────┬────────────────────────────┘
+             │ Network boundary
+             ▼
+┌─────────────────────────────────────────┐
+│ Internal FANs                           │
+│ (atrust.*, rada.*, studio.*)            │
+├─────────────────────────────────────────┤
+│  ┌──────────────────────────────────┐   │
+│  │ Privileged FANs                  │   │
+│  │ (*.crypto.*, *.trust.*)          │   │
+│  └──────────────────────────────────┘   │
+└─────────────────────────────────────────┘
+```
+
+### Security Layers
+
+```
+Layer 5: Input Validation (all FANs)
+         ↓
+Layer 4: Authentication & Authorization (*.aso.*, *.ara.*)
+         ↓
+Layer 3: Cryptography (*.crypto.*)
+         ↓
+Layer 2: Platform Security (*.trust.*)
+         ↓
+Layer 1: OS/Hardware (platform APIs)
+```
+
+---
+
+## 📈 PERFORMANCE ARCHITECTURE
+
+### Optimization Strategies
+
+```yaml
+lazy_loading:
+  description: "Load FANs only when needed"
+  benefit: "Faster startup time"
+  
+parallel_loading:
+  description: "Load independent FANs in parallel"
+  benefit: "Reduced total load time"
+  
+caching:
+  description: "Cache frequently used FAN results"
+  benefit: "Lower latency"
+  
+connection_pooling:
+  description: "Reuse connections for external FANs"
+  benefit: "Reduced overhead"
+```
+
+---
+
+## 🧪 TESTING ARCHITECTURE
+
+### Test Pyramid
+
+```
+          ┌────┐
+         /  E2E  \         Few, slow, expensive
+        /─────────\
+       /Integration\       Some, medium speed
+      /─────────────\
+     /   Unit Tests  \     Many, fast, cheap
+    /─────────────────\
+```
+
+### Test Coverage by Layer
+
+```yaml
+unit_tests:
+  target: 80%+
+  scope: Individual FANs
+  mocks: All dependencies
+  
+integration_tests:
+  target: 60%+
+  scope: FAN combinations
+  mocks: External only
+  
+e2e_tests:
+  target: Critical paths
+  scope: Full flows
+  mocks: None (real systems)
+```
+
+---
+
+## 📊 MONITORING ARCHITECTURE
+
+### Observability
+
+```
+┌─────────────┐
+│  Metrics    │ Performance, throughput, errors
+└──────┬──────┘
+       │
+┌──────▼──────┐
+│  Logs       │ Events, errors, debug info
+└──────┬──────┘
+       │
+┌──────▼──────┐
+│  Traces     │ Request flows, dependencies
+└─────────────┘
+```
+
+### Health Monitoring
+
+```
+FAN Health Dashboard
+├── Liveness (Is it running?)
+├── Readiness (Can it serve traffic?)
+├── Performance (Latency, throughput)
+└── Dependencies (Are deps healthy?)
+```
+
+---
+
+## ✅ ARCHITECTURE PRINCIPLES
+
+```yaml
+principles:
+  
+  single_responsibility:
+    description: "One FAN = One feature"
+    
+  loose_coupling:
+    description: "FANs depend on interfaces, not implementations"
+    
+  high_cohesion:
+    description: "Related functionality grouped in same FAN"
+    
+  explicit_dependencies:
+    description: "All dependencies declared upfront"
+    
+  fail_fast:
+    description: "Detect errors early, fail clearly"
+    
+  observable:
+    description: "All FANs emit metrics, logs, traces"
+```
+
+---
+
+**STATUS:** ✅ ARCHITECTURE COMPLETE  
+**VERSION:** v1.0  
+**DATE:** 2026-03-15

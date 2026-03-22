@@ -1,0 +1,810 @@
+# RSME CANON v1.0
+## Royal Strategy Macro Engine - Specification
+
+```yaml
+# HEADER
+header:
+  id: RC://hace.rsme.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "hace.engine.rsme.canon"
+  lazy_type: "engine_specification"
+  version: "1.0.0"
+  created: "2026-03-05"
+  sealed_by: "CRD"
+  hash_anchor: "{{to_be_sealed}}"
+  
+dependencies:
+  constitution:
+    - "ros-charter.clo"
+    - "core-four-governance.clo"
+  canon:
+    - "rfn-rrp-canon.ail"
+    - "etc-canon.ail"
+    - "erc-canon.ail"
+```
+
+---
+
+## 🎯 TRIẾT LÝ
+
+### RSME là Marketplace Optimizer
+
+```yaml
+philosophy:
+  definition: |
+    RSME là bộ tối ưu chiến lược cho AA Runtime Economy.
+    Nó không execute feature mà chọn executor tốt nhất.
+    
+  core_principles:
+    - name: "Market-driven"
+      value: "Executors cạnh tranh dựa trên metrics thực tế"
+      
+    - name: "Transparent Telemetry"
+      value: "Mọi executor phải báo cáo metrics signed"
+      
+    - name: "Secret Strategy"
+      value: "Thuật toán ranking không công khai (anti-gaming)"
+      
+    - name: "HI Override"
+      value: "Human Intent luôn có quyền can thiệp"
+```
+
+---
+
+## 📐 ENGINE SPECIFICATION
+
+### Engine Identity
+
+```yaml
+engine:
+  name: "RoyalStrategyMacroEngine"
+  short: "RSME"
+  alias: "RSE"  # Royal Strategy Engine
+  
+  layer: "infra-core"
+  role: "strategy-resolution"
+  
+  location_pattern: "<space>:/e/<partner>/me/rsme"
+  
+  examples:
+    - "hace:/e/rr/me/rsme"
+    - "hace:/e/hace/me/rsme"
+    - "hace:/e/tech/me/rsme"
+```
+
+---
+
+## 🔄 INPUT/OUTPUT SCHEMA
+
+### Input: RFN Request
+
+```yaml
+rfn_request:
+  fields:
+    rfn_id:
+      type: string
+      pattern: "rfn:<domain>.<module>.<feature>"
+      example: "rfn:e.fin.pay-escrow"
+      required: true
+      
+    capability:
+      type: string
+      description: "Feature capability semantic"
+      example: "payment-escrow"
+      
+    constraints:
+      type: object
+      fields:
+        latency_max_ms:
+          type: integer
+          description: "Max acceptable latency"
+          
+        energy_budget:
+          type: float
+          description: "Max energy per execution"
+          
+        trust_min:
+          type: float
+          range: [0, 1]
+          description: "Minimum trust score"
+          
+        compatibility:
+          type: array
+          items: string
+          description: "Required compatibility tags"
+    
+    environment:
+      type: object
+      fields:
+        target:
+          type: string
+          pattern: "ha:/..."
+          example: "ha:/device"
+          
+        jurisdiction:
+          type: string
+          example: "EU-GDPR"
+          
+        runtime:
+          type: string
+          enum: ["ARE", "ARVM", "RCO"]
+          default: "ARE"
+```
+
+### Output: Executor Selection
+
+```yaml
+executor_selection:
+  fields:
+    primary_executor:
+      type: object
+      fields:
+        executor_id:
+          type: string
+          
+        rrp:
+          type: string
+          pattern: "rrp://<provider>/<engine>/<module>/<feature>/<version>"
+          
+        score:
+          type: float
+          range: [0, 1]
+          
+        confidence:
+          type: float
+          range: [0, 1]
+    
+    backup_executors:
+      type: array
+      items: object
+      description: "Fallback executors nếu primary fail"
+      max_items: 3
+      
+    strategy_metadata:
+      type: object
+      fields:
+        strategy_version:
+          type: string
+          
+        evaluation_time_ms:
+          type: integer
+          
+        candidate_count:
+          type: integer
+```
+
+---
+
+## 📊 EXECUTOR REGISTRY
+
+### Executor Entity Model
+
+```yaml
+executor_entity:
+  fields:
+    executor_id:
+      type: string
+      unique: true
+      
+    executor_type:
+      type: enum
+      values:
+        - macro_engine
+        - actor_cluster
+        - service_node
+        - hardware_executor
+        - batch_executor
+        
+    provider:
+      type: string
+      description: "Nhà cung cấp (Stripe, AWS, Royal...)"
+      
+    capabilities:
+      type: array
+      items: string
+      description: "FCO capability vector"
+      
+    feature_support:
+      type: array
+      items: string
+      description: "Danh sách RFN được hỗ trợ"
+      
+    rrp_base:
+      type: string
+      description: "RRP base path"
+      
+    version:
+      type: string
+      semantic: true
+```
+
+---
+
+## 📈 TELEMETRY INTEGRATION
+
+### Telemetry Input (từ ETC Canon)
+
+```yaml
+telemetry_input:
+  source: "ETC Canon v1.0"
+  
+  metrics:
+    performance:
+      - latency_ms
+      - throughput
+      - execution_time_ms
+      
+    errors:
+      - error_ratio
+      - failure_count
+      - retry_count
+      - fatal_errors
+      
+    energy:
+      - energy_consumption
+      - cpu_usage
+      - memory_usage
+      - io_usage
+      
+    capacity:
+      - max_parallel_tasks
+      - active_tasks
+      - queue_depth
+      - utilization_rate
+      
+    reliability:
+      - uptime_ratio
+      - availability
+      - timeout_events
+  
+  aggregation:
+    window: "7 days"
+    method: "weighted_average"
+    weights:
+      recent_24h: 0.5
+      week_avg: 0.3
+      month_avg: 0.2
+```
+
+---
+
+## 🎯 ROYAL STRATEGY FUNCTION
+
+### Scoring Formula
+
+```yaml
+scoring_function:
+  name: "weighted_multi_objective_score"
+  
+  formula: |
+    score(executor) = 
+      w_speed      * speed_score +
+      w_energy     * energy_efficiency_score +
+      w_trust      * trust_score +
+      w_capacity   * capacity_score +
+      w_compat     * compatibility_score +
+      w_reliability * (1 - error_ratio) +
+      w_reputation * reputation_score
+  
+  normalization:
+    method: "min_max_scaling"
+    output_range: [0, 1]
+    
+  component_scores:
+    speed_score:
+      formula: "1 / (1 + latency_ms)"
+      
+    energy_efficiency_score:
+      formula: "1 / (1 + energy_consumption)"
+      
+    trust_score:
+      source: "ERC Canon - Executor Reputation"
+      
+    capacity_score:
+      formula: "(max_parallel_tasks - active_tasks) / max_parallel_tasks"
+      
+    compatibility_score:
+      formula: "count(matching_tags) / count(required_tags)"
+      
+    reliability_score:
+      formula: "uptime_ratio * (1 - error_ratio)"
+      
+    reputation_score:
+      source: "ERC Canon - Community rating"
+```
+
+### Strategy Weights
+
+```yaml
+strategy_weights:
+  default_profile:
+    w_speed: 0.25
+    w_energy: 0.15
+    w_trust: 0.20
+    w_capacity: 0.10
+    w_compat: 0.15
+    w_reliability: 0.10
+    w_reputation: 0.05
+    
+  edge_profile:
+    description: "IoT, embedded devices"
+    w_energy: 0.35
+    w_speed: 0.25
+    w_capacity: 0.20
+    w_trust: 0.10
+    w_compat: 0.05
+    w_reliability: 0.05
+    
+  cloud_profile:
+    description: "Datacenter, high-throughput"
+    w_capacity: 0.30
+    w_reliability: 0.25
+    w_speed: 0.20
+    w_trust: 0.15
+    w_energy: 0.05
+    w_compat: 0.05
+    
+  mobile_profile:
+    description: "Mobile devices, battery-constrained"
+    w_energy: 0.40
+    w_speed: 0.25
+    w_capacity: 0.15
+    w_reliability: 0.10
+    w_trust: 0.05
+    w_compat: 0.05
+```
+
+---
+
+## 🔐 SECURITY & GOVERNANCE
+
+### Telemetry Verification
+
+```yaml
+telemetry_security:
+  signature_required: true
+  algorithm: "ED25519"
+  
+  verification_steps:
+    - verify_signature
+    - check_timestamp_freshness
+    - validate_schema
+    - check_executor_authority
+    
+  action_on_invalid:
+    - reject_telemetry
+    - alert_governance
+    - blacklist_executor  # Nếu lặp lại
+```
+
+### Strategy Confidentiality
+
+```yaml
+strategy_confidentiality:
+  ranking_algorithm: "CONFIDENTIAL"
+  
+  public_info:
+    - scoring_formula_structure
+    - weight_profiles
+    - evaluation_criteria
+    
+  secret_info:
+    - exact_weight_values  # Có thể thay đổi
+    - tie-breaking_rules
+    - anti-gaming_mechanisms
+    
+  rationale: |
+    Tương tự Google PageRank.
+    Public structure để executor biết cách tối ưu.
+    Secret details để chống game system.
+```
+
+### HI Override
+
+```yaml
+hi_override:
+  allowed: true
+  
+  use_cases:
+    - emergency_incident
+    - regulatory_requirement
+    - security_breach
+    - performance_issue
+    
+  audit_requirements:
+    - reason_mandatory
+    - approval_authority: "Core Four"
+    - ledger_record: true
+    - expiry_time: "24h"  # Override tự động expire
+```
+
+---
+
+## 🔄 EXECUTION PIPELINE
+
+### RSME Internal Pipeline
+
+```yaml
+pipeline:
+  steps:
+    - step: "rfn_request_validation"
+      description: "Validate RFN request schema"
+      
+    - step: "candidate_discovery"
+      description: "Query executor registry"
+      engine: "x/hok/market.rs"
+      
+    - step: "constraint_filtering"
+      description: "Filter executors không thỏa constraints"
+      
+    - step: "telemetry_aggregation"
+      description: "Thu thập metrics từ ETC"
+      
+    - step: "score_calculation"
+      description: "Tính score cho từng executor"
+      engine: "x/hok/scoring.rs"
+      
+    - step: "ranking"
+      description: "Sắp xếp executors theo score"
+      
+    - step: "primary_selection"
+      description: "Chọn executor có score cao nhất"
+      engine: "x/hok/strategy.rs"
+      
+    - step: "backup_selection"
+      description: "Chọn 1-3 backup executors"
+      engine: "x/hok/fallback.rs"
+      
+    - step: "result_caching"
+      description: "Cache kết quả cho lần sau"
+      ttl: 3600
+      
+    - step: "ledger_recording"
+      description: "Ghi decision vào poly-ledger"
+```
+
+---
+
+## 💾 CACHING STRATEGY
+
+### Cache Policy
+
+```yaml
+cache:
+  enabled: true
+  
+  cache_key:
+    components:
+      - rfn_id
+      - context_hash
+      - strategy_version
+      - constraint_hash
+    
+    example: "rfn:e.fin.pay-escrow:ctx_abc:strat_v1.2:cnst_def"
+    
+  ttl:
+    default: 3600  # 1 hour
+    min: 300       # 5 minutes
+    max: 86400     # 24 hours
+    
+  invalidation_events:
+    - strategy_update
+    - executor_registry_change
+    - hi_override
+    - telemetry_anomaly
+```
+
+---
+
+## 🔄 UPDATE CYCLES
+
+### Strategy Update Schedule
+
+```yaml
+update_cycles:
+  realtime:
+    description: "Mỗi execution đọc từ cache"
+    cache_lookup: true
+    
+  weekly:
+    description: "Re-evaluate metrics, update ranking"
+    actions:
+      - aggregate_telemetry
+      - recalculate_scores
+      - update_cache
+      
+  monthly:
+    description: "Security audit, compliance check"
+    actions:
+      - executor_security_scan
+      - compliance_verification
+      - blacklist_review
+      
+  yearly:
+    description: "Strategy recalibration, weight tuning"
+    actions:
+      - strategy_baseline_reset
+      - weight_optimization
+      - algorithm_upgrade
+```
+
+---
+
+## 📊 FALLBACK MECHANISM
+
+### Fallback Priority
+
+```yaml
+fallback_policy:
+  priority_order:
+    1: "primary_partner_engine"
+    2: "certified_partner_engine"
+    3: "ecosystem_open_engine"
+    4: "royal_default_engine"
+    5: "minimal_kernel_engine"
+    
+  royal_default_engine:
+    description: |
+      Engine mặc định do Alliance cung cấp.
+      Đảm bảo RFN luôn có executor.
+      
+    properties:
+      stability: "high"
+      performance: "medium"
+      trust_level: "canonical"
+      optimization: "minimal"
+      
+  failure_detection:
+    triggers:
+      - timeout
+      - runtime_error
+      - integrity_violation
+      - trust_drop
+      
+    action:
+      - switch_to_backup_engine
+      - update_telemetry_metrics
+      - notify_rsme
+      - alert_governance
+```
+
+---
+
+## 🌐 INTEGRATION POINTS
+
+### RFN Engine Integration
+
+```yaml
+rfn_integration:
+  protocol: "function_call"
+  
+  request_flow:
+    1: "RFN Engine receives feature request"
+    2: "RFN Engine calls RSME.resolve(rfn_request)"
+    3: "RSME returns executor_selection"
+    4: "RFN Engine binds executor to ARE"
+    
+  interface:
+    function: "resolve_executor"
+    input: "rfn_request"
+    output: "executor_selection"
+```
+
+### ARE Runtime Integration
+
+```yaml
+are_integration:
+  telemetry_collection:
+    1: "ARE executes feature với selected executor"
+    2: "ARE collects execution metrics"
+    3: "ARE signs telemetry với executor authority"
+    4: "ARE sends telemetry to ETC registry"
+    5: "RSME aggregates từ ETC"
+    
+  feedback_loop:
+    - execution_result → telemetry
+    - telemetry → RSME scoring
+    - RSME scoring → future selection
+```
+
+### Poly-Ledger Integration
+
+```yaml
+ledger_integration:
+  events_recorded:
+    - executor_selection
+    - strategy_version
+    - score_breakdown
+    - hi_override_event
+    
+  audit_trail:
+    immutable: true
+    queryable: true
+    governance_accessible: true
+```
+
+---
+
+## 📐 DETERMINISM GUARANTEES
+
+### Deterministic Properties
+
+```yaml
+determinism:
+  same_input_same_output: true
+  
+  conditions:
+    - same_rfn_request
+    - same_strategy_version
+    - same_telemetry_window
+    - same_executor_registry_state
+    
+  result:
+    - same_primary_executor
+    - same_score
+    
+  exceptions:
+    - hi_override_present
+    - cache_expired
+    - executor_blacklisted
+```
+
+---
+
+## ⚡ PERFORMANCE TARGETS
+
+### Latency Budget
+
+```yaml
+performance_targets:
+  resolve_latency_ms:
+    target: 1
+    max: 5
+    
+  cache_hit_ratio:
+    target: 0.95
+    min: 0.90
+    
+  candidate_evaluation_capacity:
+    target: 1000
+    max: 10000
+    
+  memory_usage_kb:
+    target: 512
+    max: 2048
+```
+
+---
+
+## 🎨 HOOKS ARCHITECTURE
+
+### Modular Hooks
+
+```yaml
+hooks:
+  location: "x/hok/"
+  
+  hook_list:
+    strategy:
+      file: "strategy.rs"
+      role: "Primary selection algorithm"
+      
+    scoring:
+      file: "scoring.rs"
+      role: "Score calculation logic"
+      
+    market:
+      file: "market.rs"
+      role: "Market data integration"
+      
+    legal:
+      file: "legal.rs"
+      role: "Legal compliance checker"
+      
+    context:
+      file: "context.rs"
+      role: "Context analyzer"
+      
+    energy:
+      file: "energy.rs"
+      role: "Energy optimizer"
+      
+    capacity:
+      file: "capacity.rs"
+      role: "Capacity planner"
+      
+    fallback:
+      file: "fallback.rs"
+      role: "Backup executor selector"
+  
+  orchestrator:
+    file: "orch.rs"
+    role: "Hook orchestration & coordination"
+```
+
+---
+
+## 📚 RELATED CANONS
+
+### Canon Dependencies
+
+```yaml
+related_canons:
+  rfn_rrp_canon:
+    file: "c/rfn-rrp-canon.ail"
+    description: "RFN → RRP mapping specification"
+    
+  etc_canon:
+    file: "c/etc-canon.ail"
+    description: "Executor Telemetry Canon"
+    
+  erc_canon:
+    file: "c/erc-canon.ail"
+    description: "Executor Reputation Canon"
+    
+  fes_canon:
+    file: "c/fes-canon.ail"
+    description: "Feature Execution Signature"
+    
+  fdg_canon:
+    file: "c/fdg-canon.ail"
+    description: "Feature Dependency Graph"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  compiler: "CRD (Constitutional Rule Defender)"
+  authority: "Core Four (AS/TI/PI/HI)"
+  
+  amendment_process:
+    condition: "RSME version bump (1.x → 2.0)"
+    approval: "Core Four consensus"
+    backward_compatibility: "Phải đảm bảo với v1.x"
+  
+  marketplace_governance:
+    executor_certification: "ECP Canon"
+    dispute_resolution: "HRH (Human Review Hub)"
+    blacklist_authority: "Core Four"
+  
+  principle:
+    message: "Quân tử - không vượt quyền HI"
+    rule: "RSME là optimizer, không phải dictator"
+```
+
+---
+
+## 📊 MTO (MAPPING TO OBSOLETE)
+
+```yaml
+mto:
+  vi_to_en:
+    "Động cơ": "Engine"
+    "Chiến lược": "Strategy"
+    "Người thực thi": "Executor"
+    "Thị trường": "Marketplace"
+    "Tối ưu": "Optimization"
+    "Đánh giá": "Scoring"
+    "Chấm điểm": "Ranking"
+    "Dự phòng": "Fallback"
+    
+  context:
+    Engine: "Execution component"
+    Strategy: "Decision algorithm"
+    Executor: "Implementation provider"
+    Marketplace: "Economic ecosystem"
+```
+
+---
+
+**END OF RSME CANON v1.0**
+*Sealed: 2026-03-05*
+*Hash: {{to_be_computed}}*
+*Era: 5-CAFE*

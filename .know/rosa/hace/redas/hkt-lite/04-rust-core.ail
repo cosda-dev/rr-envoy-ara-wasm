@@ -1,0 +1,651 @@
+---
+header:
+  id: SMF://rda.hkt-lite.rust-core.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA → CRD
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rda/hkt-lite/04-rust-core.ail
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design.html"
+---
+
+# HKT-lite — Rust Core Specification
+## WASM Runtime · Module Architecture · Storage Engine · Hash Engine · CEP Integration
+
+---
+
+## I. Crate Structure
+
+```
+hkt-lite/
+  Cargo.toml
+  src/
+    lib.rs                   ← WASM entry point + public API
+    core/
+      mod.rs
+      object.rs              ← KnowledgeArtifact types
+      hash.rs                ← SHA3-256 deterministic hash engine
+      validate.rs            ← AIL schema validator
+      lifecycle.rs           ← Status transitions (draft → active)
+    storage/
+      mod.rs
+      flat.rs                ← Option B: flat-file index
+      sqlite.rs              ← Option A: SQLite (rusqlite)
+      objects.rs             ← Content-addressed object store
+    sync/
+      mod.rs
+      ho_client.rs           ← HO pull/push client
+      diff.rs                ← Version diff & merge
+    cep/
+      mod.rs
+      particles.rs           ← CEP particle injection
+    ipc/
+      mod.rs
+      pipe.rs                ← Named pipe / socket IPC (Dart ↔ Rust)
+      messages.rs            ← Message framing + serialization
+    error.rs                 ← HktError enum
+    config.rs                ← Runtime config (storage mode, HO endpoint)
+```
+
+---
+
+## II. Core Types
+
+### 2.1 KnowledgeArtifact
+
+```rust
+// core/object.rs
+use sha3::Sha3_256;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArtifactId(pub String);  // "SMF://domain.name.vX.Y"
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtifactType {
+    Canon,
+    Rule,
+    Spec,
+    Glossary,
+    Standard,
+    Draft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtifactStatus {
+    Draft,
+    Review,
+    Active,
+    Archived,
+    Revoked,
+}
+
+#[derive(Debug, Clone)]
+pub struct KnowledgeArtifact {
+    pub artifact_id:    ArtifactId,
+    pub artifact_type:  ArtifactType,
+    pub version:        semver::Version,
+    pub domain:         String,
+    pub object_hash:    [u8; 32],        // SHA3-256
+    pub schema_hash:    [u8; 32],
+    pub afc_refs:       Vec<u32>,
+    pub aid_refs:       Vec<String>,
+    pub tags:           Vec<String>,
+    pub status:         ArtifactStatus,
+    pub created_epoch:  u64,
+    pub updated_epoch:  u64,
+    pub owner_aid:      Option<String>,
+    pub ho_synced:      bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ObjectContent {
+    pub hash:    [u8; 32],
+    pub bytes:   Vec<u8>,   // Canonical YAML bytes
+}
+```
+
+### 2.2 HKT-lite State
+
+```rust
+// core/object.rs (continued)
+#[derive(Debug, Clone)]
+pub struct HktLiteState {
+    pub device_id:              String,
+    pub local_snapshot_hash:    [u8; 32],
+    pub synced_index_version:   String,
+    pub pending_draft_count:    u32,
+    pub last_sync_at:           u64,
+    pub cache_valid_until:      u64,
+}
+```
+
+### 2.3 Error Types
+
+```rust
+// error.rs
+#[derive(Debug, thiserror::Error)]
+pub enum HktError {
+    #[error("Hash mismatch: expected {expected:?}, got {actual:?}")]
+    HashMismatch { expected: [u8; 32], actual: [u8; 32] },
+
+    #[error("Schema validation failed: {reason}")]
+    SchemaValidation { reason: String },
+
+    #[error("Invalid lifecycle transition: {from:?} → {to:?}")]
+    InvalidLifecycle { from: ArtifactStatus, to: ArtifactStatus },
+
+    #[error("Storage error: {0}")]
+    Storage(String),
+
+    #[error("Sync error: {0}")]
+    Sync(String),
+
+    #[error("Authority required for operation: {hook_id}")]
+    AuthorityRequired { hook_id: String },
+
+    #[error("Artifact not found: {0}")]
+    NotFound(String),
+
+    #[error("Revoked artifact cannot be reactivated: {0}")]
+    RevokedImmutable(String),
+}
+```
+
+---
+
+## III. Hash Engine
+
+```rust
+// core/hash.rs
+use sha3::{Sha3_256, Digest};
+
+/// Canonical prefix for HKT document hash
+const HASH_PREFIX: &[u8] = b"\x4B\x30";  // "K0" prefix
+
+/// Compute deterministic content hash
+/// Input: canonical YAML bytes (sorted keys, LF, UTF-8)
+pub fn compute_doc_hash(canonical_yaml: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha3_256::new();
+    hasher.update(HASH_PREFIX);
+    hasher.update(canonical_yaml);
+    hasher.finalize().into()
+}
+
+/// Canonicalize YAML bytes before hashing:
+/// - Sort keys alphabetically at each level
+/// - Normalize line endings to LF
+/// - Strip trailing whitespace per line
+/// - Ensure UTF-8 strict
+/// - No BOM
+pub fn canonicalize_yaml(input: &str) -> Result<Vec<u8>, HktError> {
+    // Parse YAML → normalize → serialize with sorted keys
+    // Returns canonical bytes
+    todo!("Implement via serde_yaml + custom serializer")
+}
+
+/// Short human-readable ID: base32(hash[0..20])
+pub fn short_id(hash: &[u8; 32]) -> String {
+    base32::encode(base32::Alphabet::RFC4648 { padding: false }, &hash[..20])
+}
+```
+
+---
+
+## IV. Validator
+
+```rust
+// core/validate.rs
+
+/// AIL schema validation result
+#[derive(Debug)]
+pub struct ValidationResult {
+    pub is_valid:   bool,
+    pub errors:     Vec<ValidationError>,
+    pub warnings:   Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ValidationError {
+    pub field:   String,
+    pub message: String,
+    pub line:    Option<usize>,
+}
+
+pub struct AilValidator {
+    // Schema registry (loaded from HO or embedded)
+}
+
+impl AilValidator {
+    /// Validate AIL document against known schemas
+    pub fn validate(&self, yaml_str: &str) -> ValidationResult {
+        // 1. Parse YAML
+        // 2. Check header presence (id, intent, status, locale)
+        // 3. Check id format: "SMF://domain.entity.vX.Y"
+        // 4. Check intent: DECLARE_SCHEMA | EXECUTE_LOGIC | RENDER_EXPERIENCE
+        // 5. Check entity fields (type, label conventions)
+        // 6. Check MTO table format
+        // 7. Validate semver in version field
+        todo!()
+    }
+
+    /// Real-time incremental validation (for editor)
+    pub fn validate_partial(&self, partial_yaml: &str) -> Vec<ValidationError> {
+        todo!()
+    }
+}
+```
+
+---
+
+## V. Storage Engine
+
+### 5.1 SQLite Backend
+
+```rust
+// storage/sqlite.rs
+use rusqlite::{Connection, params};
+
+pub struct SqliteStorage {
+    conn: Connection,
+}
+
+impl SqliteStorage {
+    pub fn open(path: &str) -> Result<Self, HktError> {
+        let conn = Connection::open(path)
+            .map_err(|e| HktError::Storage(e.to_string()))?;
+        Self::run_migrations(&conn)?;
+        Ok(Self { conn })
+    }
+
+    fn run_migrations(conn: &Connection) -> Result<(), HktError> {
+        conn.execute_batch(include_str!("migrations/001_init.sql"))
+            .map_err(|e| HktError::Storage(e.to_string()))
+    }
+
+    pub fn insert_artifact(&self, artifact: &KnowledgeArtifact) -> Result<(), HktError> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO objects
+             (hash, header_id, domain, version, status, owner_aid,
+              created_epoch, updated_epoch, ho_synced)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![
+                artifact.object_hash.as_ref(),
+                artifact.artifact_id.0,
+                artifact.domain,
+                artifact.version.to_string(),
+                format!("{:?}", artifact.status),
+                artifact.owner_aid,
+                artifact.created_epoch,
+                artifact.updated_epoch,
+                artifact.ho_synced as i32,
+            ],
+        ).map_err(|e| HktError::Storage(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn query_by_domain(&self, domain: &str) -> Result<Vec<KnowledgeArtifact>, HktError> {
+        todo!()
+    }
+
+    pub fn query_by_tag(&self, tag: &str) -> Result<Vec<KnowledgeArtifact>, HktError> {
+        todo!()
+    }
+
+    pub fn query_by_status(&self, status: ArtifactStatus) -> Result<Vec<KnowledgeArtifact>, HktError> {
+        todo!()
+    }
+
+    pub fn get_by_hash(&self, hash: &[u8; 32]) -> Result<Option<KnowledgeArtifact>, HktError> {
+        todo!()
+    }
+}
+```
+
+### 5.2 Content-Addressed Object Store
+
+```rust
+// storage/objects.rs
+use std::path::PathBuf;
+
+pub struct ObjectStore {
+    root: PathBuf,   // ha:/hkt-lite/objects/
+}
+
+impl ObjectStore {
+    pub fn new(root: PathBuf) -> Self { Self { root } }
+
+    pub fn put(&self, content: &ObjectContent) -> Result<(), HktError> {
+        let hex = hex::encode(&content.hash);
+        let path = self.root.join(&hex[..2]).join(&hex[2..]);
+        std::fs::create_dir_all(path.parent().unwrap())
+            .map_err(|e| HktError::Storage(e.to_string()))?;
+        std::fs::write(&path, &content.bytes)
+            .map_err(|e| HktError::Storage(e.to_string()))
+    }
+
+    pub fn get(&self, hash: &[u8; 32]) -> Result<Option<Vec<u8>>, HktError> {
+        let hex = hex::encode(hash);
+        let path = self.root.join(&hex[..2]).join(&hex[2..]);
+        match std::fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(HktError::Storage(e.to_string())),
+        }
+    }
+}
+```
+
+---
+
+## VI. Lifecycle Engine
+
+```rust
+// core/lifecycle.rs
+
+/// Valid lifecycle transitions
+///   draft → review → active → archived
+///   any   → revoked  (E3 required via ARE)
+///   revoked → * BLOCKED (immutable)
+pub fn validate_transition(
+    from: ArtifactStatus,
+    to: ArtifactStatus,
+) -> Result<(), HktError> {
+    use ArtifactStatus::*;
+    match (from, to) {
+        (Draft,    Review)   => Ok(()),
+        (Review,   Draft)    => Ok(()),  // Send back for revision
+        (Review,   Active)   => Ok(()),  // Requires A1 confirm (checked by ARE)
+        (Active,   Archived) => Ok(()),
+        (_,        Revoked)  => Ok(()),  // Any → Revoked (E3 gate in ARE)
+        (Revoked,  _)        => Err(HktError::RevokedImmutable(
+                                    "Revoked artifact cannot change status".into())),
+        (from, to) => Err(HktError::InvalidLifecycle { from, to }),
+    }
+}
+
+/// Check if transition requires HO sync
+pub fn requires_ho_sync(to: ArtifactStatus) -> bool {
+    matches!(to, ArtifactStatus::Active | ArtifactStatus::Revoked)
+}
+
+/// Check if transition requires A1 confirm (major release)
+pub fn requires_a1_confirm(from_version: &semver::Version, to_version: &semver::Version) -> bool {
+    to_version.major > from_version.major || to_version.major >= 1
+}
+```
+
+---
+
+## VII. HO Sync Client
+
+```rust
+// sync/ho_client.rs
+
+pub struct HoClient {
+    base_url: String,
+    device_id: String,
+}
+
+impl HoClient {
+    /// Pull latest resource index metadata from HO
+    pub async fn fetch_index_meta(&self) -> Result<HoIndexMeta, HktError> {
+        todo!()
+    }
+
+    /// Pull specific artifact by hash
+    pub async fn pull_artifact(&self, hash: &[u8; 32]) -> Result<ObjectContent, HktError> {
+        todo!()
+    }
+
+    /// Push draft artifact to HO (does NOT activate)
+    pub async fn push_draft(&self, content: &ObjectContent) -> Result<String, HktError> {
+        // Returns draft_id from HO
+        todo!()
+    }
+
+    /// Push active release (requires ARE-signed authority token)
+    pub async fn push_release(
+        &self,
+        content: &ObjectContent,
+        authority_token: &[u8],
+    ) -> Result<String, HktError> {
+        // Requires Alue-sealed authority token from ARE
+        todo!()
+    }
+}
+
+#[derive(Debug)]
+pub struct HoIndexMeta {
+    pub version: String,
+    pub root_hash: [u8; 32],
+    pub artifact_count: u64,
+    pub updated_epoch: u64,
+}
+```
+
+---
+
+## VIII. CEP Integration
+
+```rust
+// cep/particles.rs
+
+/// CEP particles injected by ARE into execution envelope
+#[derive(Debug, Clone)]
+pub struct CepContext {
+    pub authority_particle: AuthorityParticle,
+    pub context_particle:   ContextParticle,
+    pub chron_particle:     ChronParticle,
+    pub algorithm_particle: AlgorithmParticle,
+}
+
+#[derive(Debug, Clone)]
+pub struct AuthorityParticle {
+    pub a1_fid:         [u8; 32],    // A1 (HI) FEH
+    pub delegation_sig: Vec<u8>,     // A1 → ARE delegation proof
+    pub scope:          Vec<String>, // ["knowledge.artifact.*", ...]
+}
+
+#[derive(Debug, Clone)]
+pub struct ContextParticle {
+    pub device_id:   String,
+    pub session_id:  String,
+    pub workspace:   String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChronParticle {
+    pub ahron_timestamp: u64,   // Canonical epoch from TIME engine
+    pub ttl_ms:          u32,
+}
+
+#[derive(Debug, Clone)]
+pub struct AlgorithmParticle {
+    pub validator_version: semver::Version,
+    pub hash_algo:         String,   // "SHA3-256"
+    pub canonical_form:    String,   // "AIL-YAML-v1"
+}
+
+/// HKT-lite uses CepContext for every execution
+pub struct HktLiteEngine {
+    storage: Box<dyn StorageBackend>,
+    object_store: ObjectStore,
+    validator: AilValidator,
+    ho_client: Option<HoClient>,
+}
+
+impl HktLiteEngine {
+    /// All mutations require CepContext injected by ARE
+    pub fn execute_mutation(
+        &self,
+        hook_id: &str,
+        payload: &[u8],
+        cep: &CepContext,
+    ) -> Result<ExecutionResult, HktError> {
+        // 1. Verify CepContext.chron_particle TTL
+        // 2. Check authority scope covers hook_id
+        // 3. Route to correct handler
+        // 4. Execute with bounded fuel
+        // 5. Return state_delta + new_snapshot_hash
+        todo!()
+    }
+}
+
+pub struct ExecutionResult {
+    pub new_snapshot_hash: [u8; 32],
+    pub affected_artifacts: Vec<ArtifactId>,
+    pub observation_events: Vec<ObservationEvent>,
+}
+
+pub struct ObservationEvent {
+    pub event_type: String,
+    pub artifact_id: Option<ArtifactId>,
+    pub timestamp: u64,
+    pub details: serde_json::Value,
+}
+```
+
+---
+
+## IX. IPC — Dart ↔ Rust
+
+```rust
+// ipc/messages.rs
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum DartToRustMsg {
+    QueryRequest {
+        request_id: String,
+        query_type: QueryType,
+        params: serde_json::Value,
+    },
+    MutationRequest {
+        request_id: String,
+        hook_id: String,
+        payload_hash: String,
+    },
+    SyncRequest {
+        request_id: String,
+        direction: SyncDirection,
+        artifact_ids: Vec<String>,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum RustToDartMsg {
+    QueryResponse {
+        request_id: String,
+        data: serde_json::Value,
+        error: Option<String>,
+    },
+    MutationResponse {
+        request_id: String,
+        new_hash: Option<String>,
+        status: Option<String>,
+        error: Option<String>,
+    },
+    SyncResponse {
+        request_id: String,
+        synced_count: u32,
+        error: Option<String>,
+    },
+    StateUpdateEvent {
+        event_type: String,
+        artifact_id: Option<String>,
+        new_status: Option<String>,
+        new_hash: Option<String>,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum QueryType { ByDomain, ByTag, ByStatus, ByHash, Search }
+
+#[derive(Debug, Serialize, Deserialize)]
+pub enum SyncDirection { Pull, PushDraft, PushRelease }
+```
+
+---
+
+## X. WASM Entry Point
+
+```rust
+// lib.rs (WASM target)
+// Feature flags:
+//   "sqlite"    → enable rusqlite backend
+//   "flat_index" → enable flat-file backend
+//   "ho_sync"   → enable HO sync client
+//   "no_std"    → embedded mode (no_std + heapless)
+
+#[cfg(target_arch = "wasm32")]
+mod wasm {
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen]
+    pub fn hkt_lite_version() -> String {
+        env!("CARGO_PKG_VERSION").to_string()
+    }
+
+    #[wasm_bindgen]
+    pub fn validate_ail(yaml_str: &str) -> String {
+        // Returns JSON: { is_valid: bool, errors: [...] }
+        todo!()
+    }
+
+    #[wasm_bindgen]
+    pub fn compute_hash(canonical_yaml: &str) -> String {
+        // Returns hex-encoded SHA3-256
+        let bytes = canonical_yaml.as_bytes();
+        let hash = crate::core::hash::compute_doc_hash(bytes);
+        hex::encode(hash)
+    }
+}
+```
+
+---
+
+## XI. Cargo.toml (Core Dependencies)
+
+```toml
+[package]
+name = "hkt-lite"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = ["sqlite", "ho_sync"]
+sqlite = ["rusqlite"]
+flat_index = []
+ho_sync = ["reqwest", "tokio"]
+no_std_mode = []
+
+[dependencies]
+sha3 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+semver = { version = "1", features = ["serde"] }
+hex = "0.4"
+base32 = "0.4"
+thiserror = "1"
+
+# Optional
+rusqlite = { version = "0.31", optional = true, features = ["bundled"] }
+reqwest = { version = "0.12", optional = true, features = ["json"] }
+tokio = { version = "1", optional = true, features = ["full"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+```
+
+---
+
+*END OF RUST CORE SPEC*
+*ha:/.know/rda/hkt-lite/04-rust-core.ail*
+*Authority: CSA → CRD · Status: ACTIVE DRAFT*

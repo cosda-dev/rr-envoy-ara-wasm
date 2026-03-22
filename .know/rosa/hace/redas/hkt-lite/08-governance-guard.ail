@@ -1,0 +1,301 @@
+---
+header:
+  id: SMF://rda.hkt-lite.governance-guard.v1.0
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA→CRD
+  domain: knowledge.governance
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design-v1.2.html"
+  location: "ha:/.know/rda/hkt-lite/08-governance-guard.ail"
+  created: "2026-02-27"
+  sealed: false
+  tags: [hkt-lite, governance, guard, canon-root-seal, merkle, rust, security]
+---
+
+# HKT Lite Governance Guard & CanonRootSeal Spec v1.0
+
+Module **Governance Guard** là tầng bảo vệ tính toàn vẹn của HKT lite —
+đảm bảo mọi mutation canon đều đi qua đúng authority chain, không có
+đường tắt AIA self-canonize. **CanonRootSeal** là artifact bất biến
+đại diện cho trạng thái canonical tại một thời điểm xác định.
+
+## I. Governance Guard — Rust Module
+
+### 1.1 Module Boundaries
+
+```
+hkt-lite/
+└── governance/
+     ├── guard.rs           ← Core enforcement logic
+     ├── promotion.rs       ← Promotion authority check
+     ├── seal.rs            ← CanonRootSeal operations
+     └── audit.rs           ← Audit log writer
+```
+
+### 1.2 Authority Boundary Rules
+
+```rust
+/// Hành động được phép theo actor role
+pub enum ActorRole {
+    AIA,   // AI Assistant — chỉ được draft/suggest
+    HI,    // Human Initiator — phê duyệt promotion tới release
+    HIA,   // Human Initiator + Authority — canonize, seal, v1.0+
+}
+
+pub struct GovernanceGuard {
+    actor_role: ActorRole,
+}
+
+impl GovernanceGuard {
+    /// Kiểm tra xem action có được phép với role hiện tại không
+    pub fn check_permission(&self, action: &CanonAction) -> Result<(), GuardError> {
+        match action {
+            CanonAction::Suggest     => Ok(()),         // AIA OK
+            CanonAction::Draft       => Ok(()),         // AIA OK
+            CanonAction::Refine      => Ok(()),         // AIA OK
+            CanonAction::ReviewTech  => Ok(()),         // AIA OK
+            CanonAction::PromoteRelease => match self.actor_role {
+                ActorRole::HI | ActorRole::HIA => Ok(()),
+                ActorRole::AIA => Err(GuardError::Unauthorized {
+                    action: action.clone(),
+                    required: ActorRole::HI,
+                }),
+            },
+            CanonAction::SealCanon   => match self.actor_role {
+                ActorRole::HIA => Ok(()),
+                _ => Err(GuardError::Unauthorized {
+                    action: action.clone(),
+                    required: ActorRole::HIA,
+                }),
+            },
+        }
+    }
+}
+```
+
+### 1.3 CanonAction Enum
+
+```rust
+#[derive(Clone, Debug)]
+pub enum CanonAction {
+    Suggest,           // AIA: đề xuất nội dung
+    Draft,             // AIA: tạo draft v0.0.x
+    Refine,            // AIA: chỉnh sửa trong scope được phép
+    ReviewTech,        // AIA: review kỹ thuật (không thay đổi intent)
+    PromoteRelease,    // HI only: promote draft → v0.1.0 release
+    SealCanon,         // HIA only: seal → v1.0.0 canon
+}
+```
+
+### 1.4 Promotion Flow Enforcement
+
+```rust
+/// Promote một draft lên release — yêu cầu HI authority
+pub fn promote_to_release(
+    guard: &GovernanceGuard,
+    header_id: &str,
+    from_version: &str,   // phải là v0.0.x
+    to_version: &str,     // phải là v0.1.0
+    authority_key: &[u8], // HI signature key
+) -> Result<PromotionProof, GuardError> {
+    guard.check_permission(&CanonAction::PromoteRelease)?;
+
+    // Validate version semantics
+    validate_promotion_versions(from_version, to_version)?;
+
+    // Compute DocHash of source draft
+    let doc_hash = compute_doc_hash(header_id, from_version)?;
+
+    // Create PromotionProof
+    let proof = PromotionProof {
+        header_id:    header_id.to_string(),
+        from_version: from_version.to_string(),
+        to_version:   to_version.to_string(),
+        doc_hash,
+        promoted_at:  current_epoch(),
+        authority_sig: sign_ed25519(authority_key, &doc_hash),
+    };
+
+    Ok(proof)
+}
+```
+
+## II. CanonRootSeal
+
+### 2.1 Khái niệm
+
+**CanonRootSeal** là snapshot bất biến của toàn bộ canon tại một
+thời điểm xác định, được tạo khi HIA ra lệnh seal. Không ai có thể
+thay đổi seal đã tồn tại — chỉ tạo seal mới.
+
+### 2.2 CanonRootSeal Schema (AIL)
+
+```yaml
+entity:
+  name: CanonRootSeal
+  fields:
+    seal_id:
+      type: string          # "seal:<epoch>:<short_hash>"
+    root_hash:
+      type: bytes32         # Merkle root of all canon objects
+    object_count:
+      type: u32
+    created_epoch:
+      type: u64
+    authority_key_hint:
+      type: string          # HIA key fingerprint (last 8 bytes)
+    authority_sig:
+      type: bytes64         # Ed25519 signature over root_hash
+    seal_version:
+      type: string          # "v1.0.0" — version of canon set at sealing
+```
+
+### 2.3 Merkle Root Construction
+
+Canon folder root hash được tính theo:
+
+```
+object_hashes = SHA3-256(0xK0 || canonical_yaml_bytes)
+  for each canon file, sorted by header_id ASC
+
+root_hash = Merkle(sorted(object_hashes))
+```
+
+**Merkle tree:** binary tree, SHA3-256 at each node.
+Nếu số lượng lá lẻ → duplicate lá cuối.
+
+```rust
+pub fn compute_merkle_root(object_hashes: &mut Vec<[u8; 32]>) -> [u8; 32] {
+    object_hashes.sort();
+    merkle_root_sha3(object_hashes)
+}
+
+fn merkle_root_sha3(hashes: &[[u8; 32]]) -> [u8; 32] {
+    match hashes.len() {
+        0 => [0u8; 32],
+        1 => hashes[0],
+        _ => {
+            let mid = hashes.len().next_power_of_two() / 2;
+            let left  = merkle_root_sha3(&hashes[..mid]);
+            let right = merkle_root_sha3(&hashes[mid..]);
+            let mut hasher = sha3_256();
+            hasher.update(&left);
+            hasher.update(&right);
+            hasher.finalize()
+        }
+    }
+}
+```
+
+### 2.4 Seal File Format (`hkt/root.seal`)
+
+```toml
+[seal]
+seal_id        = "seal:1740614400:K3X2M9PQ"
+root_hash      = "a3f9c2...64e1"          # hex-encoded bytes32
+object_count   = 47
+created_epoch  = 1740614400
+seal_version   = "v1.0.0"
+authority_key_hint = "7d4a21f9"
+
+[signature]
+algorithm      = "Ed25519"
+authority_sig  = "b4c8..."                # hex-encoded bytes64
+```
+
+### 2.5 Seal Verification
+
+```rust
+pub fn verify_seal(
+    seal: &CanonRootSeal,
+    authority_public_key: &[u8; 32],
+    current_objects: &[KnowObject],
+) -> Result<SealVerification, SealError> {
+    // 1. Recompute Merkle root from current objects
+    let mut hashes: Vec<[u8; 32]> = current_objects
+        .iter()
+        .map(|o| o.object_hash)
+        .collect();
+    let computed_root = compute_merkle_root(&mut hashes);
+
+    // 2. Compare with sealed root
+    if computed_root != seal.root_hash {
+        return Err(SealError::RootMismatch {
+            expected: seal.root_hash,
+            computed: computed_root,
+        });
+    }
+
+    // 3. Verify Ed25519 signature
+    verify_ed25519(authority_public_key, &seal.root_hash, &seal.authority_sig)
+        .map_err(|_| SealError::InvalidSignature)?;
+
+    Ok(SealVerification::Valid {
+        object_count: seal.object_count,
+        created_epoch: seal.created_epoch,
+    })
+}
+```
+
+## III. Audit Log
+
+Mọi GovernanceGuard action được ghi vào audit log:
+
+```rust
+pub struct AuditEntry {
+    pub timestamp:  u64,
+    pub actor_role: ActorRole,
+    pub action:     CanonAction,
+    pub header_id:  String,
+    pub from_ver:   String,
+    pub to_ver:     String,
+    pub result:     ActionResult,  // Ok / Err(reason)
+    pub doc_hash:   Option<[u8;32]>,
+}
+```
+
+**Log path:** `%LOCALAPPDATA%/T3G/HKT Lite/logs/governance_audit.jsonl`
+
+Format: JSONL (one JSON object per line), append-only, không xóa.
+
+## IV. Forbidden Patterns (Hard Rules)
+
+```yaml
+entity:
+  name: GovernanceForbidden
+  fields:
+    rule_01:
+      type: string
+      value: "AIA không được self-promote draft lên release"
+    rule_02:
+      type: string
+      value: "Resource base không được bypass HKT-lite (ghi trực tiếp index.db)"
+    rule_03:
+      type: string
+      value: "Direct write to index.db từ bên ngoài GovernanceGuard bị cấm"
+    rule_04:
+      type: string
+      value: "Seal không thể bị xóa hay sửa — chỉ tạo seal mới"
+    rule_05:
+      type: string
+      value: "Version không được giảm (monotonic increment only)"
+```
+
+## V. MTO Table
+
+| VI | EN | Context |
+|---|---|---|
+| Niêm phong | Seal | Integrity |
+| Cây Merkle | Merkle tree | Hashing |
+| Thẩm quyền | Authority | Governance |
+| Kiểm định | Verify | Security |
+| Nhật ký kiểm toán | Audit log | Compliance |
+| Chuỗi quyền | Authority chain | Governance |
+
+## VI. Summary
+
+Governance Guard = **không thể bypass, không thể self-escalate**.
+CanonRootSeal = **snapshot bất biến, Merkle + Ed25519**.
+Audit log = **append-only, mọi action đều có dấu vết**.

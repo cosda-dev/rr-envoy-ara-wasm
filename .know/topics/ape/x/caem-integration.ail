@@ -1,0 +1,398 @@
+---
+id: "AIL://ha.know.topics.ape.x.caem-integration.v1"
+intent: EXECUTE_LOGIC
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: x
+topic: ape
+promote_to: c
+note: "x/ vì là integration spec — cần validate trên Rosa trước promote"
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-core-logic.ail"
+  - "ha:/.know/topics/ape/c/rac-routing-engine.ail"
+  - "ha:/.know/topics/ape/c/ape-cognition-loop.ail"
+  - "ha:/.know/topics/marda/c/marda-economic-model.ail"
+  - "ha:/.know/caem/"
+---
+
+# CAEM Integration — Contextual Asset Energy Model × APE Stack
+
+## Narrative
+
+**CAEM (Computor Allia Execution Map)** là **bộ chế hòa khí** của APE —
+đo lường và điều tiết **execution energy** (APA cost) cho mọi action
+dựa trên context (đường đi, tool dùng, trust level).
+
+```
+"Mọi APE phải kiếm tiền hoặc bị đào thải."
+— CGE
+
+Measurement unit: APA (thống nhất kinh tế + energy)
+```
+
+CAEM hook vào **4 điểm** trong APE stack:
+```
+QIA → [CAEM cost estimate]
+RAC → [CAEM route scoring]
+HookBus → [CAEM enforcement]
+Runtime Kernel → [CAEM budget tracking]
+```
+
+---
+
+## Technical
+
+```yaml
+caem_integration:
+  version: "1.0"
+  alias: "CAEM-APE"
+  energy_unit: "APA"
+  principle: "Mọi action có cost — efficient APE tồn tại, inefficient APE bị đào thải"
+
+  # ============================================================
+  # COST MODEL — Mỗi action tốn bao nhiêu APA
+  # ============================================================
+  cost_model:
+    desc: "Base cost cho từng loại operation"
+    unit: "micro_APA (0.000001 APA)"
+
+    base_costs:
+      intent_parse:
+        cost: 1
+        desc: "Parse + validate Intent Capsule"
+        trigger: "RAC receives IC"
+
+      skill_lookup:
+        cost: 2
+        desc: "QIA query QIDE để discover APE"
+        trigger: "RRE khi cần find candidates"
+
+      cognition_s1_perceive:
+        cost: 3
+        desc: "Alliag perceive + load skills"
+        trigger: "ACL S1 start"
+
+      cognition_s2_reason:
+        cost: 5
+        desc: "Alliag reasoning — gọi LLM inference"
+        trigger: "ACL S2 start"
+
+      cognition_s3_plan:
+        cost: 3
+        desc: "WFP generation"
+        trigger: "ACL S3 start"
+
+      alliat_tool_local:
+        cost: 10
+        desc: "Execute local Alliat tool (.py/.rs)"
+        trigger: "ACL S4 tool call"
+
+      alliat_tool_wasm:
+        cost: 8
+        desc: "Execute .wasm tool (lighter)"
+        trigger: "ACL S4 wasm call"
+
+      remote_rac_ipc:
+        cost: 5
+        desc: "RAC call trong cùng Rosa node (IPC)"
+        trigger: "RAC call, mode=IPC"
+
+      remote_rac_lan:
+        cost: 15
+        desc: "RAC call qua LAN"
+        trigger: "RAC call, mode=LAN"
+
+      remote_rac_wan:
+        cost: 50
+        desc: "RAC call qua WAN (cross-sodina)"
+        trigger: "RAC call, mode=WAN"
+
+      raw_html_read:
+        cost: 200
+        desc: "Đọc raw HTML file > 100KB"
+        trigger: "file_access to *.html > 100KB"
+        note: "PENALIZED — APE phải dùng .ail thay thế"
+
+      ail_file_read:
+        cost: 10
+        desc: "Đọc .ail file"
+        trigger: "file_access to *.ail"
+        note: "EFFICIENT — khuyến khích"
+
+      poly_ledger_write:
+        cost: 20
+        desc: "Write settlement record"
+        trigger: "Payoda T4 commit"
+
+      evolution_seal:
+        cost: 30
+        desc: "APE evolution seal + FAH compute"
+        trigger: "APE seal stage"
+
+    cost_categories:
+      category_A: "intent_parse + skill_lookup = routing overhead"
+      category_B: "cognition_* = reasoning cost"
+      category_C: "alliat_* = execution cost"
+      category_D: "remote_rac_* = network cost"
+      category_E: "file_read + ledger = IO cost"
+
+  # ============================================================
+  # MODIFIERS — Điều chỉnh cost theo context
+  # ============================================================
+  modifiers:
+    desc: "Nhân/chia cost base theo context"
+
+    thrift_mode:
+      multiplier: 0.5
+      trigger: "APE đọc .ail thay .html (strategy_thrift R1 active)"
+      rationale: "Efficient APE được thưởng"
+
+    high_trust:
+      multiplier: 0.8
+      trigger: "provider_atp >= 0.90 (ELITE tier)"
+      rationale: "Trust cao → ít overhead verification"
+
+    medium_trust:
+      multiplier: 1.0
+      trigger: "0.75 <= provider_atp < 0.90 (STANDARD/PREMIUM)"
+
+    low_trust:
+      multiplier: 1.5
+      trigger: "0.60 <= provider_atp < 0.75 (BASIC tier)"
+      rationale: "Low trust → more verification overhead"
+
+    wan_penalty:
+      multiplier: 2.0
+      trigger: "mode=WAN AND no_contract=true"
+      rationale: "WAN không có SLA → penalize để encourage LAN-first"
+
+    wan_contract:
+      multiplier: 1.2
+      trigger: "mode=WAN AND active_sla_contract=true"
+      rationale: "SLA giảm overhead"
+
+    raw_io_penalty:
+      multiplier: 20.0
+      trigger: "file_access to *.html > 100KB"
+      rationale: "Token waste = APA waste"
+
+    cache_bonus:
+      multiplier: 0.3
+      trigger: "Skill hit từ cache (cosine_sim > 0.90)"
+      rationale: "Cache hit = gần như free"
+
+  # ============================================================
+  # BUDGET — APE có budget APA per task
+  # ============================================================
+  budget:
+    desc: "Mỗi task có energy budget — APE phải hoàn thành trong budget"
+
+    default_budget:
+      simple_task: 500    # micro_APA
+      moderate_task: 2000
+      complex_task: 10000
+
+    budget_source:
+      negotiated: "IC.context.energy_budget (optional field từ consumer)"
+      default: "Derived từ IC complexity + consumer APA allowance"
+
+    budget_enforcement:
+      pre_task:
+        action: "CAEM estimate total cost từ cognition plan"
+        if_over_budget: "Negotiate với consumer → reduce scope OR increase budget"
+
+      during_task:
+        tracking: "Accumulate cost sau mỗi action"
+        at_80pct: "Emit BUDGET_WARNING → Alliag optimize remaining steps"
+        at_100pct: "BUDGET_EXCEEDED → degrade gracefully (AFR L1–L3)"
+        hard_stop: "At 120% budget → force stop + emit partial result"
+
+      post_task:
+        record: "Actual cost → Poly Ledger"
+        efficiency_score: "budget_used / budget_allocated (lower = more efficient)"
+        feed_to_reputation: "efficiency_score contributes to ATP delta"
+
+  # ============================================================
+  # HOOK 1: QIA INTEGRATION
+  # ============================================================
+  hook_qia:
+    desc: "CAEM hook vào QIA discovery để estimate routing cost"
+    hook_point: "qia_resolve: trước khi QIDE trả kết quả"
+
+    actions:
+      cost_estimate_per_candidate:
+        formula: |
+          routing_cost(candidate) =
+            base_costs.skill_lookup
+            × modifiers[candidate.trust_tier]
+            + base_costs[rac_mode(candidate.rna)]
+        output: "Thêm 'estimated_cost_apa' vào mỗi QIDE candidate"
+
+      cost_aware_ranking:
+        desc: "RRE nhận thêm cost_estimate để tính score"
+        formula_addition: |
+          score(c) += w_cost × (1 - c.estimated_cost / max_cost_in_pool)
+          # w_cost = 0.10 (từ RRE weights)
+
+  # ============================================================
+  # HOOK 2: RAC INTEGRATION
+  # ============================================================
+  hook_rac:
+    desc: "CAEM hook vào RAC để track và enforce cost"
+    hook_points:
+
+      pre_call:
+        trigger: "RAC nhận Intent Capsule"
+        actions:
+          - "Compute: cost_estimate = intent_parse + skill_lookup + rac_mode_cost"
+          - "Check: cost_estimate <= task_budget_remaining"
+          - "If over: emit COST_OVERRUN → trigger budget negotiation"
+
+      post_call:
+        trigger: "RAC call complete (respond stage)"
+        actions:
+          - "Record actual rac_cost vào budget_tracker"
+          - "Update running_total"
+          - "Emit CAEM_TRACE event → HookBus"
+
+      rac_routing_cost_hook:
+        desc: "Penalize inefficient routing"
+        rule:
+          - "WAN khi IPC available → +50% cost penalty"
+          - "Reroute attempt → +base_costs.skill_lookup per hop"
+
+  # ============================================================
+  # HOOK 3: HOOKBUS ENFORCEMENT
+  # ============================================================
+  hook_hookbus:
+    desc: "CAEM HookBus — global enforcement layer"
+    bus_name: "caem_enforcement_bus"
+    subscribe_events:
+      - "APE_ACTION_*"         # Mọi action của APE
+      - "FILE_ACCESS_*"        # File reads
+      - "RAC_CALL_*"           # RAC calls
+      - "COGNITION_STAGE_*"    # Cognition loop stages
+
+    enforcement_rules:
+      deny_if_over_budget:
+        condition: "running_cost > task_budget × 1.2"
+        action: "DENY action + force graceful degrade"
+        emit: "CAEM_BUDGET_EXCEEDED event"
+
+      deny_inefficient_path:
+        condition: "raw_html_read detected AND ail_equivalent_exists"
+        action: "DENY file_access + redirect to .ail path"
+        emit: "CAEM_INEFFICIENCY_BLOCKED event"
+        note: "Enforce strategy_thrift at runtime level"
+
+      warn_wan_without_sla:
+        condition: "RAC WAN call AND no active SLA contract"
+        action: "WARN + apply wan_penalty modifier"
+        allow: true  # Warn only, không deny
+
+      log_all:
+        action: "Every CAEM event → structured log"
+        format:
+          event_id: string
+          ape_amid: string
+          action_type: string
+          cost_micro_apa: integer
+          modifier_applied: string
+          budget_remaining: integer
+          timestamp_ns: integer
+
+  # ============================================================
+  # HOOK 4: RUNTIME KERNEL INTEGRATION
+  # ============================================================
+  hook_runtime_kernel:
+    desc: "CAEM tích hợp vào Rosa Runtime Kernel — budget tracking per APE instance"
+
+    per_instance_tracker:
+      fields:
+        task_id: string
+        amid: string
+        budget_allocated: integer
+        budget_consumed: integer
+        budget_remaining: integer
+        cost_breakdown:
+          category_A: integer  # routing
+          category_B: integer  # cognition
+          category_C: integer  # execution
+          category_D: integer  # network
+          category_E: integer  # IO
+        efficiency_score: float
+        modifiers_applied: list
+
+      update_on:
+        - "Every CAEM_TRACE event from HookBus"
+        - "Frequency: real-time (per action)"
+
+    kernel_enforcement:
+      rmb_cost_gate:
+        desc: "Trước khi allocate RMB resources, check budget"
+        check: "estimated_cost_for_action <= budget_remaining"
+        deny: "RMB allocation denied → APE must optimize"
+
+      throttle_on_inefficiency:
+        desc: "APE liên tục inefficient → throttle execution speed"
+        trigger: "efficiency_score < 0.5 in last 10 tasks"
+        action: "CPU allocation ×0.5 (slow down inefficient APE)"
+        restore: "efficiency_score > 0.7 in next 5 tasks"
+
+  # ============================================================
+  # CAEM METRICS & OBSERVABILITY
+  # ============================================================
+  metrics:
+    per_task:
+      - "total_cost_micro_apa"
+      - "efficiency_score (budget_used/budget_allocated)"
+      - "cost_breakdown by category (A–E)"
+      - "modifiers_applied"
+      - "thrift_savings (nếu .ail dùng thay .html)"
+
+    per_ape:
+      - "avg_efficiency_score_7d"
+      - "total_apa_spent_7d"
+      - "top_cost_category"
+      - "wan_vs_ipc_ratio"
+
+    ecosystem:
+      - "Total APA spent on execution (vs earned)"
+      - "Average efficiency score across all APE"
+      - "% tasks completing within budget"
+      - "% raw_html_reads blocked by CAEM"
+
+    dashboard: "Rosa CAEM dashboard: localhost:3618/caem/dashboard"
+    poly_ledger: "Aggregate daily CAEM stats → Poly Ledger"
+
+  # ============================================================
+  # IPO FRAME (CAEM as Engine)
+  # ============================================================
+  ipo_frame:
+    input:
+      - "Action request (từ APE/RAC/Cognition)"
+      - "Task budget context"
+      - "Trust/modifier context"
+    process:
+      - "Classify action type → base cost"
+      - "Apply modifiers"
+      - "Check budget → allow/deny/warn"
+      - "Log event → HookBus"
+    output:
+      - "Allow/Deny/Warn signal"
+      - "Cost delta"
+      - "Updated budget tracker"
+      - "CAEM_TRACE event"
+
+  canon:
+    statement: "CAEM = năng lượng thần kinh của APE — mọi action có giá, mọi APE phải optimize"
+    rule_1: "Energy unit = APA — kinh tế + energy thống nhất"
+    rule_2: "raw_html_read = 200× cost penalty → enforce strategy_thrift tại runtime"
+    rule_3: "Budget exceeded → degrade gracefully (AFR) — không crash"
+    rule_4: "CAEM hooks vào 4 điểm: QIA, RAC, HookBus, Runtime Kernel"
+    rule_5: "Inefficient APE bị throttled — efficient APE được thưởng (modifiers)"
+    integration_invariant: "CAEM không block legitimate execution — chỉ guide và measure"
+```

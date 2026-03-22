@@ -1,0 +1,149 @@
+---
+header:
+  id: SMF://hkt.lite.x.aia.insight.v1.5-integration.v0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  version: "0.0.1"
+  authority: AIA
+  domain: hkt.lite.integration
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design v1.5.html"
+  created: "2026-03-01"
+  tags: [insight, integration, ripe, rac-mcp, determinism, v1.5]
+---
+
+# Insight: HKT-lite Integration Design v1.5
+
+## Bối cảnh tài liệu
+
+Tài liệu v1.5 là một cuộc hội thoại thiết kế giữa người dùng và AI về kiến trúc tích hợp
+HKT-lite với ba hệ thống: **RIPE**, **RAC-MCP**, và **deterministic storage**.
+Tài liệu đặt nền cho v1.2 spec đã được formal hóa trước đó.
+
+---
+
+## Insight 1 — Kiến trúc phân tầng rõ ràng
+
+v1.5 làm rõ bốn tầng tách biệt:
+
+```
+Storage layer  → HKT-lite (deterministic, local authority, SQLite)
+Resource layer → Git / S3 / local FS (collaboration)
+Governance layer → HI / HIA experts (approval authority)
+Assist layer   → AIA (artifact generator only — không có thẩm quyền)
+```
+
+**Gap hiện tại (đã được fill bởi v1.2):** Tầng Governance đã có GovernanceGuard (08).
+Tuy nhiên tầng Resource và cách AIA interact với Resource Base chưa được formal hóa trong AIL.
+
+---
+
+## Insight 2 — RIPE Binding: Snapshot-only approach
+
+Thiết kế v1.5 khẳng định RIPE đóng vai trò **namespace authority & canonical reference mirror**.
+Binding model:
+
+```
+RIPEBindingHash = SHA3-256(0xR1 || ripe_snapshot_hash || canon_doc_hash)
+```
+
+**Key decision:** RIPE không online-required — HKT-lite import snapshot JSON (offline bundle).
+Path: `hkt/ripe/snapshot.json` + `snapshot.hash`
+
+**Implication cho AIL:** Schema `CanonRootSeal` (v1.2) cần thêm field `ripe_snapshot_hash` optional
+để support binding khi RIPE snapshot có mặt.
+
+---
+
+## Insight 3 — RAC-MCP: Read-only binding
+
+v1.5 chính thức xác nhận RAC-MCP chỉ được **read** từ HKT-lite:
+
+```
+Policy Resolve:
+  → Query HKT-lite (local)
+  → Verify version monotonic
+  → Approve / Reject
+```
+
+**Đã formal hóa:** `HktLiteProvider` trait trong file 09 (v1.2). ✓
+Tuy nhiên v1.5 bổ sung context: RAC-MCP = **runtime access control + model control plane**.
+Có thể cần expand definition trong 01-overview.ail.
+
+---
+
+## Insight 4 — Deterministic SQLite config
+
+v1.5 đặt ra yêu cầu bắt buộc:
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = FULL;
+PRAGMA foreign_keys = ON;
+PRAGMA trusted_schema = OFF;
+```
+
+**Gap:** Các pragma này chưa xuất hiện trong file 04-rust-core.ail hoặc 02-blueprint.ail.
+Cần bổ sung vào spec storage layer.
+
+---
+
+## Insight 5 — Canon Folder Merkle Root
+
+v1.5 đề xuất:
+
+```
+root_hash = Merkle(sorted(object_hashes))
+lưu tại: hkt/root.seal
+```
+
+**Đã formal hóa trong v1.2:** File 08-governance-guard.ail, CanonRootSeal schema. ✓
+Tuy nhiên v1.5 thêm context: root.seal là **live-updated** sau mỗi ingest,
+không chỉ khi có HIA action. Điều này tạo ra hai loại seal khác nhau:
+
+- `LiveRootSeal` — cập nhật tự động sau mỗi object add (chưa có authority sig)
+- `CanonRootSeal` — sealed bởi HIA, bất biến
+
+Cần phân biệt rõ trong spec.
+
+---
+
+## Insight 6 — AIA Flow rõ ràng
+
+v1.5 diagram:
+
+```
+AIA
+  ↓ (suggest / draft / refine / review)
+Resource Base (local | GitHub | S3)
+  ↓
+HKT-lite (SQLite index.db)
+  ↓
+Canon / Rule / Specs (sealed)
+```
+
+**AIA không write trực tiếp vào index.db** — đây là nguyên tắc cốt lõi.
+AIA interact qua Resource Base, không qua GovernanceGuard trực tiếp.
+
+---
+
+## Câu hỏi mở từ tài liệu (chưa resolved)
+
+| # | Câu hỏi | Status |
+|---|---------|--------|
+| Q1 | Có cần RIPE delta-sync hay chỉ snapshot? | Open |
+| Q2 | Root seal có cần ký bằng key CRD? | Partial (v1.2 dùng HIA key) |
+| Q3 | Có cần AFC registry riêng trong HKT-lite? | Open |
+| Q4 | HKT-lite có nên expose read-only HTTP? | Open |
+
+---
+
+## Kết luận insight
+
+v1.5 **xác nhận và mở rộng** thiết kế v1.2 theo 3 hướng:
+1. Làm rõ RIPE binding là snapshot-offline (không cần network)
+2. Xác định RAC-MCP là pure consumer, không mutate
+3. Đặt SQLite determinism config là requirement bắt buộc
+
+**Khuyến nghị AIA:** Cần update `02-blueprint.ail` để phản ánh SQLite pragma requirements
+và phân biệt `LiveRootSeal` vs `CanonRootSeal`.

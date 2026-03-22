@@ -1,0 +1,207 @@
+---
+id: "AIL://ha.know.topics.qpid.d.caem.v1"
+intent: EXECUTE_LOGIC
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "CSA"
+zone: d
+topic: "qpid"
+promote_to: c
+---
+
+# QPID va CAEM Integration — Draft
+
+> Draft v1.0 | CSA | 2026-03-14
+
+---
+
+## 1. Lien ket co ban
+
+CAEM (Computor Allia Execution Map) la ban do thuc thi theo IPO/PEG model.
+Moi node trong CAEM nhan input, xu ly, emit output — tat ca can QPID danh tinh.
+
+```yaml
+caem_qpid_bond:
+  every_actor_has_aid:   "Moi node co AID — khong co anonymous execution"
+  every_tx_has_qtx:      "Moi transition tao QTX — auditable trail"
+  every_asset_has_qca:   "Moi artifact co QCA — immutable fingerprint"
+  every_hook_has_qia_h:  "Moi event hook dung QIA-H — declarative trigger"
+  routing_zero_query:    "Router chi doc QTX pattern — khong inspect payload"
+```
+
+---
+
+## 2. IPO Model voi QPID
+
+```yaml
+ipo_qpid:
+
+  Input:
+    type: "QPID-tagged entity"
+    examples:
+      - "qid://gov.vn/gvct.v1...   — nguoi dung"
+      - "QCA:v1.DOC.sha256.abc...  — tai lieu"
+      - "AID:v1.AIA.vn.090.xyz    — agent actor"
+    gate: "QIPE S0 guard: len <= 512, valid chars"
+    validate: "QIPE S1-S4 truoc khi vao pipeline"
+
+  Process:
+    identity_gate: "AID trust check (>= threshold T)"
+    permission:    "ARA lookup tu AID"
+    rule_contract: "QTX tracking: caller AID → callee AID"
+    result:        "Typed QpidObject trong context"
+
+  Output:
+    type: "QPID-tagged result"
+    audit: "QTX emitted → PLB (Poly Ledger Block)"
+    hook:  "QIA-H fire neu threshold crossed"
+
+  PEG_Gate:
+    entry: "AID trust threshold — T3/T5/T7 by scope"
+    exit:  "QTX signed va emitted"
+    audit: "QPID_PARSE_EVENT → ERPE — non-blocking"
+```
+
+---
+
+## 3. CAEM Node Types — QPID Binding
+
+```yaml
+caem_node_types:
+
+  Actor_Node:
+    identity: "AID mandatory"
+    format: "AID:v1.<class>.<region>.<trust>.<entropy>"
+    caem_role: "Source hoac Sink cua execution flow"
+    qpid_usage:
+      - "AID lam chu the trong ARA check"
+      - "AID embed trong QTX (caller/callee)"
+      - "trust field lam gate threshold"
+
+  Engine_Node:
+    identity: "AID (engine actor) + EFC (Engine Feature Code)"
+    caem_role: "Process node — thuc hien computation"
+    qpid_usage:
+      - "Input QPID → QIPE parse → decode → process"
+      - "Output QPID → QIDE encode → sign → emit"
+      - "Internal: QTX per execution cycle"
+
+  Hook_Node:
+    identity: "QIA-H URI"
+    caem_role: "Event trigger — reactive execution"
+    qpid_usage:
+      - "QIA-H URI khai bao trigger condition"
+      - "on_threshold, on_state_change, on_schedule"
+      - "Emit QA:// de invoke downstream action"
+
+  Content_Node:
+    identity: "QCA (content address)"
+    caem_role: "Storage node — artifact repository"
+    qpid_usage:
+      - "QCA lam immutable reference cho artifact"
+      - "QED ref tro toi QCA"
+      - "HC (Hyper Composite) dung QCA lam primary key"
+
+  Query_Node:
+    identity: "QQ:// (query as asset)"
+    caem_role: "Data access layer"
+    qpid_usage:
+      - "QQ:// la named query — reusable, monetizable"
+      - "QIA:// la runtime query — evaluate on call"
+      - "SDM L4 cache warm boi repeated QQ patterns"
+```
+
+---
+
+## 4. Vi du — Citizen Service Request
+
+```yaml
+example_citizen_service:
+  scenario: "HI (citizen) yeu cau dich vu cong, AIA agent xu ly"
+
+  step_1_auth:
+    actor: "HI"
+    input: "qid://gov.vn/gvct.v1.0123456789abcdef.20240101.vn.e7:sig"
+    ops: ["QIPE S0-S11 parse", "AID trust check T5", "ARA verify"]
+    gate: "Entry — trust >= T5"
+
+  step_2_request:
+    tx: "QTX:v1.SREQ.AID:HI_xxx.AID:AIA_svc.ts.entropy"
+    ops: ["QTX encode", "QTX → PLB", "QIA-H eligibility check"]
+
+  step_3_process:
+    actor: "AIA"
+    ops: ["ARA check", "QIA resolve eligible services", "QCA hash result"]
+    output: "qed://proof/sha256.<result_hash>"
+
+  step_4_response:
+    tx: "QTX:v1.SRSP.AID:AIA_svc.AID:HI_xxx.ts.entropy"
+    audit: ["QTX SREQ → PLB", "QTX SRSP → PLB", "QCA → HC"]
+    hook: "qia://HI_xxx@notification#on_srsp=notify"
+```
+
+---
+
+## 5. FES — QPID Placement
+
+```yaml
+fes_qpid_placement:
+
+  dna:
+    ownership: "AID cua creator/owner"
+    trait:     "IdentityProvider — compile-time enforce"
+
+  core:
+    orch:     "QIDE hook registration tai startup"
+    hace_sio: "SDM bundles embed trong runtime"
+    ara:      "AID-based permission"
+    ruleset:  "QTX tracking per RC frame"
+
+  io:
+    input:  "Raw QPID → QIPE parse"
+    output: "QpidObject → downstream"
+    rac:    "QA:// cho remote actor call"
+
+  extensions:
+    hooks:   "QpidEventConsumer registration"
+    plugins: "ZkPlugin, RelayRegistry inject"
+```
+
+---
+
+## 6. Scale Hierarchy — Nano toi Macro
+
+```yaml
+scale_qpid:
+  nano_ape:
+    sdm: "L1 core only (< 5MB)"
+    tx:  "QTX per nano operation"
+
+  micro_hyda:
+    sdm: "L1 + L3 edge (< 7MB)"
+    tx:  "QTX batch per Hyda cycle"
+
+  mini_reda:
+    sdm: "L1 + L2 publish (< 55MB)"
+    auth: "Atrust Reda — ASO voi AID"
+
+  macro_mada:
+    ledger: "QTX → PLB (Poly Ledger Block)"
+    sdm:    "L1+L2+L3 full per domain"
+
+  note: "FED principle — moi tang dung cung QPID protocol"
+```
+
+---
+
+## Governance
+
+```yaml
+governance:
+  status: "DRAFT v1.0"
+  compiler: "CSA"
+  promote_gate: "ho:/think score >= 7 + CSA review"
+  principle: "Quan tu - khong vuot quyen HI"
+```

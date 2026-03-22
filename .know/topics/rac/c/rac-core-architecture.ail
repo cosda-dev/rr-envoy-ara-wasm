@@ -1,0 +1,209 @@
+---
+id: AIL://hace.k.topics.rac.core-architecture.v1
+intent: DECLARE_CANON
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RAC Core Architecture (Canon)"
+  vi: "Kiến trúc lõi RAC (Canon)"
+canon:
+  sealed: true
+  level: c
+dependencies:
+  sources:
+    - "t:/docs/gpt/rac/CSA-Claude-update.html"
+    - "t:/docs/gpt/rac/RACE, MCP Adapter.html"
+    - "t:/docs/rosa/rosa/Comet -· ROSA Architecture Review.html"
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+    - "ha:/k/topics/rac/r/determinism-matrix-verification.ail"
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+---
+
+# RAC Core Architecture (Canon)
+
+RAC = **Remote Actor Call / Command / Connect**.
+
+> vi: RAC là cơ chế gọi/ra lệnh/kết nối Actor từ xa trong hệ Cosda/ROSA, vận hành như một IO protocol.
+
+## 1) Scope and non-goals
+
+RAC is a **protocol + envelope** layer that enables deterministic, authority-aware remote calls across surfaces/domains.
+
+RAC is **not**:
+- an HTTP wrapper
+- a business-logic runtime
+- a “smart” transport that can interpret payload meaning
+
+> vi: RAC không execute business logic; RAC chỉ đóng gói/kiểm tra/dispatch.
+
+## 2) Boundary: RAC vs Kernel/Execution
+
+**RAC = IO protocol** (validate, adapt, package, dispatch).  
+**Kernel / Engine = execution** (evaluate RC / perform actions / commit state).
+
+If an architecture introduces a scheduling layer between RAC and Kernel (e.g. a deterministic queue manager), that layer must preserve RAC invariants but is **out of scope** for this canon.
+
+## 2.1) COMET placement (canon link)
+
+COMET (RAC/RAB/RAM/RAX) is the **Actor Internet Layer** that carries Intent → Reality Event between APE and Kernel IO.
+
+See:
+- `ha:/k/topics/rac/c/comet-architecture-canon.ail`
+
+## 3) Core invariants (production-grade)
+
+1. **Determinism**: identical inputs ⇒ byte-identical canonical envelope bytes across runtimes.
+2. **Zero-trust transport**: carriers/adapters are untrusted; validation happens at enforcement nodes.
+3. **Immutability**: the canonical envelope bytes MUST NOT be mutated after signing.
+4. **Authority monotonicity**: federation hops may only **narrow** authority (never expand).
+5. **Sealed federation**: when federation is used, the path is committed via a Merkle root included in the signed region.
+6. **Retry safety**: idempotency is achieved via a **deterministic** `call_id` (not random UUIDs).
+
+## 4) The RAC stack (roles)
+
+### Layer A: APE (caller/callee execution actor)
+APE (Actor Process Executor) is the **execution-capable actor composite**.
+
+> vi: APE = Actor + Engine + Authority scope (tác nhân có khả năng thực thi).
+
+APE responsibilities (caller side):
+- resolve/normalize intent into `RcInput`
+- bind authority credentials
+- select RC-T (transport profile) deterministically
+- build + sign the canonical envelope
+
+APE responsibilities (callee side):
+- execute the intent/RC
+- return result (and any fee/commit proofs) for verification
+
+### Layer B: RAC Server (builder + signer + dispatcher)
+The RAC Server constructs and signs canonical envelopes, then dispatches them over a carrier binding (MCP/HTTP/etc.).
+
+### Layer C: Carrier / Transport (byte movement only)
+Carrier is **carrier-only**:
+- forwards bytes unchanged
+- may apply message-type filtering / coarse replay throttling (without parsing canonical payload)
+
+Carrier MUST NOT:
+- parse canonical envelope fields
+- verify signatures “as an authority”
+- modify authority, payload, or federation commitments
+
+### Layer D: Gateway / Enforcement (validate + forward/execute)
+Gateway enforces security invariants:
+- signature verification over canonical bytes
+- envelope immutability guarantees
+- authority monotonicity checks
+- federation Merkle verification (when enabled)
+- deterministic fee verification (when enabled)
+- ledger/WAL writes for replay safety and crash recovery
+
+## 5) Canonical envelope as the truth source
+
+The canonical envelope is the **only** bytes signed and verified end-to-end.
+Encoding rules and the deterministic `call_id` derivation are specified in:
+
+- `ha:/k/topics/rac/r/canonical-envelope-spec.ail`
+
+
+**Allowed Operations:**
+- Forward envelope bytes unchanged
+- Perform replay guard based on type
+- Filter by message type
+
+**Forbidden Operations:**
+- Resolve RC (no visibility into intent)
+- Bind authority (no keys available)
+- Verify signatures (auth not at carrier)
+- Inspect fee information (cannot see inside)
+- Inspect or modify federation path
+- Decode envelope (must stay opaque)
+
+**Why**: Carrier is untrusted. Giving it any parsing capability creates security vulnerabilities.
+
+### Gateway Boundary
+
+**Allowed Operations:**
+- Verify signatures using server's public key
+- Validate RC against policy database
+- Enforce federation path constraints
+- Validate fee proof
+- Commit to idempotency ledger
+
+**Forbidden Operations:**
+- Rebuild envelope (already built by server)
+- Inject authority into call (authority already bound)
+- Rewrite RC-T after verification
+- Modify envelope before forwarding to client
+
+**Why**: Gateway is verifier, not builder. It enforces policy but never modifies authenticated data.
+
+## The 3 Key Secrets (Protected Throughout)
+
+### 1. Authority Binding
+- **What**: Which actor/identity issued this call
+- **Protected at**: RAC Server (only server knows identity keys)
+- **In Transit**: Signed into envelope, opaque to carrier
+- **At Gateway**: Verified via signature, never exposed
+- **Guarantee**: Carrier cannot tamper with authority
+
+### 2. Federation Path
+- **What**: How the call routes internally (which intermediaries)
+- **Protected at**: Server (hashes and seals path with merkle root before signing)
+- **In Transit**: Merkle root travels in envelope, actual path sealed
+- **At Gateway**: Validates path constraints via merkle proof
+- **Guarantee**: Any path modification breaks signature
+
+### 3. Fee Proof
+- **What**: True deterministic cost of the operation
+- **Protected at**: Server (deterministic envelope encoding ensures deterministic fees)
+- **In Transit**: Included in signed envelope
+- **At Gateway**: Verified during fee computation
+- **Guarantee**: Same input always produces same fee
+
+## Determinism Across Runtimes
+
+RAC requires byte-identical encoding across Python, Rust, Wasm, and other runtimes:
+
+**Determinism Requirements:**
+- Field order is fixed and cannot be reordered
+- Endianness is specified (typically little-endian)
+- No runtime-specific variations in encoding
+- All hashes computed identically
+- All signatures use same algorithm
+- No floating-point fields
+- No system clock in signing material
+
+**Verification Pattern:**
+- Python explores and audits logic
+- Rust serves as canonical reference
+- Wasm must produce identical bytes to Rust
+- All runtimes must pass identical test vectors
+
+## Security Model Summary
+
+```
+Caller
+  |
+  v  (secure - internal)
+RAC Server (holds authority, builds envelopes)
+  |
+  |  (signed bytes only - opaque to transport)
+  v
+RAC Carrier (untrusted - cannot read content)
+  |
+  |  (untrusted bytes - gateway verifies)
+  v
+RAC Gateway (verifies signatures, enforces policy)
+  |
+  |  (verified intent - execute with confidence)
+  v
+RAC Client (executes RC, returns result)
+```
+
+**Trust Flow**: Only signatures are trusted. The carrier cannot read, modify, or inject content. The gateway verifies everything before forwarding to client.

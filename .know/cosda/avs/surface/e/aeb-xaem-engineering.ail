@@ -1,0 +1,200 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.aeb-xaem.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# AEB + XAEM ENGINEERING — Implementation Spec
+
+## AebResolver (Dart)
+
+```dart
+// lib/core/aeb/aeb_resolver.dart
+class AebResolver {
+  final DimResolver   dim;
+  final AstcValidator astc;
+  final AxeDispatcher axe;
+
+  Future<dynamic> execute(String assetId, SurfaceSignal signal) async {
+    final asset = assetRegistry[assetId];
+    if (asset == null) throw AssetNotFoundException(assetId);
+
+    // 1. DIM resolve
+    final dimLayer = dim.resolve(asset.dimBinding, signal);
+
+    // 2. ASTC validation
+    if (!astc.validate(asset.astc, signal, dimLayer)) {
+      throw AstcDeniedException(assetId);  // silent or HI-visible
+    }
+
+    // 3. AXE execution
+    final result = await axe.dispatch(asset.boundAxe, signal.payload);
+
+    // 4. Snapshot if required
+    if (asset.dimBinding.snapshotable) {
+      sdm.snapshot(assetId, result);
+    }
+
+    return result;
+  }
+}
+```
+
+## DimResolver (Dart)
+
+```dart
+class DimResolver {
+  String resolve(DimBinding dim, SurfaceSignal signal) {
+    if (dim.layer == "overlay" && signal.isRuntime) return "overlay";
+    if (dim.layer == "core")    return "core";    // immutable — no override
+    if (dim.fallback != null)   return dim.fallback!;
+    return "core";  // default fallback
+  }
+
+  bool canMutate(String layer) => layer != "core";
+  bool isSnapshotable(String layer) => layer == "overlay" || layer == "snapshot";
+}
+```
+
+## AstcValidator (Dart)
+
+```dart
+class AstcValidator {
+  bool validate(Astc a, SurfaceSignal s, String dim) {
+    // 1. Authority
+    if (s.authorityWeight < a.authority.minWeight) return false;
+
+    // 2. Space
+    if (a.space.denied.contains(s.space))   return false;
+    if (!a.space.allowed.contains(s.space)) return false;
+
+    // 3. Time window
+    if (!_inTimeWindow(a.time.window, s.now)) return false;
+
+    // 4. TTL (execution started before window)
+    if (s.elapsedMs > a.time.ttl) return false;
+
+    // 5. Context tags
+    for (final tag in a.context.requiredTags) {
+      if (!s.tags.contains(tag)) return false;
+    }
+    for (final tag in a.context.deniedTags) {
+      if (s.tags.contains(tag)) return false;
+    }
+
+    return true;
+  }
+}
+```
+
+## XAEM Graph Builder (Dart)
+
+```dart
+// lib/core/xaem/xaem_graph.dart
+class XaemGraph {
+  final MeshRegistry registry;
+  final MeshExecutor executor;
+
+  // Build from XVC canvas JSON
+  static XaemGraph fromCanvas(Map<String, dynamic> canvas) {
+    final graph = XaemGraph();
+    for (final n in canvas['nodes']) {
+      graph.registry.registerNode(XaemNode.fromJson(n));
+    }
+    for (final e in canvas['edges']) {
+      graph.registry.link(e['from'], e['to'], e['trigger']);
+    }
+    return graph;
+  }
+
+  // Entry: trigger the graph from an entry node
+  Future<void> start(String entryNodeId, SurfaceSignal signal) {
+    return executor.trigger(entryNodeId, signal);
+  }
+}
+```
+
+## Riverpod Integration
+
+```dart
+// lib/providers/xaem_provider.dart
+final xaemGraphProvider = StateProvider<XaemGraph?>((ref) => null);
+final aebResolverProvider = Provider<AebResolver>((ref) {
+  return AebResolver(
+    dim:  DimResolver(),
+    astc: AstcValidator(),
+    axe:  ref.read(axeDispatcherProvider),
+  );
+});
+
+// Load graph from XVC compile result:
+ref.read(xaemGraphProvider.notifier).state =
+    XaemGraph.fromCanvas(xvcResult.canvasJson);
+
+// Trigger graph from UI event:
+ref.read(xaemGraphProvider)?.start("asp.video", signal);
+```
+
+## AXE Dispatcher (Multi-runtime stub)
+
+```dart
+// lib/core/axe/axe_dispatcher.dart
+class AxeDispatcher {
+  Future<dynamic> dispatch(String axeId, dynamic payload) async {
+    final runtime = _resolveRuntime(axeId);
+    switch (runtime) {
+      case 'rust':   return _callRustFfi(axeId, payload);
+      case 'wasm':   return _callWasm(axeId, payload);
+      case 'python': return _callPython(axeId, payload);
+      case 'node':   return _callNode(axeId, payload);
+      default:       throw UnknownRuntimeException(axeId);
+    }
+  }
+
+  String _resolveRuntime(String axeId) {
+    // Lookup from AXE manifest registry
+    return axeRegistry[axeId]?.runtime ?? 'wasm';
+  }
+}
+```
+
+## SDM Snapshot Binding
+
+```dart
+// lib/core/sdm/sdm_client.dart
+class SdmClient {
+  void snapshot(String nodeId, dynamic result) {
+    final evidence = EvidenceRecord(
+      nodeId:    nodeId,
+      result:    jsonEncode(result),
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      dimLayer:  'snapshot',
+    );
+    _store.append(evidence);
+  }
+
+  void commit(String nodeId, dynamic state) {
+    _store.upsert(nodeId, state);
+  }
+}
+```
+
+## Streaming Pipeline (Video case)
+
+```dart
+// Continuous frame processing via XAEM stream mode
+videoStream.frames.listen((frame) {
+  final signal = SurfaceSignal(
+    activeModule:    'receptor',
+    focusIntensity:  0.8,
+    executionDepth:  4,
+    authorityWeight: ref.read(authorityProvider).level == AuthorityLevel.hi ? 1.0 : 0.6,
+    screenWidth:     MediaQuery.of(context).size.width,
+    payload:         frame,
+    tags:            ['ai_mode', 'analysis_mode'],
+  );
+  xaemGraph.start("asp.video.input", signal);
+});
+```

@@ -1,0 +1,328 @@
+---
+header:
+  id: AR://rr.infra.dna.evolution_flow.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  owner: rr
+  layer: infra-dna
+  date: 2026-03-22
+---
+
+# Evolution Flow — Infra DNA
+
+## Narrative
+
+```yaml
+narrative: |
+  Evolution Flow định nghĩa pipeline tiến hoá có kiểm soát cho mọi
+  Artifact/APE/Allia trong hệ Cosda/Rosa.
+
+  Nguyên tắc:
+  - Mutation KHÔNG được phép tự do
+  - Mọi mutation phải đi qua hookpoint → CVA verify → ABI boundary
+  - Infra = "Evolution Engine" không chỉ là runtime layer
+  - Mỗi tầng có "Sân chơi (Sandbox)" riêng với cơ chế kiểm soát chặt
+
+  Flow tổng quát:
+    vibe/vendor
+      → partner_L4 (extend/hook)
+        → partner_L3 (produce/registry)
+          → bigtech_L2 (orchestrate/system)
+            → hace_L1 (execute/strategy)
+              → rr_L0 (define/seal)
+```
+
+---
+
+## I. EVOLUTION CHAIN
+
+```yaml
+evolution_chain:
+
+  L5_viber:
+    role: "assemble_only"
+    allowed_actions:   [compose, configure, prompt_assemble]
+    forbidden:         [write_core, impl_hook, register_artifact]
+    sandbox:           "session_isolated"
+    refine_target:     none
+
+  L4_partner_ext:
+    role: "extend"
+    allowed_actions:   [hook_impl, adapter_impl, plugin_build, refine_l3_p1]
+    forbidden:         [core_override, kernel_access, new_hookpoint_define]
+    sandbox:           "plugin_bounded"
+    refine_target:     L3_partner_prod
+
+  L3_partner_prod:
+    role: "produce"
+    allowed_actions:   [mod_build, atom_build, hookpoint_registry, refine_hace_stg]
+    forbidden:         [kernel_override, rr_direct_access, authority_escalation]
+    sandbox:           "module_governed"
+    refine_target:     L2_bigtech_stg
+
+  L2_bigtech_stg:
+    role: "orchestrate"
+    allowed_actions:   [core_mod_wrap, system_optimize, performance_tune, refine_hace_core]
+    forbidden:         [rr_invariant_break, hace_constitutional_override]
+    sandbox:           "system_bounded"
+    entry_point:       "hace/infra/stel/"
+    refine_target:     L1_hace
+
+  L1_hace:
+    role: "execute_strategy"
+    allowed_actions:   [runtime_bind, infra_refine, core_produce, refine_rr_bounded]
+    forbidden:         [rr_dna_rewrite_without_consensus]
+    sandbox:           "runtime_governed"
+    refine_target:     L0_rr
+
+  L0_rr:
+    role: "define_constitutional"
+    allowed_actions:   [dna_define, abi_define, invariant_seal, canon_declare, unia_bind]
+    forbidden:         [runtime_execution_direct]
+    sandbox:           none
+    refine_target:     none   # L0 là gốc rễ, không refine lên trên
+```
+
+---
+
+## II. MUTATION PIPELINE
+
+```yaml
+mutation_pipeline:
+  description: |
+    Mọi mutation (thay đổi artifact/code/contract) phải đi qua đủ 7 bước này.
+    Bỏ qua bất kỳ bước nào = REJECTED.
+
+  steps:
+
+    1_intent:
+      name: "Intent Declaration"
+      actor: initiator (Lx level)
+      output: mutation_intent_object
+      fields:
+        - initiator_level: enum[L5..L0]
+        - target_level: enum (must be >= initiator_level)
+        - mutation_type: enum[impl, update, refine, extend, produce, define]
+        - rfn: "target feature name"
+        - rationale: string
+
+    2_cva_verify:
+      name: "CVA Constitutional Verification"
+      actor: CVA (Constitutional Verification Agent)
+      checks:
+        - level_boundary:   "initiator cannot exceed scope"
+        - abi_compatibility: "mutation stays ABI-compatible"
+        - invariant_check:  "no root invariant broken"
+        - authority_check:  "ARM verdict = permitted"
+      output: cva_verdict [PERMIT | REJECT | ESCALATE]
+      on_reject: "HARD STOP — emit evidence, notify HI"
+
+    3_hook_bind:
+      name: "Hookpoint Binding"
+      actor: hook_registry
+      action: "locate declared hookpoint matching mutation_type + target"
+      constraint: "hookpoint must exist and be open for initiator level"
+      output: bound_hookpoint
+      on_missing_hook: "REJECT — cannot create new hookpoint at this stage"
+
+    4_abi_check:
+      name: "ABI Compatibility Gate"
+      actor: infra/io/abi layer
+      checks:
+        - abi_version_compat
+        - payload_schema_valid
+        - seal_level_respected
+      output: abi_gate_result [PASS | FAIL]
+      on_fail: "HARD STOP"
+
+    5_execute:
+      name: "Execution"
+      actor: kernel_runtime (L1 hace or higher)
+      action: "apply mutation in sandbox"
+      constraint: "deterministic execution, no side effects outside scope"
+      output: execution_result + execution_trace
+
+    6_evidence_emit:
+      name: "Evidence Bundle Emit"
+      actor: hacetime (observability)
+      output:
+        - apa_bundle:     "execution proof"
+        - alr_record:     "authority log record"
+        - caem_datapoint: "observable execution metric"
+      constraint: "evidence cannot be skipped"
+      storage: "poly_ledger_anchor"
+
+    7_refine_upstream:
+      name: "Optional Upstream Refinement"
+      condition: "if mutation creates improvement for higher layer"
+      actor: initiator + sponsor (higher level)
+      action: "propose refinement to higher layer via RFC process"
+      gate: "higher layer review + CRD approval"
+      evidence_required: true
+```
+
+---
+
+## III. CONTROLLED REFINEMENT RULES
+
+```yaml
+refinement_rules:
+
+  R1_level_boundary:
+    rule: "Lower level KHÔNG thể override higher level trực tiếp"
+    enforcement: "CVA check step 2"
+    violation: "HARD STOP + authority_violation_event"
+
+  R2_hookpoint_mandatory:
+    rule: "Mọi mutation phải pass qua declared hookpoint"
+    enforcement: "hook_bind step 3"
+    violation: "REJECTED — no ad-hoc injection"
+
+  R3_evidence_required:
+    rule: "Mọi execution phải emit evidence bundle"
+    enforcement: "evidence_emit step 6"
+    violation: "execution treated as VOID — no poly-ledger anchor"
+
+  R4_rr_immutable:
+    rule: "L0 rr là immutable trừ khi có Core Four consensus"
+    enforcement: "authority_boundary + CRD gate"
+    exception: "Era migration qua era-4-migration-law.clo"
+
+  R5_ime_resolve_first:
+    rule: "IME phải resolve execution target TRƯỚC khi execute"
+    enforcement: "IME resolver step (pre-execute)"
+    purpose: "đảm bảo execution có 'tọa độ thực' trong CAEM"
+
+  R6_abi_ceil_respected:
+    rule: "Không engine nào được vượt quá capability ceiling trong DNA"
+    enforcement: "AGME compliance C3 + ABI gate step 4"
+    reference: "infra/dna/agme/x/appendix-c-macro-capability.ail"
+```
+
+---
+
+## IV. EVOLUTION LIFECYCLE STATES
+
+```yaml
+lifecycle_states:
+  DRAFT:
+    description: "Đang soạn thảo, chưa pass CVA"
+    mutable: true
+    visible: "author + sponsor only"
+
+  REVIEW:
+    description: "Đang CRD review"
+    mutable: "comments only"
+    visible: "CRD + sponsor"
+
+  ACTIVE:
+    description: "Đã pass CVA + hook bind, đang live"
+    mutable: false
+    visible: "all permitted levels"
+
+  DEPRECATED:
+    description: "Đã bị thay thế bởi bản mới hơn"
+    mutable: false
+    visible: "readonly"
+
+  LOCKED:
+    description: "Sealed bởi rr layer — bất biến"
+    mutable: false
+    visible: "all"
+    seal_hash: "SHA256 anchored"
+
+  transitions:
+    DRAFT   → REVIEW:   "initiator submits for CRD review"
+    REVIEW  → ACTIVE:   "CRD approves + CVA pass"
+    REVIEW  → DRAFT:    "CRD rejects — needs revision"
+    ACTIVE  → DEPRECATED: "newer version promoted to ACTIVE"
+    ACTIVE  → LOCKED:   "rr layer seals (L0 only)"
+    LOCKED  → (none):   "bất biến, không downgrade"
+```
+
+---
+
+## V. FEEDBACK LOOP (OBSERVE → REFINE)
+
+```yaml
+feedback_loop:
+  description: |
+    Evolution không chỉ top-down. Execution evidence tạo ra
+    feedback data để cải tiến toàn hệ thống.
+
+  flow:
+    execution
+      → hacetime observes
+      → caem_datapoint emitted
+      → IME metrics captured
+      → pattern analysis
+      → refinement proposal (L3/L4 level)
+      → RFC to higher layer
+      → CRD review
+      → approved mutation
+      → evolution step complete
+
+  knowledge_output:
+    target: "ha:/k/"
+    types:
+      - execution_pattern
+      - performance_optimization_hint
+      - anomaly_report
+      - capability_gap_report
+```
+
+---
+
+## VI. STEL LANDING ZONE (BIG-TECH ENTRY)
+
+```yaml
+stel_landing_zone:
+  path: "hace/infra/stel/"
+  description: |
+    Big-tech Dina partner KHÔNG copy trực tiếp từ rr root.
+    Họ instantiate từ STEL templates — đây là "cổng vào" hợp lệ.
+
+  entry_protocol:
+    1: "Copy/instantiate từ stel/template/"
+    2: "Declare dependency trong stel/manifest"
+    3: "Bind via stel/sdk/ contracts"
+    4: "Submit cho hace review"
+    5: "CVA verify → ACTIVE"
+
+  rules:
+    - "STEL = refine/extend scaffold, NOT canon replacement"
+    - "Partner Dina KHÔNG thể bypass stel để reach rr directly"
+    - "stel/stub/ = readonly reference, không edit"
+```
+
+---
+
+## VII. INTEGRATION REFERENCES
+
+```yaml
+integration:
+  depends_on:
+    - id: "AR://rr.infra.dna.authority_ladder.v1"
+      note: "Level definitions + resource caps"
+    - id: "INFRA://core.hookpoint.contract.v1"
+      note: "Hookpoint mechanism for mutation pipeline"
+    - id: "AR://rr.infra.core.attestation.bca.v1"
+      note: "BCA generates evidence at step 6"
+
+  used_by:
+    - id: "AR://rr.infra.dna.execution_contract.v1"
+      note: "execution_contract embeds mutation_pipeline reference"
+    - id: "CAEM://execution.map.v1.0"
+      note: "CAEM fractal levels map to evolution chain"
+    - id: "INFRA://ime.system.v1"
+      note: "IME resolver required at step pre-execute (R5)"
+```
+
+---
+
+**END OF EVOLUTION FLOW v1.0**
+*Pipeline tiến hoá có kiểm soát — vibe → partner → hace → rr*
+*owner: rr | authority: CRD | status: ACTIVE*

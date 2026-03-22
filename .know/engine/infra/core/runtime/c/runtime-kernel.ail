@@ -1,0 +1,141 @@
+# Runtime: Kernel Triad Canon — CKA + CKC + NKC
+
+```yaml
+header:
+  id: OLYM://infra.core.runtime.kernel.v1.0.0
+  type: canon_spec
+  intent: DECLARE_KERNEL_TRIAD_CANON
+  status: ACTIVE
+  source_ids:
+    cka: AR://rr.infra.core.kernel.cka.v1
+    ckc: AR://rr.infra.core.kernel.ckc.v1
+    nkc: AR://rr.infra.core.kernel.nkc.v1
+  source_path: ha:/engine/rr/infra/core/kernel/
+  source_date: 2026-03-14
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CTO]
+  note: CGE directive — CTO sẽ implement cka.ail cho hace/infra/kernel/
+```
+
+---
+
+## Kernel Triad Relationship
+
+```
+KernelEvent (input)
+    ↓
+[NKC] ← admission + schedule + dispatch
+    ↓
+[CKC] ← envelope + sandbox + resource lease
+    ↓
+[CKA] ← adapter binding (engine/runtime/hardware)
+    ↓
+trust/ layer
+```
+
+Ba component này **không thể tách rời** — NKC không execute, CKC không validate, CKA không thể đứng một mình.
+
+---
+
+## NKC — Nano Kernel Core
+
+```yaml
+id: AR://rr.infra.core.kernel.nkc.v1
+file: kernel/nkc.ail
+role: event admission kernel — single entry point
+
+responsibilities:
+  validate_event_structure: schema validation, no business logic
+  schedule_event: add to ScheduleTick queue
+  dispatch_to_authority: hand off to trust/ layer
+
+execution_flow:
+  KernelEvent
+      → NKC-L  (Lightweight path: fast, basic validation)
+      → NKC-TEE (Trusted Execution Environment path: secure validation)
+      → AuthorizedAction (dispatch to trust/)
+
+constraints:
+  deterministic: true
+  stateless_between_events: true  # NKC không nhớ event trước
+  no_external_io: true
+  no_business_logic: true
+
+alignment:
+  NKC 1.5.0 canon: ha:/k/engine/infra/core/nkc/
+  refine suggestion: ha:/k/engine/infra/core/nkc/x/csa/refine_execution_graph.ail
+  probe boundary: ha:/k/engine/infra/core/nkc/x/csa/suggest_kernel_probe_boundary.ail
+```
+
+---
+
+## CKC — Composite Kernel Core
+
+```yaml
+id: AR://rr.infra.core.kernel.ckc.v1
+file: kernel/ckc.ail
+role: create licensed execution envelope
+
+responsibilities:
+  bind_adapters: gắn CKA adapters vào execution context
+  create_sandbox: tạo isolated execution space
+  issue_resource_lease: cấp memory/compute budget
+  attach_execution_guard: gắn watchdog/timeout guard
+
+output: ExecutionEnvelope
+  adapters: Vec<CKA>
+  sandbox_id: SandboxId
+  resource_lease: ResourceLease { memory, compute, timeout }
+  execution_guard: ExecutionGuard
+
+constraints:
+  no_execution: true            # CKC không execute — chỉ tạo môi trường
+  no_authority_mutation: true   # không được thay đổi authority state
+  lease_bounded: true           # resource lease có hard limit
+```
+
+---
+
+## CKA — C-Kernel Adapter
+
+```yaml
+id: AR://rr.infra.core.kernel.cka.v1
+file: kernel/cka.ail
+role: adapter layer for engine/runtime/hardware
+
+adapter_types:
+  engine_adapters:
+    purpose: kết nối APE/ME engines
+    examples: [wasm_adapter, native_adapter, jit_adapter]
+
+  runtime_adapters:
+    purpose: kết nối runtime primitives
+    examples: [haceto_adapter, hasi_adapter]
+
+  hardware_adapters:
+    purpose: kết nối vật lý
+    examples: [gpio_adapter, sensor_adapter, bare_metal_adapter]
+
+constraints:
+  no_authority_escalation: true   # không tự tăng quyền
+  no_kernel_state_mutation: true  # không sửa kernel state
+
+cge_directive:
+  action: CTO implement cka.ail cho hace/infra/kernel/
+  source: mượn logic từ rr/infra/core/kernel/cka.ail
+  target: ha:/engine/hace/infra/kernel/
+  priority: next_session
+```
+
+---
+
+## Triad Invariants
+
+```yaml
+invariants:
+  1: NKC là entry point duy nhất — không bypass NKC
+  2: CKC luôn được gọi sau NKC — không execute trực tiếp
+  3: CKA không tự activate — chỉ CKC bind CKA
+  4: Mọi event phải qua full triad trước trust layer
+  5: Không adapter nào có thể inject authority
+```

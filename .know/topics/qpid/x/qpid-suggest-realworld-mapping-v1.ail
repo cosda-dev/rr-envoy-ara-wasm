@@ -1,0 +1,309 @@
+---
+id: "AIL://ha.know.topics.qpid.x.realworld.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "T3C_AIA_Cogen"
+zone: x
+topic: "qpid"
+promote_to: c
+contributor: "T3C_AIA_Cogen (CSA suggestion)"
+---
+
+# QPID ↔ Real-World ID Mapping — Suggest/Extend
+
+> Extend v1.0 | T3C_AIA_Cogen | 2026-03-14
+> Suggestion: Map QPID ↔ cac he thong ID thuc te (CCCD, GTIN, IBAN, BIC, E.164, ...).
+
+---
+
+## 1. Tai sao can mapping
+
+QPID la he thong ID moi — the gioi thuc te da co hang tram chuan ID.
+Thay the truc tiep la khong the va khong can thiet.
+**Mapping strategy:** QPID wrap legacy ID — cung song song, decode duoc offline.
+
+```yaml
+mapping_principles:
+  wrap_not_replace:
+    rule: "QPID khong xoa legacy ID — QPID them tang semantic + crypto"
+    analogy: "Nhu IBAN wrap BBAN — them country code + checksum"
+
+  bidirectional:
+    rule: "Moi QPID co the map → legacy ID va nguoc lai"
+    caveat: "legacy → QPID can issuing authority"
+
+  offline_decode:
+    rule: "QPID decode offline; legacy ID co the can lookup"
+    benefit: "Cross-system interop khong can live connection"
+
+  sig_authority:
+    rule: "QPID sig = issuing authority (gov, standard body, ...)"
+    example: "gov.vn sign qid://gov.vn/gvct → verify offline"
+```
+
+---
+
+## 2. Vietnam Real-World IDs
+
+```yaml
+vietnam_mappings:
+
+  CCCD:
+    legacy_format: "12 chu so"
+    legacy_example: "012345678901"
+    qpid_schema:
+      id: "gov.vn.citizen.v1"
+      prefix: "gvct"
+      format: "qid://gov.vn/gvct.v1.<entity_code_16>.<dob_8>.<region_2>.e7:sig"
+    field_mapping:
+      entity_code: "CCCD number (padded to 16 hex)"
+      dob:         "Date of birth YYYYMMDD"
+      region:      "Province code 2-char"
+    decode_offline: true
+    sig_authority: "gov.vn (Bo Cong An)"
+    migration:
+      phase_1: "CCCD + QPID co ton tai (RosId dual mode)"
+      phase_2: "QPID primary, CCCD optional read"
+      phase_3: "QPID native — CCCD retired"
+
+  Business_Registration:
+    legacy_format: "Ma so thue 10-13 so"
+    legacy_example: "0123456789"
+    qpid_schema:
+      id: "gov.vn.business.v1"
+      prefix: "bzsn"
+      format: "qid://gov.vn/bzsn.v1.<tax_code_16>.<estb_date>.<province>.e7:sig"
+    sig_authority: "gov.vn (Bo KH&DT)"
+
+  Vehicle_Registration:
+    legacy_format: "Bien so xe (29-A1 12345)"
+    qpid_schema:
+      id: "gov.vn.vehicle.v1"
+      prefix: "vcle"
+      format: "qid://gov.vn/vcle.v1.<plate_hash>.<type>.<year>.e7:sig"
+    note: "plate_hash = Blake3(plate_number) — khong lo plate trong ID"
+
+  Land_Title:
+    legacy_format: "So phu luc (GCNQSDD)"
+    qpid_schema:
+      id: "gov.vn.land.v1"
+      prefix: "land"
+      format: "qid://gov.vn/land.v1.<parcel_code>.<province>.<area_code>.e7:sig"
+    qed_use: "qed://proof/sha256.<land_doc_hash> → offline certificate"
+```
+
+---
+
+## 3. International Standards Mapping
+
+```yaml
+international_mappings:
+
+  GTIN:
+    standard: "GS1 Global Trade Item Number"
+    formats: [GTIN-8, GTIN-12, GTIN-13, GTIN-14]
+    legacy_example: "8936046060017"   # GTIN-13
+    qpid_schema:
+      id: "gs1.gtin.v2022"
+      prefix: "gtin"
+      format: "qid://gs1.global/gtin.v2022.<gtin_14_padded>.e7:sig"
+    field_mapping:
+      gtin_14: "Zero-padded GTIN (14 digits)"
+    checksum: "Lumod-10 (GS1 standard) verify trong S4"
+    decode_offline: true
+    sdm_tier: "L2 publish (gs1.global domain)"
+
+  IBAN:
+    standard: "ISO 13616 International Bank Account Number"
+    legacy_example: "VN39VBSP0000000001234567"
+    length: "Varies by country (15-34 chars)"
+    qpid_schema:
+      id: "iso.iban.v1"
+      prefix: "iban"
+      format: "qid://iso.swift/iban.v1.<country_2>.<check_2>.<bban>.e5:sig"
+    field_mapping:
+      country: "ISO 3166-1 alpha-2"
+      check:   "Mod-97 checksum 2 digits"
+      bban:    "Basic Bank Account Number (country-specific)"
+    checksum: "Mod-97 algorithm trong S4"
+    sig_authority: "Issuing bank (ECDSA-P256)"
+
+  BIC_SWIFT:
+    standard: "ISO 9362 Business Identifier Code"
+    legacy_example: "VBSPVNVXXXX"
+    qpid_schema:
+      id: "iso.bic.v1"
+      prefix: "bicd"
+      format: "qid://iso.swift/bicd.v1.<bank_4>.<country_2>.<location_2>.<branch_3~>.e7:sig"
+    field_mapping:
+      bank:     "Institution code 4 chars"
+      country:  "ISO country 2 chars"
+      location: "Location code 2 chars"
+      branch:   "Branch code 3 chars (optional → '~')"
+    placeholder_demo: "Branch absent → '~' NOT compact"
+
+  E164_Phone:
+    standard: "ITU-T E.164 International telephone"
+    legacy_example: "+84912345678"
+    qpid_schema:
+      id: "itu.e164.v1"
+      prefix: "phne"
+      format: "qid://itu.global/phne.v1.<country_code>.<subscriber>.e7:sig"
+    field_mapping:
+      country_code: "1-3 digits (84 for Vietnam)"
+      subscriber:   "National significant number"
+    note: "Sig optional cho phone (privacy consideration)"
+
+  UUID_Legacy:
+    standard: "RFC 4122 UUID v4"
+    legacy_example: "550e8400-e29b-41d4-a716-446655440000"
+    qpid_schema:
+      id: "ietf.uuid.legacy.v1"
+      prefix: "uuid"
+      format: "qid://ietf.legacy/uuid.v1.<uuid_hex_32>.~.~"
+    note: "Wrap UUID trong QPID — cho migration period only"
+    migration_status: "DEPRECATED — khong tao moi, chi wrap existing"
+    sdm_tier: "L2 publish"
+
+  GS1_GLN:
+    standard: "GS1 Global Location Number"
+    legacy_example: "8936046000001"
+    qpid_schema:
+      id: "gs1.gln.v2022"
+      prefix: "gloc"
+      format: "qid://gs1.global/gloc.v2022.<gln_13_padded>.e7:sig"
+    use: "Supply chain location identity"
+
+  LEI:
+    standard: "ISO 17442 Legal Entity Identifier"
+    legacy_example: "5493001KJTIIGC8Y1R12"
+    length: "20 chars alphanumeric"
+    qpid_schema:
+      id: "gleif.lei.v1"
+      prefix: "leid"
+      format: "qid://gleif.global/leid.v1.<lei_20>.e7:sig"
+    use: "Financial institution identity"
+    sig_authority: "GLEIF (Global LEI Foundation)"
+
+  DOI:
+    standard: "ISO 26324 Digital Object Identifier"
+    legacy_example: "10.1000/xyz123"
+    qpid_schema:
+      id: "doi.foundation.v1"
+      prefix: "doid"
+      format: "qed://ref/qid://doi.global/doid.v1.<registrant>.<suffix>"
+    note: "DOI la reference → QED ref mode phu hop hon QID"
+    use: "Academic paper, document, content"
+```
+
+---
+
+## 4. Mapping Quality Tiers
+
+```yaml
+mapping_quality:
+  tier_A:
+    label: "Full QPID — native decode offline"
+    criteria:
+      - "Schema trong L2 SDM"
+      - "Checksum verifiable offline"
+      - "Sig authority ro rang"
+    examples: [GTIN, IBAN, BIC, CCCD, LEI]
+
+  tier_B:
+    label: "Partial QPID — wrap legacy, some online"
+    criteria:
+      - "Schema co the build nhung chua co trong SDM"
+      - "Verify can authority lookup (1 round trip)"
+    examples: [E164, Vehicle_Registration, DOI]
+
+  tier_C:
+    label: "Migration wrap — temporary"
+    criteria:
+      - "Legacy ID wrapped trong QPID envelope"
+      - "Khong co native schema — chi preserve legacy"
+    examples: [UUID_Legacy]
+    note: "Tier C files khong promote len c/ — chi trong d/"
+```
+
+---
+
+## 5. SDM Schema Bundle Proposal
+
+```yaml
+sdm_bundle_proposal:
+  name: "sdm-global-interop-v1.sio"
+  target_tier: "L2 publish"
+  schemas:
+    - "gs1.gtin.v2022      prefix: gtin    (GTIN-8/12/13/14)"
+    - "gs1.gln.v2022       prefix: gloc    (GLN 13)"
+    - "iso.iban.v1         prefix: iban    (IBAN all countries)"
+    - "iso.bic.v1          prefix: bicd    (BIC/SWIFT)"
+    - "itu.e164.v1         prefix: phne    (E.164 phone)"
+    - "gleif.lei.v1        prefix: leid    (LEI)"
+    - "iso.isin.v1         prefix: isin    (Securities)"
+    - "icao.mrz.v1         prefix: mrzi    (Passport MRZ)"
+    - "iso.iso6523.v1      prefix: isid    (ISO 6523 org ID)"
+    - "ietf.uuid.legacy.v1 prefix: uuid    (UUID migration wrap)"
+
+  seal_authority: "Schema Registry Board + CSA"
+  distribution: "L2 bundle (.sio) — periodic pull, atomic replace"
+
+  collision_risk:
+    iban_vs_gtin: "Khac nhau o prefix — khong collision"
+    e164_vs_other: "Prefix 'phne' unique — ok"
+    uuid_legacy: "Prefix 'uuid' reserved — migration only"
+```
+
+---
+
+## 6. Interop Insight
+
+```yaml
+interop_insights:
+
+  I1_checksum_reuse:
+    insight: "Nhieu standard da co checksum (GTIN Lumod-10, IBAN Mod-97)"
+    qpid_action: "QIPE S4 ket hop checksum standard vao PatternValidator"
+    benefit: "Double-check: QPID structural + legacy checksum"
+
+  I2_authority_hierarchy:
+    insight: "Legacy ID co issuing authority (gov, GS1, GLEIF, ITU)"
+    qpid_action: "QPID sig = issuing authority → inherit trust tu authority"
+    benefit: "Khong can build lai trust network — reuse existing"
+
+  I3_offline_gap:
+    insight: "Nhieu legacy ID can online lookup de resolve (phone number portability)"
+    qpid_action: "QPID L2 SDM cho offline structural decode; online cho semantic resolve"
+    benefit: "Two-speed system: fast offline structure, rich online semantics"
+
+  I4_privacy_consideration:
+    insight: "E.164 va CCCD la PII — expose truc tiep la GDPR risk"
+    qpid_action: "hash(pii_field) trong QED proof; ZK extension cho claim-without-reveal"
+    benefit: "QPID-native privacy: prove identity claim khong reveal raw ID"
+
+  I5_collision_prevention:
+    insight: "GTIN-13 co the bi nham voi IBAN (deu la so)"
+    qpid_action: "SDM collision_map: gtin vs iban co fingerprint khac (length, checksum type)"
+    benefit: "QIPE L5 conflict resolution phan biet chinh xac"
+```
+
+---
+
+## Governance
+
+```yaml
+governance:
+  status: "EXTEND SUGGEST v1.0 — awaiting CSA review"
+  contributor: "T3C_AIA_Cogen"
+  review_by: "CSA + CRD (schema governance)"
+  promote_gate: "CSA approve + Schema Registry Board review"
+  pending:
+    - "Verify IBAN Mod-97 in QIPE S4 PatternValidator"
+    - "LEI sig authority setup (GLEIF integration)"
+    - "sdm-global-interop-v1.sio bundle creation"
+  principle: "Quan tu - khong vuot quyen HI"
+```

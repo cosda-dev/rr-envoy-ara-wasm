@@ -1,0 +1,336 @@
+# rcme.sdm.hot_cache — Blueprint Spec
+# IPO/PEG full specification cho Alliance Cogen
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.sdm.hot_cache.blueprint.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  date: 2026-03-10
+  author: CSA
+  audience: "Alliance Cogen / T3C Combat Engineers"
+```
+
+---
+
+## I. INTENT
+
+```yaml
+intent:
+  what: >
+    rcme.sdm.hot_cache là bộ nhớ in-process, bounded, sealed-entry
+    của RCME. Nó cache 4 loại dữ liệu quan trọng nhất cho execution
+    hot-path: RC artifacts, lineage results, authority topology,
+    và compiled bytecode (warm WASM modules).
+
+  performance_contract:
+    cache_hit_target: "< 1ms retrieval"
+    cache_miss_fallback: "Load từ cold storage → verify → cache → return"
+    max_memory_bound: "Khai báo trong manifest — không vượt giới hạn"
+
+  critical_invariant: >
+    "Cache entry không bao giờ được serve mà không có sealed hash verify.
+    Cache poisoning = execution failure = ABORT(SEAL_INVALID)."
+
+  not_a_truth_source: >
+    "hot_cache không phải Poly Ledger. Không phải source of truth.
+    Nếu cache và storage conflict → storage thắng, cache bị invalidate."
+```
+
+---
+
+## II. Cache Namespaces
+
+```yaml
+cache_namespaces:
+  RC_ARTIFACT:
+    key: "rc_artifact:{rc_ref_hash}"
+    value: "LoadedRC (sealed)"
+    ttl: "execution_epoch + 100 epochs"
+    eviction: LRU
+    max_entries: 256
+    description: "Loaded và verified RC artifacts — tránh re-load từ storage"
+
+  LINEAGE_RESULT:
+    key: "lineage:{rc_ref_hash}:{epoch}"
+    value: "LineageResult (sealed)"
+    ttl: "execution_epoch + 10 epochs"
+    eviction: TTL_FIRST
+    max_entries: 512
+    description: "Kết quả verify lineage — tránh re-traverse authority chain"
+    note: "TTL ngắn — authority có thể bị revoke"
+
+  AUTHORITY_TOPOLOGY:
+    key: "topology:{version_hash}"
+    value: "AuthorityTopologyFragment (sealed)"
+    ttl: "kip version hash — invalidate khi kip update"
+    eviction: VERSION_BASED
+    max_entries: 16
+    description: "Authority topology fragments — ít thay đổi nhất"
+
+  BYTECODE_WARM:
+    key: "bytecode:{cep_hash}"
+    value: "CompiledWasmModule (warm)"
+    ttl: "session_scoped"
+    eviction: LRU
+    max_entries: 64
+    description: "Pre-compiled WASM modules — warm start cho RCVM dispatch"
+    note: "Chỉ cache nếu cep_hash verify thành công"
+```
+
+---
+
+## III. IPO — Input / Process / Output
+
+### 3.1 Input Schema
+
+```yaml
+input:
+  # Use case 1: Get từ cache
+  cache_get_request:
+    namespace:
+      type: "CacheNamespace"
+      values: [RC_ARTIFACT, LINEAGE_RESULT, AUTHORITY_TOPOLOGY, BYTECODE_WARM]
+      required: true
+    key:
+      type: "string"
+      description: "Cache key theo namespace pattern"
+      required: true
+    verify_seal:
+      type: "bool"
+      default: true
+      description: "Có verify seal của cached entry không — mặc định true"
+
+  # Use case 2: Put vào cache
+  cache_put_request:
+    namespace:
+      type: "CacheNamespace"
+      required: true
+    key:
+      type: "string"
+      required: true
+    value:
+      type: "SealedCacheEntry"
+      description: "Entry phải có seal TRƯỚC khi put — không nhận unsealed data"
+      required: true
+    ttl_epochs:
+      type: "uint64 | null"
+      description: "Override TTL — null = dùng default của namespace"
+
+  # Use case 3: Invalidate
+  cache_invalidate_request:
+    namespace:
+      type: "CacheNamespace"
+      required: true
+    key_pattern:
+      type: "string"
+      description: "Exact key hoặc prefix pattern (key:*)"
+      required: true
+    reason:
+      type: "enum"
+      values: [SEAL_REVOKED, RC_UPDATED, AUTHORITY_CHANGED, MANUAL_FLUSH]
+      required: true
+
+  # Use case 4: Health check
+  cache_health_request:
+    check_type:
+      type: "enum"
+      values: [MEMORY_USAGE, ENTRY_COUNT, HIT_RATE, INTEGRITY_SCAN]
+```
+
+### 3.2 Process
+
+```yaml
+process:
+  cache_get:
+    step_1: "Lookup key trong namespace bucket"
+    step_2: "Nếu miss → return CacheMiss (caller tự load từ storage)"
+    step_3: "Nếu hit → check TTL expiry"
+    step_4: "Nếu expired → evict + return CacheMiss"
+    step_5: "Nếu valid TTL và verify_seal=true → verify sealed hash"
+    step_6: "Nếu seal invalid → evict + return CacheMiss (KHÔNG serve poisoned data)"
+    step_7: "Return CacheHit với entry"
+
+  cache_put:
+    step_1: "Verify entry có seal — reject nếu unsealed"
+    step_2: "Check namespace capacity — evict LRU nếu full"
+    step_3: "Write entry với TTL"
+    step_4: "Return PutResult"
+
+  cache_invalidate:
+    step_1: "Match keys theo pattern"
+    step_2: "Remove entries"
+    step_3: "Emit invalidation event (hook.on_cache_invalidated)"
+    step_4: "Return InvalidateResult (count removed)"
+
+  eviction_policy:
+    lru:
+      description: "Least Recently Used — standard"
+      applies_to: [RC_ARTIFACT, BYTECODE_WARM]
+    ttl_first:
+      description: "Expired entries evicted trước LRU"
+      applies_to: [LINEAGE_RESULT]
+    version_based:
+      description: "Evict khi version hash không match"
+      applies_to: [AUTHORITY_TOPOLOGY]
+
+  memory_bound:
+    enforcement: "Hard limit — không vượt quá max_memory_bound khai báo"
+    on_overflow: "Evict aggressively trước khi accept new put"
+```
+
+### 3.3 Output Schema
+
+```yaml
+output:
+  cache_hit_result:
+    hit: true
+    entry:
+      type: "SealedCacheEntry"
+    namespace: "CacheNamespace"
+    age_epochs: "uint64"    # Bao lâu từ khi put đến get
+
+  cache_miss_result:
+    hit: false
+    reason:
+      type: "enum"
+      values: [NOT_FOUND, EXPIRED, SEAL_INVALID]
+
+  put_result:
+    success: "bool"
+    key: "string"
+    ttl_epochs: "uint64"
+    evicted_count: "uint8"   # Số entries bị evict để nhường chỗ
+
+  invalidate_result:
+    removed_count: "uint32"
+    namespaces_affected: "List<CacheNamespace>"
+
+  health_result:
+    memory_used_bytes: "uint64"
+    memory_limit_bytes: "uint64"
+    total_entries: "uint32"
+    entries_by_namespace: "Map<CacheNamespace, uint32>"
+    hit_rate_percent: "float"
+    integrity_violations: "uint32"   # Số entries có seal invalid phát hiện được
+```
+
+---
+
+## IV. PEG — Port / Execute / Gate
+
+```yaml
+peg:
+  port:
+    entry_point: "ha/e/rcme/core/sdm"
+    accepted_callers:
+      - "rcme.orch.boot (primary caller)"
+      - "rcme.l1.constitution (lineage cache)"
+      - "rcvm_dispatcher (bytecode warm cache)"
+      - "RC-M (health monitoring)"
+    protocol: [Hostcall]
+    latency_target: "< 1ms cho cache hit"
+    note: "In-process call — không qua network"
+
+  execute:
+    engine: "cep:rcme.sdm.hot_cache.engine.v1 (.wasm)"
+    runtime: "RCME core — TEE RTE"
+    memory_model: "Bounded arena allocator — không dynamic heap"
+
+  gate:
+    hit_gate:
+      to: "Caller (return SealedCacheEntry)"
+      condition: "Cache hit + seal valid + TTL not expired"
+
+    miss_gate:
+      to: "Caller (return CacheMiss)"
+      condition: "Not found / expired / seal invalid"
+      caller_responsibility: "Caller phải self-load từ cold storage"
+
+    invalidation_gate:
+      to: "Affected callers (via hook.on_cache_invalidated)"
+      condition: "Invalidate event"
+      note: "Broadcast invalidation — callers phải re-fetch"
+```
+
+---
+
+## V. Sealed Cache Entry Protocol
+
+```yaml
+sealed_cache_entry_protocol:
+  definition: >
+    Mọi data trong cache đều là SealedCacheEntry.
+    Không có plaintext cache. Không có unverified cache.
+
+  structure:
+    SealedCacheEntry:
+      namespace: "CacheNamespace"
+      key: "string"
+      payload_hash: "Hash256 = BLAKE3(payload)"
+      payload: "bytes (serialized data)"
+      seal:
+        algorithm: "Ed25519"
+        signed_over: "BLAKE3(namespace || key || payload_hash || put_epoch)"
+        signer: "rcme.orch.boot hoặc caller của put()"
+      put_epoch: "uint64"
+      ttl_epochs: "uint64"
+
+  verification_protocol:
+    step_1: "Recompute payload_hash = BLAKE3(entry.payload)"
+    step_2: "Compare với stored payload_hash"
+    step_3: "Verify seal signature trên signed_over string"
+    step_4: "Check put_epoch + ttl_epochs > current_epoch"
+    step_5: "Nếu tất cả pass → serve"
+    step_6: "Nếu bất kỳ fail → evict + return SEAL_INVALID"
+```
+
+---
+
+## VI. Cogen Implementation Guide
+
+```yaml
+cogen_guide:
+  implement_in: "x/logic.rs"
+  language: "Rust no_std"
+  target: ".wasm"
+  memory: "Bounded arena — không heap allocation ngoài arena"
+
+  must_implement:
+    - "fn cache_get(ns: Namespace, key: &str, verify: bool) -> CacheResult"
+    - "fn cache_put(ns: Namespace, key: &str, entry: SealedEntry) -> PutResult"
+    - "fn cache_invalidate(ns: Namespace, pattern: &str, reason: Reason) -> InvalidateResult"
+    - "fn cache_health() -> HealthResult"
+    - "fn verify_sealed_entry(entry: &SealedEntry) -> bool"
+    - "fn evict_lru(ns: Namespace) -> u32"
+
+  critical_constraints:
+    - "Không bao giờ serve cache entry mà không verify seal (khi verify=true)"
+    - "Eviction phải bounded — không cho phép unbounded memory growth"
+    - "put() chỉ nhận SealedEntry — reject unsealed data"
+    - "Không retain bất kỳ state nào giữa các call (stateless per-call)"
+    - "Arena allocator — không gọi malloc/free tự do"
+
+  performance_requirements:
+    cache_hit_p99: "< 1ms"
+    cache_miss_p99: "< 0.5ms (return miss ngay, không block)"
+    put_p99: "< 2ms"
+
+  test_requirements:
+    location: "r/test/"
+    required_cases:
+      - "hit_valid: put then get → CacheHit với valid seal"
+      - "miss_notfound: get key không tồn tại → CacheMiss(NOT_FOUND)"
+      - "miss_expired: get sau TTL → CacheMiss(EXPIRED) + entry evicted"
+      - "miss_seal_invalid: put good, tamper payload, get → CacheMiss(SEAL_INVALID)"
+      - "eviction_lru: fill namespace, put thêm → oldest evicted"
+      - "memory_bound: không vượt max_memory_bound dù put liên tục"
+      - "invalidate_pattern: invalidate prefix → tất cả matching keys removed"
+```
+
+---
+
+*Blueprint spec — Alliance Cogen implementation target*
+*CSA sealed · 2026-03-10 · RC v2.4.0 aligned*

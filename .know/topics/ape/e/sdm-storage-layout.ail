@@ -1,0 +1,144 @@
+---
+id: "AIL://ha.know.topics.ape.e.sdm-storage-layout.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: e
+topic: ape
+---
+
+# SDM Storage Layout — Sodina Decentralized Memory
+
+## Narrative
+
+**SDM (Sodina Decentralized Memory)** là hệ thống lưu trữ phân tầng cho APE trong Rosa Node.
+Thay vì file system truyền thống, SDM tổ chức memory theo **tầng ngữ nghĩa**:
+từ hot cache (truy cập ms) đến cold MLB storage (Merkle Ledger Block).
+
+---
+
+## Technical
+
+```yaml
+sdm_storage_layout:
+  version: "1.0"
+  scope: "Per Rosa Node"
+
+  # === TẦNG LƯU TRỮ ===
+  layers:
+    L1_hot_cache:
+      alias: "Hot Cache"
+      latency: "< 1ms"
+      size_limit: "512MB per APE"
+      persistence: "RAM — lost on restart"
+      content:
+        - "Active context window (Alliag)"
+        - "Current task state"
+        - "In-flight RAC buffers"
+      eviction: "LRU"
+
+    L2_warm_skills:
+      alias: "Warm Skills"
+      latency: "1–10ms"
+      size_limit: "2GB per APE"
+      persistence: "SSD — persisted, survives restart"
+      content:
+        - "CVID skill vectors"
+        - "Task patterns"
+        - "Fix rules"
+        - "Recent execution logs (last 1000)"
+      format: "CBOR deterministic"
+      hash: "SHA256 per skill chunk"
+
+    L3_cold_knowledge:
+      alias: "Cold Knowledge"
+      latency: "10–100ms"
+      size_limit: "Unlimited (bounded by node)"
+      persistence: "HDD/NVMe — long term"
+      content:
+        - "RC Prompt archive"
+        - "Knowledge resource snapshots"
+        - "Historical ObservationReports"
+        - "Alliat code versions"
+      format: "CBOR + zstd compressed (deterministic)"
+
+    L4_mlb_ledger:
+      alias: "MLB (Merkle Ledger Block)"
+      latency: "100ms–1s"
+      persistence: "Poly Ledger — immutable"
+      content:
+        - "FAH history (sealed versions)"
+        - "FEH snapshots"
+        - "APA transaction records"
+        - "Authority event log"
+      format: "PLB (Poly Ledger Block)"
+      immutable: true
+
+  # === SDM READ/WRITE RULES ===
+  access_rules:
+    L1:
+      read: ["Alliag", "Alliat"]
+      write: ["Alliag", "Alliat"]
+      external: false
+
+    L2:
+      read: ["Alliag", "Alliat", "RAC (READ_ONLY mode)"]
+      write: ["APE runtime (post-seal only)"]
+      external: "READ_ONLY via RAC with HI token"
+
+    L3:
+      read: ["Alliag (via Knowledge loader)"]
+      write: ["Rosa system (on seal)"]
+      external: false
+
+    L4:
+      read: ["Alliag (audit query)", "Poly Ledger node"]
+      write: ["Poly Ledger node only"]
+      external: "Public read (hash verification)"
+
+  # === SDM MODE TRONG RAC ===
+  sdm_modes:
+    READ_ONLY:
+      desc: "Caller có thể đọc L2 Skills của provider"
+      requires: "min_atp: 0.7"
+    READ_WRITE:
+      desc: "Caller có thể đọc và ghi vào L2 Skills"
+      requires: "min_atp: 0.9 + IPC mode OR HI token"
+    WRITE_ONLY:
+      desc: "Caller ghi kết quả vào L2 của provider"
+      use_case: "Training data injection"
+      requires: "HI token"
+    NONE:
+      desc: "Không access SDM — isolated execution"
+      default_for: "WAN call from untrusted APE"
+
+  # === STORAGE LAYOUT (per APE) ===
+  per_ape_layout:
+    root: "sdm://{node_rna}/ha/{agent}/ape/{ape_name}/"
+    structure:
+      cache/:
+        layer: L1
+        auto_managed: true
+      skills/:
+        layer: L2
+        files:
+          embeddings.cbor: "Skill vectors"
+          task-patterns.cbor: "Pattern library"
+          fix-rules.cbor: "Error prevention rules"
+          skill-graph.cbor: "Dependency graph"
+      knowledge/:
+        layer: L3
+        files:
+          rc-snapshots/: "RC Prompt versions"
+          resource-cache/: "Cached knowledge resources"
+          execution-logs/: "Historical IPO traces"
+      ledger/:
+        layer: L4
+        managed_by: "Poly Ledger"
+        files:
+          fah-history.plb: "FAH version timeline"
+          apa-tx.plb: "Payment records"
+```

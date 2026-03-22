@@ -1,0 +1,103 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.me_ape_integration.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-06-ME-APE
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — ME / APE Integration
+
+## Mapping ME → Infra
+
+ME (Mother Engine) là lớp orchestration cao nhất trong Fractal Engine hierarchy. ME quản lý lifecycle của các Macro Engine, không trực tiếp thao tác SRM data. Mapping:
+
+| ME Path | Infra Path | Ghi chú |
+|---------|-----------|---------|
+| `me/*/srm/mod` | `infra/core/srm` | ME chỉ đọc schema metadata, không write |
+| `me/*/srm/query` | `infra/core/srm` → shard proof | Query phải có Merkle proof |
+| `me/*/feh` | `infra/core/srm` → FEH binding | FEH claim phải qua FEH binding layer |
+
+ME **không được** mutate trực tiếp bất kỳ shard nào trong SRM. Nếu ME cần update schema, ME phải tạo `SrmUpdateProposal` và submit qua ACME governance path. Đây là **hard boundary** — không có bypass.
+
+## Mapping APE → FEH-bound Execution
+
+APE (Agent Processor Engine) là lớp thực thi agent logic. APE được phép claim FEH và execute trong FEH-bound context. Mapping:
+
+| APE Path | Execution Path | Constraint |
+|----------|---------------|-----------|
+| `ape/*` | FEH-bound execution | Phải pass FEH binding layer trước |
+| `ape/*/commit` | SRM post-commit hook | Chỉ emit sau BFT commit |
+| `ape/*/proof` | SRM proof-export hook | Chỉ export proof đã sealed |
+
+APE phải qua FEH binding trước khi bất kỳ execution nào được phép. Không có "trusted APE" ngoại lệ — mọi APE đều bình đẳng trước FEH binding layer.
+
+## Rules
+
+**ME không mutate trực tiếp shard:**
+ME chỉ được phép đọc schema metadata và submit proposal qua ACME path. Nếu ME cố gắng write trực tiếp vào shard storage → IntegrationBoundary violation → operation bị block tại kernel level.
+
+**APE phải qua FEH:**
+APE execution bắt đầu bằng FEH binding handshake. Không có execution path nào bypass FEH layer. Ngay cả APE được ACME authorize cũng phải prove FEH claim trước mỗi execution session.
+
+**Session isolation:**
+Mỗi APE execution session có FEH binding riêng. Binding không được share giữa sessions. Nếu FEH thay đổi (schema update trong SRM), APE session cũ expire và phải re-bind.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: IntegrationBoundary
+  fields:
+    boundary_id:
+      type: string
+      label: "Định danh boundary"
+      example: "me.srm.read_only"
+    source_entity:
+      type: string
+      label: "Entity nguồn (ME hoặc APE path)"
+      example: "me/core/srm/mod"
+    target_infra:
+      type: string
+      label: "Infra path mục tiêu"
+      example: "infra/core/srm"
+    permitted_operations:
+      type: array
+      label: "Danh sách operation được phép"
+      items: string
+      values: [read_metadata, query_proof, submit_proposal, bind_feh, exec_feh_bound]
+    forbidden_operations:
+      type: array
+      label: "Danh sách operation bị cấm tuyệt đối"
+      items: string
+      values: [direct_shard_write, bypass_feh, skip_bft, direct_root_update]
+    enforcement_level:
+      type: string
+      label: "Mức độ enforcement"
+      values: [KERNEL_HARD, RUNTIME_CHECK, POLICY_SOFT]
+      default: KERNEL_HARD
+    violation_action:
+      type: string
+      label: "Hành động khi vi phạm boundary"
+      values: [BLOCK_AND_LOG, BLOCK_AND_ALERT, BLOCK_AND_REVOKE_SESSION]
+      default: BLOCK_AND_ALERT
+
+validation:
+  enforcement_level:
+    rule: "me→srm boundary MUST be KERNEL_HARD"
+    failure: WEAK_ENFORCEMENT_REJECTED
+  forbidden_operations:
+    rule: "direct_shard_write MUST be in forbidden_operations for ME"
+    failure: ME_DIRECT_WRITE_PERMITTED
+  violation_action:
+    rule: "MUST NOT be POLICY_SOFT for FEH boundary violations"
+    failure: SOFT_ENFORCEMENT_ON_FEH
+```

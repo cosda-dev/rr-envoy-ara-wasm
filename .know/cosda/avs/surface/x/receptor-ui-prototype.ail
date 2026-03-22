@@ -1,0 +1,68 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.exp.receptor-3d.v1
+  intent: EXPERIMENT
+  status: PROTOTYPE
+  locale: vi-85
+```
+
+# RECEPTOR UI — 3D & Enhanced Prototype
+
+## Concept
+
+Nang Receptor View len muc "AI Eye" — khong chi heatmap 2D
+ma la spatial visualization 3D cua su hien dien cua Rosa node.
+
+## Prototype Ideas
+
+### 1. Particle Constellation
+
+```yaml
+idea: particle_constellation
+desc: >
+  Thay vi heatmap 2D, hien thi SKB knowledge particles nhu
+  cac vi sao trong khong gian 3D. Moi particle co:
+  - vi tri (x,y,z) = embed vector projection
+  - mau = particle.typeColor
+  - kich thuoc = ascWeight * 20px
+  - lien ket (line) = cosine similarity > 0.7
+
+implementation:
+  package: three_dart (hoac custom CustomPainter 3D projection)
+  flutter: Transform.perspective + Matrix4
+```
+
+### 2. Dynamic Heatmap Decay
+
+```yaml
+idea: temporal_heatmap
+desc: >
+  Heatmap khong chi show current intensity — ma show TIME DECAY.
+  Diem nong dan nguoi theo thoi gian (exponential decay 30s).
+  
+implementation:
+  model: HeatmapPoint { position, intensity, timestamp }
+  decay_fn: intensity * exp(-k * elapsed_seconds)
+  repaint: AnimationController at 10fps
+```
+
+### 3. Scan Line Evolution
+
+```yaml
+idea: multi_scan_line
+desc: >
+  Thay vi 1 scan line, dung 3 lines theo goc khac nhau
+  (0deg, 45deg, 90deg) tao cam giac RADAR scan.
+  
+implementation:
+  lines: 3
+  angles: [0, 45, 90]
+  speed: [2400ms, 1800ms, 3200ms]
+  opacity: [0.9, 0.5, 0.3]
+```
+
+## Status
+
+- [ ] particle_constellation: planning
+- [ ] temporal_heatmap: proof-of-concept done mentally
+- [ ] multi_scan_line: ready to implement (simple)

@@ -1,0 +1,533 @@
+# ARE Engine Interface Canon v1.0
+
+## Artifact: Engine ABI & Invocation Protocol for Actor Runtime Executor
+
+```yaml
+header:
+  id: RC://rosa.are.engine.interface.v1
+  intent: DECLARE_SCHEMA
+  status: CANON
+  locale: vi-85
+```
+
+---
+
+# I. Mục tiêu Canon
+
+Canon này **đóng băng giao diện giữa Royda Reactor và Execution Engines**.
+
+Nó định nghĩa:
+
+* Engine ABI
+* Engine sandbox contract
+* Invocation protocol
+* Artifact exchange format
+
+Mục tiêu:
+
+```text
+mọi engine trong UniFeda phải chạy được trên Royda
+```
+
+bất kể:
+
+```text
+platform
+target architecture
+engine implementation language
+```
+
+---
+
+# II. Engine Concept
+
+Engine là **computation unit được authority-hoá**.
+
+Engine nhận:
+
+```text
+ExecutionContext
+RealityContext
+ExecutionPlan node
+```
+
+và trả:
+
+```text
+ExecutionArtifact
+```
+
+Engine **không quản lý runtime**.
+
+Runtime thuộc:
+
+```text
+Royda
+```
+
+---
+
+# III. Engine Categories
+
+ARE hỗ trợ ba lớp engine:
+
+### Mother Engines
+
+Core infrastructure engines.
+
+Ví dụ:
+
+```text
+k   (Kernel / Reality Crystallizer)
+rc  (Constitution Engine)
+g   (Governance Engine)
+s   (Storage / Poly Ledger)
+```
+
+---
+
+### Macro Engines
+
+System-level domain engines.
+
+Ví dụ:
+
+```text
+economy engine
+identity engine
+resource engine
+```
+
+---
+
+### Domain Engines
+
+Application engines.
+
+Ví dụ:
+
+```text
+AI engine
+simulation engine
+data analytics engine
+```
+
+---
+
+# IV. Engine Identity
+
+Mỗi engine phải có:
+
+```yaml
+entity:
+  name: EngineIdentity
+  fields:
+    engine_id:
+      type: hash
+    engine_name:
+      type: string
+    engine_version:
+      type: string
+    engine_category:
+      type: string
+```
+
+Engine identity phải:
+
+```text
+stable
+deterministic
+hashable
+```
+
+---
+
+# V. Engine ABI
+
+ARE engine interface phải tuân thủ **Engine ABI chuẩn**.
+
+ABI function:
+
+```text
+engine_initialize()
+engine_execute()
+engine_finalize()
+```
+
+---
+
+### engine_initialize
+
+Chuẩn bị runtime environment.
+
+Input:
+
+```text
+ExecutionContext
+RealityContext
+```
+
+Output:
+
+```text
+EngineSession
+```
+
+---
+
+### engine_execute
+
+Thực thi node trong ExecutionPlan.
+
+Input:
+
+```text
+EngineSession
+ExecutionNode
+```
+
+Output:
+
+```text
+ExecutionArtifact
+```
+
+---
+
+### engine_finalize
+
+Kết thúc engine session.
+
+Input:
+
+```text
+EngineSession
+```
+
+Output:
+
+```text
+EngineReport
+```
+
+---
+
+# VI. Invocation Protocol
+
+Royda gọi engine theo pipeline:
+
+```text
+ExecutionPlan
+↓
+EngineRouter
+↓
+EngineInvoker
+↓
+engine_initialize
+↓
+engine_execute
+↓
+engine_finalize
+```
+
+Invocation phải:
+
+```text
+deterministic
+ordered
+bounded
+```
+
+---
+
+# VII. Engine Sandbox
+
+Mỗi engine chạy trong **sandbox environment**.
+
+Sandbox đảm bảo:
+
+```text
+memory isolation
+cpu limit
+explicit IO
+```
+
+Engine **không được**:
+
+```text
+spawn thread
+access host OS
+modify reactor state
+```
+
+Tất cả interaction phải thông qua:
+
+```text
+ExecutionArtifact
+```
+
+---
+
+# VIII. ExecutionNode
+
+ExecutionPlan được chia thành **ExecutionNode**.
+
+Schema:
+
+```yaml
+entity:
+  name: ExecutionNode
+  fields:
+    node_id:
+      type: hash
+    engine_id:
+      type: hash
+    input_refs:
+      type: list
+    parameters:
+      type: bytes
+```
+
+---
+
+# IX. ExecutionArtifact
+
+Engine output phải là artifact chuẩn.
+
+```yaml
+entity:
+  name: ExecutionArtifact
+  fields:
+    artifact_id:
+      type: hash
+    node_id:
+      type: hash
+    artifact_type:
+      type: string
+    payload:
+      type: bytes
+```
+
+Artifact phải:
+
+```text
+deterministic
+hashable
+portable
+```
+
+---
+
+# X. Artifact Routing
+
+Royda chịu trách nhiệm:
+
+```text
+artifact collection
+artifact routing
+artifact dependency resolution
+```
+
+Artifacts được dùng làm input cho node tiếp theo.
+
+---
+
+# XI. Engine Registry
+
+ARE runtime phải duy trì:
+
+```text
+Engine Registry
+```
+
+Registry chứa:
+
+```yaml
+entity:
+  name: EngineRegistryEntry
+  fields:
+    engine_id:
+      type: hash
+    engine_location:
+      type: string
+    engine_capabilities:
+      type: list
+```
+
+Registry cho phép Royda:
+
+```text
+resolve engine
+verify compatibility
+invoke engine
+```
+
+---
+
+# XII. Determinism Rules
+
+Engine execution phải:
+
+```text
+same inputs
+same parameters
+same context
+→ same artifact
+```
+
+Engine không được:
+
+```text
+use randomness
+use system clock
+use global state
+```
+
+Nếu cần:
+
+```text
+Ahron (Authority Chron)
+Algo (Authority Algorithm)
+```
+
+---
+
+# XIII. Cross-Language Engines
+
+Engine có thể viết bằng:
+
+```text
+Rust
+WASM
+C/C++
+Python (wrapped)
+```
+
+Nhưng ABI interface phải:
+
+```text
+canonical
+stable
+```
+
+Khuyến nghị:
+
+```text
+WASM engine runtime
+```
+
+---
+
+# XIV. Engine Packaging
+
+Engine phải được đóng gói thành:
+
+```text
+Engine Artifact
+```
+
+Package gồm:
+
+```text
+engine binary
+engine manifest
+engine signature
+```
+
+Manifest:
+
+```yaml
+entity:
+  name: EngineManifest
+  fields:
+    engine_id:
+      type: hash
+    engine_version:
+      type: string
+    engine_hash:
+      type: hash
+```
+
+---
+
+# XV. Engine Security
+
+Royda phải kiểm tra:
+
+```text
+engine signature
+engine hash
+engine capability
+```
+
+Trước khi invoke.
+
+Nếu verification fail:
+
+```text
+execution abort
+```
+
+---
+
+# XVI. Execution Graph Integration
+
+ExecutionNode thuộc **Execution Graph**.
+
+Royda thực thi:
+
+```text
+topological order
+dependency resolution
+artifact propagation
+```
+
+---
+
+# XVII. Engine Telemetry
+
+Engine phải trả:
+
+```yaml
+entity:
+  name: EngineReport
+  fields:
+    execution_time:
+      type: u64
+    memory_used:
+      type: u64
+    artifact_count:
+      type: u32
+```
+
+Telemetry phục vụ:
+
+```text
+runtime optimization
+resource accounting
+governance audit
+```
+
+---
+
+# XVIII. Canon Statement
+
+ARE Engine Interface cho phép:
+
+```text
+Royda runtime
+↔
+Universal Engine Ecosystem
+```
+
+Mọi engine trong UniFeda phải tuân thủ:
+
+```text
+Engine ABI
+ExecutionArtifact model
+Sandbox constraints
+```
+
+---
+
+**Canon sealed – ARE Engine Interface**

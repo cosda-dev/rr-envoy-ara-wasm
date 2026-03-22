@@ -1,0 +1,347 @@
+```yaml id="k4s8dz"
+---
+header:
+  id: SMF://ros.ara-right-algebra.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  domain: go.rights
+  created: "2025-11-02"
+  seal_required: true
+  tags: [ara, right-algebra, action-lattice, governance, authorization]
+---
+```
+
+# ARA Right Algebra Spec v1.0
+
+(Formal Action Lattice for Sovereign Governance)
+
+---
+
+# I. Mục tiêu
+
+Chuẩn hóa:
+
+* Quyền hành động (Action Right Authority – ARA)
+* Cấu trúc đại số (lattice)
+* Phép bao hàm, hợp, giao, phủ định
+* Cơ chế override có kiểm soát
+* Ràng buộc Actor ↔ Feature ↔ Runtime
+
+ARA không chỉ là enum — là **Right Algebra System**.
+
+---
+
+# II. Right Universe (U)
+
+Tập quyền cơ sở:
+
+| Code   | Meaning             |
+| ------ | ------------------- |
+| READ   | Quan sát            |
+| WRITE  | Thay đổi dữ liệu    |
+| EXEC   | Thực thi            |
+| ORCH   | Điều phối           |
+| DEPLOY | Triển khai          |
+| GRANT  | Cấp quyền           |
+| REVOKE | Thu hồi             |
+| ROOT   | Toàn quyền hệ thống |
+
+---
+
+## 2.1 Canonical Right Encoding
+
+```text id="b6tfp2"
+R_i = 2^n
+```
+
+Bitmask representation (u16):
+
+```text id="m0lq9h"
+READ   = 0x0001
+WRITE  = 0x0002
+EXEC   = 0x0004
+ORCH   = 0x0008
+DEPLOY = 0x0010
+GRANT  = 0x0020
+REVOKE = 0x0040
+ROOT   = 0x8000
+```
+
+---
+
+# III. Algebra Structure
+
+Define:
+
+```text id="h1g7yk"
+ARA = (P(U), ⊆)
+```
+
+Where:
+
+* P(U) = power set of rights
+* ⊆ = subset relation
+
+This forms a **bounded lattice**.
+
+---
+
+## 3.1 Lattice Properties
+
+* Bottom (⊥) = ∅
+* Top (⊤) = {all rights} or ROOT
+* Meet (∧) = intersection
+* Join (∨) = union
+
+---
+
+# IV. Inclusion Rules
+
+Formal inclusion:
+
+```text id="x8u1zd"
+R_a ⊇ R_b
+```
+
+Actor may perform action X iff:
+
+```text id="9p0kqj"
+R_actor ⊇ R_required
+```
+
+---
+
+# V. Derived Rights (Implication)
+
+Define implication mapping:
+
+| Parent | Implies      |
+| ------ | ------------ |
+| ROOT   | All rights   |
+| GRANT  | READ         |
+| ORCH   | EXEC         |
+| DEPLOY | EXEC + WRITE |
+
+Formal closure:
+
+```text id="ltp4yr"
+closure(R) = R ∪ implied(R)
+```
+
+Authorization must use closure set.
+
+---
+
+# VI. Right Evaluation Function
+
+```text id="q3k2mv"
+ALLOW(A_actor, A_required) =
+    closure(R_actor) ⊇ R_required
+```
+
+If false → reject.
+
+---
+
+# VII. Constraint by Actor Model
+
+| AMT | Max Right |
+| --- | --------- |
+| A1  | ROOT      |
+| A2  | ORCH      |
+| A3  | READ      |
+
+Hard constraint:
+
+```text id="u7dpsa"
+R_actor ⊆ MaxRight(AMT)
+```
+
+Violation → invalid AID.
+
+---
+
+# VIII. Constraint by AFC Tier
+
+| AFC Tier | Max Right |
+| -------- | --------- |
+| T0       | ROOT      |
+| T1       | GRANT     |
+| T2       | ORCH      |
+| T3       | EXEC      |
+| T4       | WRITE     |
+
+Evaluation:
+
+```text id="yr9lso"
+R_effective =
+    R_actor ∧ MaxRight(AFC_tier)
+```
+
+---
+
+# IX. Cross-Space Restriction
+
+| Space | Forbidden     |
+| ----- | ------------- |
+| HA    | GRANT, REVOKE |
+| CO    | ROOT          |
+| GO    | DEPLOY        |
+
+Enforcement:
+
+```text id="zqf8tw"
+R_effective =
+    R_effective - Forbidden(space)
+```
+
+---
+
+# X. Override Model
+
+Override types:
+
+| Type       | Meaning            |
+| ---------- | ------------------ |
+| NONE       | No override        |
+| GOVERNANCE | ACME vote required |
+| ROYAL      | Direct A1 override |
+
+Override rule:
+
+```text id="3axz7n"
+OverrideAllowed iff
+    A_actor.AMT == A1
+    AND R_actor includes GRANT
+```
+
+ACME override requires quorum.
+
+---
+
+# XI. Revocation Algebra
+
+Revocation is subtraction:
+
+```text id="0v0u4m"
+R_new = R_old - R_revoked
+```
+
+Revocation must propagate:
+
+* SRB
+* HRH reseal
+* FEH invalidation if ROOT removed
+
+---
+
+# XII. Temporal Rights
+
+Optional extension:
+
+```text id="qg4j2n"
+R_t = (R, t_start, t_end)
+```
+
+Effective right:
+
+```text id="m6o3kc"
+Now ∈ [t_start, t_end]
+```
+
+Expired → auto revoke.
+
+---
+
+# XIII. Canonical ARA Schema
+
+```yaml id="xslp8v"
+entity:
+  name: ActionRightSet
+  fields:
+    aid:
+      type: string
+      label: "Actor ID"
+    afc:
+      type: u32
+      label: "Feature Code"
+    right_mask:
+      type: u16
+      label: "Bitmask Rights"
+    space_scope:
+      type: string
+      label: "Space"
+    runtime_scope:
+      type: string
+      label: "Runtime"
+    override_type:
+      type: string
+      label: "Override Mode"
+    valid_from:
+      type: u64
+      label: "Start Epoch"
+    valid_until:
+      type: u64
+      label: "End Epoch"
+```
+
+---
+
+# XIV. Deterministic Evaluation Chain
+
+```text id="v1w4sk"
+AID
+→ ActorModel Constraint
+→ AFC Tier Constraint
+→ Space Constraint
+→ Closure(R)
+→ Inclusion Test
+→ Override Check
+→ ALLOW / DENY
+```
+
+---
+
+# XV. Security Guarantees
+
+* Monotonic inclusion logic
+* No implicit escalation
+* ROOT strictly bounded
+* Deterministic evaluation
+* Cross-cluster consistency
+* Governance-auditable
+
+---
+
+# XVI. Algebra Properties
+
+ARA satisfies:
+
+* Idempotent: R ∪ R = R
+* Commutative: R1 ∪ R2 = R2 ∪ R1
+* Associative
+* Distributive over ∩
+
+Thus safe for:
+
+* CRDT merge (if using join)
+* Deterministic consensus logic
+
+---
+
+# XVII. Integration Points
+
+| Engine | Usage                  |
+| ------ | ---------------------- |
+| ACM    | Load decision          |
+| HRH    | Hook privilege         |
+| ACME   | Override voting        |
+| SRB    | Projection enforcement |
+| QIDE   | Policy execution       |
+
+---
+
+

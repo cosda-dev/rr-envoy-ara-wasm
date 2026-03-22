@@ -1,0 +1,137 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.hrh.deterministic_ordering.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: HRH-CANON-02-ORDERING
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# HRH — Deterministic Ordering
+
+## Tại sao Ordering phải Deterministic?
+
+Khi nhiều hooks đăng ký cùng event (ví dụ: nhiều `PRE_EXECUTE` hooks cho `u.str.slug`), thứ tự execution ảnh hưởng trực tiếp đến kết quả. Nếu ordering không deterministic:
+- Hai node trong cluster có thể execute hooks theo thứ tự khác nhau
+- Evidence hash khác nhau → BFT conflict
+- Debug và audit không reproducible
+
+HRH enforce **globally deterministic hook ordering** — cùng namespace + cùng event + cùng epoch → cùng hook order trên mọi node.
+
+## Ordering Algorithm
+
+HRH dùng **lexicographic sort trên hook_id** là primary sort key, với `registered_at_epoch` làm tiebreaker:
+
+```
+sort_key = (hook_id_bytes_ascii_lex, registered_at_epoch_asc)
+```
+
+- Nếu `hook_id` khác nhau → sort lexicographically theo ASCII bytes
+- Nếu `hook_id` trùng (không thể do unique constraint) → sort bởi epoch
+- Không có locale-dependent sort — always POSIX/C locale
+
+Kết quả: mọi node compute cùng hook order từ cùng HRH state.
+
+## Priority Levels (Override Order)
+
+Ngoài lexicographic sort, HRH hỗ trợ 3 priority levels:
+
+```
+CRITICAL  (priority 0) → Execute trước tiên
+           ↓
+STANDARD  (priority 1) → Execute sau CRITICAL (default)
+           ↓
+DEFERRED  (priority 2) → Execute cuối cùng
+```
+
+Priority được declare trong Hook Manifest. Trong cùng priority level → lexicographic sort áp dụng.
+
+Priority CRITICAL chỉ được assign bởi ACME authority (require ACME signature trong manifest). Engine/NEP không thể tự declare CRITICAL.
+
+## Conflict Detection
+
+HRH detect conflict khi hai hooks trong cùng namespace:
+- Claim cùng `hook_point` (vị trí trong pipeline) với mutually exclusive behavior
+- Ví dụ: hook A `ABORT_PIPELINE` và hook B `LOG_AND_CONTINUE` cho cùng event
+- Conflict → HRH reject registration của hook sau, yêu cầu explicit resolution
+
+## Epoch-Stable Ordering
+
+Hook order tại epoch E là **stable** — không thay đổi trong suốt epoch dù có hook mới được register sau. Hook mới chỉ có hiệu lực từ epoch E+1.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: HrhOrdering
+  fields:
+    namespace:
+      type: string
+      label: "RFN namespace"
+    event_type:
+      type: string
+      label: "Event hook ordering áp dụng"
+    epoch:
+      type: u64
+      label: "Epoch ordering có hiệu lực"
+    ordered_hooks:
+      type: array
+      label: "Hook IDs đã sort theo thứ tự execution"
+      items: string
+    ordering_algorithm:
+      type: string
+      label: "Thuật toán sort"
+      default: "LEXICOGRAPHIC_ASCII_THEN_EPOCH_ASC"
+    locale:
+      type: string
+      label: "Locale cho sort"
+      default: "POSIX_C"
+    ordering_hash:
+      type: bytes32
+      label: "SHA3_256 của ordered_hooks list — dùng để verify consistency"
+
+entity:
+  name: HrhPriorityAssignment
+  fields:
+    hook_id:
+      type: string
+    priority:
+      type: u8
+      label: "Priority level (0=CRITICAL, 1=STANDARD, 2=DEFERRED)"
+      values: [0, 1, 2]
+      default: 1
+    acme_signature_required:
+      type: boolean
+      label: "CRITICAL priority require ACME sig"
+      default: false
+    assigned_by:
+      type: string
+      label: "Entity assign priority"
+
+cross_links:
+  hrh_manifest:
+    doc: "t:/hace/.know/infra/core/hrh/hook-manifest-spec.ail"
+    relationship: "priority_level declared in HookManifest"
+  srm_determinism:
+    doc: "t:/hace/.know/infra/core/srm/08-security-invariants.ail"
+    relationship: "SRM deterministic root invariant depends on deterministic hook ordering"
+
+validation:
+  locale:
+    rule: "MUST be POSIX_C — no system locale dependency"
+    failure: LOCALE_DEPENDENT_SORT
+  ordering_algorithm:
+    rule: "MUST be LEXICOGRAPHIC_ASCII_THEN_EPOCH_ASC"
+    failure: NON_DETERMINISTIC_SORT_ALGORITHM
+  priority:
+    rule: "priority=0 (CRITICAL) MUST have acme_signature in manifest"
+    failure: CRITICAL_WITHOUT_ACME_AUTHORITY
+```

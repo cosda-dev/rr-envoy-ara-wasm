@@ -1,0 +1,206 @@
+---
+id: "AIL://ha.know.topics.hasi.d.hasi-core-spec.v1"
+intent: DECLARE_SCHEMA
+type: core_spec
+status: DRAFT
+topic: "hasi"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-16"
+author: "CSA"
+source: "T:/docs/infra/*.html — HASI-related extracts"
+promote_to: c
+---
+
+# HASI — Core Specification (Draft v1.0)
+## HACE Authority System Interface
+
+> **HASI** = Authority Interface cho mọi I/O và syscall trong ARE. 
+> Mọi execution phải đi qua HASI và gắn **ExecutionContext** để audit, meter, evidence.
+
+---
+
+## 1. Vai trò & phạm vi
+
+```yaml
+role:
+  layer: interface
+  purpose:
+    - capability enforcement
+    - authority propagation
+    - context-bound execution
+  constraints:
+    - no_external_syscall: true
+    - all_io_through_hasi: true
+    - zero_ambient_authority: true
+```
+
+---
+
+## 2. Module Taxonomy
+
+```yaml
+modules:
+  - rb     # ResourceBase — file/memory/resource access
+  - rac    # Remote Actor Call — actor-to-actor execution
+  - moment # Logical time — deterministic clock
+  - tube   # Messaging / channel transport
+```
+
+---
+
+## 3. Core Traits (Pseudo-code)
+
+```rust
+// AIL-style pseudo-code
+trait HasiModule {
+    type AuthorityToken;
+    type Evidence;
+
+    fn authorize(&self, token: AuthorityToken) -> Result<(), Evidence>;
+    fn audit(&self) -> EvidenceBundle;
+    fn reset(&self) -> Self;  // Deterministic reset
+}
+
+trait ResourceBase: HasiModule {
+    fn open(resource_id: ResourceID, scope: AccessScope) -> Handle;
+    fn bind_dim(handle: Handle, snapshot: DIMSnapshot) -> CVED;
+}
+
+trait RemoteActorCall: HasiModule {
+    fn resolve(fan_id: FanID) -> ActorAddress;
+    fn call(addr: ActorAddress, msg: Message, policy: CallPolicy) -> Response;
+}
+
+trait Moment: HasiModule {
+    fn now() -> LogicalTime;
+    fn window_check(start: LogicalTime, end: LogicalTime) -> Validity;
+}
+
+trait Tube: HasiModule {
+    fn create(config: TubeConfig) -> TubeID;
+    fn send(tube: TubeID, msg: Message) -> SendReceipt;
+    fn recv(tube: TubeID) -> Option<Message>;
+}
+```
+
+---
+
+## 4. ExecutionContext (Required)
+
+```yaml
+ExecutionContext:
+  - aid: ActorID
+  - authority_scope: [RB, RAC, MOMENT, TUBE]
+  - dim_snapshot: hash
+  - remaining_energy: u64
+  - evidence_chain: [Evidence]
+```
+
+**Mọi call HASI phải kèm ExecutionContext** để:
+1. Authorization
+2. Metering
+3. Evidence
+
+---
+
+## 5. Authority Token
+
+```yaml
+authority_token:
+  aid: ActorID
+  tier: [hi, sw, hw, os]
+  scope: CapabilitySet
+  epoch: u64
+  nonce: u128
+  issued_by: RCM_ID
+  signature: ed25519
+```
+
+Acceptance rules (tối thiểu):
+- `epoch` phải khớp ARE current epoch
+- `nonce` không được replay
+- `signature` hợp lệ
+- `context` phải match `token.scope`
+
+---
+
+## 6. Authority Law
+
+```yaml
+authority_law:
+  - parent_scope_superset_child_scope: true
+  - attenuation_only: true
+  - cross_tier_requires_bridge: true
+```
+
+---
+
+## 7. Identity Binding (Determinism)
+
+```yaml
+hasi:
+  id_generation:
+    source: deterministic_hash
+    salt: engine_dna
+  immutability: required
+  collision_policy: reject_only
+```
+
+---
+
+## 8. ABI Versioning
+
+```yaml
+hasi_abi:
+  version: 1.0
+  backward_compatible: true
+  modules: [rb@1.0, rac@1.0, moment@1.0, tube@1.0]
+
+  rb@1.0:
+    functions:
+      - open(ResourceID, AccessScope) -> Handle
+      - close(Handle) -> ()
+      - read(Handle, offset, len) -> Bytes
+      - write(Handle, offset, data) -> usize
+    evidence_points: [open, close, read, write]
+```
+
+---
+
+## 9. Invariants & Forbidden Patterns
+
+```yaml
+root_invariants:
+  sovereignty:
+    - no_external_syscall: true
+    - all_io_through_hasi: true
+  authority:
+    - zero_ambient_authority: true
+    - every_action_requires_token: true
+    - authority_escalation_forbidden: true
+  determinism:
+    - logical_time_only: true
+    - deterministic_scheduler: true
+```
+
+```yaml
+forbidden:
+  class: F0_FORBIDDEN
+  reason: ambient_authority_or_nondeterminism
+  redirect: hasi::{rb,rac,moment,tube}
+```
+
+---
+
+## 10. Integration Flow (HASI ↔ HACETO ↔ HACETIME)
+
+```
+[AMO]
+  → hacetime verifies
+  → haceto creates task with ExecutionContext
+  → task calls hasi with context
+  → hasi validates with atd::sync::AuthorityCell
+  → evidence flows back through hacetime
+  → ALR generated
+```

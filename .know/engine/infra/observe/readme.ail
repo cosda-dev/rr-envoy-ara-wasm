@@ -1,0 +1,423 @@
+---
+header:
+  id: AR://infra.observability.readme.v1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  authority: CSA
+  owner: rr
+  layer: infra-observability
+  locale: vi-85
+  date: 2026-03-22
+  version: "1.0.0"
+---
+
+# OBSERVE — Execution Observability Layer
+
+## Định nghĩa (VI)
+
+**OBSERVE** là lớp **quan sát thực thi bất biến** của Cosda Runtime.
+
+OBSERVE không điều khiển. OBSERVE không quyết định.
+OBSERVE chỉ làm một việc: **nhìn thấy tất cả và ghi lại bằng chứng**.
+
+> "Mọi thực thi đều để lại dấu vết.
+> OBSERVE là người giữ dấu vết đó."
+
+Nguyên tắc cốt lõi (align với `hacetime` canon):
+- OBSERVE = **observer + signer** — không mutate state
+- Mọi execution path đều phải có evidence trail
+- Silent fail là vi phạm hiến pháp
+
+---
+
+## Vị trí trong Infra Pipeline
+
+```
+DNA → IO → CORE → KERNEL → IME → [OBSERVE] → CAEM
+                                      ↑
+                            Lớp visibility bắt buộc
+                            Feeds: Poly Ledger, CAEM, HRH
+```
+
+OBSERVE wrap xung quanh Execute phase:
+- **Trước execute**: snapshot state, verify seal
+- **Trong execute**: meter, log authority checks
+- **Sau execute**: generate evidence chain, sign ALR, commit Poly Ledger
+
+---
+
+## Cấu trúc
+
+```yaml
+observe_structure:
+  observability/
+    state/      # ARE state machine, delegation state tracking
+    evidence/   # APA bundle, EvidenceChain, ALR
+    tracing/    # Execution trace, cross-ARE trace, CAEM feed
+```
+
+---
+
+## Sub-module 1: `observe/state/`
+
+### ARE State Machine Tracker
+
+```yaml
+are_state_tracker:
+  id: "OBS-STATE-ARE-v1.0"
+  description: "Track ARE state transitions — read-only observer"
+  source: "ha:/e/rr/infra/core/state/delegation_state_machine"
+
+  states:
+    - EVENT_RECEIVED
+    - KERNEL_VALIDATED
+    - AUTHORITY_VERIFIED
+    - GOVERNANCE_APPROVED
+    - REACTOR_EXECUTION
+    - REALITY_COMMIT
+    - FINALIZED
+
+  fail_states:
+    - AUTHORITY_REJECTED
+    - GOVERNANCE_REJECTED
+    - EXECUTION_ABORTED
+
+  are_lifecycle_states: [BOOT, ACTIVE, SUSPEND, QUARANTINE, TERMINATE]
+
+  observer_rules:
+    - "State tracker is READ-ONLY — never transitions ARE state"
+    - "Every transition event MUST be logged with Moment timestamp"
+    - "QUARANTINE state MUST trigger immediate HRH notification"
+    - "TERMINATE requires evidence of clean_commit or failure_evidence"
+
+  state_record:
+    type: "StateTransitionRecord"
+    fields:
+      are_id: AreId
+      from_state: AreState
+      to_state: AreState
+      trigger: AnomalyEvent | PolicyDecision
+      evidence_ref: EvidenceChainHash
+      moment: Moment
+      rcm_decision_ref: RcmId
+
+### Delegation State Machine Observer
+
+```yaml
+delegation_state_observer:
+  id: "OBS-STATE-DSM-v1.0"
+  description: "Observe authority delegation flow per execution"
+  source: "ha:/e/rr/infra/core/state/delegation_state_machine"
+
+  delegation_flow:
+    - EVENT_RECEIVED      → "NKC validates event structure"
+    - KERNEL_VALIDATED    → "CKC creates execution envelope"
+    - AUTHORITY_VERIFIED  → "ARM verifies Actor Right Actions"
+    - GOVERNANCE_APPROVED → "ACM computes consensus decision"
+    - REACTOR_EXECUTION   → "haceto executes with energy metering"
+    - REALITY_COMMIT      → "BCA emits causality record"
+    - FINALIZED           → "ALR signed, Poly Ledger anchored"
+
+  observer_output:
+    type: "DelegationTrace"
+    fields:
+      trace_id: TraceId
+      are_id: AreId
+      actor_id: ActorId
+      full_state_sequence: "Vec<StateTransitionRecord>"
+      total_duration: Moment
+      energy_total: EnergyUnits
+      final_state: AreState
+```
+
+---
+
+## Sub-module 2: `observe/evidence/`
+
+### APA Bundle Assembler
+
+```yaml
+apa_bundle:
+  id: "OBS-EVD-APA-v1.0"
+  description: "Assemble complete APA evidence bundle per execution"
+  source: "ha:/k/engine/infra/core/ros-infra-core-catalog — PART V (hacetime)"
+
+  components:
+    pre_evidence:
+      timing: "Before execution — NKC admission gate"
+      fields:
+        manifest_hash: "[u8;32] — SHA256 of execution manifest"
+        seal_hash:     "[u8;32] — ARE SealBoundary hash"
+        input_hash:    "[u8;32] — SHA256 of SIO input"
+        astc_snapshot: "ASTC (Authority State Token + Context)"
+        moment_start:  "Moment — LogicalTime"
+
+    exec_evidence:
+      timing: "During execution — hacetime hooks"
+      fields:
+        trace_id:            "TraceId — globally unique"
+        instructions_executed: "u64 — deterministic count"
+        energy_consumed:     "EnergyUnits — metered by haceto"
+        authority_checks:    "Vec<AuthorityCheckRecord>"
+        rc_ruleset_applied:  "RuleResolution from RCM"
+        moment_start:        "Moment"
+        moment_end:          "Moment"
+
+    post_evidence:
+      timing: "After execution — pre reality commit"
+      fields:
+        exit_code:         "i32 — 0 = success"
+        output_hash:       "[u8;32] — SHA256 of SIO output"
+        state_delta_hash:  "[u8;32] — SHA256 of state changes"
+        moment_end:        "Moment"
+
+    evidence_chain:
+      merkle_root: "SHA256(pre || exec || post)"
+      signature:   "ed25519 — signed by hacetime"
+
+  assembly_rules:
+    - "ALL three evidence stages MUST be present — no partial bundle"
+    - "Merkle root computed over complete chain"
+    - "hacetime signs — never state mutation"
+    - "Missing evidence = QUARANTINE"
+
+### ALR (Authority Log Record)
+
+```yaml
+alr:
+  id: "OBS-EVD-ALR-v1.0"
+  description: "Authority Log Record — final sealed execution record"
+  source: "ha:/k/engine/infra/core/ros-infra-core-catalog — PART V.3"
+
+  structure:
+    are_id:          "AreId"
+    sequence:        "u64 — gapless, per-ARE"
+    evidence_chain:  "EvidenceChain (assembled by apa_bundle)"
+    rcm_id:          "RcmId — RC-M that authorized execution"
+    alr_hash:        "[u8;32] — hash of all above"
+    alr_signature:   "[u8;64] — ed25519, signed by hacetime"
+
+  invariants:
+    - "Replay of ALR MUST produce identical output — determinism guarantee"
+    - "ALR MUST be signed by hacetime (RCM authority)"
+    - "Sequence MUST be gapless — missing sequence = tamper detection"
+    - "ALR is IMMUTABLE after creation"
+
+  storage:
+    primary: "RCL (Reality Commit Log)"
+    anchor: "Poly Ledger — poly_ledger://alr/<are_id>/<sequence>"
+
+### BCA Record (Bio-Causal Attestation)
+
+```yaml
+bca_record:
+  id: "OBS-EVD-BCA-v1.0"
+  description: "Causality evidence for reality events"
+  source: "ha:/e/rr/infra/core/attestation/bca"
+
+  structure:
+    actor_id:           "ActorId"
+    intent_hash:        "[u8;32]"
+    authority_verdict:  "AuthorityVerdict from ARM"
+    governance_decision: "ConsensusDecision from ACM"
+    reactor_id:         "ReactorId"
+    context_hash:       "[u8;32]"
+    causality_hash:     "[u8;32]"
+    result_hash:        "[u8;32]"
+
+  generation_point: "post reactor execution → pre reality commit"
+  storage: ["RCL", "Poly Ledger"]
+  constraints:
+    - "immutable record"
+    - "deterministic hashing"
+```
+
+---
+
+## Sub-module 3: `observe/tracing/`
+
+### Execution Trace
+
+```yaml
+execution_trace:
+  id: "OBS-TRACE-EXEC-v1.0"
+  description: "Fine-grained execution trace within one ARE"
+
+  trace_record:
+    type: "ExecutionTrace"
+    fields:
+      trace_id:    "TraceId — globally unique per execution"
+      are_id:      "AreId"
+      actor_id:    "ActorId"
+      rfn:         "string — RFN of executed engine"
+      spans:       "Vec<TraceSpan>"
+      anomalies:   "Vec<AnomalyEvent>"
+      moment_start: "Moment"
+      moment_end:   "Moment"
+      total_energy: "EnergyUnits"
+
+  trace_span:
+    type: "TraceSpan"
+    fields:
+      span_id:     "u64"
+      name:        "string — hook name or phase name"
+      phase:       "enum[pre_admission, kernel, authority, execute, gate, commit]"
+      moment_start: "Moment"
+      moment_end:   "Moment"
+      energy:      "EnergyUnits"
+      result:      "enum[Pass, Fail, Skip]"
+      detail:      "Option<string>"
+
+  anomaly_events:
+    description: "Captured from haceto AnomalyEvent emissions"
+    types:
+      - "AuthorityMismatch { expected: Tier, got: Tier }"
+      - "EnergyExhausted { task_id: TaskId, at_moment: Moment }"
+      - "DeterminismViolation { trace_id: TraceId, detail: str }"
+      - "EvidenceGap { missing_link: u64 }"
+      - "SealMismatch { expected: [u8;32], got: [u8;32] }"
+
+### Cross-ARE Trace
+
+```yaml
+cross_are_trace:
+  id: "OBS-TRACE-XARE-v1.0"
+  description: "Trace execution spanning multiple AREs via RAC"
+
+  correlation:
+    root_trace_id:  "TraceId of originating ARE execution"
+    child_trace_ids: "Vec<TraceId> — one per RAC call target"
+    correlation_id: "u128 — cross-ARE correlation identifier"
+
+  rac_hop_record:
+    type: "RacHopRecord"
+    fields:
+      hop_id:       "u64"
+      from_are:     "AreId"
+      to_are:       "AreId"
+      call_envelope: "CallEnvelope summary"
+      moment_sent:  "Moment"
+      moment_recv:  "Moment"
+      result:       "enum[Ok, Timeout, AuthFailed, CalleeFaulted]"
+      evidence_ref: "EvidenceChainHash of callee execution"
+
+  rules:
+    - "Cross-ARE trace MUST correlate with ALR of each participating ARE"
+    - "RAC 4-step protocol (discover→challenge→proof→tunnel) captured per hop"
+    - "Total cross-ARE energy = sum of all hop energy + originating ARE energy"
+
+### CAEM Feed
+
+```yaml
+caem_trace_feed:
+  id: "OBS-TRACE-CAEM-v1.0"
+  description: "Aggregated observability data → CAEM execution map"
+
+  feeds_from:
+    - "ime/metrics/execution_metrics (IME layer)"
+    - "observe/state/are_state_tracker"
+    - "observe/evidence/apa_bundle"
+    - "observe/tracing/execution_trace"
+    - "observe/tracing/cross_are_trace"
+
+  caem_data_point:
+    type: "CaemDataPoint"
+    fields:
+      timestamp:      "Moment"
+      actor_id:       "ActorId"
+      rfn:            "string"
+      execution_type: "enum[ipe, peg_abi, peg_rac, peg_rax]"
+      ipo_result:     "enum[Success, Rejected, Quarantined, Aborted]"
+      energy_total:   "EnergyUnits"
+      latency:        "Moment delta (start → finalized)"
+      cross_are_hops: "u32"
+      evidence_ref:   "AlrHash"
+
+  aggregation:
+    window: "Per ALR sequence batch"
+    destination: "CAEM IPO/PEG execution map"
+    format: "ImeMetricBundle + CaemDataPoint stream"
+```
+
+---
+
+## Observer Rules (ABSOLUTE)
+
+```yaml
+observer_rules:
+  OBS-RULE-001:
+    rule: "OBSERVE is read-only — NEVER mutates execution state or ARE state"
+    failure: "OBSERVE_STATE_MUTATION → ARCHITECTURE_VIOLATION"
+
+  OBS-RULE-002:
+    rule: "Every execution MUST produce complete APA bundle (pre+exec+post)"
+    failure: "INCOMPLETE_EVIDENCE → QUARANTINE"
+
+  OBS-RULE-003:
+    rule: "ALR sequence MUST be gapless within each ARE"
+    failure: "SEQUENCE_GAP → TAMPER_DETECTED"
+
+  OBS-RULE-004:
+    rule: "hacetime signs ALR — no other entity can sign"
+    failure: "INVALID_ALR_SIGNER → REJECT"
+
+  OBS-RULE-005:
+    rule: "Silent fail is forbidden — every anomaly MUST emit AnomalyEvent"
+    failure: "SILENT_FAIL → QUARANTINE"
+
+  OBS-RULE-006:
+    rule: "CAEM feed MUST receive data point for EVERY finalized execution"
+    failure: "CAEM_BLIND_SPOT → WARNING"
+
+  OBS-RULE-007:
+    rule: "Cross-ARE traces MUST correlate evidence across all participating AREs"
+    failure: "CORRELATION_MISSING → INCOMPLETE_AUDIT"
+```
+
+---
+
+## Integration Map
+
+```yaml
+integration:
+  inputs_from:
+    kernel_hooks: "core_hook_contracts 8-hook lifecycle (pre/post execution)"
+    hacetime:     "EvidenceChain assembly + ALR signing"
+    haceto:       "AnomalyEvent emissions + EnergyMeter readings"
+    ime:          "ImeMetricBundle (resolution metrics)"
+    delegation_sm: "StateTransitionRecord stream"
+
+  outputs_to:
+    poly_ledger:  "ALR + BCA Record anchoring"
+    caem:         "CaemDataPoint stream"
+    hrh:          "QUARANTINE notifications + anomaly reports"
+    rcm:          "ALR reference for governance decisions"
+    are_state_machine: "Read-only state observation (no transitions)"
+```
+
+---
+
+## Roadmap
+
+```yaml
+roadmap:
+  sprint_0:
+    - "observe/state/are_state_tracker.ail — spec"
+    - "observe/evidence/apa_bundle.ail — spec"
+    - "observe/evidence/alr.ail — spec"
+
+  sprint_1:
+    - "observe/tracing/execution_trace.ail — spec"
+    - "observe/evidence/ Rust impl (apa_assembler.rs, alr_builder.rs)"
+    - "observe/state/ Rust impl (state_tracker.rs)"
+
+  sprint_2:
+    - "observe/tracing/cross_are_trace.ail"
+    - "observe/tracing/caem_feed.ail"
+    - "CAEM binding — CaemDataPoint stream impl"
+```
+
+---
+
+*End of Observability Readme v1.0*
+*ha:/k/engine/infra/observability | OBSERVE layer | owner: rr | CSA*

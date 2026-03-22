@@ -1,0 +1,150 @@
+# hace_io — Authority-Protected I/O Bridge
+
+```yaml
+header:
+  id: OLYM://infra.refine.hace_io.canon.v1.0.0
+  type: canon_spec
+  intent: DECLARE_HACE_IO_CANON
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.v2.0.0
+  layer: refine
+  cge_directive: hace_io → refine/ (Translation/Adaptation layer)
+  created: 2026-03-22
+  author: CSA
+  synced_from: ha:/engine/rr/infra/refine/hace_io/
+  crate: hace_io v0.1.0
+  runtime: no_std, forbid(unsafe_code)
+  write_authority: [CSA, CRD, CTO]
+```
+
+---
+
+## I. Role — The Translator
+
+`hace_io` là **Translation/Adaptation layer** giữa `rr` runtime và `hace` device peripherals.
+
+```
+hace device (hardware/driver)
+        ↓
+  [hace_io] ← authority gate mọi I/O operation
+        ↓
+  rr runtime (hasi tube/rac)
+        ↓
+  execution pipeline
+```
+
+**Không có direct syscall** — mọi I/O đi qua authority gate. Đây là điều kiện bắt buộc của `no_std + forbid(unsafe_code)`.
+
+---
+
+## II. Module Map
+
+```yaml
+crate: hace_io
+path: rr/infra/refine/hace_io/src/
+runtime: no_std
+forbid: unsafe_code
+features: [default, no_std]
+
+modules:
+  event:
+    file: event.rs
+    types:
+      IoEventId(u64):   unique event identifier
+      IoEventKind:      [Open, Close, Read, Write, Flush, Error]
+    purpose: định danh và phân loại I/O events
+
+  handle:
+    file: handle.rs
+    types:
+      IoHandle(u64):    opaque handle tới I/O resource
+      IoScope(u64):     authority scope của handle
+      IoChannel(u64):   logical channel identifier
+    purpose: authority-bound resource handles (không expose raw fd/ptr)
+
+  policy:
+    file: policy.rs
+    types:
+      IoPolicyId(u64):  policy identifier
+      IoPermission:     [Read, Write, Append, Execute]
+      IoMode:           [Sync, Async, Stream]
+    purpose: permission model + mode selection cho mọi I/O op
+
+  evidence:
+    file: evidence.rs
+    types:
+      AlrRef(u64):         reference tới ALR entry
+      EvidenceHash([u8;32]): SHA256 hash của I/O evidence
+    purpose: mọi I/O operation phải có evidence trail
+
+  buffer:
+    file: buffer.rs
+    types:
+      IoBufferId(u64):  buffer identifier
+      IoCursor(u64):    position cursor trong buffer
+    purpose: buffer + cursor management (no raw pointers)
+```
+
+---
+
+## III. Authority Model
+
+```yaml
+authority_rules:
+  no_direct_syscall: true
+    meaning: không gọi OS syscall trực tiếp — hasi là mediator
+  all_handles_authority_bound: true
+    meaning: IoHandle gắn với IoScope (authority scope)
+  all_ops_produce_evidence: true
+    meaning: mọi I/O event phải tạo AlrRef + EvidenceHash
+  no_anonymous_io: true
+    meaning: không có I/O không có actor_id
+
+flow:
+  1. Actor request I/O → IoEventId sinh
+  2. authority_gate check (via royal macro) → IoPermission verify
+  3. IoHandle issued with IoScope
+  4. Operation execute (Sync/Async/Stream)
+  5. Evidence: AlrRef + EvidenceHash sinh
+  6. IoEventKind.Close → handle release, scope revoked
+```
+
+---
+
+## IV. Integration Points
+
+```yaml
+integrates_with:
+  hasi: >
+    hasi::tube là transport channel — hace_io events đi qua hasi tube.
+    Xem ha:/k/engine/infra/refine/
+  rac: >
+    IoChannel có thể map tới RAC endpoint via #[rac_export].
+    Xem ha:/k/engine/infra/core/rac/
+  authority_gate: >
+    Mọi IoHandle creation phải pass #[authority_gate].
+    Xem ha:/k/engine/infra/core/macros/c/royal-macros-canon.ail
+  hace_device: >
+    hace device drivers implement IoHandle abstraction.
+    hace_io là unified interface — không bind cụ thể driver.
+
+layer_position:
+  rr/infra/refine/ → hace_io là refine layer
+  role: translate hace device I/O model → rr authority model
+  không thuộc core/ (không phải invariant layer)
+  không thuộc io/ (không phải transport layer)
+```
+
+---
+
+## V. Phase 2 Roadmap
+
+```yaml
+phase_2:
+  - hace_io: implement IoHandle lifecycle manager
+  - hace_io: bind tới hasi::tube transport
+  - hace_io: soul_io_bridge (Soul-Link ATD pool I/O)
+  - hace_io: add IoPermission grant/revoke via ARM
+  - hace_io: integrate với rc/ trade contract cho billable I/O
+```

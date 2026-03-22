@@ -1,0 +1,272 @@
+---
+id: "AIL://ha.know.topics.qpid.c.id-families.v1"
+intent: DECLARE_SCHEMA
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "CSA"
+seal: PENDING_CEO
+zone: c
+topic: "qpid"
+---
+
+# QPID — 9 ID Families Reference Card
+
+> **Canon v1.0** | CSA | 2026-03-14  
+> Quick reference cho tất cả biến thể ID trong ROS Ecosystem.
+
+---
+
+## Family Map
+
+```yaml
+id_families:
+
+  # ─── CORE IDENTITY ───────────────────────────────────────────────────
+
+  QPID:
+    label: "Queryable Position ID — Generic Entity"
+    scheme: "qid://"
+    format: "qid://<authority>/<prefix>.v<N>.<seg1>.<seg2>...<alg:sig>"
+    example: "qid://gov.vn/gvct.v1.0123456789abcdef.20240101.vn.e7:3xKp"
+    sig: REQUIRED
+    decode: "offline — SDM preloaded"
+    use_cases:
+      - "Citizen ID (gov.vn)"
+      - "Business registration"
+      - "Product (supply chain)"
+      - "Asset (land, vehicle)"
+      - "Device (IoT node)"
+    routing: "ARE → k.mother → ERPE"
+    prefix_example: "gvct (gov.vn citizen), bzsn (business), prdt (product)"
+
+  AID:
+    label: "Actor Identity"
+    format: "AID:v1.<class>.<region>.<trust>.<entropy>"
+    example: "AID:v1.HI.vn.085.3xKpQ9mZ"
+    sig: OPTIONAL
+    actor_classes:
+      HI:  "Human (Alliah)"
+      BIZ: "Business (Alliab)"
+      AIA: "Agent (Alliag)"
+      APE: "Executor (Actor Process Engine)"
+      AVT: "Avatar (Alliav)"
+      RBT: "Robot (Alliar)"
+      DEV: "Device"
+      CLU: "Cluster (Alliac)"
+    trust_range: "0–100 (T0=0..T10=100)"
+    use_cases:
+      - "Mọi actor trong ROS Ecosystem"
+      - "ARA (Actor Right Actions) enforcement"
+      - "A-tax payment identity"
+    routing: "ARE → ARA resolver"
+
+  CVID:
+    label: "Context Vector ID — Hierarchical Security"
+    format: "CVID:v1.<level>.<context_hash>.<timestamp>"
+    example: "CVID:v1.L3.a1b2c3d4.1700000000"
+    sig: OPTIONAL
+    security_levels:
+      L0: "Public — no restriction"
+      L1: "Protected — auth required"
+      L2: "Confidential — role-based"
+      L3: "Authority — top-level clearance"
+    use_cases:
+      - "Security context propagation"
+      - "Field-level redaction control"
+      - "Cross-space permission gate"
+
+  # ─── QUERY & DYNAMIC ─────────────────────────────────────────────────
+
+  QIA:
+    label: "Queryable Identity Address"
+    scheme: "qia://"
+    variants:
+      static:
+        format: "qia://<path>?<key>=<val>[&<key>=<val>]"
+        example: "qia://inventory?warehouse=HN&status=available"
+        cache: true
+      dynamic:
+        format: "qia://<path>?<key>>=<val>"
+        example: "qia://patient?age>=18&trust>=70"
+        cache: false
+      hook:
+        format: "qia://<entity>@<ctx>#on_<event>=<action>"
+        example: "qia://HP789@BV108#on_hr_above_100=emergency"
+        trigger: "Declarative event — QIA-H protocol"
+    sig: OPTIONAL
+    canonical_rule: "Query keys sorted lexicographic trước khi hash"
+    use_cases:
+      - "Group lookup (tất cả citizens trong region)"
+      - "Event-driven hooks (IoT threshold alerts)"
+      - "Dynamic resolution (runtime query)"
+
+  # ─── EMBEDDED & CONTENT ──────────────────────────────────────────────
+
+  QED:
+    label: "Queryable Embedded Data"
+    scheme: "qed://"
+    modes:
+      data:
+        format: "qed://data/<base58_payload>"
+        max_chars: 256
+        use: "Inline content — không cần lookup"
+      proof:
+        format: "qed://proof/sha256.<hex_digest>"
+        max_chars: 128
+        use: "Cryptographic proof reference"
+      ref:
+        format: "qed://ref/<encoded_qid>"
+        max_chars: 512
+        use: "Pointer tới QID hoặc URI"
+      pack:
+        format: "qed://pack/<seg1>.<seg2>..."
+        max_chars: 512
+        use: "Multi-value bundle"
+    sig: OPTIONAL
+    use_cases:
+      - "QR code payload (offline)"
+      - "NFC tag (product, event ticket)"
+      - "BLE beacon data"
+      - "Offline certificate"
+
+  QCA:
+    label: "Queryable Content Address"
+    format: "QCA:v1.<content_type>.<hash_alg>.<digest>"
+    example: "QCA:v1.IMG.sha256.a1b2c3d4e5f6..."
+    content_types: [IMG, VID, DOC, BIN, AUD, TXT]
+    sig: COMPUTED_FROM_CONTENT
+    use_cases:
+      - "Media content address"
+      - "Immutable document reference"
+      - "Artifact DNA fingerprint"
+    routing: "QCA:*.IMG|VID.* → DAGE → FUGA → Orbit"
+
+  # ─── TRANSACTION & ACTION ────────────────────────────────────────────
+
+  QTX:
+    label: "Queryable Transaction"
+    format: "QTX:v1.<rc_type>.<caller_aid>.<callee_aid>.<ts_b58>.<entropy_b58>"
+    example: "QTX:v1.TRAD.AABC.AAFC.xK9pQ.3mZvW"
+    rc_type_examples:
+      TRAD: "Trade transaction"
+      TRSF: "Transfer"
+      VOTE: "Governance vote"
+      EVNT: "Event record"
+    sig: REQUIRED_FOR_FINANCIAL
+    use_cases:
+      - "Trade record trong RC (Rule Contract)"
+      - "Ledger anchoring"
+      - "Audit trail"
+    routing:
+      "QTX:*.AABC→AAFC.*": "intra-alliance → DAGE → RAC → AIRX"
+      "QTX:*.AAFC→AAUC.*": "union aggregation → RAC → APBX → StableChain"
+
+  QQ:
+    label: "Query as Asset"
+    scheme: "QQ://"
+    format: "QQ://<query_domain>/<query_expression>"
+    example: "QQ://inventory/warehouse=HN&status=available&count=true"
+    property: "Query bản thân có thể lưu trữ, chia sẻ, monetize"
+    use_cases:
+      - "Saved query marketplace"
+      - "Query subscription (định kỳ execute)"
+      - "BI/analytics asset"
+    routing: "QQ://* → QueryRouter → Nodes"
+
+  QA:
+    label: "Queryable Action"
+    scheme: "QA://"
+    format: "QA://<actor_aid>/<action_name>?<params>"
+    example: "QA://AID:v1.AIA.vn.090.abc/send_alert?target=BV108&level=emergency"
+    nature: "Action invocation as first-class entity"
+    use_cases:
+      - "Remote action call (RAC)"
+      - "Scheduled action"
+      - "Auditable command record"
+    routing: "QA://* → RAC → target actor"
+```
+
+---
+
+## Routing Quick Reference
+
+```yaml
+routing_table:
+  "qid://*":          "ARE → k.mother → ERPE (identity decode)"
+  "qia://*":          "AIA resolver → SDM expand → swarm coordinator"
+  "qia://*#on_*":     "DAGE → HookEngine (QIA-H)"
+  "QTX:*.*.AABC→*":  "DAGE → RAC → AIRX (intra-alliance, T5)"
+  "QTX:*.*.→AAUC.*": "RAC → APBX → StableChain (union, T7)"
+  "QCA:*.IMG|VID.*":  "DAGE → FUGA → Orbit (media, T5)"
+  "QCA:*.PROOF.*":    "APBX → RAC → AABC (proof, T7)"
+  "QQ://*":           "QueryRouter → Nodes (distributed query, T3)"
+  "QA://*":           "RAC → target actor"
+```
+
+---
+
+## Format Size Constraints
+
+```yaml
+size_constraints:
+  max_input_length: 512   # chars — QIPE S0 guard
+  max_segment_count: 32
+
+  per_family:
+    QPID: "24–128 chars text | 48 bytes binary compact"
+    AID:  "~40 chars"
+    QED_data:  "< 256 chars payload"
+    QED_proof: "< 128 chars"
+    QED_ref:   "< 512 chars"
+    QTX:  "~60 chars"
+
+  binary_compact:
+    size: "48 bytes"
+    layout:
+      version:        "offset 0,  1 byte"
+      family:         "offset 1,  1 byte"
+      namespace_hash: "offset 2,  4 bytes (Blake3 truncated)"
+      region_hash:    "offset 6,  4 bytes (ADMT packed)"
+      timestamp:      "offset 10, 8 bytes (u64 unix_ms)"
+      entropy:        "offset 18, 22 bytes"
+      checksum:       "offset 40, 8 bytes (Blake3 truncated)"
+```
+
+---
+
+## Signature Algorithms
+
+```yaml
+sig_algorithms:
+  e7:
+    alg: "ed25519"
+    status: "CURRENT — default"
+    key_size: "32 bytes"
+  k7:
+    alg: "FALCON-512"
+    status: "PQC READY — quantum-resistant"
+    key_size: "897 bytes pub / 1281 bytes priv"
+  e5:
+    alg: "ECDSA-P256"
+    status: "COMPAT — legacy/interop"
+  zk:
+    alg: "ZK Proof (bellman/groth16)"
+    status: "EXTENSION — opt-in per schema"
+    reveals: "claim boolean only"
+
+migration_path: "e7 → k7 non-breaking (alg prefix trong sig segment)"
+```
+
+---
+
+## 💬 Governance
+
+```yaml
+governance:
+  status: "CANON v1.0 — PENDING_SEAL"
+  compiler: "CSA"
+  approver: "CEO"
+  principle: "Quân tử - không vượt quyền HI"
+```

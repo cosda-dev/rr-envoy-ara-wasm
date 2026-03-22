@@ -1,0 +1,119 @@
+---
+header:
+  id: SMF://hkt.lite.insight.bootstrap-engine.v0.1.0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  version: "0.1.0"
+  domain: hkt-lite.insight
+  source_docs:
+    - "T:/docs/rda/hkt-lite/HKT-Lite Engine Bootstrap.html"
+  tags: [hkt-lite, engine-bootstrap, me-template, t3c, insight]
+  created: "2026-03-01"
+---
+
+# Insight: HKT-Lite là Engine Bootstrap Input — Không phải App Ghi Chú
+
+## Bối cảnh
+
+Từ tài liệu **HKT-Lite Engine Bootstrap**, vai trò cốt lõi của HKT-Lite được làm rõ:
+HKT-Lite **không phải** knowledge base thông thường.
+
+Nó là **sovereign builder** — tạo ra canonical artifact để T3C (Trae, Claude, Cursor, Cogen)
+kích hoạt quá trình build ME/APE theo chuẩn deterministic.
+
+## Luồng Giá Trị Thực Sự
+
+```
+Knowledge (raw) → HKT-Lite Refine → Canonical Artifact (sealed) → Engine Bootstrap Bundle → ME-Template-L0 Generator → Engine Binary (deterministic)
+```
+
+Đây là **chuỗi nhân quả bất biến**. Bất kỳ gián đoạn nào tại bước Refine hoặc Seal
+đều phá vỡ tính deterministic của Engine Build downstream.
+
+## Phân tích Gap so với v1.2
+
+Tại thời điểm v1.2, HKT-lite đã có:
+- GovernanceGuard module ✔
+- CanonRootSeal ✔
+- RAC-MCP binding ✔
+
+Nhưng **chưa có**:
+- Engine Bootstrap Protocol (HKT → ME-Template-L0)
+- EngineBootstrapBundle schema
+- Bootstrap State Machine
+- T3C consumption contract
+
+Gap này là gap **chiến lược** — không phải kỹ thuật đơn thuần.
+
+## Insight Chính
+
+**Insight 1: HKT-Lite phải stabilize trước ME-Template-L0**
+
+```
+Infra ✔ → EC ✔ → ARME ✔ → HKT-Lite Stabilized → ME-Template-L0 Activation → Mass Engine Build
+```
+
+Nếu kích hoạt ME-Template-L0 trước khi HKT-Lite stable, T3C sẽ build engine từ
+non-deterministic input — toàn bộ build ra sẽ không reproducible.
+
+**Insight 2: T3C không được quyền ghi trực tiếp vào artifact store**
+
+Model (AIA/APE) chỉ được đề xuất. Final commit phải qua refine seal.
+Đây là ranh giới quyền hạn không được phép vượt — tương đương governance rule trong HI hierarchy.
+
+**Insight 3: HKT-Lite là execution-context-scoped, không phải session-persistent**
+
+```yaml
+authority_mask:
+  read: artifact_store
+  read: dna_registry
+  write: bootstrap_bundle_store
+  network: false
+  engine_build: false
+  cross_session_write: false
+```
+
+Mỗi refine session là isolated EC. Không có cross-session mutation.
+
+**Insight 4: Engine Bootstrap Bundle là canonical contract**
+
+```yaml
+entity:
+  name: EngineBootstrapBundle
+  fields:
+    bundle_id:
+      type: hash256
+      invariant: deterministic
+    artifact_hashes:
+      type: list<hash256>
+      sorted: true
+    artifact_merkle_root:
+      type: hash256
+      invariant: deterministic
+    dna_reference:
+      type: hash256
+      required: true
+    template_level:
+      type: enum<L0|L1|L2>
+      required: true
+    rac_profile_stub:
+      type: hash256
+      required: true
+    seal:
+      type: hash256
+      invariant: one_time_seal
+```
+
+Bundle này là **handshake artifact** giữa HKT-Lite và ME-Template-L0 Generator.
+
+## Implication cho Roadmap AIL
+
+Cần bổ sung vào knowledge base:
+1. `protocol/01-hkt-me-bootstrap-protocol.ail` — formal protocol HKT → ME-Template-L0
+2. `protocol/02-bootstrap-state-machine.ail` — state machine 9 states
+3. `draft/01-me-template-l0-ec-draft.ail` — schema ME-Template-L0 EC
+
+---
+
+*AIA Insight — không promote, không seal. Chờ HI review.*

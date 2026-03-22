@@ -1,0 +1,85 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.acm.x.csa.suggest_consensus_shard.v1_0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  canon_type: REFINEMENT
+  is_canonical: false
+  created_by: CSA
+  requires_review_by: [CRD, CGE, ACME_AUTHORITY]
+  target_domain: acm
+  action: suggest
+  subject: consensus_shard
+
+---
+# ⚠️ NON-CANONICAL — CSA Suggestion Artifact
+# Conceptual extension liên kết ACM (Authority Composite Machine) với SRM shard consensus.
+# Phải được ACME Authority review — liên quan đến BFT governance.
+
+---
+
+# ACM Suggestion: Consensus Shard Integration
+
+## Bối cảnh
+
+ACM (Authority Composite Machine) điều phối authority composition giữa nhiều engines/components. Qua scan infra docs, CSA nhận thấy ACM chưa có explicit model cho cách ACM interact với SRM BFT consensus — đặc biệt khi ACME authority cần validate SRM proposal trước khi BFT quorum.
+
+## Vấn đề hiện tại
+
+SRM BFT 4-phase protocol (PROPOSED → PREPARED → COMMITTED → SEALED) có ACME Authority Signature làm condition cho một số transitions. Nhưng ACM chưa define:
+- ACM role trong BFT voting?
+- ACM và ACME authority khác nhau thế nào trong SRM context?
+- Khi ACM composite permission và ACME governance conflict, ai thắng?
+
+## Đề xuất
+
+### ACM Role Clarification trong BFT
+
+```
+ACME Authority (constitutional layer)
+  → Signs proposals (authorizes content)
+  → Can veto COMMITTED state
+  → Holds sealed epoch authority
+
+ACM (execution layer)
+  → Composes permissions for validators
+  → Does NOT vote in BFT
+  → Validates that proposer has correct authority composition
+```
+
+ACM là **pre-vote validator**, không phải BFT voter. ACM verify rằng proposer có đúng authority composition trước khi proposal enter BFT pipeline.
+
+### ACM Shard Validation Gate
+
+```
+SRM PROPOSED phase:
+  [1] ACME Authority Signature check (constitutional)
+  [2] ACM Authority Composition check (composite)
+      → Does proposer RFN have correct authority bits?
+      → Is authority composition non-contradictory?
+  [3] If BOTH pass → enter BFT PREPARE phase
+  [4] If either fails → REJECT at gateway, no BFT message sent
+```
+
+Điều này tách rõ: ACME kiểm soát *có được phép* (constitutional), ACM kiểm soát *đúng cách* (compositional).
+
+### Conflict Resolution
+
+Khi ACME và ACM conflict:
+- ACME **always wins** — ACME is constitutional authority (từ override-precedence-law)
+- ACM rejection không thể override ACME approval
+- ACME veto luôn final
+
+---
+
+```yaml
+suggestion_metadata:
+  confidence: HIGH
+  rationale: "Derived from SRM BFT protocol and override-precedence-law from ROS master canon"
+  depends_on_canon:
+    - "t:/gopia/olym/constitution/override-precedence-law.clo (MISSING — P0)"
+    - "t:/hace/.know/infra/core/srm/02-update-protocol-bft.ail"
+    - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+  note: "This suggestion is blocked until override-precedence-law.clo is created (P0 missing from master canon)"
+```

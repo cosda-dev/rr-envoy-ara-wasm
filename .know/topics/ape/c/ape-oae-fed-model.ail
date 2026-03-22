@@ -1,0 +1,433 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-oae-fed-model.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-identity-cvid.ail"
+  - "ha:/.know/topics/ara/d/ara-core-spec.ail"
+  - "ha:/.know/rules/engine-build/fractal-engine-cogen.ail"
+---
+
+# APE OAE + FED Model — Ownership · Authority · Execute + Fractal Design
+
+## Narrative
+
+Mọi APE đều tồn tại trong **3 chiều đồng thời**:
+
+```
+X-O  (Ownership)  — APE thuộc về ai, ai tạo ra, ai vận hành
+X-A  (Authority)  — APE là Actor gì, có quyền gì, đăng ký ở đâu
+X-E  (Execute)    — APE có thể làm gì, capacity bao nhiêu, trạng thái gì
+```
+
+Và mọi APE đều tồn tại trong **hệ thống fractal 2 chiều**:
+
+```
+↑ Parent  — APE là child/property của thực thể lớn hơn (Allio, Hyda, Mada...)
+↓ Children — APE được cấu thành từ các APE/CEP/NEP nhỏ hơn
+```
+
+### OAE là "hộ chiếu 3 chiều" của APE
+
+Không có OAE đầy đủ → APE không được phép tham gia Cosda ecosystem:
+- Thiếu **O** → không biết APE thuộc về ai → không có legal anchor
+- Thiếu **A** → không có identity → không thể call/be called
+- Thiếu **E** → không biết làm được gì → không thể route đến
+
+### FED là "luật di truyền" của APE
+
+```
+Cosda
+  └─ Mada (APE cluster lớn nhất)
+       └─ Allio (org APE)
+            └─ Hyda (program APE)
+                 └─ APE (execution unit)  ← bạn đang ở đây
+                      ├─ CEP (crystallized execute particle)
+                      └─ NEP (nano execute particle)
+```
+
+Mỗi tầng đều là APE — chỉ khác **scale** và **authority class**.
+Mỗi tầng đều có OAE đầy đủ của mình.
+
+---
+
+## Technical
+
+```yaml
+ape_oae_fed_model:
+  version: "1.0"
+  alias: "OAE-FED"
+
+  # =============================================
+  # PHẦN 1: OAE MODEL
+  # =============================================
+
+  oae_model:
+    full_name: "Ownership · Authority · Execute"
+    principle: "Mọi APE phải có đầy đủ O + A + E trước khi active"
+
+    # --- X-O: OWNERSHIP ---
+    ownership:
+      alias: "X-O"
+      desc: "APE thuộc về ai — chuỗi sở hữu, vận hành, trách nhiệm pháp lý"
+
+      fields:
+        creator:
+          type: rna_or_amid
+          desc: "Actor tạo ra APE (HI, Allio, APE cha)"
+          immutable: true
+          example: "rna://vn.hcm.sodina/7f88-92bc (HI Sodina)"
+
+        owner:
+          type: rna_or_amid
+          desc: "Actor sở hữu APE (có thể khác creator nếu đã transfer)"
+          mutable: true
+          transfer_requires: "HI approval + Poly Ledger record"
+
+        operator:
+          type: rna_or_amid
+          desc: "Actor vận hành APE day-to-day (có thể là Allio delegate)"
+          mutable: true
+          note: "Operator ≠ Owner — operator có quyền execute nhưng không transfer"
+
+        provider_listing:
+          type: object
+          desc: "Thông tin provider trên Marda marketplace"
+          fields:
+            listed_on_marda: boolean
+            marda_tier: enum[free, basic, premium, enterprise]
+            price_apa_per_exec: float
+            availability_sla: string  # "99.5%"
+            service_region: list      # ["vn", "sg", "global"]
+
+        legal_anchor:
+          type: object
+          desc: "Liên kết với RWL (Real World Law) entity"
+          fields:
+            rwl_entity_ref: string    # DID của legal entity
+            jurisdiction: string      # "VN", "SG", "EU"
+            a_tax_obligation: boolean # phải đóng A-tax không?
+            liability_cap_apa: float  # giới hạn trách nhiệm tối đa
+
+        ownership_history:
+          type: list
+          desc: "Lịch sử chuyển nhượng (Poly Ledger)"
+          append_only: true
+          fields:
+            - from_rna, to_rna, timestamp_utc, reason, poly_ledger_ref
+
+    # --- X-A: AUTHORITY / ACTOR IDENTITY ---
+    authority:
+      alias: "X-A"
+      desc: "APE là Actor gì trong hệ thống — identity, quyền, đăng ký"
+
+      fields:
+        amid:
+          type: qid
+          desc: "APE Master ID — bất biến (từ ape-identity-cvid.ail)"
+          format: "qid://ape/{domain}.{name}.v{genesis}"
+          immutable: true
+
+        actor_class:
+          type: enum
+          desc: "Loại Actor trong Cosda"
+          values:
+            Alliag_APE: "APE có reasoning engine (LLM-backed)"
+            Alliat_APE: "APE là pure tool executor (code-only)"
+            Hybrid_APE: "APE có cả reasoning + tool"
+            Cluster_APE: "APE orchestrate nhiều APE con"
+
+        ara_binding:
+          type: object
+          desc: "ARA (Actor Right Actions) scope của APE"
+          fields:
+            authority_class: enum[public, protected, confidential, authority]
+            permitted_actions:
+              read_scope: list    # resource paths được đọc
+              write_scope: list   # resource paths được ghi
+              call_scope:         # APE/service được gọi
+                ipc: list
+                lan: list
+                wan: list
+            forbidden_actions:
+              - "Không tự nâng authority_class"
+              - "Không gọi WAN mà không có HI context"
+              - "Không modify sealed CLO"
+
+        id_registry:
+          type: object
+          desc: "Đăng ký vào các registry hệ thống"
+          registries:
+            marda_registry:
+              registered: boolean
+              registry_key: "amid"
+              last_updated: string
+            qide_registry:
+              registered: boolean
+              skill_index: list   # Skill domains đã index
+              routing_weight: float
+            poly_ledger:
+              genesis_block: string  # Hash block đầu tiên
+              current_block: string  # Hash block mới nhất
+
+        cvid_binding:
+          ref: "ape-identity-cvid.ail → cvid_binding"
+          desc: "CVID segments: ASTC + Evo + Gov + Skill"
+
+    # --- X-E: EXECUTE / CAPACITY ---
+    execute:
+      alias: "X-E"
+      desc: "APE có thể làm gì — capability, capacity, trạng thái thực thi"
+
+      fields:
+        capability_profile:
+          type: object
+          desc: "Danh sách capability của APE"
+          fields:
+            efc_codes:
+              type: list
+              desc: "Engine Feature Codes (HS-code styled)"
+              example: ["APE.AI.001", "APE.EXTRACT.003", "APE.PYTHON.007"]
+            skill_domains:
+              type: list
+              desc: "Top skill domains với score"
+              example:
+                - domain: "knowledge_extraction"
+                  level: 0.92
+                - domain: "ail_parsing"
+                  level: 0.88
+            alliat_formats:
+              type: list
+              desc: "Định dạng tool được hỗ trợ"
+              values: [".py", ".rs", ".wasm", ".so", ".amo"]
+            alliag_model:
+              type: string
+              desc: "Agent model backing"
+              example: "claude-sonnet-4-6"
+
+        capacity:
+          type: object
+          desc: "Giới hạn thực thi của APE instance"
+          fields:
+            max_concurrent_tasks: integer  # default: 1
+            max_input_tokens: integer      # context window
+            max_output_tokens: integer
+            max_execution_ms: integer      # timeout
+            rmb_memory_mb: integer         # RMB allocation
+            rmb_cpu_pct: float             # CPU quota
+
+        execution_state:
+          type: enum
+          desc: "Trạng thái hiện tại (từ lifecycle state machine)"
+          values: [UNINITIALIZED, READY, EXECUTING, OBSERVING, AUDITING, REFINING, SEALED, ERROR, SUSPENDED, DEPRECATED]
+          current_state_ref: "ape-lifecycle-stages.ail → state_machine"
+
+        performance_stats:
+          type: object
+          desc: "Số liệu hiệu suất — feed vào RAC Routing Engine scoring"
+          fields:
+            atp_score: float           # 0.0–1.0
+            success_rate_7d: float     # 7-day rolling
+            avg_latency_ms: integer
+            total_executions: integer
+            evolution_count: integer   # số lần đã refine
+          ttl_cache: 60                # seconds, refresh từ CVID
+
+  # =============================================
+  # PHẦN 2: FED MODEL — FRACTAL ENGINE DESIGN
+  # =============================================
+
+  fed_model:
+    full_name: "Fractal Engine Design"
+    principle: |
+      Mọi thực thể (Entity) là một Alliance Organization của các thực thể cấp thấp hơn.
+      Cùng một OAE structure lặp lại ở mọi scale — từ CEP đến Cosda.
+
+    # --- FRACTAL STACK ---
+    fractal_stack:
+      desc: "APE tồn tại đồng thời trong 2 chiều: parent chain và children"
+
+      scale_levels:
+        L0_cosda:
+          name: "Cosda"
+          desc: "Civilization OS — apex entity"
+          contains: [Mada, Feda, Sodina, Netra]
+          oae_class: "Civilization-level"
+
+        L1_mada:
+          name: "Mada / Feda / Sodina"
+          desc: "Macro Decentralized Allia"
+          contains: [Allio, Allia clusters]
+          oae_class: "Macro-level"
+
+        L2_allio:
+          name: "Allio (Org)"
+          desc: "Alliance Organization Actor"
+          contains: [Reda, Hyda clusters]
+          oae_class: "Org-level"
+
+        L3_hyda:
+          name: "Hyda (Program)"
+          desc: "Modern mini-program / Execute cluster"
+          contains: [APE units]
+          oae_class: "Program-level"
+
+        L4_ape:
+          name: "APE"
+          desc: "Allia Process Executor — đây"
+          contains: [CEP, NEP]
+          oae_class: "Unit-level"
+          THIS_LEVEL: true
+
+        L5_cep_nep:
+          name: "CEP / NEP"
+          desc: "Crystallized/Nano Execute Particle"
+          contains: []
+          oae_class: "Particle-level"
+
+    # --- PARENT RELATIONSHIP ---
+    parent_relationship:
+      desc: "APE là property/child của thực thể cha"
+      rule: "Mọi APE phải có parent — orphan APE không được active"
+
+      parent_types:
+        Hyda_parent:
+          desc: "APE là component của Hyda program"
+          ownership_transfer: "Hyda owns APE"
+          authority_inherit: "APE kế thừa ARA scope từ Hyda (subset)"
+          lifecycle_coupling: "APE shutdown khi Hyda shutdown"
+
+        APE_parent:
+          desc: "APE là child của APE lớn hơn (Cluster APE)"
+          pattern: "Cluster_APE orchestrate nhiều APE children"
+          ownership_transfer: "Cluster APE owns children"
+          rac_internal: "Children giao tiếp qua IPC (không qua WAN)"
+
+        Allio_parent:
+          desc: "APE được đăng ký dưới Allio (direct)"
+          use_case: "Standalone APE service, không trong Hyda"
+          ownership_transfer: "Allio owns APE"
+
+        HI_parent:
+          desc: "APE trực tiếp của HI (Human Intelligence)"
+          use_case: "Personal APE của người dùng"
+          authority: "Max authority = HI authority"
+
+      parent_authority_rule:
+        principle: "Child APE KHÔNG THỂ có authority vượt parent"
+        enforcement: "ARA compile-time check"
+        example:
+          parent_class: protected
+          child_max_class: protected  # không thể confidential
+
+    # --- CHILDREN COMPOSITION ---
+    children_composition:
+      desc: "APE được cấu thành từ các child elements"
+
+      child_types:
+        cep_children:
+          name: "CEP (Crystallized Execute Particle)"
+          desc: "Sealed, immutable execution unit (.wasm/.amo/.so)"
+          relationship: "APE owns + executes CEP"
+          oae_own: "CEP có O riêng (creator/owner) nhưng A+E kế thừa từ APE"
+          example: "py-extractor.amo — sealed Python logic module"
+
+        nep_children:
+          name: "NEP (Nano Execute Particle)"
+          desc: "Mutable nano function — có thể refine"
+          relationship: "APE owns + can refine NEP"
+          oae_own: "NEP là fully owned child"
+
+        sub_ape_children:
+          name: "Sub-APE (Child APE)"
+          desc: "APE đầy đủ, owned bởi parent APE"
+          pattern: "Cluster APE → [Sub-APE A, Sub-APE B, Sub-APE C]"
+          rac_mode: "IPC — internal, không ra WAN"
+          oae_own: "Sub-APE có OAE đầy đủ nhưng owner = parent APE"
+
+      composition_rules:
+        R1: "APE có thể own bất kỳ số lượng CEP/NEP"
+        R2: "Cluster APE có thể own Sub-APE, nhưng depth tối đa = 3"
+        R3: "Child KHÔNG được own parent (no circular ownership)"
+        R4: "CEP là sealed — không refine. NEP là mutable — có thể refine"
+        R5: "Khi parent APE bị kill → tất cả children bị kill theo (cascade)"
+
+    # --- FED INVARIANTS ---
+    fed_invariants:
+      FED_1:
+        rule: "Self-similarity: APE structure lặp lại ở mọi scale"
+        meaning: "Hyda hoạt động như APE lớn hơn; CEP hoạt động như APE nhỏ hơn"
+      FED_2:
+        rule: "Authority chỉ đi xuống — không leo ngược"
+        meaning: "Child ≤ Parent trong authority_class"
+      FED_3:
+        rule: "Ownership chain bắt buộc liên tục — không có orphan"
+        meaning: "Mọi APE phải trace được đến HI/Allio cuối cùng"
+      FED_4:
+        rule: "IPC-first: children giao tiếp qua IPC, không qua WAN"
+        meaning: "Giảm latency + tăng security trong cluster"
+      FED_5:
+        rule: "Cascade shutdown: parent down → children down"
+        meaning: "Không để zombie APE"
+
+    # --- OAE × FED MATRIX ---
+    oae_fed_matrix:
+      desc: "Mỗi level trong FED stack có OAE đầy đủ tương ứng"
+      matrix:
+        Cosda:    {O: "UniDina/Feda governance", A: "Cosda-DID", E: "Civilization runtime"}
+        Mada:     {O: "Allio governance",        A: "Mada-DID + Marda listing", E: "Macro cluster capacity"}
+        Hyda:     {O: "Allio owner",             A: "Hyda-DID + QIDE index",    E: "Program execution env"}
+        APE:      {O: "Hyda/HI/Allio owner",     A: "AMID + CVID + ARA",        E: "Task execution + skills"}
+        CEP_NEP:  {O: "APE owner",               A: "FAH + type registry",       E: "Particle execution"}
+
+  # =============================================
+  # PHẦN 3: OAE LIFECYCLE EVENTS
+  # =============================================
+
+  oae_lifecycle_events:
+    genesis:
+      trigger: "APE được tạo lần đầu"
+      required:
+        - "O: creator + owner xác định"
+        - "A: AMID mint + ARA scope assign"
+        - "E: capability_profile khai báo"
+      output: "AMID mint → register Marda → register QIDE"
+
+    transfer_ownership:
+      trigger: "Owner thay đổi"
+      requires: [hi_approval, poly_ledger_record]
+      cvid_update: "G_gov.hi_owner thay đổi"
+
+    authority_upgrade:
+      trigger: "Nâng authority_class"
+      requires: [hi_approval, new_ara_binding]
+      forbidden_auto: true
+
+    capacity_update:
+      trigger: "Thay đổi capacity (scale up/down)"
+      requires: [operator_permission]
+      auto_allowed: true
+
+    deprecation:
+      trigger: "APE bị ngừng hoạt động"
+      steps:
+        - "Drain ongoing tasks (grace period)"
+        - "Seal final evolution"
+        - "Archive lineage → Poly Ledger"
+        - "Unregister from QIDE + Marda"
+        - "Ownership transfer → archive"
+      amid_preserved: true  # AMID không bị xóa, chỉ mark DEPRECATED
+
+  canon:
+    statement: "Mọi APE = X-O (ai sở hữu) + X-A (nó là ai) + X-E (nó làm được gì)"
+    fed_statement: "Mọi APE là fractal — vừa là child của cha, vừa là parent của con"
+    rule_oae: "APE thiếu bất kỳ chiều O/A/E → REJECT khỏi Cosda ecosystem"
+    rule_fed: "Authority chỉ đi xuống. Ownership chain phải liên tục đến HI/Allio"
+    rule_cascade: "Parent down → cascade kill children (FED_5)"
+```

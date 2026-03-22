@@ -1,0 +1,469 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.rfn.ime.index.v1_1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: IME-MASTER-INDEX
+  authority: CRD / ME
+  seal_state: SEALED
+  version: 1.1.0
+  canon_type: MASTER_INDEX
+  total_me: 17
+  updated: "IO Interface prefix + Mandatory RFN per ME"
+
+---
+
+# 🌳 IME Master Index — 17 Mother Engines Era 5 (v1.1)
+
+## 🎯 Tổng quan
+
+17 Mother Engines là **namespace root** của toàn bộ RFN (Root Feature Name) system trong Era 5. Mỗi ME là một **Lazy Type** (compile-time only, zero runtime instantiation), định nghĩa **seal ceiling**, **authority boundary**, **io_interface prefix**, và **mandatory Royal RFN** cho các feature con.
+
+```yaml
+principle:
+  lazy_type: "Mother Engine là compile-time authority ceiling"
+  no_execute: "ME không execute - chỉ feature leaf mới execute"
+  seal_inherit: "Feature kế thừa seal ceiling từ ME"
+  namespace_root: "ME định nghĩa namespace boundary"
+  io_socket: "ME xác định interface_prefix cho feature IO"
+  royal_inject: "ME xác định mandatory RFN tự động inject vào mọi feature"
+```
+
+---
+
+## 📊 Bảng 17 Mother Engines
+
+```yaml
+# Format: id | name | domain | royal | seal_ceiling | nature | io_interface_prefix | mandatory_rfn
+me_table:
+
+  # ─── AS DOMAIN (Authority Surface) ───────────────────────
+  as:
+    name: "Authority Surface"
+    domain: AS
+    royal: true
+    seal_ceiling: Core
+    nature: "Sovereign Gate - cửa tối cao của Authority cấp Era"
+    sub_rfn_prefix: "as.*"
+    io_interface_prefix: "auth.v1.*"
+    mandatory_rfn:
+      - rfn: "i.auth.verify"
+        trigger: ON_EXECUTE
+      - rfn: "g.audit.trail"
+        trigger: ON_COMPLETE
+    readme: "ime/as/readme.ail"
+
+  i:
+    name: "Identity"
+    domain: AS
+    royal: true
+    seal_ceiling: Core
+    nature: "Canonical Identity - DID, credential, AFN anchor"
+    sub_rfn_prefix: "i.did.* | i.auth.* | i.cred.*"
+    io_interface_prefix: "identity.v1.*"
+    mandatory_rfn:
+      - rfn: "f.nkc.check"        # RS-3
+        trigger: ON_PUBLISH
+      - rfn: "s.pl.write"
+        trigger: ON_GENERATE
+    readme: "ime/i/readme.ail"
+
+  a:
+    name: "Authority"
+    domain: AS
+    royal: true
+    seal_ceiling: Core
+    nature: "Judgment & Enforcement - phán quyết, RC execution"
+    sub_rfn_prefix: "a.judge.* | a.enforce.* | a.revoke.*"
+    io_interface_prefix: "auth.v1.*"
+    mandatory_rfn:
+      - rfn: "g.acm.validate"
+        trigger: ON_EXECUTE
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/a/readme.ail"
+
+  e:
+    name: "Economy"
+    domain: AS
+    royal: false
+    seal_ceiling: Mod
+    nature: "Value Exchange - APA bid, trao đổi giá trị"
+    sub_rfn_prefix: "e.bid.* | e.vault.* | e.trade.*"
+    io_interface_prefix: "economy.v1.*"
+    mandatory_rfn:
+      - rfn: "e.meter.check"      # RS-1
+        trigger: ON_LOAD
+        provider: "samsung.ss24"
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/e/readme.ail"
+
+  # ─── TI DOMAIN (Tech Infra) ───────────────────────────────
+  k:
+    name: "Kernel"
+    domain: TI
+    royal: true
+    seal_ceiling: Core
+    nature: "Reality Crystallizer - thực thi nhân quả, RR core"
+    sub_rfn_prefix: "k.sec.* | k.nkc.* | k.exec.*"
+    io_interface_prefix: "kernel.v1.*"
+    mandatory_rfn:
+      - rfn: "r.rmb.create"
+        trigger: ON_LOAD
+      - rfn: "f.nkc.check"        # RS-3
+        trigger: ON_PUBLISH
+    readme: "ime/k/readme.ail"
+
+  rc:
+    name: "Constitution"
+    domain: TI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Rule Template - template luật, không cưỡng chế"
+    sub_rfn_prefix: "rc.rule.* | rc.template.* | rc.validate.*"
+    io_interface_prefix: "rule.v1.*"
+    mandatory_rfn:
+      - rfn: "u.tool.seal"        # RS-2
+        trigger: ON_GENERATE
+        provider: "royal.official"
+      - rfn: "s.pl.write"
+        trigger: ON_PUBLISH
+    readme: "ime/rc/readme.ail"
+
+  c:
+    name: "Connectivity"
+    domain: TI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Transport & Protocol - RAC/MCP/TCP/WS/FFI"
+    sub_rfn_prefix: "c.tcp.* | c.ws.* | c.rac.* | c.mcp.*"
+    io_interface_prefix: "transport.v1.*"
+    mandatory_rfn:
+      - rfn: "e.meter.check"      # RS-1
+        trigger: ON_LOAD
+        note: "Track bandwidth + energy cost"
+    readme: "ime/c/readme.ail"
+
+  b:
+    name: "Bridge"
+    domain: TI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Alien↔Citizen Translation - AMO wrapper, black-box"
+    sub_rfn_prefix: "b.amo.* | b.vendor.* | b.teleport.*"
+    io_interface_prefix: "bridge.v1.*"
+    mandatory_rfn:
+      - rfn: "b.amo.verify"
+        trigger: ON_LOAD
+        note: "FAH verify trước khi load alien code"
+      - rfn: "r.rmb.create"
+        trigger: ON_LOAD
+        note: "Alien code phải trong RMB"
+    readme: "ime/b/readme.ail"
+
+  u:
+    name: "Utility"
+    domain: TI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Support Tools - str/hash/time/tool/allia namespace"
+    sub_rfn_prefix: "u.str.* | u.tool.* | u.sys.* | u.allia.*"
+    io_interface_prefix: "sys.v1.*"
+    note_namespaces: "u.tool.* = FAN | u.allia.* = AFN | u.sys.* = system core"
+    mandatory_rfn:
+      - rfn: "u.tool.seal"        # RS-2
+        trigger: ON_GENERATE
+        provider: "royal.official"
+      - rfn: "f.nkc.check"        # RS-3
+        trigger: ON_PUBLISH
+    readme: "ime/u/readme.ail"
+
+  m:
+    name: "Manifest"
+    domain: TI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Declaration - AMO declare, RFN register, capability announce"
+    sub_rfn_prefix: "m.amo.* | m.rfn.* | m.fan.* | m.cap.*"
+    io_interface_prefix: "manifest.v1.*"
+    mandatory_rfn:
+      - rfn: "u.tool.seal"        # RS-2
+        trigger: ON_GENERATE
+      - rfn: "s.pl.write"
+        trigger: ON_PUBLISH
+    readme: "ime/m/readme.ail"
+
+  g:
+    name: "Governance"
+    domain: TI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Process & Coordination - HRH hooks, ACM 3.0, workflow"
+    sub_rfn_prefix: "g.hrh.* | g.acm.* | g.wf.* | g.hook.*"
+    io_interface_prefix: "governance.v1.*"
+    mandatory_rfn:
+      - rfn: "g.acm.validate"
+        trigger: ON_EXECUTE
+        note: "Governance decision phải qua ACM"
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/g/readme.ail"
+
+  # ─── PI DOMAIN (Physical Infra) ──────────────────────────
+  r:
+    name: "Resource"
+    domain: PI
+    royal: true
+    seal_ceiling: Core
+    nature: "Raw Resource Management - RAM/CPU/RMB/provider"
+    sub_rfn_prefix: "r.ram.* | r.rmb.* | r.provider.* | r.rpp.*"
+    io_interface_prefix: "resource.v1.*"
+    mandatory_rfn:
+      - rfn: "e.meter.check"      # RS-1
+        trigger: ON_LOAD
+        provider: "samsung.ss24"
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/r/readme.ail"
+
+  p:
+    name: "Particle"
+    domain: PI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Physical Micro Unit - SAP/CEP/NEP/UIP particle"
+    sub_rfn_prefix: "p.sap.* | p.cep.* | p.nep.* | p.surface.*"
+    io_interface_prefix: "particle.v1.* | media.v1.*"
+    mandatory_rfn:
+      - rfn: "f.nkc.check"        # RS-3
+        trigger: ON_PUBLISH
+        note: "CEP phải pass NKC trước khi crystallize"
+      - rfn: "u.tool.seal"        # RS-2
+        trigger: ON_GENERATE
+    readme: "ime/p/readme.ail"
+
+  v:
+    name: "Virtualization"
+    domain: PI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Virtualization Layer - platform abstraction, LNP v2"
+    sub_rfn_prefix: "v.platform.* | v.runtime.* | v.wasm.* | v.rada.*"
+    io_interface_prefix: "virtual.v1.*"
+    mandatory_rfn:
+      - rfn: "r.rmb.create"
+        trigger: ON_LOAD
+      - rfn: "e.meter.check"      # RS-1
+        trigger: ON_LOAD
+    readme: "ime/v/readme.ail"
+
+  s:
+    name: "Storage / Poly-Ledger"
+    domain: PI
+    royal: true
+    seal_ceiling: Core
+    nature: "Immutable Storage - PLB, HC, DIM, legal anchor"
+    sub_rfn_prefix: "s.pl.* | s.plb.* | s.hc.* | s.dim.*"
+    io_interface_prefix: "storage.v1.*"
+    mandatory_rfn:
+      - rfn: "u.tool.seal"        # RS-2
+        trigger: ON_GENERATE
+        note: "Data phải sealed trước khi persist"
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/s/readme.ail"
+
+  f:
+    name: "Fixer"
+    domain: PI
+    royal: false
+    seal_ceiling: Mod
+    nature: "Recovery & Repair - fallback, rollback, health check"
+    sub_rfn_prefix: "f.recover.* | f.fallback.* | f.health.*"
+    io_interface_prefix: "repair.v1.*"
+    mandatory_rfn:
+      - rfn: "f.nkc.check"        # RS-3
+        trigger: ON_PUBLISH
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/f/readme.ail"
+
+  # ─── IO LAYER (Cross-Domain) ──────────────────────────────
+  io:
+    name: "IO / PEG"
+    domain: TI
+    royal: true
+    seal_ceiling: Core
+    nature: "Port→Execute→Gate - IPO/PEG model, CAEM interface"
+    sub_rfn_prefix: "io.port.* | io.exec.* | io.gate.* | io.rac.*"
+    io_interface_prefix: "ALL — IO wraps all interfaces"
+    mandatory_rfn:
+      - rfn: "e.meter.check"      # RS-1
+        trigger: ON_LOAD
+      - rfn: "io.gate.validate"
+        trigger: ON_EXECUTE
+        note: "Gate validate output trước khi pass"
+      - rfn: "g.audit.trail"      # RS-4
+        trigger: ON_COMPLETE
+    readme: "ime/io/readme.ail"
+```
+
+---
+
+## 📊 Statistics
+
+```yaml
+statistics:
+  total: 17
+  by_domain:
+    AS: 4    # as, i, a, e
+    TI: 8    # k, rc, c, b, u, m, g, io
+    PI: 5    # r, p, v, s, f
+
+  by_royal:
+    royal_true: 8    # as, i, a, k, r, s, io + (implied)
+    royal_false: 9   # e, rc, c, b, u, m, g, p, v, f
+
+  by_seal:
+    Core: 8   # as, i, a, k, r, s, io + 1
+    Mod: 9    # e, rc, c, b, u, m, g, p, v, f
+```
+
+---
+
+## 🔑 Royal Standard Summary
+
+```yaml
+# Bốn Royal Standard tự động inject vào mọi artifact
+royal_standards:
+  RS-1:
+    rfn: "e.meter.check"
+    trigger: ON_LOAD
+    provider: samsung.ss24
+    purpose: "Energy metering + APA billing"
+    affects_all_me: true
+
+  RS-2:
+    rfn: "u.tool.seal"
+    trigger: ON_GENERATE
+    provider: royal.official
+    purpose: "Royal seal — FEH/FAH/merkle"
+    affects: [u, rc, m, s, p, f, k (via features)]
+
+  RS-3:
+    rfn: "f.nkc.check"
+    trigger: ON_PUBLISH
+    provider: royal.official
+    purpose: "NKC-V2 conformance → cấp FEH"
+    affects: [k, u, p, f, i]
+
+  RS-4:
+    rfn: "g.audit.trail"
+    trigger: ON_COMPLETE
+    provider: auto
+    purpose: "Immutable audit → Poly-Ledger"
+    critical: false
+    affects_all_me: true
+```
+
+---
+
+## 🗺️ Authority Topology
+
+```yaml
+authority_map:
+  AS_domain:
+    sovereign: "as (Sovereign Gate)"
+    identity: "i (Canonical Identity)"
+    judgment: "a (Judgment & Enforcement)"
+    economy: "e (Value Exchange)"
+
+  TI_domain:
+    execution: "k (Reality Crystallizer)"
+    law_template: "rc (Rule Template)"
+    transport: "c (Connectivity)"
+    translation: "b (Bridge/AMO)"
+    utility: "u (Support Tools)"
+    declaration: "m (Manifest)"
+    coordination: "g (Governance/HRH)"
+    io_gate: "io (PEG - Port/Execute/Gate)"
+
+  PI_domain:
+    raw_resource: "r (Resource/RMB)"
+    micro_unit: "p (Particle/CEP)"
+    virtual: "v (Virtualization)"
+    ledger: "s (Storage/PL)"
+    repair: "f (Fixer)"
+```
+
+---
+
+## 🔑 Key Namespace Mapping
+
+```yaml
+rfn_examples:
+  - "k.sec.auth"       # Kernel → Security → Auth
+  - "u.str.slug"       # Utility → String → Slugify
+  - "s.pl.write"       # Storage → Poly-Ledger → Write
+  - "io.gate.pass"     # IO → Gate → Pass
+  - "g.hrh.apply"      # Governance → HRH → Apply hook
+
+fan_namespace: "u.tool.*"
+fan_examples:
+  - "u.tool.html-clean"   # Tool: HTML cleaner → sys.v1.text_cleaner
+  - "u.tool.seal"         # Tool: Royal Seal → sys.v1.sealed_output
+  - "u.tool.compress"     # Tool: Compressor
+
+afn_namespace: "u.allia.*"
+afn_examples:
+  - "u.allia.csa"     # Claude System Arch
+  - "u.allia.cge"     # Chief Governance Engine (Gemini)
+  - "u.allia.zeus"    # Zeus Brain (PI)
+
+sys_namespace: "u.sys.*"
+sys_examples:
+  - "u.sys.loader"    # AMO/Royal loader
+  - "u.sys.registry"  # RFN/RRP registry
+  - "u.sys.hrh"       # HRH intervention hub
+```
+
+---
+
+## 🔗 Cross-References
+
+```yaml
+references:
+  rfn_overview: "rfn/README.md"
+  rfn_spec: "rfn/c/rfn-technical-specification.md"
+  rfn_registry: "rfn/c/rfn-registry-system.ail"
+  rfn_io_interface: "rfn/c/rfn-io-interface.ail"
+  rfn_dependency: "rfn/c/rfn-dependency.ail"
+  canon_update: "rfn/c/canon-update.md"
+
+  individual_me:
+    as: "ime/as/readme.ail"
+    i:  "ime/i/readme.ail"
+    a:  "ime/a/readme.ail"
+    e:  "ime/e/readme.ail"
+    k:  "ime/k/readme.ail"
+    rc: "ime/rc/readme.ail"
+    c:  "ime/c/readme.ail"
+    b:  "ime/b/readme.ail"
+    u:  "ime/u/readme.ail"
+    m:  "ime/m/readme.ail"
+    g:  "ime/g/readme.ail"
+    r:  "ime/r/readme.ail"
+    p:  "ime/p/readme.ail"
+    v:  "ime/v/readme.ail"
+    s:  "ime/s/readme.ail"
+    f:  "ime/f/readme.ail"
+    io: "ime/io/readme.ail"
+```
+
+---
+
+**END OF IME MASTER INDEX v1.1**
+*Updated: IO Interface prefix + Mandatory RFN per ME*
+*🔒 SEALED - ERA 5 CANON - 17 Mother Engines*

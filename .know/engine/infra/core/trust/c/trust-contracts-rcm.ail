@@ -1,0 +1,101 @@
+# Trust: Contracts — RCM Canon
+
+```yaml
+header:
+  id: OLYM://infra.core.trust.contracts.rcm.v1.0.0
+  type: canon_spec
+  intent: DECLARE_RCM_CANON
+  status: ACTIVE
+  source_id: AR://rr.infra.core.contracts.rcm.v1
+  source_path: ha:/engine/rr/infra/core/contracts/rcm.ail
+  source_date: 2026-03-14
+  source_author: CRD
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CGE]
+  cross_ref: ha:/k/engine/infra/core/rc/
+```
+
+---
+
+## RCM — Rule Contract Manager
+
+### Role
+
+Resolve **contracts giữa các actors** trước khi execution — là "công chứng viên" đảm bảo mọi bên đồng ý về điều kiện thực hiện.
+
+---
+
+### Contract Types
+
+```yaml
+contract_types:
+
+  ownership:
+    meaning: ai sở hữu resource/artifact
+    fields: [owner_id, resource_id, transfer_conditions]
+    example: "Actor A sở hữu CEP artifact X"
+
+  governance:
+    meaning: quy tắc quản trị áp dụng cho execution
+    fields: [policy_ref, charter_id, override_threshold]
+    example: "Execution phải tuân thủ GO Charter v2.0"
+
+  trade:
+    meaning: điều kiện trao đổi giá trị
+    fields: [offer, consideration, settlement_terms]
+    example: "Actor A trả fee X để Actor B thực thi service Y"
+
+  service:
+    meaning: SLA và delivery terms
+    fields: [sla_ref, timeout, retry_policy, quality_gate]
+    example: "Response < 100ms, retry 3 lần"
+```
+
+---
+
+### RuleResolution
+
+```yaml
+RuleResolution:
+  resolved: bool
+  contracts_applied: Vec<ContractRef>
+  effective_terms: EffectiveTerms
+  conflicts: Vec<ContractConflict>     # nếu có conflict
+  resolution_strategy: Strategy        # first/priority/veto
+  evidence_hash: Hash256               # fed into BCA_Record
+  timestamp: LogicalTime
+```
+
+---
+
+### Resolution Flow
+
+```
+Post ARM AuthorityVerdict
+        ↓
+RCM receives: [actor_ids, resource_ids, action_scope]
+        ↓
+Lookup applicable contracts (ownership + governance + trade + service)
+        ↓
+Detect conflicts → apply resolution_strategy
+        ↓
+RuleResolution produced
+        ↓
+  → resolved=true  → EXECUTION green light
+  → resolved=false → hard_stop, conflict logged
+```
+
+---
+
+### Integration Points
+
+```yaml
+receives_from: ARM (AuthorityVerdict as pre-condition)
+feeds_into:
+  - Execution engine (green light)
+  - BCA_Record (contracts evidence)
+timing: pre_execution (sau ARM, trước execute)
+cross_ref_rc:
+  RC 2.4.0 canon: ha:/k/engine/infra/core/rc/c/00-rc-engine-transaction-canon.ail
+  RFN-RC binding: ha:/k/engine/infra/core/rc/c/03-rfn-rc-binding-canon.ail
+```

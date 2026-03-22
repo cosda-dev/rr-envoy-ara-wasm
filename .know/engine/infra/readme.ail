@@ -1,0 +1,132 @@
+# INFRA: Infrastructure Layer Canon
+
+```yaml
+header:
+  id: OLYM://infra.v2.0.0
+  intent: DEFINE_INFRA_STRUCTURE
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+```
+
+---
+
+## I. Overview
+
+INFRA là layer hạ tầng của ROS, cung cấp pipeline chuẩn hóa cho target resolution, capability binding, và runtime materialization.
+
+---
+
+## II. Architecture
+
+```
+infra/
+├── haforce/    # Internal package registry + path enforcement
+├── core/       # Invariant enforcement, validation
+├── io/         # Input/Output subsystem
+│   ├── target/ # CLI target parsing
+│   ├── load/   # Configuration loading
+│   └── bridge/ # External system bridges
+├── refine/     # AST → Canonical Target Object
+├── dna/        # Capability synthesis & binding
+├── kernel/     # Execution blueprint materialization
+└── avs/        # Surface export (CLI/IDE/Build)
+```
+
+---
+
+## III. Resolver Pipeline v2.0
+
+```yaml
+resolver_pipeline:
+  version: 2.0
+  entry: infra/io/target
+
+  flow:
+    - parse           # io/target
+    - refine_expand   # refine
+    - core_validate   # core
+    - dna_bind        # dna
+    - kernel_materialize # kernel
+    - avs_export      # avs
+
+  deterministic: true
+  side_effect_free: true
+```
+
+---
+
+## IV. Data Flow
+
+```
+CLI Input (string)
+    │
+    ▼
+┌─────────────────┐
+│  io/target      │ → target_ast
+└─────────────────┘
+    │
+    ▼
+┌─────────────────┐
+│  refine         │ → canonical_target
+└─────────────────┘
+    │
+    ▼
+┌─────────────────┐
+│  core           │ → validated_target
+└─────────────────┘
+    │
+    ▼
+┌─────────────────┐
+│  dna            │ → target_dna
+└─────────────────┘
+    │
+    ▼
+┌─────────────────┐
+│  kernel         │ → execution_blueprint
+└─────────────────┘
+    │
+    ▼
+┌─────────────────┐
+│  avs            │ → json_config, lockfile, summary
+└─────────────────┘
+```
+
+---
+
+## V. Key Principles
+
+| Principle | Description |
+|-----------|-------------|
+| Deterministic | Same input → Same output, always |
+| Layer Isolation | Each layer has single responsibility |
+| No Side Effects | Pure functions until kernel materialization |
+| DNA as Truth | Capabilities encoded as DNA graph, not flags |
+| Blueprint Freeze | No mutation after kernel stage |
+
+---
+
+## VI. Module Index
+
+| Module | Purpose | Input | Output |
+|--------|---------|-------|--------|
+| `haforce` | Internal package registry | Cargo.toml | canonical paths |
+| `io/target` | Parse CLI target string | string | target_ast |
+| `io/load` | Load configuration files | path | config_map |
+| `io/bridge` | Bridge to external systems | request | response |
+| `refine` | Normalize & expand AST | target_ast | canonical_target |
+| `core` | Enforce invariants | canonical_target | validated_target |
+| `dna` | Synthesize capability graph | validated_target | target_dna |
+| `kernel` | Materialize execution | target_dna | execution_blueprint |
+| `avs` | Export to surfaces | execution_blueprint | configs, lockfile |
+
+---
+
+## VII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM Charter v2.0
+  enforced_by: ROS Architecture Board
+  applies_to: all_infra_modules
+```

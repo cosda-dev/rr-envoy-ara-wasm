@@ -1,0 +1,172 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-explainability.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/rac-routing-engine.ail"
+  - "ha:/.know/topics/ape/c/ape-cognition-loop.ail"
+  - "ha:/.know/topics/marda/d/marda-economic-model.ail"
+---
+
+# APE Explainability — Why Engine
+
+## Narrative
+
+**Explainability** là khả năng APE giải thích mọi quyết định của mình —
+để developer debug, để user trust, để governance audit.
+
+```
+"Tại sao APE này được chọn?"
+"Tại sao giá là X APA?"
+"Tại sao task fail?"
+"Tại sao route này được chọn?"
+```
+
+Không có explainability → developer không debug được → user không trust → governance không audit được.
+
+---
+
+## Technical
+
+```yaml
+ape_explainability:
+  version: "1.0"
+  alias: "AEX"
+
+  explanation_types:
+
+    why_this_route:
+      desc: "Giải thích tại sao RAC Routing Engine chọn APE này"
+      trigger: "Sau mỗi routing decision"
+      output:
+        selected_rna: string
+        score_breakdown:
+          atp_score: {value: float, weight: 0.35, contribution: float}
+          skill_match: {value: float, weight: 0.30, contribution: float}
+          latency_score: {value: float, weight: 0.15, contribution: float}
+          price_score: {value: float, weight: 0.10, contribution: float}
+          success_rate: {value: float, weight: 0.10, contribution: float}
+          total_score: float
+        excluded_candidates:
+          - rna: string
+            reason: enum[hard_constraint_fail, lower_score, blacklisted]
+            detail: string
+        network_mode_chosen: enum[ipc, lan, wan]
+        network_mode_reason: string
+      example: |
+        "Chọn rna://vn.hcm.sodina/7f88-92bc vì:
+         ATP: 0.92 (+0.32) — cao nhất trong pool
+         Skill match: 0.89 (+0.27) — domain knowledge_extraction fit tốt
+         Latency: 45ms (+0.14) — nhanh thứ 2
+         Tổng: 0.89 — candidate kế tiếp chỉ đạt 0.74"
+
+    why_this_price:
+      desc: "Giải thích tại sao execution cost X APA"
+      trigger: "Sau mỗi Payoda settlement"
+      output:
+        base_price_apa: float
+        modifiers:
+          complexity_factor: {multiplier: float, reason: string}
+          atp_premium: {multiplier: float, reason: string}
+          evolution_premium: {multiplier: float, reason: string}
+          demand_surge: {multiplier: float, reason: string}
+          contract_discount: {multiplier: float, reason: string}
+        final_price_apa: float
+        a_tax_breakdown:
+          infra_tax: float
+          governance_tax: float
+          marketplace_fee: float
+        net_to_provider: float
+      example: |
+        "Giá: 0.045 APA
+         Base: 0.020 (moderate complexity)
+         ATP premium ×1.25 (atp=0.92)
+         Evolution premium ×1.08 (count=4)
+         Contract discount ×0.90 (SLA active)
+         A-tax: 0.0016 (3.5%)
+         Net provider: 0.0434 APA"
+
+    why_this_decision:
+      desc: "Giải thích tại sao Alliag đưa ra quyết định trong Cognition Loop"
+      trigger: "On request (debug mode) OR khi quality_score < 0.8"
+      output:
+        stage_traces:
+          s1_perceive:
+            skills_loaded: list        # top-3 skill vectors used
+            ambiguity_score: float
+          s2_reason:
+            feasibility: string
+            tools_selected: list
+            authority_check: {passed: boolean, scope_used: string}
+            risk_profile: string
+          s3_plan:
+            wfp_phases: integer
+            delegation_needed: boolean
+            rc_constraints_applied: list
+          s4_act:
+            phases_succeeded: integer
+            phases_failed: integer
+            retry_count: integer
+          s5_reflect:
+            quality_score: float
+            gaps_found: list
+            skill_updates_proposed: integer
+        decision_chain:
+          - step: string
+            reason: string
+            evidence: string
+
+    why_task_failed:
+      desc: "Giải thích nguyên nhân failure — đặc biệt hữu ích cho dev"
+      trigger: "Sau mỗi failure (LOGIC, AUTHORITY, TRANSIENT...)"
+      output:
+        failure_class: string
+        root_cause: string
+        evidence:
+          stage_failed: string
+          error_trace: string
+          input_snapshot: string   # hash, không plain text
+        recovery_attempted: list
+        recommendation:
+          for_requester: string    # "Thử lại sau 5 phút"
+          for_provider_hi: string  # "APE cần update Alliat để handle loại input này"
+          for_marda: string        # nếu cần Marda action
+
+  # === EXPLAINABILITY ACCESS ===
+  access_control:
+    why_route:
+      public: false  # Ẩn scoring details (competitive sensitivity)
+      consumer: true
+      provider_hi: true
+      marda_governance: true
+    why_price:
+      consumer: true
+      provider_hi: true
+      marda_governance: true
+    why_decision:
+      consumer: "summary only"
+      provider_hi: "full detail"
+      marda_governance: "full detail"
+    why_failed:
+      consumer: true
+      provider_hi: true
+
+  # === EXPLAINABILITY API ===
+  api:
+    endpoint_pattern: "qia://ape/{amid}/explain/{type}"
+    types: [route, price, decision, failure]
+    auth: "CVID Protected segment required"
+    cache: "Explanations cached 60s"
+    format: "AIL YAML (machine) + human summary"
+
+  canon:
+    statement: "Mọi APE decision phải có explanation on-demand"
+    rule: "why_failed LUÔN available — không bao giờ hide"
+    privacy: "Explanation không leak PII hay RC core logic"
+```

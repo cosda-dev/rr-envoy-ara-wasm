@@ -1,0 +1,335 @@
+# INFRA/DNA: Capability Synthesis Layer
+
+```yaml
+header:
+  id: OLYM://infra.dna.v2.0.0
+  intent: DEFINE_DNA_BINDING
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+DNA là layer quan trọng nhất trong pipeline v2.0. Thay vì trả về capabilities trực tiếp, DNA synthesizes một **Target DNA Graph** - một cấu trúc dữ liệu phong phú biểu diễn capability vector của target.
+
+---
+
+## II. Position in Pipeline
+
+```
+core → [DNA] → kernel
+```
+
+Input: `validated_target`
+Output: `target_dna`
+
+---
+
+## III. DNA Binding Process
+
+```yaml
+dna_bind:
+  input: validated_target
+  output: target_dna
+  layering:
+    - profile_base
+    - host_modifier
+    - variant_override
+  algebra: lattice_override
+```
+
+---
+
+## IV. Target DNA Structure
+
+```yaml
+target_dna:
+  identity:
+    triple: string
+    hash: sha3
+  
+  layers:
+    profile:
+      capability_vector: {}
+    host:
+      modifier_vector: {}
+    variant:
+      override_vector: {}
+  
+  merged_capabilities:
+    hasi:
+      rb: enum
+      rac: enum
+      secure: enum
+      moment: enum
+      tube: enum
+    
+    haceto:
+      scheduler: enum
+    
+    atd:
+      memory_model: enum
+      unsafe_allowed: bool
+    
+    hacetime:
+      verification_mode: enum
+```
+
+---
+
+## V. Layering Algebra
+
+### 5.1 Merge Rule
+
+```
+profile_base
+→ host_modifier (override allowed)
+→ variant_override (highest priority)
+```
+
+### 5.2 Lattice Override
+
+```yaml
+lattice_override:
+  description: |
+    Capabilities form a lattice where more specific
+    overrides more general.
+  
+  rules:
+    - undefined + defined = defined
+    - weak + strong = strong
+    - permissive + restrictive = restrictive
+    - none + any = any
+```
+
+---
+
+## VI. Capability Vectors
+
+### 6.1 HASI (Hace System Interface)
+
+```yaml
+hasi_capabilities:
+  rb:
+    values: [none, basic, full]
+    description: Resource Broker access level
+  
+  rac:
+    values: [disabled, enabled, enforced]
+    description: Runtime Access Control
+  
+  secure:
+    values: [none, tls, mTLS]
+    description: Security layer
+  
+  moment:
+    values: [disabled, enabled, required]
+    description: Temporal capability
+  
+  tube:
+    values: [none, basic, full]
+    description: Communication channel
+```
+
+### 6.2 HACETO (Hace Concurrency & Task Orchestration)
+
+```yaml
+haceto_capabilities:
+  scheduler:
+    values: [none, cooperative, preemptive, realtime]
+    description: Task scheduling model
+```
+
+### 6.3 ATD (Authority Type System)
+
+```yaml
+atd_capabilities:
+  memory_model:
+    values: [flat, bounded, enclave]
+    description: Memory isolation model
+  
+  unsafe_allowed:
+    values: [true, false]
+    description: Allow unsafe operations
+```
+
+### 6.4 HACETIME (Hace Temporal Verification)
+
+```yaml
+hacetime_capabilities:
+  verification_mode:
+    values: [disabled, enabled, enforced]
+    description: Temporal verification level
+```
+
+---
+
+## VII. Profile Base Capabilities
+
+```yaml
+profile_base:
+  core:
+    hasi:
+      rb: basic
+      rac: enabled
+      secure: tls
+      moment: enabled
+      tube: basic
+    haceto:
+      scheduler: cooperative
+    atd:
+      memory_model: bounded
+      unsafe_allowed: false
+    hacetime:
+      verification_mode: enabled
+  
+  governed:
+    hasi:
+      rb: full
+      rac: enforced
+      secure: mTLS
+      moment: required
+      tube: full
+    haceto:
+      scheduler: preemptive
+    atd:
+      memory_model: enclave
+      unsafe_allowed: false
+    hacetime:
+      verification_mode: enforced
+  
+  edge:
+    hasi:
+      rb: basic
+      rac: disabled
+      secure: none
+      moment: disabled
+      tube: basic
+    haceto:
+      scheduler: cooperative
+    atd:
+      memory_model: flat
+      unsafe_allowed: true
+    hacetime:
+      verification_mode: disabled
+  
+  audit:
+    hasi:
+      rb: full
+      rac: enforced
+      secure: mTLS
+      moment: required
+      tube: full
+    haceto:
+      scheduler: preemptive
+    atd:
+      memory_model: enclave
+      unsafe_allowed: false
+    hacetime:
+      verification_mode: enforced
+```
+
+---
+
+## VIII. Host Modifiers
+
+```yaml
+host_modifiers:
+  linux:
+    haceto:
+      scheduler: preemptive
+  
+  windows:
+    haceto:
+      scheduler: cooperative
+  
+  macos:
+    haceto:
+      scheduler: cooperative
+  
+  baremetal:
+    hasi:
+      tube: none
+    atd:
+      memory_model: flat
+  
+  wasm:
+    hasi:
+      rb: none
+      tube: basic
+    atd:
+      memory_model: bounded
+```
+
+---
+
+## IX. Variant Overrides
+
+```yaml
+variant_overrides:
+  debug:
+    atd:
+      unsafe_allowed: true
+    hacetime:
+      verification_mode: disabled
+  
+  release:
+    hasi:
+      secure: tls
+  
+  hardened:
+    hasi:
+      secure: mTLS
+      rac: enforced
+    atd:
+      unsafe_allowed: false
+    hacetime:
+      verification_mode: enforced
+  
+  minimal:
+    hasi:
+      rb: none
+      rac: disabled
+      moment: disabled
+      tube: none
+    haceto:
+      scheduler: none
+```
+
+---
+
+## X. DNA Hash
+
+```yaml
+dna_hash:
+  algorithm: sha3-256
+  input: |
+    JSON canonical serialization of merged_capabilities
+  purpose:
+    - deterministic identification
+    - cache key
+    - attestation verification
+```
+
+---
+
+## XI. Implementation Notes
+
+- Pure function: không có side effects
+- Deterministic: cùng validated_target → cùng target_dna
+- Immutable: DNA không thay đổi sau khi tạo
+- Hash-stable: hash có thể verify lại
+
+---
+
+## XII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.v2.0.0
+  enforced_by: DNA Synthesis Engine
+```

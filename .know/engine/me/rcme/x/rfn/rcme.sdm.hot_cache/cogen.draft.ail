@@ -1,0 +1,57 @@
+# rcme.sdm.hot_cache — x/ Draft Zone
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.sdm.hot_cache.x.draft.v1.0
+  status: DRAFT
+  date: 2026-03-10
+  note: "Cogen workspace. Big-tech partner có thể extend eviction policy tại đây."
+```
+
+## Cogen Task Checklist
+
+```yaml
+tasks:
+  implement_core:
+    - [ ] "fn cache_get(ns: Namespace, key: &str, verify: bool) -> CacheResult"
+    - [ ] "fn cache_put(ns: Namespace, key: &str, entry: SealedEntry) -> PutResult"
+    - [ ] "fn cache_invalidate(ns: Namespace, pattern: &str, reason: Reason) -> InvalidateResult"
+    - [ ] "fn cache_health() -> HealthResult"
+    - [ ] "fn verify_sealed_entry(entry: &SealedEntry) -> bool"
+    - [ ] "fn evict_lru(ns: Namespace) -> u32"
+    - [ ] "fn evict_expired(ns: Namespace) -> u32"
+
+  implement_arena:
+    - [ ] "Arena allocator — bounded, no-heap"
+    - [ ] "Namespace buckets — separate capacity per namespace"
+    - [ ] "TTL tracking — epoch-based, không phải wall clock"
+
+  performance_targets:
+    cache_hit_p99: "< 1ms"
+    cache_miss_p99: "< 0.5ms"
+    put_p99: "< 2ms"
+    memory_hard_limit: "64 MB"
+
+  extension_zone:
+    note: "Big-tech partner có thể thêm eviction strategy tại x/eviction/"
+    allowed:
+      - "x/eviction/ — custom eviction algorithms"
+      - "x/metrics/ — additional cache metrics"
+    forbidden:
+      - "Thay đổi SealedCacheEntry protocol"
+      - "Bỏ seal verification"
+      - "Vượt memory_hard_limit"
+```
+
+## Suggested File Layout
+
+```
+x/rfn/rcme.sdm.hot_cache/
+├── logic.rs          ← cache_get, cache_put, cache_invalidate
+├── arena.rs          ← bounded arena allocator
+├── eviction/
+│   ├── lru.rs        ← LRU eviction
+│   └── ttl.rs        ← TTL eviction
+├── seal_verify.rs    ← SealedEntry verification
+└── metrics.rs        ← hit rate, memory usage tracking
+```

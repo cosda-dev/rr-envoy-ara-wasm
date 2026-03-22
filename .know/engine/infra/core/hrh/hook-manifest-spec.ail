@@ -1,0 +1,154 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.hrh.hook_manifest_spec.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: HRH-CANON-01-MANIFEST
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# HRH — Hook Manifest Specification
+
+## Hook Manifest là gì?
+
+Hook Manifest là **tài liệu khai báo** (không phải executable) mô tả đầy đủ một hook: ai implement, cho Engine nào, tại event nào, với ràng buộc gì. Manifest phải được đăng ký vào HRH **trước** khi hook có thể fire.
+
+Manifest theo chuẩn AIL — có narrative (VI) và technical schema (EN).
+
+## Cấu trúc Manifest
+
+```yaml
+hook_manifest:
+  # Identity
+  hook_id: "u.str.slug.pre_execute.sanitize"
+  version: "v1.2"
+  namespace: "u.str.slug"
+  
+  # Classification
+  hook_type: PRE_EXECUTE
+  event_trigger: "before Apply! execution starts"
+  
+  # Implementation
+  implementation_rfn: "u.str.san.v1"
+  trait_bound: "PreExecuteHook"
+  
+  # Constraints
+  is_pure: true
+  no_std_compatible: true
+  max_execution_ns: 10_000      # 10 microseconds
+  heap_allocation: false
+  
+  # Failure policy
+  failure_mode: ABORT_PIPELINE
+  
+  # Authority
+  registered_by: "T3C"
+  registration_signature: "0xsig..."
+  registered_at_epoch: 42
+  
+  # NEP reference (nếu hook đến từ NEP)
+  nep_id: "T3C.hok:pre-sanitize.v1-RefineX"
+```
+
+## Bắt buộc vs. Tùy chọn
+
+| Field | Bắt buộc | Ghi chú |
+|-------|----------|---------|
+| `hook_id` | ✅ | Globally unique trong namespace |
+| `namespace` | ✅ | Phải là valid RFN |
+| `hook_type` | ✅ | Từ enum định nghĩa |
+| `implementation_rfn` | ✅ | Phải pass FEH binding |
+| `trait_bound` | ✅ | Phải implement đúng trait |
+| `is_pure` | ✅ | Ảnh hưởng runtime validation |
+| `failure_mode` | ✅ | Không được omit |
+| `registered_by` | ✅ | Authority accountability |
+| `registration_signature` | ✅ | Chống anonymous hook |
+| `max_execution_ns` | ⚠️ recommended | Nếu không có → default 100ms |
+| `heap_allocation` | ⚠️ recommended | Nếu không có → assumed true |
+| `nep_id` | ⚠️ nếu từ NEP | Truy xuất nguồn gốc NEP |
+
+## Manifest Verification tại Registration
+
+Khi Manifest được submit vào HRH, HRH verify:
+
+1. `hook_id` unique trong namespace
+2. `namespace` là valid RFN (qua Fractal Resolver)
+3. `implementation_rfn` pass FEH binding
+4. `trait_bound` match với `hook_type` (compile-time check nếu có Rust type info)
+5. `registration_signature` valid cho `registered_by` entity
+6. Không có conflict với existing hooks trong cùng namespace + event
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: HookManifest
+  fields:
+    hook_id:
+      type: string
+      label: "Định danh hook (globally unique trong namespace)"
+    version:
+      type: string
+      label: "Phiên bản manifest (semantic versioning)"
+    namespace:
+      type: string
+      label: "RFN namespace"
+    hook_type:
+      type: string
+      label: "Loại hook"
+      values: [PRE_EXECUTE, POST_EXECUTE, PRE_VALIDATE, POST_COMMIT, PROOF_EXPORT, ANCHOR_SYNC]
+    event_trigger:
+      type: string
+      label: "Mô tả event kích hoạt hook"
+    implementation_rfn:
+      type: string
+      label: "RFN implement hook"
+    trait_bound:
+      type: string
+      label: "Tên trait Rust implement"
+    is_pure:
+      type: boolean
+    no_std_compatible:
+      type: boolean
+    max_execution_ns:
+      type: u64
+      label: "Thời gian thực thi tối đa (nanoseconds)"
+      default: 100_000_000  # 100ms
+    heap_allocation:
+      type: boolean
+      label: "Hook có allocate heap không"
+      default: true
+    failure_mode:
+      type: string
+      values: [ABORT_PIPELINE, LOG_AND_CONTINUE, SILENT_SKIP]
+    registered_by:
+      type: string
+      label: "Định danh entity đăng ký"
+    registration_signature:
+      type: bytes64
+    registered_at_epoch:
+      type: u64
+    nep_id:
+      type: string
+      label: "NEP ID nguồn gốc (nếu có)"
+      nullable: true
+
+validation:
+  hook_id:
+    rule: "MUST be unique within namespace at registration time"
+    failure: DUPLICATE_HOOK_ID
+  implementation_rfn:
+    rule: "MUST pass FEH binding before manifest is accepted"
+    failure: UNBOUND_HOOK_IMPLEMENTATION
+  failure_mode:
+    rule: "MUST NOT be SILENT_SKIP for PRE_VALIDATE hooks"
+    failure: SILENT_VALIDATION_HOOK
+```

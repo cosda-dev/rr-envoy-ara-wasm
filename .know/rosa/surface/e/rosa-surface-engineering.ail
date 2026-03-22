@@ -1,0 +1,95 @@
+﻿```yaml
+header:
+  id: ROSA://surface.eng.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# ROSA SURFACE — Engineering Bindings
+
+## Rosa -> AVS Surface (inheritance)
+
+```yaml
+inheritance:
+  base: "t:/hace/partners/claude/avs/uni-surface/"
+  override:
+    - "lib/main_rosa.dart           (entry point)"
+    - "lib/rosa_shell.dart          (compact UniShellV3)"
+    - "lib/adapters/rosa_*.dart     (local filesystem + SDM)"
+    - "lib/components/rosa_*.dart   (Rosa-specific widgets)"
+
+  unchanged:
+    - "lib/theme/**     (same CosdaTheme)"
+    - "lib/models/**    (same Authority/Execution/Node)"
+    - "lib/providers/** (same Riverpod providers)"
+    - "lib/overlays/**  (same EnforceButton/AlertOverlay/Aura)"
+```
+
+## Rosa Filesystem Adapter
+
+```dart
+class RosaFilesystemAdapter {
+  // Scan ha:/ directories for workspace tree
+  static List<FsEntry> listTopLevel(String haPath) {
+    // In production: calls Rosa filesystem bridge (FFI to Rust)
+    // In dev: mock with hardcoded paths
+    return [
+      FsEntry(name: '.know',  path: '$haPath/.know'),
+      FsEntry(name: 'engine', path: '$haPath/engine'),
+      FsEntry(name: 'avs',    path: '$haPath/avs'),
+    ];
+  }
+
+  // Watch for changes (hot-reload workspace tree)
+  static Stream<FsChangeEvent> watch(String path) {
+    return RosaWatcherFFI.watch(path);
+  }
+}
+```
+
+## Rosa DAGE -> Surface Binding
+
+```yaml
+binding:
+  pre_dispatch:
+    event: "DAGE starts"
+    surface: "Timeline PRE node activates (amber)"
+    rosa: "RosaExecutionLog appends entry"
+
+  inject_authority:
+    event: "Authority injected into pipeline"
+    surface: "QID badge pulses cyan glow"
+    rosa: "NKC reads local /.know/nkc rules"
+
+  verify:
+    event: "NKC verification"
+    surface: "POLICY node active (violet)"
+    rosa: "Check local authority chain"
+
+  execute:
+    event: "AXE dispatched"
+    surface: "NODE node active (green), node map highlights"
+    rosa: "Local Rust AXE or RAX teleport to ho:/"
+
+  commit:
+    event: "Execution success"
+    surface: "SUCCESS state, all connectors green"
+    rosa: "SDM local write + ar-teleport queue"
+```
+
+## Ant Tube Status (Bottombar)
+
+```dart
+class RosaAntTubeStatus {
+  // Shows in Rosa Bottombar alongside A-QPI
+  Widget build(AntTubeState state) {
+    return Row(children: [
+      Icon(Icons.cable, size: 10, color: state.color),
+      const SizedBox(width: 4),
+      Text('${state.activeCount} tubes  ${state.latencyMs}ms',
+        style: TextStyle(color: state.color, fontSize: 9)),
+    ]);
+  }
+}
+```

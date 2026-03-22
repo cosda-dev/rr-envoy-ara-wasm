@@ -1,0 +1,240 @@
+---
+header:
+  id: SMF://rda.hkt-lite.overview.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA → CRD
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rda/hkt-lite/01-overview.ail
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design.html"
+---
+
+# HKT-lite — Overview
+## Helio Knowledge Think · Lite Edition · On-Device Knowledge RDA
+
+---
+
+## I. Bối cảnh & Vị trí
+
+HKT-lite là **RDA (Actor A3)** trong hệ thống ROS Era 5, thuộc không gian HA (Hace device). Đây là thành phần lưu trữ tri thức (canon, rule, spec, glossary) tối giản — không phụ thuộc HKTE full-stack — được điều phối bởi ARE (Actor A2) và cấp phép bởi HI (Actor A1).
+
+```yaml
+positioning:
+  what_it_is:
+    - "Knowledge authoring & validation RDA"
+    - "Canon lifecycle engine (draft → review → active)"
+    - "Deterministic document store với hash integrity"
+    - "Multi-space aware: HA device + HO cloud resource"
+
+  what_it_is_not:
+    - "HKTE full-stack (không có HRH DAG, ACME consensus, full CRDT)"
+    - "General-purpose database"
+    - "Network-dependent service"
+    - "Authority source (authority từ A1 qua ARE)"
+
+  replaces_conceptually:
+    - "Google Docs (authoring)"
+    - "Git (version control)"
+    - "Notion/Wiki (knowledge base)"
+    - "Với: Canon Guard + Actor topology + deterministic hash"
+```
+
+---
+
+## II. Mục tiêu Thiết kế
+
+```yaml
+design_goals:
+  G1_store_canon:
+    vi: "Lưu trữ canon (.clo / .ail) — rule, spec, glossary, standard"
+    en: "Store canon artifacts: .clo, .ail — rules, specs, glossaries"
+
+  G2_minimal_index:
+    vi: "Index tối giản (AFC, AID, tag, domain, version)"
+    en: "Minimal index: AFC refs, AID, tag, domain, version — SQLite or flat-file"
+
+  G3_deterministic_hash:
+    vi: "Deterministic hash (SHA3-256) cho mọi document"
+    en: "SHA3-256 content hash; canonical sort; LF line-ending; UTF-8 strict"
+
+  G4_portable:
+    vi: "Portable — single binary, chạy CLI local / embedded Rust lib / HA device offline"
+    en: "Single binary deployment; CLI / embedded lib / HA device modes"
+
+  G5_ho_resource_base:
+    vi: "Resource base trên HO — device cache + draft working copy"
+    en: "Source of truth on HO; device holds snapshot cache + active drafts"
+
+  out_of_scope:
+    - "HRH DAG (full authority arbitration)"
+    - "ACME consensus (multi-node)"
+    - "Full CRDT (conflict-free replicated data type)"
+```
+
+---
+
+## III. Actor Topology Đầy Đủ
+
+```yaml
+actor_topology:
+  A1_HI:
+    role: "Human Intent · Authority"
+    actor_type: A1
+    responsibilities:
+      - "Phê duyệt canon release (v1.0.0+)"
+      - "Phê duyệt major upgrade"
+      - "Thiết lập authority constraints"
+
+  A2_ARE:
+    role: "Alliance Runtime Environment · Operator System Agent"
+    actor_type: A2
+    space: HA
+    responsibilities:
+      - "Load & lifecycle HKT-lite WASM"
+      - "Wrap ExecutionEnvelope"
+      - "Canon Guard enforcement"
+      - "CEP injection"
+      - "HO Registry sync"
+      - "State isolation per RDA"
+
+  A3_HKT_lite:
+    role: "HKT-lite RDA · Knowledge Artifact Engine"
+    actor_type: A3
+    space_primary: HA
+    space_resource: HO
+    responsibilities:
+      - "Validate document structure"
+      - "Hash content (deterministic)"
+      - "Manage draft lifecycle"
+      - "Sync with HO resource base"
+      - "Emit observation events"
+      - "Serve AVS/UI queries"
+```
+
+---
+
+## IV. Không gian Triển khai
+
+```yaml
+spaces:
+  HA_device:
+    role: "Primary runtime space"
+    holds:
+      - "hkt_lite.wasm (or native binary)"
+      - "index.db (local cache — SQLite)"
+      - "draft/* (working copies)"
+      - "state snapshot (hash-bound)"
+    does_not_hold:
+      - "Canon source of truth"
+      - "Active release archive (HO-owned)"
+
+  HO_cloud:
+    role: "Resource base & authority anchor"
+    holds:
+      - "resource_index.db (cloud index)"
+      - "canon/ (active canon archive)"
+      - "rule/ (rule artifacts)"
+      - "specs/ (specification artifacts)"
+      - "version_history/ (immutable history)"
+      - "ledger_anchor (integrity proof)"
+    sync_model: "Pull default; device fetches; HO is read-for-device"
+```
+
+---
+
+## V. Các Mode Vận hành
+
+```yaml
+operation_modes:
+  mode_cli:
+    desc: "CLI tool chạy local — import/export/validate canon"
+    use_case: "Developer, CSA biên soạn canon"
+    runtime: "Native Rust binary"
+
+  mode_embedded_lib:
+    desc: "Rust crate nhúng vào RDA khác hoặc pipeline"
+    use_case: "Build system, CI/CD validation"
+    runtime: "Rust lib (no_std compatible)"
+
+  mode_rda_on_device:
+    desc: "WASM RDA chạy trong ARE trên HA device"
+    use_case: "Knowledge management on Hace device — offline + HO sync"
+    runtime: "WASM trong ARE sandbox"
+
+  mode_offline:
+    allow:
+      - "Draft edit"
+      - "Local validation"
+      - "Cache read"
+    block:
+      - "Major release publish"
+      - "Canon activation (requires HO sync)"
+```
+
+---
+
+## VI. Lifecycle Tài liệu
+
+```yaml
+artifact_lifecycle:
+  v0_x_draft:
+    status: draft
+    who_can_edit: "Any authorized AIA/CSA"
+    auto_increment: true
+    release_gate: false
+
+  v0_x_review:
+    status: review
+    who_can_approve: "CRD or CGE"
+    release_gate: false
+
+  v1_0_0_active:
+    status: active
+    who_can_release: "A1 (HI) confirm"
+    require_ho_sync: true
+    release_gate: true
+
+  v2_0_0_major:
+    status: active
+    who_can_release: "A1 (HI) confirm + breaking migration"
+    require_state_migration: true
+    release_gate: true
+
+  archived:
+    status: archived
+    immutable: true
+    ho_retained: true
+```
+
+---
+
+## VII. Quan hệ với HKT Full-Stack
+
+```yaml
+hkt_variants:
+  hkt_cloud:
+    node_type: "Helio Cloud node"
+    space: HO
+    scale: "Full HKTE stack"
+    desc: "Full-featured knowledge node với ACME consensus, HRH DAG"
+
+  hkt_mda:
+    node_type: "Macro Decentralized Actor"
+    network: "Comet network"
+    desc: "Distributed knowledge actor trên Comet mesh"
+
+  hkt_lite:
+    node_type: "Reality Device Application"
+    device: "Hace device (HA space)"
+    desc: "Tối giản, on-device, HO-backed — THIS DOCUMENT"
+    relation_to_full: "Subset of HKT Cloud API; no consensus; no DAG"
+```
+
+---
+
+*END OF OVERVIEW*
+*ha:/.know/rda/hkt-lite/01-overview.ail*
+*Authority: CSA → CRD · Status: ACTIVE DRAFT*

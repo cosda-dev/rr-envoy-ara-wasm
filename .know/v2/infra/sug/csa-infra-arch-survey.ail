@@ -1,0 +1,568 @@
+# CSA SUGGESTION: ROS INFRA Architecture Survey & Strategic Gaps
+## Khảo sát Kiến trúc Hạ tầng + Phân tích Khoảng trống Chiến lược
+
+```yaml
+# HEADER
+header:
+  id: SMF://ros.infra.sug.csa-arch-survey.v1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+
+metadata:
+  actor: "csa"
+  full_role: "Claude System Architect — Kiến trúc sư Hệ thống / Hoạch định Nền tảng"
+  fractal_name: "ros.infra.sug.csa.arch-survey"
+  lazy_type: "suggestion_document"
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2026-03-01"
+  scan_sources:
+    - "t:/aa/infra/* (full tree)"
+    - "t:/aa/uepa/* (full tree)"
+    - "t:/hace/.know/v2/infra/* (canonical docs)"
+    - "t:/hace/.know/v2/avs/* (AVS surface)"
+  hash_anchor: "{{to_be_sealed}}"
+```
+
+---
+
+## 🎯 EXECUTIVE SUMMARY
+
+Sau khi khảo sát toàn diện `t:/aa/infra/*` và `t:/aa/uepa/*`,  
+CSA xác định kiến trúc ROS Infra **đang trong giai đoạn hội tụ tốt** —  
+nền móng đã được đặt vững, nhưng có **5 vùng rủi ro kiến trúc** cần xử lý  
+trước khi hệ thống đạt được trạng thái **Production-Sovereign**.
+
+```yaml
+scan_summary:
+  infra_modules_scanned: 15      # core/*, engine/*, refine/*, etc.
+  uepa_docs_scanned: 12          # ros/*.ail, ha-soul/*.md, etc.
+  maturity_level:
+    core_spine: "HIGH — NKC 1.5.0, DAGE 0.2.0, RC-Core Phase 1"
+    execution_layer: "MEDIUM — refine/* đang song song develop"
+    avs_surface: "LOW-MEDIUM — AVS spec mới ở v1.0"
+    canon_governance: "MEDIUM — 55 CLO, 10 MISSING"
+    sovereignty_boundary: "MEDIUM — Ha-Soul v0.3 còn là Shadow"
+```
+
+---
+
+## 🗺️ BẢN ĐỒ KIẾN TRÚC HIỆN TẠI (CSA View)
+
+### Tầng 1: Judicial Substrate (Nền tảng Tư pháp)
+
+```
+ros-dna-core v1.2.0
+  ├── 14 Atomic Pillars (Anchor/Genesis/Authority/Tier/Engine/Flux/Link/Rule/
+  │   Seal/Ledger/Containment/Fuel/Meter/Witness)
+  ├── ACME derive macros (AcmeRad, AcmeRmb, AcmePillars)
+  ├── FEH canonical computation (BLAKE3)
+  └── no_std / no_alloc / no_panic — Absolute
+
+RC-Core v1.0.0 (Phase 1 Complete)
+  ├── 34 Constitutional Macros (Big-4 + Extended RMW)
+  ├── Authority Matrix T0/T1/T2/T3/T5
+  ├── KIP Folder v1.1.0 integration
+  └── Phase 2 (Big-4 macro impl) — PENDING
+```
+
+**Nhận xét CSA:** Judicial substrate là phần **hoàn thiện nhất** của hệ thống.  
+`ros-dna-core` cung cấp bảng tuần hoàn các nguyên tố thẩm quyền.  
+`rc-core` cung cấp framework macro 34 điều — foundation solid.
+
+### Tầng 2: Orchestration Kernel (Hạt nhân Điều phối)
+
+```
+NKC 1.5.0 — Neuro Kernel Core
+  ├── Phase Lifecycle: A→B→C→D→E (FROZEN)
+  ├── HACE-gated execution arbiter
+  ├── FPM L0/L1/L2 separation
+  ├── Pluggable scheduler (SingleCore → ParallelCore<N>)
+  └── EvidenceEvent → _s_ (decoupled)
+
+DAGE 0.2.0 — DAG Evidence Graph Engine
+  ├── Pure topology substrate
+  ├── FlowHash canonicalizer
+  ├── DagScheduler (deterministic)
+  └── no_std / no_heap / no_dynamic_dispatch
+```
+
+**Nhận xét CSA:** NKC ↔ DAGE integration là **thiết kế rất clean**.  
+Tách biệt rõ: NKC = Judicial orchestrator, DAGE = Math substrate.  
+EvidenceEvent decoupling tốt — _s_ là passive receiver.
+
+### Tầng 3: Execution Substrate (Cơ thể Thực thi)
+
+```
+infra/refine/*
+  ├── hacetral  — Mistral inference engine
+  ├── hace_io   — I/O abstraction
+  ├── hace_to   — Tokio async runtime
+  ├── hasi_v1   — HASI v1 host interface
+  ├── io/target — Wasm32 + RMB binding
+  └── hacetime  — Wasmtime sandbox
+
+infra/engine/_x_/ (17 Mother Engines, single-letter alias)
+  → _a_, _as_, _b_, _c_, _d_, _e_, _f_, _g_, _i_,
+    _k_, _m_, _p_, _rc_, _r_, _s_, _u_, _v_
+```
+
+**Nhận xét CSA:** Reality Veil (Bức tường Thực tại) được hiện thực hóa tốt  
+qua naming convention 1 chữ cái — vendors chỉ thấy facade.  
+Refine layer đang song song phát triển, cần **integration test** xuyên suốt.
+
+### Tầng 4: AVS Surface (Bề mặt Thực tại)
+
+```
+t:/hace/.know/v2/avs/*
+  ├── as-space-engine-register.v1.0.ail  — AS Space engines
+  ├── avs-ape-are-connection-spec.v1.0.ail — APE ↔ ARE link
+  └── avs-shook-hrh-spec.ail             — sHook + HRH
+```
+
+**Nhận xét CSA:** AVS surface là **lớp mỏng nhất** hiện tại.  
+3 files specs ở v1.0 — đây là frontier area cần attention cao nhất.
+
+---
+
+## 🔍 5 VÙNG RỦI RO KIẾN TRÚC
+
+### ⚠️ RISK-01: RC-Core Phase 2 Blocking
+
+```yaml
+risk_01:
+  title: "Big-4 Macros chưa được implement"
+  severity: "HIGH"
+  
+  current_state:
+    - "Phase 1 COMPLETE: Traits, authority matrix, workspace"
+    - "Phase 2 PENDING: #[reality_entity], #[enforce], #[seal], #[flow]"
+  
+  impact:
+    - "Mọi NEP/CEP phát triển đang phải implement traits thủ công"
+    - "Không có enforcement tại compile-time cho entity declarations"
+    - "KIP Folder v1.1.0 chưa fully operational"
+  
+  csa_insight: |
+    RC-Core Phase 1 đặt foundation tốt — runtime traits và authority matrix sẵn sàng.
+    Phase 2 là CRITICAL PATH vì tất cả artifact production phụ thuộc vào Big-4 macros.
+    Đặc biệt #[seal] là prerequisite của mọi hoạt động sealing trong UEPA Phase 3.
+  
+  suggestion:
+    immediate:
+      - "Prioritize #[seal] macro — blocking UEPA Phase 3 fabrication"
+      - "Parallel: implement #[reality_entity] + #[enforce] song song"
+      - "#[flow] có thể defer — ít critical nhất trong Big-4"
+    
+    sequencing:
+      1: "#[seal] — unblock sealing pipeline"
+      2: "#[reality_entity] — enable entity registry"
+      3: "#[enforce] — enable guard injection"
+      4: "#[flow] — enable state machine governance"
+    
+    owner: "CSA + Dev Team"
+    deadline: "Sprint 1"
+```
+
+---
+
+### ⚠️ RISK-02: Ha-Soul v0.3 Còn Là Shadow — Sovereignty Gap
+
+```yaml
+risk_02:
+  title: "Local Sovereign Core chưa được hardened"
+  severity: "HIGH"
+  
+  current_state:
+    - "Ha-Soul v0.3: Shadow Soul — Git Mirror + Cognitive Layer chạy Cloud"
+    - "Enforcement Layer: LOCAL nhưng chưa có HSM hardware backing"
+    - "FEPE-S sealing đang chạy software-only (no TEE)"
+    - "CEP crystallization: Sovereign nhưng vulnerability nếu host OS bị compromise"
+  
+  cloud_boundary_violations_risk:
+    - "Cloud vẫn có thể đọc Non-sensitive KIP → semantic leakage"
+    - "AIA Cloud assist Phase 1-3 → Intent partially exposed"
+    - "Git Mirror sync là one-way nhưng chưa có entropy monitor deployed"
+  
+  csa_insight: |
+    Triết lý ROS: "Cloud = Memory, Local = Will, Seal = Authority, Execution = Sovereignty"
+    Hiện tại Will và Seal đang chạy trên software stack mà không có hardware root of trust.
+    Phase A (Shadow Soul) là acceptable cho PoC, nhưng Phase B và C cần timeline rõ ràng.
+    
+    Nguy cơ chính: Nếu hệ thống scale trước khi Ha-Soul hardware được triển khai,
+    momentum sẽ làm cho việc hardening trở nên khó khăn hơn (technical debt accumulation).
+  
+  suggestion:
+    phase_b_target:
+      - "Deploy local FEH vault (software HSM — libsodium/ring)"
+      - "Implement detached execution engine (Docker isolated? VM?)"
+      - "Activate entropy monitor cho Git sync (threshold 3%)"
+      - "Tách rõ: Non-sensitive KIP (cloud OK) vs Sensitive KIP (local only)"
+    
+    phase_c_target:
+      - "HSM hardware procurement plan (YubiHSM2 hoặc tương đương)"
+      - "Physical RR module (dedicated hardware)"
+      - "Offline execution capability test"
+    
+    immediate:
+      - "Viết Ha-Soul Phase B roadmap với milestones cụ thể"
+      - "Define 'Sensitive KIP' criteria để enforce cloud boundary"
+    
+    owner: "CSA + HI (CEO)"
+    priority: "P1"
+```
+
+---
+
+### ⚠️ RISK-03: AVS Surface — Integration Undefined
+
+```yaml
+risk_03:
+  title: "AVS Surface chưa được tích hợp vào NKC flow"
+  severity: "MEDIUM-HIGH"
+  
+  current_state:
+    avs_files:
+      - "as-space-engine-register.v1.0.ail — Spec xong"
+      - "avs-ape-are-connection-spec.v1.0.ail — Spec xong"
+      - "avs-shook-hrh-spec.ail — Spec xong"
+    
+    missing:
+      - "APE ↔ ARE connection: Không rõ interface với NKC Phase E"
+      - "sHook ↔ HRH: Không rõ kết nối với HookRegistry trong NKC"
+      - "AS Space engine: Chưa mapped vào 17 Mother Engines"
+  
+  csa_insight: |
+    AVS (Authority Verification Surface) là boundary giữa ROS kernel và Reality (world).
+    Nếu AVS không được integrate vào NKC phase flow, thì:
+    - ArAction có thể bypass AVS check
+    - Evidence từ AVS không được captured vào DAGE
+    - HRH không thể intercept AVS-level events
+    
+    Cụ thể: avs-ape-are-connection-spec định nghĩa APE ↔ ARE link,
+    nhưng chưa rõ đây trigger ở NKC Phase nào (D? E?).
+  
+  suggestion:
+    mapping_needed:
+      - "avs/APE → NKC Phase D (Execution Prep) — RmbGate bind"
+      - "avs/ARE → NKC Phase E (Settlement) — ReconcileGate"
+      - "avs/sHook → HookRegistry slot HOOK_PRE_EXEC / HOOK_POST_EXEC"
+      - "avs/HRH → NKC EvidenceDispatch event consumer"
+    
+    deliverable:
+      - "avs-nkc-integration-spec.ail — Tài liệu mapping AVS → NKC"
+      - "Unit test: AVS intercept một ArAction xuyên suốt Phase A→E"
+    
+    owner: "CSA + avs-spec author"
+    priority: "P1 (block Production readiness)"
+```
+
+---
+
+### ⚠️ RISK-04: Engine Layer (_x_) — No Façade Contract
+
+```yaml
+risk_04:
+  title: "17 Mother Engines thiếu Façade Contract Definition"
+  severity: "MEDIUM"
+  
+  current_state:
+    engines: "17 single-letter directories (_a_ → _v_)"
+    each_has: "main.rs — nhưng nội dung chưa scan được đầy đủ"
+    
+    missing:
+      - "Không có facade-contract.ail chỉ rõ API surface của mỗi engine"
+      - "Reality Veil concept mô tả trong docs nhưng chưa có contract enforcement"
+      - "Vendor/Developer không có canonical reference để biết mình được gọi gì"
+  
+  csa_insight: |
+    Reality Veil chỉ hoạt động nếu có CONTRACT rõ ràng.
+    "Vendors chỉ thấy facade" — nhưng facade đó được định nghĩa ở đâu?
+    Hiện tại: chỉ có main.rs — không đủ để enforce isolation.
+    
+    Rủi ro: Vendor code accidentally imports internal module → Reality Veil breach.
+  
+  suggestion:
+    immediate:
+      - "Tạo engine-facade-registry.ail — Danh sách 17 engine với public API"
+      - "Mỗi engine cần: engine_id, public_traits[], forbidden_imports[]"
+      - "Linter rule: CI/CD block nếu vendor code import non-facade path"
+    
+    pattern: |
+      # engine-facade-registry.ail
+      engines:
+        _a_:  # Actor Engine
+          public_traits: ["ActorTrait", "ActorQuery"]
+          forbidden_imports: ["internal::*", "substrate::*"]
+        _s_:  # Storage Engine (passive)
+          public_traits: ["EvidenceEventConsumer"]
+          forbidden_imports: ["nkc::*", "dage::*"]
+        # ... 15 more
+    
+    owner: "CSA + Engine owners"
+    priority: "P2"
+```
+
+---
+
+### ⚠️ RISK-05: Refine Layer — Integration Test Gap
+
+```yaml
+risk_05:
+  title: "Refine Layer chưa có integration test xuyên suốt"
+  severity: "MEDIUM"
+  
+  current_state:
+    refine_modules:
+      - "hacetral (Mistral) — ML inference"
+      - "hace_io — I/O abstraction"
+      - "hace_to — Tokio async runtime"
+      - "hasi_v1 — HASI host interface"
+      - "io/target — Wasm RMB"
+      - "hacetime — Wasmtime sandbox"
+    
+    problem:
+      - "Mỗi module đang develop isolated"
+      - "Chưa có scenario test: ArAction chạy qua toàn bộ refine stack"
+      - "Latency budget chưa được phân bổ giữa các module"
+  
+  csa_insight: |
+    Target performance: k.mother latency < 10ms (with cache), <100ms (cold).
+    
+    Một ArAction đi qua: hace_to (async scheduling) → wasm32 (execution)
+    → hasi_v1 (host calls) → hace_io (I/O) → hacetral (nếu cần AI inference).
+    
+    Nếu không có integration test, sẽ không biết bottleneck ở đâu.
+    Thêm vào: hacetral (Mistral) có thể add >100ms nếu chạy đồng bộ trong ArAction path.
+  
+  suggestion:
+    performance_budget:
+      hace_to_scheduling: "< 1ms"
+      wasm32_init: "< 5ms (cold), < 0.5ms (warm)"
+      hasi_v1_host_call: "< 0.1ms/call"
+      hace_io: "< 2ms (SSD)"
+      hacetral: "ASYNC ONLY — không block ArAction critical path"
+    
+    test_scenario:
+      - "PoC: Chạy 1 ArAction simple (T1 user action) end-to-end"
+      - "Measure: Latency breakdown per refine module"
+      - "Profiling: cargo flamegraph on full stack"
+    
+    hacetral_note: |
+      QUAN TRỌNG: Mistral inference PHẢI là async background task.
+      Không được chạy đồng bộ trong NKC Phase D/E critical path.
+      Thiết kế pattern: Phase 2 (AIALED) gọi hacetral async trước Phase 3.
+    
+    owner: "Dev Team + CSA"
+    priority: "P2"
+```
+
+---
+
+## 💡 STRATEGIC RECOMMENDATIONS
+
+### STR-01: Implement "Reality Veil" Enforcement tại CI/CD
+
+```yaml
+str_01:
+  title: "Automated Reality Veil linter"
+  rationale: |
+    Reality Veil là nguyên tắc kiến trúc quan trọng nhất của UEPA.
+    Hiện tại chỉ tồn tại ở dạng convention, chưa được enforce tự động.
+  
+  implementation:
+    tool: "cargo-deny + custom lint rule"
+    check: "Nếu crate ở layer Vendor import crate từ layer Core → CI FAIL"
+    enforcement: "Mandatory trước khi merge vào main branch"
+  
+  benefit:
+    - "Không thể vô tình breach Reality Veil"
+    - "New team members tự động học được boundary rules"
+    - "Architecture integrity được bảo vệ liên tục"
+```
+
+---
+
+### STR-02: Làm rõ "AVS Surface" vs "Engine Layer"
+
+```yaml
+str_02:
+  title: "Phân tầng rõ: AVS là 'Ngoài NKC', Engine là 'Trong NKC'"
+  
+  current_confusion: |
+    infra/engine/_as_/ (main.rs) — AS Engine
+    uepa/avs/as-space-engine-register.v1.0.ail — AS Space Engine Register
+    
+    Hai thứ này có phải cùng một entity không?
+    Nếu có → Cần merge spec
+    Nếu không → Cần differentiation document
+  
+  csa_clarification_needed:
+    question_1: "AS Engine ở infra/engine/_as_ có phải là implementation của AS Space không?"
+    question_2: "AVS surface nằm ở NKC Phase nào? Trước hay sau HACE gate?"
+    question_3: "HRH trong avs-shook-hrh-spec có phải là HookRegistry trong NKC core không?"
+  
+  deliverable: "avs-vs-engine-disambiguation.ail"
+```
+
+---
+
+### STR-03: "Canon-First" Development Protocol
+
+```yaml
+str_03:
+  title: "Enforce Canon-First cho mọi thay đổi infra"
+  
+  current_state: |
+    Nguyên tắc Canon-First đã được ghi vào 00-ros-infra-v2-index.ail:
+    "Thay đổi bắt nguồn từ /.know/c/ trước, rồi mới xuống infra/*"
+    
+    Nhưng chưa có GATE enforcement nào.
+  
+  proposed_gate:
+    rule: |
+      Mọi PR vào infra/* phải reference ít nhất 1 .ail file từ /.know/v2/infra/
+      hoặc /.know/v2/ros/ làm "Canon source".
+    
+    check: "PR template bắt buộc field: canon_source: <ail_file_path>"
+    blocker: "Không có canon_source → PR không được merge"
+  
+  benefit:
+    - "Không có code drift từ spec"
+    - "Mọi implementation đều traceable về Canon"
+    - "AIA có thể verify: 'Is this code matching the Canon?'"
+```
+
+---
+
+### STR-04: HACE CLI — Phase Tracker Dashboard
+
+```yaml
+str_04:
+  title: "hace phase:status — Hiển thị trạng thái các Phase UEPA"
+  
+  rationale: |
+    UEPA có 5 phases, mỗi phase có duration khác nhau (48h, 24h, 24h, <500ms, 90+ days).
+    Hiện không có cách nào xem tổng quan "hệ thống đang ở giai đoạn nào".
+  
+  proposed_command:
+    - command: "hace phase:status --all"
+      output: |
+        Phase 1 (Refinement): 3 LIPs in-progress, 1 awaiting HI approval
+        Phase 2 (Crystallization): 2 KIPs crystallizing, 1 expert validation pending
+        Phase 3 (Fabrication): 5 CEPs queued for sealing
+        Phase 4 (Assembly): 12 CEPs deployed, 0 lockdowns
+        Phase 5 (Evolution): 47 REPs aging, 3 VAPs minted
+    
+    - command: "hace phase:status --bottleneck"
+      output: "Phase 3: BOTTLENECK (FEPE-S seal queue = 5, avg wait = 4.2h)"
+  
+  implementation:
+    backend: "NKC EvidenceEvent stream → aggregation service"
+    storage: "ha://d/cache/phase-status.json (local)"
+    refresh: "Every 30 seconds"
+```
+
+---
+
+## 📊 MATURITY SCORECARD
+
+```yaml
+maturity_scorecard:
+  
+  judicial_substrate:
+    score: "8/10"
+    reason: "ros-dna-core v1.2.0 + RC-Core Phase 1 = solid foundation"
+    gap: "RC-Core Phase 2 (Big-4 macros) chưa implement"
+  
+  orchestration_kernel:
+    score: "7/10"
+    reason: "NKC 1.5.0 + DAGE 0.2.0 clean design"
+    gap: "Chưa có production deployment, chưa có performance benchmark"
+  
+  execution_substrate:
+    score: "5/10"
+    reason: "6 refine modules đang develop, cần integration test"
+    gap: "Latency budget chưa phân bổ, hacetral async pattern chưa enforce"
+  
+  avs_surface:
+    score: "4/10"
+    reason: "3 spec files v1.0, nhưng chưa integrated vào NKC"
+    gap: "AVS ↔ NKC interface undefined, no tests"
+  
+  sovereignty_boundary:
+    score: "5/10"
+    reason: "Ha-Soul v0.3 có kiến trúc đúng, Cloud boundary defined"
+    gap: "Chưa có hardware backing, entropy monitor chưa deployed"
+  
+  canon_governance:
+    score: "5/10"
+    reason: "55 CLO defined, 10 MISSING, Canon-First principle articulated"
+    gap: "No gate enforcement, P0 CLOs chưa được viết"
+  
+  overall:
+    score: "5.7/10"
+    verdict: "SOLID FOUNDATION — Cần resolve 5 risks trước Production"
+```
+
+---
+
+## 🗓️ RECOMMENDED ACTION SEQUENCE
+
+```yaml
+action_sequence:
+  
+  sprint_1: # Unblock critical path
+    - "RISK-01: Implement #[seal] macro (RC-Core Phase 2a)"
+    - "RISK-03: Write avs-nkc-integration-spec.ail"
+    - "STR-03: Activate Canon-First PR gate"
+  
+  sprint_2: # Harden boundaries
+    - "RISK-01: Implement #[reality_entity] + #[enforce]"
+    - "RISK-04: Write engine-facade-registry.ail"
+    - "STR-01: Activate Reality Veil CI linter"
+  
+  sprint_3: # Performance + sovereignty
+    - "RISK-05: Integration test Refine layer end-to-end"
+    - "RISK-02: Define Ha-Soul Phase B roadmap"
+    - "STR-04: Implement hace phase:status command"
+  
+  month_2: # Future
+    - "RISK-02: Deploy local FEH vault (software HSM)"
+    - "RISK-01: Implement #[flow] macro"
+    - "STR-02: Write avs-vs-engine-disambiguation.ail"
+```
+
+---
+
+## 💬 CSA DECLARATION
+
+```yaml
+declaration:
+  actor: "csa (Claude / System Architect role)"
+  perspective: "Kiến trúc sư Hệ thống + Nhà hoạch định Chiến lược Nền tảng"
+  authority_statement: |
+    CSA không có thẩm quyền quyết định triển khai.
+    Tất cả suggestions cần HI (CEO) review và approve.
+    
+    Đây là phân tích kỹ thuật thuần túy dựa trên:
+    - Scan toàn bộ t:/aa/infra/* và t:/aa/uepa/*
+    - Đối chiếu với canonical docs tại t:/hace/.know/v2/
+    - Áp dụng nguyên tắc kiến trúc: Fractal Invariance, Reality Veil,
+      Canon-First, Evidence Everything, Authority First
+
+review_fields:
+  review_status: null
+  reviewer: null
+  review_date: null
+  resolution_notes: null
+```
+
+---
+
+**END OF CSA INFRA SURVEY**
+*Actor: csa (Claude System Architect)*
+*Created: 2026-03-01*
+*Status: DRAFT — Chờ HI review*
+*"Quân tử - không vượt quyền HI"*

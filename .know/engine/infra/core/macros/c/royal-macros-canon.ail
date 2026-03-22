@@ -1,0 +1,169 @@
+# Royal Macros — Production Canon (Updated)
+
+```yaml
+header:
+  id: INFRA://core.macros.royal.canon.v1.1.0
+  type: canon_spec
+  status: ACTIVE
+  version: 1.1.0
+  updated: 2026-03-22
+  changes: >
+    v1.0 → v1.1: Added production Rust source paths,
+    rr_runtime module map, tier hierarchy (L0/L1/L2),
+    FAN/RFN full table, security upgrade path.
+  write_authority: [CSA, CRD, CGE, CTO]
+```
+
+---
+
+## I. Source Files (Production Skeleton)
+
+```yaml
+crate: rr-core-macros
+path: ha:/engine/rr/infra/core/macros/
+status: SKELETON_COMPLETE — Phase 2 stubs ready to implement
+
+source_files:
+  Cargo.toml:          proc-macro crate config
+  master_macros.ail:   canon declaration (source of truth)
+  src/lib.rs:          proc macro entry point
+  src/authority_gate.rs: #[authority_gate] full expand logic
+  src/rac_export.rs:   #[rac_export] ABI generator
+  src/macros.rs:       declarative macros (emit_apa!, feh!, royal_alloc!,
+                       ensure_invariant!, define_ape!, transfer_apa!, log_alr!)
+
+runtime_crate: rr_runtime
+path: ha:/engine/rr/infra/core/runtime/src/
+runtime_files:
+  lib.rs:       module declarations (no_std)
+  authority.rs: check_level() + AuthorityError enum + level_ordinal()
+  asc.rs:       check_weight() + AscWeights { hi, ti, pi, ci }
+  signature.rs: verify() ed25519 stub + verify_tpm_quote()
+  evidence.rs:  push_apa() + emit_violation() + emit_invariant_violation() + AlrRef
+  hash.rs:      feh_of_bytes() + feh_of<T>()
+  memory.rs:    alloc_tagged() + dealloc_tagged() + BumpConfig::TEE_DEFAULT
+  stubs.rs:     state, ape, rac, rcm, economy, ledger, tpm stubs
+```
+
+---
+
+## II. #[authority_gate] — Full Logic
+
+```
+call site
+    ↓
+check_level(ctx.authority_level(), min_level)
+    FAIL → emit_violation(fn_name, "AUTHORITY_LEVEL_INSUFFICIENT")
+         → Err(AuthorityError::InsufficientLevel)  ← no panic, returns error
+    ↓ PASS
+check_weight(ctx.asc_weight(), weight_required)
+    FAIL → emit_violation(fn_name, "ASC_WEIGHT_INSUFFICIENT")
+         → Err(AuthorityError::AscWeightFail)
+    ↓ PASS
+signature::verify(ctx.payload_hash(), ctx.signature())
+    FAIL → emit_violation(fn_name, "SIGNATURE_INVALID")
+         → Err(AuthorityError::SignatureInvalid)
+    ↓ PASS
+EXECUTE function body
+    ↓
+emit_apa(fn_name, &result)         ← always, success path
+    ↓
+return result
+```
+
+**Key design:** `authority_gate` returns `Err`, không `panic` — panic chỉ xảy ra trong `ensure_invariant!` (invariant violation = unrecoverable).
+
+---
+
+## III. L5 Viber Block Mechanism
+
+```
+L5 Viber → RAC call → authority_gate intercept
+    check_level(5, "L3_prod")
+    → level_ordinal("L3_prod") = 3
+    → 5 <= 3 = FALSE
+    → emit_violation("AUTHORITY_LEVEL_INSUFFICIENT")
+    → Err(InsufficientLevel { required: "L3_prod", got: 5 })
+    ← caller receives error, no internal detail exposed
+```
+
+L5 nhận `InsufficientLevel` error — không biết threshold cụ thể.
+
+---
+
+## IV. FAN / RFN Full Table
+
+```yaml
+rfn_fan_table:
+  k.auth.gate:     fan.core.macro.auth_gate    → #[authority_gate]
+  k.io.rac_bind:   fan.core.macro.rac_export   → #[rac_export]
+  k.eco.emit:      fan.core.macro.apa_emit     → emit_apa!
+  k.hash.feh:      fan.core.macro.feh          → feh!
+  k.mem.alloc:     fan.core.macro.mem_safe     → royal_alloc!
+  k.mem.dealloc:   fan.core.macro.mem_dealloc  → royal_dealloc!
+  k.gov.invariant: fan.core.macro.invariant    → ensure_invariant!
+  k.sys.define_ape:fan.core.macro.define_ape   → define_ape!
+  k.eco.transfer:  fan.core.macro.transfer_apa → transfer_apa!
+  k.ledger.log:    fan.core.macro.log_alr      → log_alr!
+```
+
+---
+
+## V. Tier Hierarchy (L0 / L1 / L2)
+
+```yaml
+L0_Royal (rr/infra/core/macros/):
+  owner: rr (immutable)
+  type: no_std proc-macro + declarative
+  mandate: Constitutional Law — Partners cannot redefine
+  all_macros: ALL 10 macros above
+
+L1_Strategy (hace/infra/core/macro/):
+  owner: hace
+  type: strategy wrappers (wraps L0, no replace)
+  examples:
+    dispatch_rac:  wraps #[rac_export] + routing logic
+    caem_track:    wraps emit_apa! + CAEM datapoint
+    ui_bind:       wraps define_ape! + AVS surface binding
+  rule: >
+    Hace macros add orchestration logic on top of Royal.
+    Cannot replace authority_gate or ensure_invariant.
+
+L2_Partner (<partner>/engine/macro/):
+  owner: L2-L4 partners
+  type: domain-specific extensions
+  examples:
+    fan.vibe.ext.hook:  define HookPoints for L5 Vibers
+    fan.vibe.log.flow:  custom log styling (output: standard ALR format)
+  rule: >
+    Partners use CAH contracts to define extension HookPoints.
+    Cannot inject into L0 Royal hookpoints.
+    L5 Vibers attach to L2 partner HookPoints only.
+```
+
+---
+
+## VI. Phase 2 Upgrade Path
+
+```yaml
+priority_order:
+  P0_security:
+    - ed25519 signature verify (ed25519-dalek no_std)
+    - ASC multi-sig quorum engine
+    - AJO + RC full binding in authority_gate
+
+  P1_memory:
+    - Slab/region allocator replacing bump
+    - Guard pages between allocations
+    - AllocRegistry with GC hints
+
+  P2_evidence:
+    - Ring buffer → Poly Ledger batch flush
+    - Merkle tree for ALR entries
+    - Shard routing per domain_tag
+
+  P3_tee:
+    - SGX attestation (intel-sgx-sdk)
+    - SEV-SNP (AMD)
+    - TrustZone (ARM)
+```

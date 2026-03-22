@@ -1,0 +1,299 @@
+---
+id: "AIL://ha.know.topics.qpid.d.actor-lifecycle.v1"
+intent: EXECUTE_LOGIC
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "CSA"
+zone: d
+topic: "qpid"
+promote_to: c
+---
+
+# AID Lifecycle — Actor Identity Lifecycle — Draft
+
+> Draft v1.0 | CSA | 2026-03-14
+> Vong doi cua AID tu birth → evolve → trust delta → expiry → revoke.
+
+---
+
+## 1. AID La Gi
+
+```yaml
+aid_definition:
+  full_name: "Actor Identity"
+  format: "AID:v1.<class>.<region>.<trust>.<entropy>"
+  example: "AID:v1.HI.vn.085.3xKpQ9mZ"
+  nature:
+    immutable_structure: true    # format khong thay doi
+    mutable_trust:       true    # trust field cap nhat theo event
+    no_auto_revoke:      true    # revoke la explicit action
+    ledger_anchored:     true    # moi state change → PLB
+```
+
+---
+
+## 2. State Machine — 7 States
+
+```yaml
+aid_state_machine:
+
+  PENDING:
+    label: "Da tao AID, chua duoc xac minh"
+    enter: "QIDE.encode_aid() voi trust=000"
+    trust_range: "000–029"
+    permissions: "Cuc han — khong co ARA rights"
+    transitions:
+      → ACTIVE: "Identity verification passed (CGE/HRH approve)"
+      → REJECTED: "Verification failed"
+
+  ACTIVE:
+    label: "AID dang hoat dong binh thuong"
+    trust_range: "030–100"
+    permissions: "ARA theo trust tier (T3/T5/T7/T10)"
+    transitions:
+      → SUSPENDED: "Vi pham rule hoac HRH flag"
+      → GRADUATED: "Dat threshold tier cap cao (T7+)"
+      → EXPIRED: "Qua han validity period"
+      → REVOKED: "Explicit revoke boi authority"
+
+  SUSPENDED:
+    label: "Tam dinh chi — cho review"
+    trust_change: "Freeze — khong tang/giam trong khi suspended"
+    permissions: "Read-only — khong co write/execute rights"
+    transitions:
+      → ACTIVE: "Review cleared (HRH + CGE)"
+      → REVOKED: "Review failed — permanent revoke"
+    max_duration: "30 days — sau do tu dong → REVOKED"
+
+  GRADUATED:
+    label: "Da dat tier cao — mo them quyen"
+    trigger: "Trust >= 87 (T7) gia dinh ot least 6 thang ACTIVE"
+    additional_rights:
+      - "Propose schema updates"
+      - "Join Schema Registry Board vote"
+      - "Cross-union transaction (QTX to AAUC)"
+    transitions:
+      → ACTIVE: "Trust xuong duoi T7 (khong mat GRADUATED history)"
+      → SUSPENDED: "Nhu ACTIVE"
+
+  EXPIRED:
+    label: "Het han — can gia han"
+    trigger: "validity_period elapsed (default: 2 years)"
+    permissions: "Khong co quyen moi — chi doc audit history"
+    transitions:
+      → ACTIVE: "Renewal ceremony: re-verify + new entropy"
+      → ARCHIVED: "Khong gia han sau 90 days"
+
+  REVOKED:
+    label: "Da thu hoi — vinh vien"
+    trigger: "Explicit revoke boi CSA/CGE/CEO"
+    immutable: true
+    ledger: "Revocation record → PLB (vinh vien)"
+    transitions:
+      → ARCHIVED: "Auto sau 30 days"
+    note: "REVOKED khong the reactivate — can AID moi"
+
+  ARCHIVED:
+    label: "Luu tru — historical reference only"
+    mutable: false
+    query: "Available cho audit/historical query"
+    note: "ARCHIVED AID co the duoc reference trong QTX history"
+```
+
+---
+
+## 3. Trust Delta Events
+
+```yaml
+trust_delta_events:
+  principle: "Trust la dynamic — phan anh hanh dong va uy tin thuc te"
+
+  positive_events:
+    successful_tx:
+      delta: "+1 per 10 successful QTX"
+      cap: "max +5 per day"
+    peer_endorsement:
+      delta: "+2 khi duoc T7+ actor endorse"
+      cap: "max +10 per month"
+    governance_contribution:
+      delta: "+3 khi CGE approve contribution"
+      types: ["schema proposal", "governance vote", "audit pass"]
+    time_in_good_standing:
+      delta: "+1 per 30 days ACTIVE without violation"
+      cap: "max +12 per year"
+
+  negative_events:
+    sig_fail:
+      delta: "-5 per sig failure"
+      alert: "ERPE + HRH notify"
+    rule_violation:
+      delta: "-10 per confirmed violation"
+      trigger: "HRH flag + CGE confirm"
+    anomaly_cluster:
+      delta: "-3 per anomaly cluster (QIPE S9 AIA detect)"
+    inactivity:
+      delta: "-1 per 30 days inactive (no QTX)"
+      threshold: "> 180 days inactive"
+
+  trust_floor_rule:
+    rule: "Trust khong xuong duoi 0"
+    exception: "REVOKED process bypass floor"
+
+  trust_ceiling_rule:
+    rule: "Trust khong vuot 100"
+    T10: "Reserved cho Core Four actors (CSA/CRD/CTO/CGE/CEO)"
+
+  ledger_rule:
+    every_delta: "Moi thay doi trust → PLB entry"
+    fields: [timestamp, actor_aid, delta, reason, new_trust, authority]
+```
+
+---
+
+## 4. Trust Tier Map
+
+```yaml
+trust_tiers:
+  T0:  {range: "000–009", label: "Unverified",    rights: "None"}
+  T1:  {range: "010–019", label: "Minimal",       rights: "Read public only"}
+  T2:  {range: "020–029", label: "Basic",         rights: "Submit draft d/"}
+  T3:  {range: "030–049", label: "Standard",      rights: "QQ query, basic RAC"}
+  T4:  {range: "050–059", label: "Verified",      rights: "QTX intra-cluster"}
+  T5:  {range: "060–074", label: "Trusted",       rights: "Cross-cluster, gov service access"}
+  T6:  {range: "075–086", label: "High Trust",    rights: "Hook dispatch, schema contribute"}
+  T7:  {range: "087–094", label: "Authority",     rights: "Cross-union, schema vote"}
+  T8:  {range: "095–098", label: "Senior Auth",   rights: "Governance proposal"}
+  T9:  {range: "099",     label: "Elite",         rights: "CGE advisory"}
+  T10: {range: "100",     label: "Core Authority", rights: "Full — Core Four only"}
+
+  runtime_check:
+    gate_T3: "QQ://* routing (QQ query as asset)"
+    gate_T5: "QTX:*.AABC→AAFC.* (intra-alliance)"
+    gate_T6: "QIA-H:*#on_* (hook dispatch)"
+    gate_T7: "QTX:*.AAFC→AAUC.* (union aggregation)"
+```
+
+---
+
+## 5. Birth Ceremony
+
+```yaml
+birth_ceremony:
+  actor_classes:
+    HI:  "Human — verified boi government ID (QPID gov.vn)"
+    BIZ: "Business — verified boi business registration"
+    AIA: "Agent — created boi HI/BIZ owner, trust inherited"
+    APE: "Executor — created boi CTO, sealed va signed"
+    DEV: "Device — provisioned boi operator AID"
+
+  birth_flow:
+    step_1_request:
+      who: "HI hoac BIZ voi existing trust"
+      input: "Real-world identity proof → QPID schema"
+      ops: "QIPE verify proof QPID → ARA check requester"
+
+    step_2_entropy:
+      who: "System layer (caller)"
+      rule: "12 bytes entropy, khong duoc sinh trong QIDE"
+      source: "OS secure RNG tai application layer"
+
+    step_3_encode:
+      tool: "QIDE.encode_aid(class, region, trust=0, entropy, ts)"
+      output: "AID:v1.<class>.<region>.000.<entropy>"
+      note: "Initial trust = 000 (PENDING)"
+
+    step_4_verify:
+      authority: "CGE hoac HRH"
+      actions: ["verify real-world proof", "approve identity claim"]
+      result: "Trust set to T3 minimum (030)"
+
+    step_5_activate:
+      action: "State PENDING → ACTIVE"
+      ledger: "AID birth record → PLB (permanent)"
+      notify: "CO (Comet RAC) broadcast to relevant nodes"
+
+  aia_birth_shortcut:
+    parent: "HI/BIZ owner (trust >= T5)"
+    trust: "Inherited: min(parent.trust - 10, T5)"
+    verify: "Parent sign → auto ACTIVE (no CGE required)"
+    note: "AIA khong co independent legal existence — bound to owner"
+```
+
+---
+
+## 6. Expiry va Renewal
+
+```yaml
+expiry_renewal:
+  default_validity: "2 years cho HI, 5 years cho APE/DEV"
+  warning: "90 days truoc expiry — notify HI/owner"
+
+  renewal_flow:
+    trigger: "HI/BIZ owner initiate hoac system auto-prompt"
+    ops:
+      - "Re-verify identity (lighter than birth if T5+)"
+      - "Generate new entropy (12 bytes)"
+      - "QIDE.encode_aid voi new_entropy, same class/region"
+      - "Trust preserved (reset to current trust)"
+      - "Old AID → EXPIRED, new AID → ACTIVE"
+      - "Link: new_aid.parent_aid = old_aid (chain)"
+    ledger: "Renewal chain → PLB"
+
+  non_renewal:
+    after_expiry: "EXPIRED state — no new rights"
+    after_90_days: "Auto ARCHIVED"
+    qtx_history: "Van available cho audit (ARCHIVED AID)"
+```
+
+---
+
+## 7. Revocation
+
+```yaml
+revocation:
+  authorities:
+    CSA:  "Technical revoke (security breach)"
+    CGE:  "Governance revoke (rule violation)"
+    CEO:  "Executive revoke (any reason)"
+    HI:   "Self-revoke (only own AID)"
+
+  immediate_effects:
+    - "AID state → REVOKED"
+    - "Trust → 0 (frozen)"
+    - "All active sessions invalidated"
+    - "All pending QTX rejected"
+    - "SDM: prefix entry marked revoked"
+
+  ledger:
+    revocation_record:
+      fields: [timestamp, aid, revoker_aid, reason, authority, signature]
+      immutable: true
+    propagation: "CO broadcast → all Rosa nodes"
+    lag: "< 30 seconds global propagation (Comet network)"
+
+  hard_cases:
+    aia_owner_revoked:
+      effect: "Moi AIA bound to owner bi SUSPENDED"
+      resolution: "Owner recovery hoac full revoke"
+    device_compromised:
+      effect: "DEV AID revoked, all CEP artifacts re-signed"
+      note: "QCA cua compromised DEV flagged invalid"
+```
+
+---
+
+## Governance
+
+```yaml
+governance:
+  status: "DRAFT v1.0"
+  compiler: "CSA"
+  promote_gate: "ho:/think score >= 7 + CRD review (governance component)"
+  pending:
+    - "Verify trust delta numbers voi CGE"
+    - "AIA birth shortcut — can CEO approval cho policy"
+    - "Revocation propagation SLA voi CO network"
+  principle: "Quan tu - khong vuot quyen HI"
+```

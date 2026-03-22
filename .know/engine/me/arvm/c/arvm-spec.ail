@@ -1,0 +1,171 @@
+# ARVM Spec — Authority Runtime Virtual Machine
+# Copied from: t:/hace/.know/me/arvm/arvm-spec.ail · CSA · Era 5
+
+```yaml
+header:
+  id: AR://coprocessor.arvm.spec.v1
+  intent: DECLARE_SCHEMA
+  status: production
+  locale: vi-85
+  version: "1.0.0"
+  layer: Coprocessor Layer
+  promoted_by: CSA
+  promoted_at: "2026-03-03"
+  depends_on:
+    - AR://engine.arme.blueprint.v1
+```
+
+---
+
+## Định nghĩa ARVM
+
+```yaml
+arvm_definition:
+  tên_đầy_đủ: Authority Runtime Virtual Machine
+  loại: authority_safety_coprocessor
+  isolation_model: multi_cell
+  execution: { deterministic: true, cross_sovereignty: gated }
+  mục_tiêu: [Zero undefined behavior, Context isolation tuyệt đối, Replay protection, Formal safety provable]
+```
+
+---
+
+## Binary Specification
+
+```yaml
+binary_layout:
+  header:
+    magic: "ARVM" (4 bytes)
+    version: u16
+    cell_count: u16
+    flags: u32
+    header_checksum: blake3[32]
+
+  checksum:
+    algorithm: blake3
+    scope: "Toàn bộ binary trừ signature section"
+
+  signature:
+    algorithm: Ed25519
+    signer: "Owner authority key + Alue seal"
+
+  validation_on_load:
+    1: verify magic
+    2: verify version
+    3: verify blake3 checksum
+    4: verify Ed25519 signature
+    5: verify section table
+    6: verify each section checksum
+    reject: "Bất kỳ bước nào fail → reject load, không execute"
+```
+
+---
+
+## Multi-ACM (Authority Context Module) Model
+
+```yaml
+cell_structure:
+  - Context:  "Authority namespace, actor binding, scope"
+  - Heap:     "Private, bounded, không share"
+  - Stack:    "Private, bounded"
+  - Registers: "Isolated per cell"
+  - IO Interface: "Chỉ qua defined hookpoints"
+
+isolation_guarantees:
+  memory: "Không cell nào đọc/ghi memory của cell khác"
+  state:  "Không shared state giữa cells"
+  authority: "Mỗi cell có authority namespace riêng"
+
+cell_types:
+  NATIVE_CELL:  { trust_level: owner }
+  GUEST_CELL:   { trust_level: scoped_consumer }
+  BRIDGE_CELL:  { trust_level: treaty_bound, requirement: "Treaty token mandatory" }
+  ROYAL_CELL:   { trust_level: sovereign, access: "inspect but not mutate vendor cell" }
+```
+
+---
+
+## Cross-Sovereignty Execution Model
+
+```yaml
+điều_kiện_bắt_buộc:
+  - Treaty token hợp lệ (issued bởi cả hai sovereignty)
+  - ARVM verify treaty trước khi cho phép cross-cell call
+  - Không truyền authority scope sang cell khác
+
+treaty_token:
+  fields: [treaty_id, sovereignty_a, sovereignty_b, permitted_actions, expiry, sig_a, sig_b]
+  validation: [Verify cả hai chữ ký, Verify expiry, Verify action scope match]
+
+cross_call_flow:
+  1: "Cell A request cross-call sang Cell B"
+  2: "ARVM intercept — không forward trực tiếp"
+  3: "ARVM validate treaty token"
+  4: "ARVM tạo Bridge Cell (isolated)"
+  5: "Bridge Cell thực thi trong scope của treaty"
+  6: "Result → Cell A qua ARVM (không direct)"
+  7: "Poly-Ledger ghi cả hai phía"
+
+law: "Nếu A có thẩm quyền X và treaty cho phép X → B nhận X-scoped execution"
+không_được: "Escalate authority qua treaty"
+```
+
+---
+
+## Security Properties
+
+```yaml
+signature_required: "Mọi ARVM binary phải có authority signature — Ed25519"
+replay_protection:
+  mechanism: "Mỗi execution có unique nonce + timestamp"
+  window: "Anti-replay: 5 phút"
+
+cell_escape_prevention:
+  - "Mọi IO chỉ qua defined interface"
+  - "Pointer arithmetic bounded"
+  - "Stack overflow → cell terminate, không crash ARVM"
+```
+
+---
+
+## ARVM Instruction Set
+
+```yaml
+categories:
+  data_ops: [LOAD, STORE, COPY]
+  authority_ops: [VERIFY_LEASE, BIND_SCOPE, EMIT_TRANSITION, REQUEST_BRIDGE]
+  control_flow: [JUMP_IF, CALL, RETURN, HALT]
+  ledger_ops: [COMMIT, ROLLBACK]
+
+bounded_execution:
+  max_call_depth: 64
+  termination: "Guaranteed — không infinite loop"
+```
+
+---
+
+## ARVM Lifecycle
+
+```
+UNLOADED → VALIDATING → READY → RUNNING ⇌ SUSPENDED → TERMINATED
+                ↓ fail                          ↓ fail
+              ERROR ──────────────────────── ERROR
+```
+
+---
+
+## Formal Invariants
+
+```yaml
+ARVM-INV-001: "Không cross-cell execution nếu không có treaty token"
+ARVM-INV-002: "Context isolation tuyệt đối — không memory leak giữa cells"
+ARVM-INV-003: "Replay protection — mỗi execution unique"
+ARVM-INV-004: "Bounded execution — mọi cell terminate trong finite steps"
+ARVM-INV-005: "Cell error không crash ARVM — quarantine và continue"
+ARVM-INV-006: "Mọi cross-cell result phải pass ARVM verification"
+ARVM-INV-007: "Authority không được escalate qua cross-cell calls"
+```
+
+---
+
+*Source: infra/core/ara/e/ARVM.spec.v1.ail · CSA · Era 5*

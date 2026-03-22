@@ -1,0 +1,649 @@
+---
+id: "AIL://ha.know.topics.haceptor.rna-registry.v1"
+intent: DECLARE_REGISTRY
+type: node_address_management
+status: CANONICAL
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CGE + CSA"
+classification: CORE—ALLIA
+depends_on:
+  - haceptor-rac-a2a-sovereign.ail
+  - haceptor-ara-manifest.ail
+---
+
+# Haceptor RNA Registry — Rosa Node Address Management
+
+> **Status:** CANONICAL | **Date:** 2026-03-19
+>
+> Defines how Rosa Nodes (Hyda instances) are named, registered, paired,
+> and discovered using **RNA (Rosa Node Address)** — the Era 5 addressing scheme.
+
+---
+
+## 1. RNA Scheme — Addressing Rosa Nodes
+
+### 1.1 RNA Format (BNF Grammar)
+
+```
+rna = "rna://" rna-authority "/" rna-path
+
+rna-authority = rna-host | fid-reference
+rna-host = "localhost" | "127.0.0.1" | ipv4 | domain-name
+rna-port = ":" port-number  ; default 3618
+fid-reference = "FID:" fid-string
+
+rna-path = device-id [ "/" sub-path ]
+device-id = "rosa:" device-name [ "." instance-id ]
+sub-path = role-tag | skill-tag  ; optional filters
+
+; Examples:
+rna://localhost:3618/rosa:xps13.001
+rna://203.0.113.42:3618/rosa:office.parent.001
+rna://vn.prod.haceptor.allia/rosa:vn.batch.tax.*  ; wildcard
+rna://FID:rosa:hyda.regional.001  ; FID-based addressing
+```
+
+### 1.2 RNA Components Explained
+
+```yaml
+RNA_Component_Breakdown:
+  
+  Example_1_Local:
+    "rna://localhost:3618/rosa:xps13.001"
+    breaking_down:
+      protocol: "rna://" (Rosa Node Address)
+      host: "localhost" (Sodina's laptop, from Rosa' perspective)
+      port: "3618" (Haceptor kernel port)
+      device_id: "rosa:xps13.001"
+        - "rosa:" prefix (always; identifies as Hyda instance)
+        - "xps13" name (hardware model or custom name)
+        - "001" instance ID (In case Sodina runs multiple Hyda on one laptop)
+    use_case: "Sodina's local device; used internally"
+  
+  Example_2_RemoteDirect:
+    "rna://203.0.113.42:3618/rosa:office.parent.001"
+    breaking_down:
+      protocol: "rna://"
+      host: "203.0.113.42" (Public IP of parent office Rosa node)
+      port: "3618"
+      device_id: "rosa:office.parent.001"
+    use_case: "Remote office device; direct IP routing"
+  
+  Example_3_Federated:
+    "rna://vn.prod.haceptor.allia/rosa:vn.batch.tax.*"
+    breaking_down:
+      protocol: "rna://"
+      host: "vn.prod.haceptor.allia" (Regional federated DNS)
+      port: implicit 3618
+      device_id: "rosa:vn.batch.tax.*" (wildcard = match all devices in VN batch.tax role)
+    use_case: "Load-balanced access to regional cluster"
+  
+  Example_4_FID_Based:
+    "rna://FID:rosa:hyda.regional.001"
+    breaking_down:
+      protocol: "rna://"
+      host: "FID-resolution-required"
+      device_id: inferred from FID
+    use_case: "Extremely long-term reference; survives IP/DNS changes"
+    resolution:
+      step_1_lookup: "Query Poly Ledger for FID:rosa:hyda.regional.001"
+      step_2_result: "Returns current IP, port, metadata"
+      step_3_fallback: "If PLB query fails, use cached/backup info"
+```
+
+### 1.3 RNA Addressing Topology
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Sodina's Laptop (localhost)                                │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │ Haceptor Kernel                                       │  │
+│  │ rna://localhost:3618/rosa:xps13.001                   │  │
+│  │                                                       │  │
+│  │ ├─ Hyda Local (RockDB, CommitLog, AJO key)           │  │
+│  │ ├─ Ant Tubes subscriber (haceptor.*)                 │  │
+│  │ └─ Mirror-Sync uplink to Coda                        │  │
+│  └───────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+         │
+         │ Mirror-Sync (2 Hz)
+         ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Cosda Cloud (Coda)                                         │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │ RNA Resolver                                          │  │
+│  │  local_cache: {rna://localhost/rosa:xps13.001 → ...} │  │
+│  │               {rna://office/rosa:parent.001 → ...}   │  │
+│  │               {rna://vn.prod/rosa:tax.* → [..]}      │  │
+│  │                                                       │  │
+│  │ regional_dns: vn.prod.haceptor.allia (latency 10ms)  │  │
+│  │ plb_fallback: Poly Ledger (latency 500ms)            │  │
+│  └───────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────┘
+         │
+         │ Intent broadcast (via Ant Tubes)
+         ▼
+┌──────────────┬──────────────┬──────────────┐
+│ Regional     │ Regional     │ Regional     │
+│ Gateway VN   │ Gateway US   │ Gateway EU   │
+│              │              │              │
+│ ┌──────────┐ │ ┌──────────┐ │ ┌──────────┐ │
+│ │ RNA filter│ │ │ RNA filter│ │ │ RNA filter│ │
+│ │ scope:VN │ │ │ scope:US │ │ │ scope:EU │ │
+│ └──────────┘ │ └──────────┘ │ └──────────┘ │
+└──┬───────────┴──────────────┴───────┬──────┘
+   │                                  │
+   ▼                                  ▼
+┌─────────────┐        ┌──────────────────────┐
+│ Local Rosa  │        │ Remote Rosa Nodes    │
+│ Nodes VN    │        │ (US, EU clusters)    │
+│             │        │                      │
+│ [Listen on  │        │ [Listen on wide.rna] │
+│  RNA filter]│        │                      │
+└─────────────┘        └──────────────────────┘
+```
+
+---
+
+## 2. RNA Pairing Protocol — Node Onboarding
+
+### 2.1 Pairing Flow (Device Introduces Itself)
+
+```
+[New Rosa Node (e.g., newly formatted Sodina's second laptop "mbp14")]
+  ↓
+[On first boot, Rosa generates ephemeral ID]
+  ephemeral_id = "rosa:mbp14.ephemeral"
+  ↓
+[Rosa contacts Coda via HTTPS (secure)]
+  POST https://cosda.haceptor.allia/api/pair
+  {
+    "ephemeral_id": "rosa:mbp14.ephemeral",
+    "device_info": {
+      "hostname": "sodina-mbp14",
+      "os": "macOS 14.1",
+      "cpu": "Apple M3 Max",
+      "disk_gb": 512,
+      "network_interfaces": ["192.168.1.50:3618", "192.168.8.5:3618"]
+    },
+    "public_key": "<Rosa's AJO public key>"
+  }
+  ↓
+[Coda receives pairing request]
+  - Generates pairing_code (6-digit number, e.g., "472061")
+  - Stores in 10-minute TTL cache
+  - Sends pairing_code via secure channel
+  ↓
+[Coda notifies Sodina: "New device wants to join"]
+  (Shows in Hace Studio: "Device 'sopda-mbp14' requests pairing")
+  ↓
+[Sodina taps APPROVE in Hace Studio]
+  Sodina enters pairing code (confirms she sees same code on device)
+  ↓
+[Coda validates approval]
+  - Checks pairing_code matches
+  - Verifies Sodina's session (HTTPS)
+  - Generates permanent FID: "FID:rosa:mbp14.001"
+  - Generates AJO keypair (assymetric) for Rosa
+  - Creates RNA entry: "rna://FID:rosa:mbp14.001"
+  ↓
+[Coda sends response to Rosa]
+  {
+    "status": "APPROVED",
+    "fid": "FID:rosa:mbp14.001",
+    "ajd_secret_key": "<encrypted with Rosa's public key>",
+    "dna": {
+      "fid": "FID:rosa:mbp14.001",
+      "owner_fid": "FID:allia:sodina.tontu.main",
+      "created_at": "2026-03-19T14:32:15Z",
+      "role": "user_device",
+      "region": "local"  ; Sodina's laptop = local region
+    }
+  }
+  ↓
+[Rosa receives approval]
+  - Stores AJO secret key in secure enclave
+  - Writes FID + DNA to ~/.hace/rosa/dna.json
+  - Initializes RockDB with empty CommitLog
+  - Subscribes to Ant Tubes using new FID
+  - Broadcasts: "haceptor.rosa.registered: FID:rosa:mbp14.001"
+  ↓
+[Coda receives registration broadcast]
+  - Updates RNA-to-Device mapping
+  - Marks device as ACTIVE
+  - (Optional: triggers onboarding tasks, e.g., "Run device health check")
+  ↓
+[Sodina sees in Hace Studio: "Device 'mbp14' online ✓"]
+```
+
+### 2.2 Pairing Code Verification
+
+```yaml
+pairing_code_mechanics:
+  purpose: "Ensure Sodina's approval is real (Sodina sees same code on device)"
+  
+  flow:
+    - Coda generates 6-digit code: "472061"
+    - Coda shows code to Sodina in Hace Studio interface (via HTTPS)
+    - Coda also sends code to Rosa device via secure channel (HTTPS)
+    - Rosa displays code on device screen (or TUI)
+    - Sodina sees code on BOTH Hace Studio AND device screen
+    - If codes match: Sodina knew THIS device was pairing (proof of presence)
+    - Sodina taps APPROVE
+  
+  security:
+    assumption: "Sodina controls Hace Studio session (HTTPS, logged in)"
+    assumption: "Sodina physically has the new device"
+    threat_model:
+      attacker_tries_pairing_fake_device:
+        - Attacker sends fake pairing request from malicious "device"
+        - Coda shows attacker the 6-digit code (via fake HTTPS)
+        - But Sodina doesn't see the code on attacker's device (attacker doesn't have it)
+        - Sodina, confused by mismatch, rejects pairing
+        - Result: Pairing fails ✓
+  
+  code_expiry: "10 minutes after generation"
+  code_reuse: "Single-use; cannot be reused for another device"
+
+pairing_code_rate_limiting:
+  max_attempts: "5 wrong codes"
+  timeout: "1 minute after 5th wrong attempt"
+  alert: "CSA alert if >10 wrong codes in 1 hour (possible attack)"
+```
+
+---
+
+## 3. RNA Resolution Flow
+
+### 3.1 Coda's RNA Resolver
+
+```yaml
+rna_resolution_algorithm:
+  
+  # Step 1: Check local cache
+  local_cache_resolve:
+    cache: "Coda RAM cache (LRU, 1000 entries)"
+    lookup_time: "< 1 ms"
+    hit_example:
+      input: "rna://localhost:3618/rosa:xps13.001"
+      output: "localhost:3618, device_fid=FID:rosa:xps13.001, last_seen=now()"
+      cache_ttl: "5 minutes"
+    
+    # Wildcard expansion
+    wildcard_example:
+      input: "rna://vn.prod.haceptor.allia/rosa:vn.batch.tax.*"
+      cache_hit: "[
+        {fid: FID:rosa:vn.batch.tax.001, ip: 10.1.2.3:3618},
+        {fid: FID:rosa:vn.batch.tax.002, ip: 10.1.2.4:3618},
+        ...
+      ]"
+      return_mode: "Broadcast (send Intent to all matching devices)"
+  
+  # Step 2: If cache miss, query regional DNS
+  regional_dns_resolve:
+    dns_server: "{region}.prod.haceptor.allia"
+    regions: ["vn", "us", "eu", "ap"]
+    lookup_time: "10-50 ms"
+    
+    example:
+      input: "rna://vn.prod.haceptor.allia/rosa:vn.batch.tax.*"
+      dns_query: "vn.prod.haceptor.allia SRV _rosa._tcp"
+      dns_response: "[
+        {name: rosa:vn.batch.tax.001, ip: 10.1.2.3:3618, priority: 10},
+        {name: rosa:vn.batch.tax.002, ip: 10.1.2.4:3618, priority: 20}
+      ]"
+      load_balancing: "Pick by priority (lower = preferred); if equal, round-robin"
+      cache_ttl: "5 minutes"
+    
+    failure: "DNS server unreachable"
+    fallback: "Proceed to PLB"
+  
+  # Step 3: If regional DNS fails, consult Poly Ledger
+  plb_fallback_resolve:
+    plb_query: "SELECT device_fid, current_ip, last_heartbeat FROM rosa_registry WHERE fid LIKE ?"
+    lookup_time: "500ms - 2s (slow; rare fallback)"
+    
+    example:
+      input: "rna://FID:rosa:vn.batch.tax.001"
+      plb_result: "{fid: FID:rosa:vn.batch.tax.001, ip: 10.1.2.3:3618, last_heartbeat: 2s_ago}"
+      use_if: "Recent heartbeat (<5 min ago); otherwise mark device OFFLINE"
+    
+    failure: "No valid entry in PLB"
+    result: "Device is OFFLINE; cannot reach"
+  
+  # Step 4: Determine delivery strategy
+  delivery_strategy:
+    single_device: "Unicast (send to one RNA)"
+    multiple_devices: "Multicast or Broadcast (one Intent, multiple Hyda nodes)"
+    broadcast_example:
+      intent_goal: "Scan all tax documents in VN office"
+      rna_specified: "rna://vn.prod/rosa:vn.batch.tax.*"
+      resolver_result: "[
+        {fid: FID:rosa:vn.batch.tax.001, resolved_ip: 10.1.2.3:3618},
+        {fid: FID:rosa:vn.batch.tax.002, resolved_ip: 10.1.2.4:3618},
+        {fid: FID:rosa:vn.batch.tax.003, resolved_ip: 10.1.2.5:3618}
+      ]"
+      action: "Coda sends IntentAtron to Ant Tubes topic: haceptor.allia.intent"
+      nodes_receive: "All 3 nodes receive Intent; only nodes matching scope execute"
+```
+
+### 3.2 Dynamic RNA Updates
+
+```yaml
+dynamic_rna_updates:
+  
+  scenario_1_device_comes_online:
+    - Device wakes up; connects to network
+    - Device broadcasts: "haceptor.rosa.heartbeat: FID:rosa:mbp14.001"
+    - Coda's listener receives heartbeat
+    - Coda updates RNA cache: "FID:rosa:mbp14.001 ← 192.168.1.50:3618"
+    - Next Intent targeting mbp14 uses fresh IP
+  
+  scenario_2_device_goes_offline:
+    - Coda sends heartbeat request every 30 seconds
+    - If no response after 2 minutes: mark as OFFLINE
+    - Intents targeting OFFLINE device are QUEUED (not dropped)
+    - When device comes back online: queued Intents are delivered
+  
+  scenario_3_rosa_node_migrates_ip:
+    - Device reconnects with different IP (e.g., switched WiFi)
+    - Device broadcasts heartbeat from new IP
+    - Coda updates cache (old IP → new IP)
+    - Intents automatically route to new IP
+    - DNSmask propagates changes within 5 minutes
+  
+  scenario_4_router_failure_in_region:
+    - Regional DNS query fails
+    - Coda falls back to Poly Ledger
+    - PLB has ~500ms latency (slower but reliable)
+    - Sodina is unaware (transparent failover)
+  
+  scenario_5_entire_region_offline:
+    - Coda detects: 90%+ of VN nodes offline
+    - Broadcasts REGION_UNHEALTHY alert to Sodina
+    - Intents can still be queued for later retry
+    - Once region recovers: queued Intents deliver automatically
+```
+
+---
+
+## 4. RNA Registry Data Structure
+
+### 4.1 Poly Ledger Schema
+
+```sql
+CREATE TABLE rosa_registry (
+  fid VARCHAR(100) PRIMARY KEY,                  -- FID:rosa:device.name
+  
+  friendly_name VARCHAR(100),                     -- "Sodina's XPS", "Tax Office #1"
+  device_type VARCHAR(50),                        -- "laptop", "desktop", "tablet"
+  os_type VARCHAR(50),                            -- "windows", "macos", "linux"
+  cpu_model VARCHAR(100),                         -- "Apple M3 Max"
+  memory_gb INT,                                  -- 16
+  disk_gb INT,                                    -- 512
+  
+  owner_fid VARCHAR(100) NOT NULL,                -- FID:allia:sodina.tontu.main
+  
+  role VARCHAR(50),                               -- "user_device", "batch_processor", "server"
+  region VARCHAR(10),                             -- "local", "vn", "us", "eu"
+  
+  current_ip_primary VARCHAR(50),                 -- 192.168.1.50:3618
+  current_ip_secondary VARCHAR(50),               -- 192.168.8.5:3618 (fallback)
+  
+  public_key TEXT,                                -- AJO public key (for verify signatures)
+  
+  status VARCHAR(20),                             -- "ACTIVE", "OFFLINE", "QUARANTINED"
+  paired_at TIMESTAMP,                            -- When device paired
+  last_heartbeat TIMESTAMP,                       -- When last seen
+  
+  ara_policy_version VARCHAR(20),                 -- Local ARA policy version
+  rc_version_hash VARCHAR(64),                    -- Current RC hash
+  
+  compliance_score DECIMAL(3,2),                  -- 0.95 = 95% compliant
+  violation_count INT DEFAULT 0,                  -- >5 in 1 month → review
+  
+  enable_double_check BOOLEAN DEFAULT true,       -- Require confirmation for destructive?
+  max_concurrent_intents INT DEFAULT 10,          -- Rate limit
+  
+  metadata JSON,                                  -- Custom fields
+  
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW() ON UPDATE
+);
+
+-- Indexes for fast querying
+CREATE INDEX idx_owner ON rosa_registry(owner_fid);
+CREATE INDEX idx_status ON rosa_registry(status);
+CREATE INDEX idx_region ON rosa_registry(region);
+CREATE INDEX idx_role ON rosa_registry(role);
+```
+
+### 4.2 RNA Registry Example Entries
+
+```yaml
+rosa_registry_entries:
+  
+  entry_1_sodinas_xps:
+    fid: "FID:rosa:xps13.001"
+    friendly_name: "Sodina's XPS 13"
+    device_type: "laptop"
+    os_type: "windows"
+    cpu_model: "Intel Core i7-13700K"
+    memory_gb: 32
+    disk_gb: 512
+    owner_fid: "FID:allia:sodina.tontu.main"
+    role: "user_device"
+    region: "local"
+    current_ip_primary: "192.168.1.50:3618"
+    status: "ACTIVE"
+    last_heartbeat: "2026-03-19T14:32:10Z"
+    ara_policy_version: "v1.3"
+    rc_version_hash: "sha256:abcd12..."
+    compliance_score: 0.99
+    enable_double_check: true
+  
+  entry_2_office_batch:
+    fid: "FID:rosa:vn.batch.tax.001"
+    friendly_name: "VN Office Tax Processor #1"
+    device_type: "desktop"
+    os_type: "linux"
+    cpu_model: "Intel Xeon E5-2690"
+    memory_gb: 64
+    disk_gb: 4000
+    owner_fid: "FID:allia:vn.office.manager"
+    role: "batch_processor"
+    region: "vn"
+    current_ip_primary: "10.1.2.3:3618"
+    current_ip_secondary: "10.2.3.4:3618"
+    status: "ACTIVE"
+    last_heartbeat: "2026-03-19T14:32:05Z"
+    ara_policy_version: "v1.0"
+    compliance_score: 0.97
+    max_concurrent_intents: 50
+  
+  entry_3_quarantined:
+    fid: "FID:rosa:unknown.device.001"
+    friendly_name: "[Quarantined Device]"
+    status: "QUARANTINED"
+    last_heartbeat: "2026-03-18T12:00:00Z"
+    violation_count: 7
+    reason: "Multiple ARA policy violations; awaiting CSA review"
+```
+
+---
+
+## 5. RNA Health & Monitoring
+
+### 5.1 Heartbeat Protocol
+
+```yaml
+heartbeat_protocol:
+  
+  broadcaster: "Each Rosa node (Hyda instance)"
+  frequency: "Every 30 seconds"
+  subject: "haceptor.rosa.heartbeat"
+  
+  heartbeat_payload:
+    {
+      fid: "FID:rosa:xps13.001",
+      timestamp: "2026-03-19T14:32:15.123Z",
+      status: "HEALTHY" | "DEGRADED" | "CRITICAL",
+      
+      telemetry: {
+        cpu_percent: 15,          # 15% average over last 30s
+        memory_mb: {used: 8000, total: 32000},
+        disk_mb: {used: 250000, total: 512000},
+        network_latency_ms: 12,   # Ping to Coda
+        mirror_sync_lag_ms: 50,   # How behind are we?
+        queue_depth: 2,           # Pending Intents
+        skill_error_count: 0
+      },
+      
+      ara_violations_recent: [],  # Last 30s violations (empty = good)
+      rc_violations_recent: [],   # Last 30s constraint breaches
+      
+      signature: "<AJO-signed heartbeat>"
+    }
+
+  receiver: "Coda Wide"
+  action_on_heartbeat:
+    - Update RNA registry (IP address, status, telemetry)
+    - Update last_heartbeat timestamp
+    - If status == CRITICAL: escalate alert to CSA
+    - If telemetry.network_latency > 1000ms: mark as DEGRADED
+  
+  timeout: "If no heartbeat for 2 minutes → mark as OFFLINE"
+  retry: "Coda sends explicit healthcheck request; wait 30s; mark OFFLINE if no response"
+```
+
+### 5.2 Compliance Monitoring
+
+```yaml
+compliance_monitoring:
+  
+  calculation_of_compliance_score:
+    base_score: 1.0
+    
+    deductions:
+      - "Each ARA violation: -0.02"
+      - "Each RC constraint breach: -0.03"
+      - "Each network timeout: -0.01"
+      - "Evidence verification failure: -0.05"
+    
+    recovery:
+      - "24 hours without violation: +0.01"
+      - "Successful CSA audit: +0.05"
+    
+    example:
+      "Device starts at 1.0."
+      "After 3 ARA violations: 1.0 - (3 * 0.02) = 0.94"
+      "After 5 days clean: 0.94 + (5 * 0.01) = 0.99"
+  
+  thresholds:
+    score >= 0.98: "EXCELLENT (no action)"
+    score 0.90-0.97: "GOOD (log; notify owner)"
+    score 0.80-0.89: "FAIR (CSA review; investigate)"
+    score < 0.80: "POOR (CSA suspension; remediation required)"
+  
+  remediation_workflow:
+    low_score: "CSA emails device owner: 'Your device compliance is declining.'"
+    investigation: "CSA queries violation details; examines Intent logs"
+    action: "Suggest device owner reset policies, update firmware, or OS patching"
+    retest: "CSA grants 7-day probation; monitor compliance"
+    sanction: "If score <0.80 after probation → device QUARANTINE (accept no new Intents)"
+```
+
+---
+
+## 6. RNA as Immutable Reference
+
+```yaml
+rna_persistence:
+  
+  "RNA (like FID) is a permanent identifier."
+  "Unlike IP addresses (which change), RNA + PLB enable permanent referencing."
+  
+  example_permanent_reference:
+    HistoricalLog:
+      "At 2026-03-19 14:32:15, device FID:rosa:xps13.001 executed task X."
+    
+    Future_Lookup:
+      "7 years later, auditor wants to know which device executed X."
+      "Auditor queries: SELECT * FROM rosa_registry WHERE fid = 'FID:rosa:xps13.001'"
+      "Result shows: friendly_name = 'Sodina's XPS 13', owner = Sodina"
+      "Auditor can trace execution back to specific physical device."
+  
+  plb_records_immutable:
+    "Even if device is repurposed/decommissioned, PLB records remain."
+    "status = 'DECOMMISSIONED' but FID is never reassigned."
+    "Ensures audit trail is forever traceable."
+```
+
+---
+
+## 7. Implementation Directives
+
+```yaml
+Phase_1_Pairing_Flow:
+  tasks:
+    - [ ] Design pairing UI in Hace Studio (device approval dialog)
+    - [ ] Implement pairing API on Coda (POST /api/pair, code generation)
+    - [ ] Implement pairing client in Rosa (ephemeral ID, HTTPS request)
+    - [ ] Test: Sodina approves device; device receives FID
+    - [ ] Test: Pairing code mismatch detection (security)
+
+Phase_2_RNA_Resolver:
+  tasks:
+    - [ ] Implement local cache (LRU, 1000 entries, 5-min TTL)
+    - [ ] Implement regional DNS queries (SRV records)
+    - [ ] Implement PLB fallback (Poly Ledger queries)
+    - [ ] Support wildcard expansion (rosa:vn.batch.tax.*)
+    - [ ] Benchmark latency (goal: p99 < 100ms for local cache hit)
+
+Phase_3_Heartbeat:
+  tasks:
+    - [ ] Rosa broadcasts heartbeat every 30s (Ant Tubes)
+    - [ ] Coda receives heartbeat; updates RNA registry
+    - [ ] Coda sends healthcheck request if no heartbeat for 2min
+    - [ ] Mark as OFFLINE if no response after 30s
+    - [ ] Calculate compliance score from violation count
+
+Phase_4_Registry_Persistence:
+  tasks:
+    - [ ] Design/implement Poly Ledger schema (rosa_registry table)
+    - [ ] Implement upsert (update on heartbeat, insert on new device)
+    - [ ] Implement retention policy (7 years for audit compliance)
+    - [ ] Add indices for fast lookups (owner, status, region, role)
+
+Phase_5_Dynamic_Updates:
+  tasks:
+    - [ ] Implement IP migration (device heartbeat with new IP)
+    - [ ] Implement region failover (detect region unhealthy; queue Intents)
+    - [ ] Implement queue flushing (on device online; redeliver queued Intents)
+
+Success_Criteria:
+  - [ ] Pairing latency < 5 seconds (Sodina approves device; receives FID)
+  - [ ] RNA resolution < 100ms (p99) for local cache hits
+  - [ ] Device comes online; accessible within 30s heartbeat
+  - [ ] Compliance score accurately reflects device behavior
+  - [ ] Audit trail is provably immutable for 7 years
+```
+
+---
+
+## Conclusion: RNA as Sovereignty Anchor
+
+Like a person's ID card, **RNA** is Haceptor's proof of identity for Rosa nodes. It enables:
+
+1. **Permanent tracing** — Even after device is repurposed, PLB records are immutable
+2. **Dynamic routing** — Devices move between IPs; RNA resolver handles transparently
+3. **Self-healing** — Failed device simply rejected by filter; no cascading failure
+4. **Compliance auditing** — Every device linked to owner; score reflects trustworthiness
+
+**CSA's declaration:** "Every Rosa node has a permanent RNA identifier. Every execution is auditable forever."
+
+---
+
+**END OF HACEPTOR RNA REGISTRY**

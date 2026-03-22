@@ -1,0 +1,119 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.security_invariants.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-08-SECURITY
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Security Invariants
+
+## Tổng quan
+
+SRM duy trì 6 invariant bất biến. Đây là **formal invariants** — không phải guideline, không phải best practice. Bất kỳ state nào vi phạm một trong 6 invariant → hệ thống phải halt và alert. Không có graceful degradation khi invariant bị vi phạm.
+
+## Invariant 1: Monotonic Version
+
+```
+∀ shard S, epoch T₂ > T₁ → S.version(T₂) > S.version(T₁)
+```
+
+Version của mỗi shard chỉ tăng, không bao giờ giảm hoặc giữ nguyên sau update. Nếu BFT commit thành công mà version không tăng → immediate halt. Downgrade attack (cố tình đưa về version cũ) bị block tại storage layer trước khi check invariant.
+
+## Invariant 2: Deterministic Root
+
+```
+∀ schema_record R, shard S: compute_root(S.leaves) ≡ S.shard_root
+```
+
+Merkle root phải là hàm deterministic thuần túy của tập leaf nodes. Không có nondeterminism cho phép. Sau mỗi BFT commit, node phải recompute root từ leaves và so sánh với stored root. Mismatch → immediate halt.
+
+## Invariant 3: Quorum Safety
+
+```
+∀ state_transition T: T.committed ↔ |T.commit_votes| ≥ 2f+1
+```
+
+Không có state transition nào được committed mà không có đủ quorum votes. Không có single-authority exception, không có emergency bypass ngoài ACME veto. Node nhận COMMITTED state từ peer mà không có BFT certificate → reject và blacklist peer.
+
+## Invariant 4: Hook Immutability
+
+```
+∀ hookpoint H, epoch E: H.implementation(E) ≡ H.implementation(E+1)
+                        (trừ khi ACME trigger explicit hook_update)
+```
+
+Hook implementation không được thay đổi giữa executions trong cùng một epoch. Nếu hookpoint implementation thay đổi mà không có ACME-signed hook_update command → immediate halt. Hook swap attack bị block bởi invariant này.
+
+## Invariant 5: Shard Isolation
+
+```
+∀ shards A, B (A ≠ B): mutate(A) ∩ affect(B) = ∅
+```
+
+Operation trên shard A không có side effect lên shard B. Merkle tree topology enforce điều này structurally. Nếu bất kỳ operation nào trên shard A dẫn đến thay đổi `shard_root_B` (không qua BFT proposal của shard B) → invariant violation, immediate halt.
+
+## Invariant 6: No Fork Without Quorum
+
+```
+∀ global_root G: ∃! canonical G at each epoch E
+```
+
+Không có fork (hai global root khác nhau cùng epoch) được phép tồn tại. Mỗi epoch chỉ có duy nhất một canonical global root, được BFT certificate xác nhận. Nếu node detect hai BFT certificate hợp lệ cho cùng epoch nhưng khác root → BFT safety violation, halt và alert ACME emergency.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmInvariant
+  fields:
+    invariant_id:
+      type: string
+      label: "Định danh invariant"
+      values:
+        - MONOTONIC_VERSION
+        - DETERMINISTIC_ROOT
+        - QUORUM_SAFETY
+        - HOOK_IMMUTABILITY
+        - SHARD_ISOLATION
+        - NO_FORK_WITHOUT_QUORUM
+    formal_predicate:
+      type: string
+      label: "Predicate hình thức của invariant"
+    violation_action:
+      type: string
+      label: "Hành động khi phát hiện vi phạm"
+      values: [IMMEDIATE_HALT, ALERT_ACME, BLACKLIST_PEER, RECOMPUTE_AND_VERIFY]
+      default: IMMEDIATE_HALT
+    detection_layer:
+      type: string
+      label: "Layer phát hiện vi phạm"
+      values: [STORAGE, BFT_CONSENSUS, FEH_BINDING, HOOKPOINT, GLOBAL_ROOT]
+    is_bypassable:
+      type: boolean
+      label: "Có thể bypass trong bất kỳ trường hợp nào không"
+      default: false
+    acme_override_allowed:
+      type: boolean
+      label: "ACME có thể override invariant này không"
+      default: false
+
+validation:
+  is_bypassable:
+    rule: "MUST be false for all SRM invariants — no bypass permitted"
+    failure: BYPASSABLE_INVARIANT_REJECTED
+  acme_override_allowed:
+    rule: "MUST be false — even ACME cannot override SRM invariants"
+    failure: ACME_OVERRIDE_ON_INVARIANT
+  violation_action:
+    rule: "QUORUM_SAFETY violation MUST trigger IMMEDIATE_HALT"
+    failure: SOFT_HANDLING_ON_QUORUM_VIOLATION
+```

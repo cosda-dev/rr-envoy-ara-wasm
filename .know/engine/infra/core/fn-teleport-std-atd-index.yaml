@@ -1,0 +1,140 @@
+# =============================================================================
+# fn-teleport std → atd Ruleset v1.0 – Machine Index
+# ail://ros/infra-core/teleport/std-atd/v1.0/index.yaml
+# Canon: ARE Canon v1.0 | locale: vi-85
+# =============================================================================
+
+ail_index:
+  id: "ail://ros/infra-core/teleport/std-atd/v1.0/index.yaml"
+  parent_catalog: "ail://ros/infra-core/catalog/v1.0"
+  canon_ref: "ARE Canon v1.0"
+
+# ─── Teleport Classes ─────────────────────────────────────────────────────────
+classes:
+  T0: { label: "Pure Value",              teleport: YES,      action: "signature reuse + determinism proof" }
+  T1: { label: "Deterministic Alloc",     teleport: COND,     action: "arena bind + energy declare" }
+  T2: { label: "atd Internal Only",       teleport: INTERNAL, action: "wrap + seed + no public expose" }
+  F0: { label: "Forbidden Ambient",       teleport: NO,       redirect: "hasi" }
+  F1: { label: "Forbidden Nondeterministic", teleport: NO,    mitigation: "replace or redesign" }
+
+# ─── Per-Module Classification ────────────────────────────────────────────────
+module_classification:
+  "std::cmp":             { class: T0, all_items: YES }
+  "std::ops":             { class: T0, all_items: YES }
+  "std::mem":             { class: T0, exceptions: { "transmute": F1 } }
+  "std::option":          { class: T0, respec: ["unwrap","expect"] }
+  "std::result":          { class: T0, respec: ["unwrap","expect"], note: "E must impl EvidenceProducer" }
+  "std::num::integers":   { class: T0, all_checked_saturating_wrapping: YES }
+  "std::num::float_arith": { class: F1, exceptions: { "to_bits": T0, "from_bits": T0, "is_nan": T0 } }
+  "std::slice":           { class: T0, exceptions: { "sort": T1, "sort_unstable": F1 } }
+  "std::iter":            { class: T0, exceptions: { "collect<Vec>": T1, "collect<HashMap>": F1 } }
+  "std::collections::BTreeMap":   { class: T1 }
+  "std::collections::BTreeSet":   { class: T1 }
+  "std::collections::BinaryHeap": { class: T1 }
+  "std::collections::VecDeque":   { class: T1 }
+  "std::collections::HashMap":    { class: F1, risk: DR-003 }
+  "std::collections::HashSet":    { class: F1, risk: DR-003 }
+  "std::string":          { class: T1 }
+  "std::fmt":             { class: T0, exceptions: { "format!": T1 } }
+  "std::time::Duration":  { class: T0 }
+  "std::time::Instant":   { class: F0, risk: DR-001, replacement: "atd::time::LogicalTime" }
+  "std::time::SystemTime": { class: F0, risk: DR-001 }
+  "std::sync::atomic":    { class: T2 }
+  "std::sync::Arc":       { class: T1 }
+  "std::sync::Mutex":     { class: F0, redirect: "haceto cooperative" }
+  "std::sync::RwLock":    { class: F0 }
+  "std::sync::mpsc":      { class: F0, redirect: "hasi::tube" }
+  "std::thread":          { class: F0, all_items: FORBIDDEN }
+  "std::fs":              { class: F0, redirect: "hasi::rb" }
+  "std::net":             { class: F0, redirect: "hasi::tube / hasi::rac" }
+  "std::env":             { class: F0 }
+  "std::process":         { class: F0, redirect: "ARE state machine" }
+  "std::io":              { class: F0, redirect: "hasi" }
+  "std::hash::Hash":      { class: T2 }
+  "std::hash::DefaultHasher": { class: F1 }
+  "std::panic!":          { class: T0, respec: "atd::panic! (Evidence + QUARANTINE)" }
+  "std::panic::catch_unwind": { class: F1 }
+  "std::ffi":             { class: F0 }
+  "std::os":              { class: F0 }
+  "std::array":           { class: T0 }
+
+# ─── Semantic Drift Registry ──────────────────────────────────────────────────
+semantic_drifts:
+  SD-001: { topic: "panic semantics",  risk: CRITICAL, respec: "atd::panic! → Evidence + QUARANTINE" }
+  SD-002: { topic: "float math drift", risk: HIGH,     respec: "fixed-point or strict IEEE; deny trig" }
+  SD-003: { topic: "HashMap order",    risk: HIGH,     respec: "BTreeMap; DR-003", risk_ref: DR-003 }
+  SD-004: { topic: "error evidence",   risk: HIGH,     respec: "AreError must carry Evidence + moment" }
+
+# ─── Five Gate IDs ────────────────────────────────────────────────────────────
+five_gates:
+  - GATE-1: no_ambient_authority
+  - GATE-2: deterministic_semantics
+  - GATE-3: no_os_wallclock_entropy
+  - GATE-4: fixed_energy_profile
+  - GATE-5: evidence_path_on_failure
+
+# ─── Macro Respec Registry ────────────────────────────────────────────────────
+macro_respec:
+  "panic!":        { target: "atd::panic!",         class: RESPEC }
+  "assert!":       { target: "atd::assert!",         class: RESPEC }
+  "assert_eq!":    { target: "atd::assert_eq!",      class: RESPEC }
+  "assert_ne!":    { target: "atd::assert_ne!",      class: RESPEC }
+  "unreachable!":  { target: "atd::unreachable!",    class: RESPEC }
+  "todo!":         { target: "atd::todo!",            class: RESPEC }
+  "format!":       { target: "atd::fmt::format!",    class: T1 }
+  "println!":      { target: FORBIDDEN,               class: F0 }
+  "vec![]":        { target: "atd::avec![]",          class: T1 }
+
+# ─── AST Forbidden Paths ─────────────────────────────────────────────────────
+ast_forbid_paths:
+  - "std::thread::*"
+  - "std::time::SystemTime"
+  - "std::time::Instant"
+  - "std::fs::*"
+  - "std::net::*"
+  - "std::env::*"
+  - "std::process::*"
+  - "std::io::Read"
+  - "std::io::Write"
+  - "std::collections::HashMap"
+  - "std::collections::HashSet"
+  - "std::panic::catch_unwind"
+  - "std::sync::Mutex"
+  - "std::sync::RwLock"
+  - "std::sync::mpsc"
+  - "std::ffi::*"
+  - "std::os::*"
+
+ast_require_wrapper:
+  - path: "std::sync::atomic::*"     wrapper: "atd::sync"
+  - path: "std::hash::*"             wrapper: "atd::hash::DeterministicHasher"
+
+ast_rewrite:
+  - from: "std::time::Duration"      to: "atd::time::Duration"
+  - from: "alloc::vec::Vec"          to: "atd::mem::ArenaVec"
+  - from: "alloc::string::String"    to: "atd::string::ArenaString"
+
+# ─── Coverage Estimate ────────────────────────────────────────────────────────
+coverage:
+  T0_pure_value:          approx: "30%"
+  T1_alloc_deterministic: approx: "25%"
+  T2_atd_internal:        approx: "10%"
+  F0_forbidden_ambient:   approx: "25%"
+  F1_forbidden_nondet:    approx: "10%"
+  usable_total:           approx: "55%"  # T0 + T1 + T2
+  forbidden_total:        approx: "35%"  # F0
+  redesign_required:      approx: "10%"  # F1
+
+# ─── Canon Alignment ──────────────────────────────────────────────────────────
+canon_alignment:
+  root_invariants_preserved: true
+  zero_ambient_authority:    true
+  determinism_constitution:  true
+  evidence_paths_complete:   true
+  no_std_leakage_into_atd:   true
+  replay_drift_impossible:   true
+  teleport_policy:
+    signature_reuse_allowed: true
+    semantic_reuse_requires_audit: true
+    deterministic_proof_required: true
+    allocator_must_be_atd: true

@@ -1,0 +1,341 @@
+# DOMAIN REGISTRY
+## Trạng thái từng module/domain — Production Readiness
+
+```yaml
+header:
+  id: RC://csa.infra.domain-registry.v1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  version: "1.0.0"
+  author: "CSA"
+  created: "2025-03-04"
+```
+
+---
+
+## DOMAIN REGISTRY
+
+```yaml
+domains:
+
+  # ════════════════════════════════════════
+  # CORE SPINE (T:/aa/infra/core/)
+  # ════════════════════════════════════════
+
+  nkc:
+    full_name: "Neuro Kernel Core"
+    version: "1.5.0"
+    path: "T:/aa/infra/core/nkc/"
+    status: "PRODUCTION"
+    maturity: 8
+    role: "Judicial DAG Orchestrator — quyết định tất cả, thực thi không gì"
+    crate: "nkc"
+    key_files: ["phase.rs","orch.rs","dag.rs","verdict.rs","hook.rs","fpm.rs","scale.rs"]
+    depends_on: ["dage","ros-dna-core","rc-core (Phase 2 blocked)"]
+    blocks: ["E2E ArAction flow (until rc-core Phase 2)"]
+    risk: "HIGH — rc-core Phase 2 blocking full execution"
+    notes: "FROZEN pipeline (A→B→C→D→E), HACE-gated arbiter"
+
+  dage:
+    full_name: "DAG Evidence Graph Engine"
+    version: "0.2.0"
+    path: "T:/aa/infra/core/dage/"
+    status: "SKELETON_COMPLETE"
+    maturity: 6
+    role: "Pure topology substrate — math substrate cho NKC"
+    crate: "dage"
+    key_files: ["builder.rs","canonical.rs","hooks.rs","model.rs","scheduler.rs"]
+    profile: "no_std/no_heap/no_dynamic_dispatch"
+    depends_on: []
+    blocks: ["NKC production phase orchestration"]
+    risk: "MEDIUM — production implementation in progress"
+
+  rc_core:
+    full_name: "Reality Constitution Core"
+    version: "1.0.0"
+    path: "T:/aa/infra/core/rc-core/"
+    status: "PHASE_1_COMPLETE_PHASE_2_PENDING"
+    maturity: 5
+    role: "34 constitutional macros + Big-4 implementation"
+    sub_crates:
+      - "rc-macros           (empty — Big-4 pending)"
+      - "rc-engine           (empty)"
+      - "rc-kip-support      (empty)"
+      - "rc-runtime/rc-authority"
+      - "rc-runtime/rc-core-traits"
+    phase1_done: "34 macro framework, Authority Matrix T0-T5, KIP v1.1.0"
+    phase2_pending:
+      critical:
+        - "#[seal]           — BLOCKS UEPA Phase 3"
+        - "#[reality_entity] — BLOCKS entity declarations"
+        - "#[enforce]        — BLOCKS compile-time enforcement"
+      deferred:
+        - "#[flow]           — P2"
+    risk: "HIGH — Phase 2 missing → manual trait implementation cho tất cả NEP/CEP"
+
+  ros_dna_core:
+    full_name: "ROS DNA Core"
+    version: "1.2.0"
+    path: "T:/aa/infra/core/ros-dna-core/"
+    status: "PRODUCTION"
+    maturity: 9
+    role: "14 Atomic Pillars physics substrate"
+    pillars:
+      existence: ["Anchor","Genesis","Authority","Tier"]
+      structure:  ["Engine","Flux","Link","Rule"]
+      integrity:  ["Seal","Ledger","Containment","Fuel"]
+      witness:    ["Meter","Witness"]
+    macros: ["AcmeRad","AcmeRmb","AcmePillars"]
+    hash: "BLAKE3 (runtime FEH)"
+    constraints: "no_std/no_alloc/no_panic"
+    risk: "LOW — stable foundation"
+    note: "Hash inconsistency: runtime BLAKE3 vs AIL embedding SHA256 — needs feh-computation-standard.ail"
+
+  atom:
+    full_name: "Atom Core"
+    path: "T:/aa/infra/core/atom/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    role: "Bridge DAGE scheduler ↔ RCOE authority matrix"
+    modules: ["authority.rs","execution.rs","flow.rs","invariants.rs","kernel.rs","sched.rs","state.rs"]
+    profile: "no_std + bounded + deterministic"
+    risk: "MEDIUM"
+
+  rcoe:
+    full_name: "RC Object Engine"
+    path: "T:/aa/infra/core/rcoe/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    role: "Authority policy evaluation + ticket issuance"
+    modules: ["engine.rs","model.rs","policy_evaluator.rs","ticket_issuer.rs","auth_provider.rs"]
+    risk: "MEDIUM"
+
+  royal_core:
+    full_name: "Royal Core"
+    path: "T:/aa/infra/core/royal-core/"
+    status: "IN_PROGRESS"
+    maturity: 6
+    role: "Artifact primitives + deterministic build + sealing"
+    sub_crates: ["royal-core-macros","royal-core-runtime","royal-phonetic","royal-registry"]
+    deterministic_build: "build_deterministic.sh"
+    risk: "MEDIUM"
+
+  gvte:
+    full_name: "Governance & Verdict Engine"
+    path: "T:/aa/infra/core/gvte/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    role: "Governance logic + verdict resolution"
+    risk: "MEDIUM"
+
+  sdme:
+    full_name: "Storage Delivery Module Engine"
+    path: "T:/aa/infra/core/sdme/"
+    status: "STUB"
+    maturity: 2
+    role: "Storage với poly-ledger anchoring"
+    risk: "MEDIUM"
+
+  # ════════════════════════════════════════
+  # REFINE SUBSTRATE (T:/aa/infra/refine/)
+  # ════════════════════════════════════════
+
+  hasi_v1:
+    full_name: "Host-Authority System Interface v1"
+    path: "T:/aa/infra/refine/hasi_v1/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    role: "Replaces WASI — all IO through Authority Gate (ACM)"
+    latency: "<0.1ms per call"
+    risk: "MEDIUM — WASI replacement approach tested but not production"
+
+  hacetime:
+    full_name: "Wasmtime Sandbox Engine"
+    path: "T:/aa/infra/refine/hacetime/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    role: "Wasmtime sandbox với authority gates"
+    latency: "<5ms cold / <0.5ms warm"
+    modules: ["admission.rs","asc/","config.rs","context.rs","engine.rs","linker.rs"]
+    risk: "MEDIUM"
+
+  hace_to:
+    full_name: "Haceto — Tokio Wrapper"
+    path: "T:/aa/infra/refine/hace_to/"
+    status: "IN_PROGRESS"
+    maturity: 4
+    latency: "<1ms"
+    risk: "LOW"
+
+  hace_io:
+    full_name: "HaceIO — Authority IO"
+    path: "T:/aa/infra/refine/hace_io/"
+    status: "IN_PROGRESS"
+    maturity: 4
+    latency: "<2ms"
+    risk: "LOW"
+
+  hacetral:
+    full_name: "Hacetral — Mistral Adapter"
+    path: "T:/aa/infra/refine/hacetral/"
+    status: "STUB"
+    maturity: 2
+    constraint: "ASYNC ONLY — no blocking on critical path"
+    risk: "MEDIUM — no end-to-end test"
+
+  wasm32_hace_rmb:
+    full_name: "WASM32 Reality Memory Buffer"
+    path: "T:/aa/infra/refine/io/target/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    sub: ["guest","hace-seal","hasi-guest-sdk"]
+    risk: "MEDIUM"
+
+  # ════════════════════════════════════════
+  # DNA LAYER (T:/aa/infra/dna/)
+  # ════════════════════════════════════════
+
+  dna_layer:
+    path: "T:/aa/infra/dna/"
+    status: "IN_PROGRESS"
+    maturity: 5
+    modules:
+      abi:   "ABI frame + PGR bindings"
+      ae:    "ASD loader"
+      agme:  "AGME — Canon constants + nature"
+      ai:    "HIA expert schema (TOML)"
+      as_:   "Authority Space bindings (empty)"
+      go_:   "Governance bindings (empty)"
+      sd:    "Storage bindings (empty)"
+    risk: "MEDIUM — as/go/sd stubs"
+
+  # ════════════════════════════════════════
+  # CANON REGISTRY (T:/aa/infra/canon/)
+  # ════════════════════════════════════════
+
+  canon:
+    path: "T:/aa/infra/canon/"
+    status: "ACTIVE"
+    maturity: 8
+    modules:
+      ail:       "AIL v1.0 core"
+      flatbase:  "Flatbase storage"
+      gve:       "GVE record format"
+      nep_canon: "NEP sub-canons (control/engine/genome/intent/knowledge/nano-structure/seal/test)"
+      rfn:       "CANON_RFN_v1.0.0 (Root Function Names)"
+      ros_core:  "AMO/Atom/CEP/CFP/Engine/FEM/LIP/NEP/NFP/RCO/UEPA canon specs"
+      sio:       "SIO core + link-chain"
+    risk: "LOW — canonical foundation"
+
+  # ════════════════════════════════════════
+  # STORAGE (T:/aa/infra/storage/)
+  # ════════════════════════════════════════
+
+  storage:
+    path: "T:/aa/infra/storage/"
+    status: "ACTIVE_EXAMPLE"
+    maturity: 6
+    artifacts:
+      eth_agri_seed: "Example artifact với sealed .sio structure"
+    structure: "intent.ail + state.sio/ (context/insight/intent/logic/patch/sealed.sig/specs)"
+    risk: "LOW — pattern established"
+
+  # ════════════════════════════════════════
+  # ROSA SUBSYSTEM
+  # ════════════════════════════════════════
+
+  rosa:
+    path: "T:/hace/.know/rosa/"
+    status: "PHASE_1_COMPLETE"
+    maturity: 7
+    completed:
+      - "rosa_overview.ail (RC://rosa.knowledge.overview.v1)"
+      - "rose_architecture.ail (RC://rose.engine.architecture.v1)"
+      - "rose_state_machine.ail (RC://rose.engine.state_machine.v1)"
+      - "rosa_artifact_dependency_graph.ail"
+    pending_phase2:
+      - "rosa_ontology.ail"
+      - "rosa_economic_model.ail"
+      - "rose_metering.ail"
+      - "rose_settlement_engine.ail"
+    pending_phase3:
+      - "rosa_governance_logic.ail"
+      - "rose_hooks_spec.ail"
+    key_facts:
+      allix_classes: 9
+      uni_ao: 7
+      economic_model: "S-B3R"
+      engine: "Rose (Rust no_std)"
+      ha_soul: "Shadow mode — Git Mirror + Local Enforcement"
+    risk: "MEDIUM — Phase 2-3 pending"
+
+  # ════════════════════════════════════════
+  # BRIDGE (T:/aa/infra/bridge/)
+  # ════════════════════════════════════════
+
+  bridge:
+    path: "T:/aa/infra/bridge/"  # Note: mapped via comet zeus/
+    status: "PHASE_1_ACTIVE"
+    maturity: 5
+    phases:
+      rust_dart:   "ACTIVE — ZeusFacade + TokenStream"
+      rust_python: "TODO — Heavy tasks"
+      rust_go:     "TODO — Network teleport"
+    security:
+      forbidden: ["create AID","write SDM","load AMO","bypass AuthGate"]
+      allowed: ["call NKC facade","view-only interfaces"]
+    risk: "MEDIUM — Python/Go phases not started"
+
+  # ════════════════════════════════════════
+  # CLO GOVERNANCE
+  # ════════════════════════════════════════
+
+  clo_governance:
+    total_clo: 55
+    by_status:
+      LOCKED: 6
+      EXISTING: 6
+      DRAFT: 26
+      MISSING: 10
+      PROPOSED: 2
+      REFACTORED: 1
+    critical_missing_p0_p1:
+      - "override-precedence-law.clo      P0"
+      - "authority-boundary-law.clo       P0"
+      - "seal-integrity-law.clo           P0"
+      - "amo-loader-protocol.clo          P1"
+      - "registry-freeze-protocol.clo     P1"
+      - "deterministic-build-rule.clo     P1"
+```
+
+---
+
+## MATURITY SCORECARD
+
+```yaml
+maturity_scores:
+  ros_dna_core:     9/10  # Stable production
+  nkc:              8/10  # Production, rc-core Phase 2 blocking
+  canon:            8/10  # Canonical foundation ready
+  rosa_phase1:      7/10  # Phase 1 complete
+  royal_core:       6/10  # In progress
+  storage_pattern:  6/10  # Pattern established
+  dage:             6/10  # Skeleton complete
+  atom:             5/10  # In progress
+  rcoe:             5/10  # In progress
+  refine_layer:     5/10  # In progress, no E2E test
+  dna_layer:        5/10  # Partially stubbed
+  bridge:           5/10  # Phase 1 only
+  rc_core:          5/10  # Phase 2 critical missing
+  clo_governance:   4/10  # 10 CLO missing
+  sdme:             2/10  # Stub only
+  hacetral:         2/10  # Stub only
+
+  overall: 5.7/10
+  status: "SOLID FOUNDATION — resolve 6 critical blockers trước Production"
+```
+
+---
+
+*CSA — Draft v1.0.0*

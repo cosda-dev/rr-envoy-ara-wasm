@@ -1,0 +1,174 @@
+# 📜 ARE Execution Context Specification v1.0
+
+**Document ID**: `RC://are.execution.context.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: Execution context data structure for ARE state machine
+**Applies to**: `ros/infra/core/*`
+**Authority**: OLYM Charter v2.0
+
+---
+
+# I. ExecutionContext Structure
+
+```rust
+pub struct ExecutionContext {
+    pub intent: ExecutionIntent,
+    pub permit: Option<PermitToken>,
+    pub fuel_used: u64,
+    pub authority_context: AuthorityContext,
+    pub execution_metrics: ExecutionMetrics,
+    pub teleport_history: Vec<TeleportEvent>,
+}
+```
+
+---
+
+# II. ExecutionIntent
+
+```rust
+pub struct ExecutionIntent {
+    pub id: Uuid,
+    pub source: IntentSource,
+    pub target: ExecutionTarget,
+    pub resource_budget: ResourceBudget,
+    pub authority_requirements: AuthorityRequirements,
+    pub creation_timestamp: DateTime<Utc>,
+}
+
+pub enum IntentSource {
+    ASurface,
+    Studio,
+    NEP,
+    Internal,
+}
+
+pub enum ExecutionTarget {
+    Hacetime(CapsuleReference),
+    Hacedle(ModelReference),
+    Composite(CompositeExecutionPlan),
+}
+```
+
+---
+
+# III. AuthorityContext (Aconx)
+
+```rust
+pub struct AuthorityContext {
+    pub asc_weights: AscWeights,
+    pub policy_bindings: Vec<PolicyBinding>,
+    pub environment_constraints: EnvironmentConstraints,
+    pub mutation_flags: MutationFlags,
+}
+
+pub struct AscWeights {
+    pub security: f32,
+    pub compliance: f32,
+    pub performance: f32,
+    pub resource: f32,
+    pub sovereignty: f32,
+}
+```
+
+---
+
+# IV. ExecutionMetrics
+
+```rust
+pub struct ExecutionMetrics {
+    pub start_time: Option<DateTime<Utc>>,
+    pub end_time: Option<DateTime<Utc>>,
+    pub total_fuel_consumed: u64,
+    pub token_count: u64,
+    pub gate_decisions: Vec<GateDecision>,
+    pub resource_usage: ResourceUsage,
+}
+
+pub enum GateDecision {
+    Emit,
+    Mask,
+    Reject,
+}
+
+pub struct ResourceUsage {
+    pub memory_bytes: u64,
+    pub cpu_cycles: u64,
+    pub network_bytes: u64,
+    pub storage_io: u64,
+}
+```
+
+---
+
+# V. TeleportEvent History
+
+```rust
+pub struct TeleportEvent {
+    pub timestamp: DateTime<Utc>,
+    pub from_state: StateType,
+    pub to_state: StateType,
+    pub trigger: TransitionTrigger,
+    pub authority_check: AuthorityCheckResult,
+}
+
+pub enum StateType {
+    Idle,
+    IntentReceived,
+    AuthorityEvaluating,
+    Permitted,
+    Executing,
+    Gating,
+    Completed,
+    Rejected,
+    Cancelled,
+    Fault,
+}
+
+pub enum TransitionTrigger {
+    IntentSubmission,
+    AuthorityEvaluation,
+    RefineDispatch,
+    TokenEmission,
+    FuelConsumption,
+    Completion,
+    Cancellation,
+    FaultDetection,
+}
+```
+
+---
+
+# VI. Immutability Guarantees
+
+- `ExecutionContext` is immutable once created
+- State transitions create new contexts
+- Historical context is preserved for audit
+- No in-place mutation allowed
+
+---
+
+# VII. Serialization Requirements
+
+ExecutionContext must support:
+
+- JSON serialization for audit logging
+- Binary serialization for persistence
+- Hash computation for integrity verification
+- Zeroization for secure cleanup
+
+---
+
+# VIII. Security Properties
+
+1. **No runtime modification**: Context is read-only during execution
+2. **Complete audit trail**: All state transitions are recorded
+3. **Resource accounting**: Fuel and resource usage tracked precisely
+4. **Authority binding**: Context tied to specific authority decisions
+5. **Temporal integrity**: Timestamps prevent replay attacks
+
+---
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms

@@ -1,0 +1,1664 @@
+# Sandbase Hybrid Blueprint (Rust no_std)
+
+**Embedded-Ready DeStorage with QCA v2.0 for Resource-Constrained Environments**
+
+## Update Notes (2026-03-18)
+
+- Add fixed buffer constraints for parsers.
+- Define shared error enum expectations across core modules.
+- Clarify storage trait set and range-read requirement.
+
+---
+
+## 1. Design Philosophy
+
+**Target:** Embedded systems, WASM, bare-metal, IoT, edge devices
+
+**Constraints:**
+- No heap allocation (stack-only or fixed pools)
+- No std library
+- No dynamic dispatch where avoidable
+- Deterministic memory usage
+- Minimal binary size (~50KB core)
+
+**Principles:**
+- Zero-copy parsing
+- Const generics for fixed buffers
+- Compile-time optimization
+- Optional features via cargo features
+
+---
+
+## 2. Architecture Overview
+
+```
+┌─────────────────────────────────────────────────┐
+│           Sandbase Core (no_std)                │
+├─────────────────────────────────────────────────┤
+│  QCA Parser    │  Path Resolver  │  Manifest    │
+│  [zero-copy]   │  [const-generic]│  [embedded]  │
+├─────────────────────────────────────────────────┤
+│  Storage Traits (provider-agnostic)             │
+├─────────────────────────────────────────────────┤
+│  Adapters (feature-gated)                       │
+│  ├─ Local FS (embedded-hal)                     │
+│  ├─ SPI Flash (nor-flash)                       │
+│  ├─ IPFS-lite (no-alloc CID)                    │
+│  └─ Cloud (optional TLS stack)                  │
+└─────────────────────────────────────────────────┘
+
+## 2.1 Shared Error Contract (Refine)
+
+```yaml
+error_contract:
+  enum: SandError
+  variants:
+    - InvalidFormat
+    - BufferTooSmall
+    - Unsupported
+    - NotFound
+    - Corrupt
+```
+```
+
+---
+
+## 3. Core Module Layout
+
+```
+sandbase-core/
+├── Cargo.toml
+└── src/
+    ├── lib.rs              # no_std root
+    ├── qca/
+    │   ├── mod.rs          # QCA v2.0 parser
+    │   ├── parser.rs       # zero-copy parsing
+    │   ├── builder.rs      # stack-allocated builder
+    │   └── types.rs        # const structs
+    ├── path/
+    │   ├── mod.rs          # ASD path resolver
+    │   ├── resolver.rs     # QCA ↔ Path mapping
+    │   └── layout.rs       # /ASD/SB/* constants
+    ├── manifest/
+    │   ├── mod.rs          # Manifest codec
+    │   ├── compact.rs      # Binary manifest format
+    │   └── verify.rs       # Signature verification
+    ├── storage/
+    │   ├── mod.rs          # Storage traits
+    │   ├── provider.rs     # Provider trait
+    │   └── chunk.rs        # Chunk handling
+    ├── adapters/
+    │   ├── local.rs        # Local FS (embedded-hal)
+    │   ├── spi_flash.rs    # SPI NOR flash
+    │   └── ipfs_lite.rs    # CID-only IPFS
+    ├── crypto/
+    │   ├── hash.rs         # SHA3-256 (tiny-keccak)
+    │   └── verify.rs       # Ed25519 (ed25519-dalek no_std)
+    └── utils/
+        ├── buffer.rs       # Fixed buffer pools
+        └── error.rs        # Error types (no Box)
+
+### 3.1 Fixed Buffer Constraints (Refine)
+
+```yaml
+buffer_limits:
+  qca_parser: 128
+  manifest_header: 512
+  manifest_max: 4096
+  path_buffer: 256
+```
+```
+
+---
+
+## 4. Cargo.toml (Feature-Gated)
+
+```toml
+[package]
+name = "sandbase-core"
+version = "1.2.0"
+edition = "2021"
+
+[dependencies]
+# Core (no_std compatible)
+heapless = "0.8"              # Fixed-size collections
+embedded-hal = "1.0"          # Hardware abstraction
+nor-flash = "0.3"             # Flash storage trait
+
+# Crypto (no_std)
+tiny-keccak = { version = "2.0", features = ["sha3"] }
+ed25519-dalek = { version = "2.1", default-features = false }
+
+# Serialization (no_std)
+serde = { version = "1.0", default-features = false }
+postcard = "1.0"              # Compact binary serde
+
+# Optional features
+[dependencies.smoltcp]
+version = "0.11"
+optional = true
+default-features = false
+
+[features]
+default = ["local-storage"]
+local-storage = []            # Embedded FS
+spi-flash = ["nor-flash"]     # SPI flash support
+ipfs-lite = []                # CID parsing only
+network = ["smoltcp"]         # TCP/IP stack
+alloc = []                    # Enable heap (for std targets)
+
+## 5. Storage Traits (Refine)
+
+```rust
+pub trait StorageProvider {
+    fn put(&self, key: &[u8], value: &[u8]) -> Result<(), SandError>;
+    fn get(&self, key: &[u8], out: &mut [u8]) -> Result<usize, SandError>;
+}
+
+pub trait ChunkReader {
+    fn read_range(&self, key: &[u8], offset: u64, out: &mut [u8]) -> Result<usize, SandError>;
+}
+
+pub trait ManifestStore {
+    fn put_manifest(&self, manifest: &[u8]) -> Result<(), SandError>;
+    fn get_manifest(&self, qca: &[u8], out: &mut [u8]) -> Result<usize, SandError>;
+}
+```
+
+[profile.release]
+opt-level = "z"               # Optimize for size
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+```
+
+---
+
+## 5. Core Types (Zero-Copy)
+
+### 5.1 QCA Types
+
+```rust
+// src/qca/types.rs
+
+#![no_std]
+
+use heapless::String;
+
+/// QCA v2.0 compact format: qca:/<PX>-<QX>
+pub const QCA_PREFIX: &str = "qca:/";
+pub const QCA_MAX_LEN: usize = 80;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct QcaPrefix {
+    pub bytes: [u8; 2],
+}
+
+impl QcaPrefix {
+    pub const SN: Self = Self { bytes: *b"sn" }; // SandNode
+    pub const S3: Self = Self { bytes: *b"s3" }; // AWS S3
+    pub const GS: Self = Self { bytes: *b"gs" }; // GCS
+    pub const IP: Self = Self { bytes: *b"ip" }; // IPFS
+    pub const AR: Self = Self { bytes: *b"ar" }; // Arweave
+    pub const MN: Self = Self { bytes: *b"mn" }; // Manifest
+    
+    pub fn from_bytes(b: &[u8]) -> Option<Self> {
+        if b.len() >= 2 {
+            Some(Self { bytes: [b[0], b[1]] })
+        } else {
+            None
+        }
+    }
+    
+    pub fn as_str(&self) -> &str {
+        core::str::from_utf8(&self.bytes).unwrap()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum StorageType {
+    Native,      // 'n'
+    Uri,         // 'u'
+    Cid,         // 'c'
+    Manifest,    // 'm'
+    Part,        // 'p'
+    Final,       // 'f'
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum StorageMode {
+    Local,       // 'L'
+    Cloud,       // 'C'
+    Decentralized, // 'D'
+}
+
+/// Zero-copy QCA reference (no allocation)
+#[derive(Debug, Clone, Copy)]
+pub struct QcaRef<'a> {
+    pub prefix: QcaPrefix,
+    pub digest: &'a [u8],
+}
+
+/// Owned QCA (stack-allocated)
+#[derive(Debug, Clone)]
+pub struct Qca {
+    pub prefix: QcaPrefix,
+    pub digest: String<64>, // heapless::String
+}
+```
+
+### 5.2 QCA Parser (Zero-Copy)
+
+```rust
+// src/qca/parser.rs
+
+use super::types::*;
+use crate::error::SbError;
+
+pub struct QcaParser;
+
+impl QcaParser {
+    /// Parse QCA without allocation
+    /// Input: "qca:/sn-e4a12c59a22d88f30dc7ea1f"
+    pub fn parse(input: &str) -> Result<QcaRef, SbError> {
+        // Validate prefix
+        if !input.starts_with(QCA_PREFIX) {
+            return Err(SbError::InvalidQca);
+        }
+        
+        let body = &input[QCA_PREFIX.len()..];
+        
+        // Find separator
+        let sep_pos = body.find('-').ok_or(SbError::InvalidQca)?;
+        
+        let prefix_bytes = &body[..sep_pos];
+        let digest = &body[sep_pos + 1..];
+        
+        // Parse prefix
+        let prefix = QcaPrefix::from_bytes(prefix_bytes.as_bytes())
+            .ok_or(SbError::InvalidQca)?;
+        
+        Ok(QcaRef {
+            prefix,
+            digest: digest.as_bytes(),
+        })
+    }
+    
+    /// Extract storage type from digest first byte
+    pub fn storage_type(digest: &[u8]) -> Option<StorageType> {
+        if digest.is_empty() {
+            return None;
+        }
+        
+        match digest[0] as char {
+            'n' => Some(StorageType::Native),
+            'u' => Some(StorageType::Uri),
+            'c' => Some(StorageType::Cid),
+            'm' => Some(StorageType::Manifest),
+            'p' => Some(StorageType::Part),
+            'f' => Some(StorageType::Final),
+            _ => None,
+        }
+    }
+    
+    /// Extract timestamp capsule (hex bytes 1-3 or 1-4)
+    pub fn timestamp(digest: &[u8]) -> Option<u32> {
+        if digest.len() < 5 {
+            return None;
+        }
+        
+        // Parse 4 hex chars starting at offset 1
+        let hex_str = core::str::from_utf8(&digest[1..5]).ok()?;
+        u32::from_str_radix(hex_str, 16).ok()
+    }
+}
+```
+
+### 5.3 QCA Builder (Stack-Only)
+
+```rust
+// src/qca/builder.rs
+
+use super::types::*;
+use crate::error::SbError;
+use heapless::String;
+
+pub struct QcaBuilder {
+    prefix: QcaPrefix,
+    storage_type: StorageType,
+    timestamp: u32,
+    domain: u16,
+    content_hash: [u8; 32],
+}
+
+impl QcaBuilder {
+    pub fn new(prefix: QcaPrefix) -> Self {
+        Self {
+            prefix,
+            storage_type: StorageType::Native,
+            timestamp: 0,
+            domain: 0,
+            content_hash: [0u8; 32],
+        }
+    }
+    
+    pub fn storage_type(mut self, st: StorageType) -> Self {
+        self.storage_type = st;
+        self
+    }
+    
+    pub fn timestamp(mut self, ts: u32) -> Self {
+        self.timestamp = ts;
+        self
+    }
+    
+    pub fn domain(mut self, d: u16) -> Self {
+        self.domain = d;
+        self
+    }
+    
+    pub fn content_hash(mut self, hash: &[u8; 32]) -> Self {
+        self.content_hash = *hash;
+        self
+    }
+    
+    /// Build QCA (stack-allocated String)
+    pub fn build(self) -> Result<Qca, SbError> {
+        let mut digest = String::<64>::new();
+        
+        // Storage type (1 char)
+        let st_char = match self.storage_type {
+            StorageType::Native => 'n',
+            StorageType::Uri => 'u',
+            StorageType::Cid => 'c',
+            StorageType::Manifest => 'm',
+            StorageType::Part => 'p',
+            StorageType::Final => 'f',
+        };
+        digest.push(st_char).map_err(|_| SbError::BufferFull)?;
+        
+        // Timestamp (4 hex)
+        use core::fmt::Write;
+        write!(&mut digest, "{:04x}", self.timestamp & 0xFFFF)
+            .map_err(|_| SbError::BufferFull)?;
+        
+        // Domain (2-4 hex)
+        write!(&mut digest, "{:03x}", self.domain)
+            .map_err(|_| SbError::BufferFull)?;
+        
+        // Content hash (truncated to 10-20 hex chars)
+        for byte in &self.content_hash[..10] {
+            write!(&mut digest, "{:02x}", byte)
+                .map_err(|_| SbError::BufferFull)?;
+        }
+        
+        Ok(Qca {
+            prefix: self.prefix,
+            digest,
+        })
+    }
+    
+    /// Render full QCA string
+    pub fn render(qca: &Qca) -> Result<String<80>, SbError> {
+        let mut output = String::<80>::new();
+        output.push_str(QCA_PREFIX).map_err(|_| SbError::BufferFull)?;
+        output.push_str(qca.prefix.as_str()).map_err(|_| SbError::BufferFull)?;
+        output.push('-').map_err(|_| SbError::BufferFull)?;
+        output.push_str(&qca.digest).map_err(|_| SbError::BufferFull)?;
+        Ok(output)
+    }
+}
+```
+
+---
+
+## 6. Path Resolver (Const Generic)
+
+```rust
+// src/path/resolver.rs
+
+use crate::qca::{Qca, QcaRef, QcaPrefix};
+use crate::error::SbError;
+use heapless::String;
+
+pub const ASD_ROOT: &str = "/ASD";
+pub const SB_ROOT: &str = "/ASD/SB";
+
+#[derive(Debug, Clone, Copy)]
+pub enum SbType {
+    File,       // F
+    Structured, // S
+    Edge,       // E
+    KeyValue,   // K
+    Json,       // J
+    Graph,      // G
+    Cells,      // C
+    Pheromone,  // P
+}
+
+impl SbType {
+    pub fn as_char(&self) -> char {
+        match self {
+            Self::File => 'F',
+            Self::Structured => 'S',
+            Self::Edge => 'E',
+            Self::KeyValue => 'K',
+            Self::Json => 'J',
+            Self::Graph => 'G',
+            Self::Cells => 'C',
+            Self::Pheromone => 'P',
+        }
+    }
+}
+
+pub struct PathResolver;
+
+impl PathResolver {
+    /// Resolve QCA to ASD path (stack-allocated)
+    /// Example: qca:/sn-e4a12c59a22d88f30dc7ea1f 
+    ///       → /ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f
+    pub fn resolve<const N: usize>(
+        qca_ref: &QcaRef,
+        sb_type: SbType,
+    ) -> Result<String<N>, SbError> {
+        let mut path = String::<N>::new();
+        
+        use core::fmt::Write;
+        
+        // Base: /ASD/SB
+        path.push_str(SB_ROOT).map_err(|_| SbError::BufferFull)?;
+        path.push('/').map_err(|_| SbError::BufferFull)?;
+        
+        // Type: F/S/E/K/J/G/C/P
+        path.push(sb_type.as_char()).map_err(|_| SbError::BufferFull)?;
+        path.push('/').map_err(|_| SbError::BufferFull)?;
+        
+        // Mode: L/C/D
+        let mode = Self::detect_mode(&qca_ref.prefix);
+        path.push(mode).map_err(|_| SbError::BufferFull)?;
+        path.push('/').map_err(|_| SbError::BufferFull)?;
+        
+        // QCA filename: qca-sb-{prefix}-{digest}
+        write!(&mut path, "qca-sb-{}-", qca_ref.prefix.as_str())
+            .map_err(|_| SbError::BufferFull)?;
+        
+        let digest_str = core::str::from_utf8(qca_ref.digest)
+            .map_err(|_| SbError::InvalidQca)?;
+        path.push_str(digest_str).map_err(|_| SbError::BufferFull)?;
+        
+        Ok(path)
+    }
+    
+    /// Detect storage mode from prefix
+    fn detect_mode(prefix: &QcaPrefix) -> char {
+        match prefix.bytes {
+            [b's', b'n'] => 'L', // SandNode → Local
+            [b's', b'3'] | [b'g', b's'] | [b'a', b'z'] => 'C', // Cloud
+            [b'i', b'p'] | [b'a', b'r'] => 'D', // Decentralized
+            _ => 'L', // Default
+        }
+    }
+    
+    /// Extract QCA from path (reverse operation)
+    /// Input: /ASD/SB/F/L/qca-sb-sn-e4a12c59a22d88f30dc7ea1f
+    /// Output: qca:/sn-e4a12c59a22d88f30dc7ea1f
+    pub fn extract_qca(path: &str) -> Option<String<80>> {
+        // Find "qca-sb-" marker
+        let marker = "qca-sb-";
+        let start = path.find(marker)?;
+        let qca_part = &path[start + marker.len()..];
+        
+        // Format: {prefix}-{digest}
+        let mut output = String::<80>::new();
+        output.push_str("qca:/").ok()?;
+        output.push_str(qca_part).ok()?;
+        
+        Some(output)
+    }
+}
+```
+
+---
+
+## 7. Compact Manifest (Binary Format)
+
+```rust
+// src/manifest/compact.rs
+
+use serde::{Deserialize, Serialize};
+use heapless::Vec;
+
+pub const MAX_CHUNKS: usize = 256;
+pub const MAX_PROVIDERS: usize = 8;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CompactManifest {
+    pub version: u8,
+    pub state: ManifestState,
+    pub content_hash: [u8; 32],
+    pub size: u64,
+    pub chunks: Vec<ChunkInfo, MAX_CHUNKS>,
+    pub signature: [u8; 64],
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[repr(u8)]
+pub enum ManifestState {
+    Draft = 0,
+    Pending = 1,
+    Final = 2,
+    Degraded = 3,
+    Archived = 4,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChunkInfo {
+    pub index: u16,
+    pub hash: [u8; 32],
+    pub size: u32,
+    pub providers: Vec<ProviderRef, MAX_PROVIDERS>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderRef {
+    pub prefix: [u8; 2],  // QCA prefix
+    pub digest: [u8; 32], // Truncated digest
+    pub verified_ts: u32, // Timestamp
+}
+
+impl CompactManifest {
+    /// Serialize to binary (postcard format)
+    pub fn serialize<const N: usize>(&self) -> Result<Vec<u8, N>, SbError> {
+        postcard::to_vec(self).map_err(|_| SbError::SerializationFailed)
+    }
+    
+    /// Deserialize from binary
+    pub fn deserialize(data: &[u8]) -> Result<Self, SbError> {
+        postcard::from_bytes(data).map_err(|_| SbError::SerializationFailed)
+    }
+    
+    /// Verify signature (Ed25519)
+    pub fn verify(&self, public_key: &[u8; 32]) -> Result<bool, SbError> {
+        use crate::crypto::verify::verify_ed25519;
+        
+        // Hash manifest data (excluding signature)
+        let mut hasher = crate::crypto::hash::Sha3_256::new();
+        hasher.update(&self.version.to_le_bytes());
+        hasher.update(&(self.state as u8).to_le_bytes());
+        hasher.update(&self.content_hash);
+        hasher.update(&self.size.to_le_bytes());
+        
+        let hash = hasher.finalize();
+        
+        verify_ed25519(public_key, &hash, &self.signature)
+    }
+}
+```
+
+---
+
+## 8. Storage Traits (Provider-Agnostic)
+
+```rust
+// src/storage/provider.rs
+
+use crate::error::SbError;
+
+/// Provider trait (no_std compatible)
+pub trait StorageProvider {
+    /// Read chunk by QCA
+    fn read(&mut self, qca: &str, buffer: &mut [u8]) -> Result<usize, SbError>;
+    
+    /// Write chunk (returns QCA)
+    fn write(&mut self, data: &[u8], buffer: &mut [u8]) -> Result<usize, SbError>;
+    
+    /// Verify chunk integrity
+    fn verify(&mut self, qca: &str, expected_hash: &[u8; 32]) -> Result<bool, SbError>;
+    
+    /// Get storage health (0-100)
+    fn health(&self) -> u8;
+}
+
+/// Multi-provider coordinator
+pub struct MultiProvider<const N: usize> {
+    providers: heapless::Vec<&'static dyn StorageProvider, N>,
+}
+
+impl<const N: usize> MultiProvider<N> {
+    pub fn new() -> Self {
+        Self {
+            providers: heapless::Vec::new(),
+        }
+    }
+    
+    pub fn add_provider(&mut self, provider: &'static dyn StorageProvider) -> Result<(), SbError> {
+        self.providers.push(provider).map_err(|_| SbError::TooManyProviders)
+    }
+    
+    /// Read from best available provider
+    pub fn read_best(&mut self, qca: &str, buffer: &mut [u8]) -> Result<usize, SbError> {
+        let mut best: Option<(usize, u8)> = None;
+        
+        for (idx, provider) in self.providers.iter().enumerate() {
+            let health = provider.health();
+            if best.is_none() || health > best.unwrap().1 {
+                best = Some((idx, health));
+            }
+        }
+        
+        if let Some((idx, _)) = best {
+            // SAFETY: We're accessing through a mutable reference
+            // This is safe because we own the Vec
+            let provider = unsafe {
+                let ptr = self.providers.as_ptr() as *mut &'static dyn StorageProvider;
+                &mut *ptr.add(idx)
+            };
+            provider.read(qca, buffer)
+        } else {
+            Err(SbError::NoProviderAvailable)
+        }
+    }
+}
+```
+
+---
+
+## 9. Local Adapter (Embedded FS)
+
+```rust
+// src/adapters/local.rs
+
+#[cfg(feature = "local-storage")]
+use crate::storage::StorageProvider;
+use crate::error::SbError;
+use embedded_hal::blocking::spi::{Transfer, Write};
+
+pub struct LocalFsProvider<SPI> {
+    spi: SPI,
+    health: u8,
+}
+
+impl<SPI, E> LocalFsProvider<SPI>
+where
+    SPI: Transfer<u8, Error = E> + Write<u8, Error = E>,
+{
+    pub fn new(spi: SPI) -> Self {
+        Self { spi, health: 100 }
+    }
+}
+
+impl<SPI, E> StorageProvider for LocalFsProvider<SPI>
+where
+    SPI: Transfer<u8, Error = E> + Write<u8, Error = E>,
+{
+    fn read(&mut self, qca: &str, buffer: &mut [u8]) -> Result<usize, SbError> {
+        // Parse QCA to get path
+        let path = crate::path::PathResolver::resolve::<256>(
+            &crate::qca::QcaParser::parse(qca)?,
+            crate::path::SbType::File,
+        )?;
+        
+        // Read from embedded filesystem (simplified)
+        // In real implementation: use littlefs or similar
+        
+        // Placeholder: return dummy data
+        buffer[0] = 0xFF;
+        Ok(1)
+    }
+    
+    fn write(&mut self, data: &[u8], buffer: &mut [u8]) -> Result<usize, SbError> {
+        // Hash content
+        use crate::crypto::hash::Sha3_256;
+        let mut hasher = Sha3_256::new();
+        hasher.update(data);
+        let hash = hasher.finalize();
+        
+        // Build QCA
+        use crate::qca::{QcaBuilder, QcaPrefix};
+        let qca = QcaBuilder::new(QcaPrefix::SN)
+            .storage_type(crate::qca::StorageType::Native)
+            .timestamp(0) // Get from RTC
+            .content_hash(&hash)
+            .build()?;
+        
+        let qca_str = QcaBuilder::render(&qca)?;
+        
+        // Write QCA to buffer
+        let qca_bytes = qca_str.as_bytes();
+        buffer[..qca_bytes.len()].copy_from_slice(qca_bytes);
+        
+        Ok(qca_bytes.len())
+    }
+    
+    fn verify(&mut self, qca: &str, expected_hash: &[u8; 32]) -> Result<bool, SbError> {
+        let mut buffer = [0u8; 256];
+        let size = self.read(qca, &mut buffer)?;
+        
+        use crate::crypto::hash::Sha3_256;
+        let mut hasher = Sha3_256::new();
+        hasher.update(&buffer[..size]);
+        let hash = hasher.finalize();
+        
+        Ok(&hash == expected_hash)
+    }
+    
+    fn health(&self) -> u8 {
+        self.health
+    }
+}
+```
+
+---
+
+## 10. SPI Flash Adapter
+
+```rust
+// src/adapters/spi_flash.rs
+
+#[cfg(feature = "spi-flash")]
+use nor_flash::{NorFlash, ReadNorFlash};
+use crate::storage::StorageProvider;
+use crate::error::SbError;
+
+pub struct SpiFlashProvider<FLASH> {
+    flash: FLASH,
+    base_addr: u32,
+    health: u8,
+}
+
+impl<FLASH> SpiFlashProvider<FLASH>
+where
+    FLASH: NorFlash + ReadNorFlash,
+{
+    pub fn new(flash: FLASH, base_addr: u32) -> Self {
+        Self {
+            flash,
+            base_addr,
+            health: 100,
+        }
+    }
+    
+    /// Map QCA to flash address (simple hash-based mapping)
+    fn qca_to_addr(&self, qca: &str) -> Result<u32, SbError> {
+        use crate::crypto::hash::hash_bytes;
+        let hash = hash_bytes(qca.as_bytes());
+        
+        // Use first 4 bytes as offset
+        let offset = u32::from_le_bytes([hash[0], hash[1], hash[2], hash[3]]);
+        
+        // Modulo flash size (simplified)
+        Ok(self.base_addr + (offset % 0x100000)) // 1MB range
+    }
+}
+
+impl<FLASH, E> StorageProvider for SpiFlashProvider<FLASH>
+where
+    FLASH: NorFlash<Error = E> + ReadNorFlash<Error = E>,
+{
+    fn read(&mut self, qca: &str, buffer: &mut [u8]) -> Result<usize, SbError> {
+        let addr = self.qca_to_addr(qca)?;
+        
+        self.flash
+            .read(addr, buffer)
+            .map_err(|_| SbError::ReadFailed)?;
+        
+        Ok(buffer.len())
+    }
+    
+    fn write(&mut self, data: &[u8], buffer: &mut [u8]) -> Result<usize, SbError> {
+        // Generate QCA
+        use crate::crypto::hash::Sha3_256;
+        let mut hasher = Sha3_256::new();
+        hasher.update(data);
+        let hash = hasher.finalize();
+        
+        use crate::qca::{QcaBuilder, QcaPrefix};
+        let qca = QcaBuilder::new(QcaPrefix::SN)
+            .storage_type(crate::qca::StorageType::Native)
+            .content_hash(&hash)
+            .build()?;
+        
+        let qca_str = QcaBuilder::render(&qca)?;
+        let addr = self.qca_to_addr(&qca_str)?;
+        
+        // Write to flash
+        self.flash
+            .write(addr, data)
+            .map_err(|_| SbError::WriteFailed)?;
+        
+        // Return QCA in buffer
+        let qca_bytes = qca_str.as_bytes();
+        buffer[..qca_bytes.len()].copy_from_slice(qca_bytes);
+        
+        Ok(qca_bytes.len())
+    }
+    
+    fn verify(&mut self, qca: &str, expected_hash: &[u8; 32]) -> Result<bool, SbError> {
+        let mut buffer = [0u8; 256];
+        self.read(qca, &mut buffer)?;
+        
+        use crate::crypto::hash::Sha3_256;
+        let mut hasher = Sha3_256::new();
+        hasher.update(&buffer);
+        let hash = hasher.finalize();
+        
+        Ok(&hash == expected_hash)
+    }
+    
+    fn health(&self) -> u8 {
+        self.health
+    }
+}
+```
+
+---
+
+## 11. Crypto Primitives (no_std)
+
+```rust
+// src/crypto/hash.rs
+
+use tiny_keccak::{Hasher, Sha3};
+
+pub struct Sha3_256 {
+    hasher: Sha3,
+}
+
+impl Sha3_256 {
+    pub fn new() -> Self {
+        Self {
+            hasher: Sha3::v256(),
+        }
+    }
+    
+    pub fn update(&mut self, data: &[u8]) {
+        self.hasher.update(data);
+    }
+    
+    pub fn finalize(self) -> [u8; 32] {
+        let mut output = [0u8; 32];
+        self.hasher.finalize(&mut output);
+        output
+    }
+}
+
+/// Quick hash helper
+pub fn hash_bytes(data: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha3_256::new();
+    hasher.update(data);
+    hasher.finalize()
+}
+```
+
+```rust
+// src/crypto/verify.rs
+
+use ed25519_dalek::{PublicKey, Signature, Verifier};
+
+pub fn verify_ed25519(
+    public_key: &[u8; 32],
+    message: &[u8; 32],
+    signature: &[u8; 64],
+) -> Result<bool, crate::error::SbError> {
+    let pubkey = PublicKey::from_bytes(public_key)
+        .map_err(|_```rust
+        .map_err(|_| crate::error::SbError::InvalidPublicKey)?;
+    
+    let sig = Signature::from_bytes(signature)
+        .map_err(|_| crate::error::SbError::InvalidSignature)?;
+    
+    match pubkey.verify(message, &sig) {
+        Ok(_) => Ok(true),
+        Err(_) => Ok(false),
+    }
+}
+
+/// Sign message (requires private key)
+#[cfg(feature = "signing")]
+pub fn sign_ed25519(
+    secret_key: &[u8; 32],
+    message: &[u8; 32],
+) -> Result<[u8; 64], crate::error::SbError> {
+    use ed25519_dalek::{Keypair, Signer};
+    
+    // Derive public key from secret
+    let secret = ed25519_dalek::SecretKey::from_bytes(secret_key)
+        .map_err(|_| crate::error::SbError::InvalidSecretKey)?;
+    
+    let public = ed25519_dalek::PublicKey::from(&secret);
+    let keypair = Keypair { secret, public };
+    
+    let signature = keypair.sign(message);
+    Ok(signature.to_bytes())
+}
+```
+
+---
+
+## 12. Error Types (no_std)
+
+```rust
+// src/utils/error.rs
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SbError {
+    // QCA errors
+    InvalidQca,
+    InvalidPrefix,
+    InvalidDigest,
+    
+    // Path errors
+    PathTooLong,
+    InvalidPath,
+    
+    // Buffer errors
+    BufferFull,
+    BufferTooSmall,
+    
+    // Storage errors
+    ReadFailed,
+    WriteFailed,
+    VerifyFailed,
+    NoProviderAvailable,
+    TooManyProviders,
+    
+    // Crypto errors
+    InvalidPublicKey,
+    InvalidSecretKey,
+    InvalidSignature,
+    HashFailed,
+    
+    // Manifest errors
+    SerializationFailed,
+    DeserializationFailed,
+    ManifestCorrupted,
+    
+    // General
+    Unknown,
+}
+
+impl core::fmt::Display for SbError {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        match self {
+            Self::InvalidQca => write!(f, "Invalid QCA format"),
+            Self::BufferFull => write!(f, "Buffer capacity exceeded"),
+            Self::ReadFailed => write!(f, "Storage read failed"),
+            Self::WriteFailed => write!(f, "Storage write failed"),
+            _ => write!(f, "Sandbase error: {:?}", self),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for SbError {}
+```
+
+---
+
+## 13. Buffer Pool (Fixed Allocation)
+
+```rust
+// src/utils/buffer.rs
+
+use heapless::pool::{Pool, singleton::Box};
+use heapless::pool;
+
+// Define buffer sizes
+pub const SMALL_BUF_SIZE: usize = 256;
+pub const MEDIUM_BUF_SIZE: usize = 1024;
+pub const LARGE_BUF_SIZE: usize = 4096;
+
+// Static pools
+pool!(
+    SmallPool: [u8; SMALL_BUF_SIZE]
+);
+
+pool!(
+    MediumPool: [u8; MEDIUM_BUF_SIZE]
+);
+
+pool!(
+    LargePool: [u8; LARGE_BUF_SIZE]
+);
+
+/// Initialize buffer pools (call once at startup)
+pub fn init_pools() {
+    static mut SMALL_MEMORY: [[u8; SMALL_BUF_SIZE]; 8] = 
+        [[0; SMALL_BUF_SIZE]; 8];
+    static mut MEDIUM_MEMORY: [[u8; MEDIUM_BUF_SIZE]; 4] = 
+        [[0; MEDIUM_BUF_SIZE]; 4];
+    static mut LARGE_MEMORY: [[u8; LARGE_BUF_SIZE]; 2] = 
+        [[0; LARGE_BUF_SIZE]; 2];
+    
+    unsafe {
+        SmallPool::grow(&mut SMALL_MEMORY);
+        MediumPool::grow(&mut MEDIUM_MEMORY);
+        LargePool::grow(&mut LARGE_MEMORY);
+    }
+}
+
+/// Acquire buffer from pool
+pub fn acquire_small() -> Option<Box<SmallPool>> {
+    SmallPool::alloc()
+}
+
+pub fn acquire_medium() -> Option<Box<MediumPool>> {
+    MediumPool::alloc()
+}
+
+pub fn acquire_large() -> Option<Box<LargePool>> {
+    LargePool::alloc()
+}
+```
+
+---
+
+## 14. High-Level API
+
+```rust
+// src/lib.rs
+
+#![no_std]
+
+pub mod qca;
+pub mod path;
+pub mod manifest;
+pub mod storage;
+pub mod crypto;
+pub mod utils;
+
+#[cfg(feature = "local-storage")]
+pub mod adapters;
+
+pub use utils::error::SbError;
+pub use qca::{Qca, QcaRef, QcaParser, QcaBuilder, QcaPrefix};
+pub use path::{PathResolver, SbType};
+pub use storage::{StorageProvider, MultiProvider};
+
+/// Sandbase context (main entry point)
+pub struct Sandbase<const N: usize> {
+    providers: MultiProvider<N>,
+}
+
+impl<const N: usize> Sandbase<N> {
+    /// Create new Sandbase instance
+    pub fn new() -> Self {
+        Self {
+            providers: MultiProvider::new(),
+        }
+    }
+    
+    /// Register storage provider
+    pub fn add_provider(
+        &mut self,
+        provider: &'static dyn StorageProvider,
+    ) -> Result<(), SbError> {
+        self.providers.add_provider(provider)
+    }
+    
+    /// Store data and get QCA
+    pub fn store(&mut self, data: &[u8]) -> Result<Qca, SbError> {
+        let mut qca_buffer = [0u8; 80];
+        
+        // Write to best provider
+        let qca_len = self.providers.read_best("", &mut qca_buffer)?;
+        
+        // Parse returned QCA
+        let qca_str = core::str::from_utf8(&qca_buffer[..qca_len])
+            .map_err(|_| SbError::InvalidQca)?;
+        
+        let qca_ref = QcaParser::parse(qca_str)?;
+        
+        // Convert to owned
+        use heapless::String;
+        let mut digest = String::<64>::new();
+        digest.push_str(
+            core::str::from_utf8(qca_ref.digest)
+                .map_err(|_| SbError::InvalidQca)?
+        ).map_err(|_| SbError::BufferFull)?;
+        
+        Ok(Qca {
+            prefix: qca_ref.prefix,
+            digest,
+        })
+    }
+    
+    /// Retrieve data by QCA
+    pub fn retrieve(
+        &mut self,
+        qca: &Qca,
+        buffer: &mut [u8],
+    ) -> Result<usize, SbError> {
+        let qca_str = QcaBuilder::render(qca)?;
+        self.providers.read_best(&qca_str, buffer)
+    }
+    
+    /// Verify data integrity
+    pub fn verify(
+        &mut self,
+        qca: &Qca,
+        expected_hash: &[u8; 32],
+    ) -> Result<bool, SbError> {
+        let qca_str = QcaBuilder::render(qca)?;
+        
+        let mut buffer = [0u8; 256];
+        let size = self.providers.read_best(&qca_str, &mut buffer)?;
+        
+        use crypto::hash::Sha3_256;
+        let mut hasher = Sha3_256::new();
+        hasher.update(&buffer[..size]);
+        let hash = hasher.finalize();
+        
+        Ok(&hash == expected_hash)
+    }
+}
+```
+
+---
+
+## 15. Usage Examples
+
+### 15.1 Embedded System (STM32)
+
+```rust
+// examples/stm32_basic.rs
+
+#![no_std]
+#![no_main]
+
+use cortex_m_rt::entry;
+use panic_halt as _;
+use stm32f4xx_hal::{pac, prelude::*, spi::Spi};
+
+use sandbase_core::{
+    Sandbase, 
+    QcaBuilder, 
+    QcaPrefix,
+    adapters::LocalFsProvider,
+};
+
+#[entry]
+fn main() -> ! {
+    // Hardware setup
+    let dp = pac::Peripherals::take().unwrap();
+    let rcc = dp.RCC.constrain();
+    let clocks = rcc.cfgr.sysclk(84.MHz()).freeze();
+    
+    let gpioa = dp.GPIOA.split();
+    let sck = gpioa.pa5.into_alternate();
+    let miso = gpioa.pa6.into_alternate();
+    let mosi = gpioa.pa7.into_alternate();
+    
+    let spi = Spi::new(
+        dp.SPI1,
+        (sck, miso, mosi),
+        embedded_hal::spi::MODE_0,
+        1.MHz(),
+        &clocks,
+    );
+    
+    // Initialize Sandbase
+    static mut PROVIDER: Option<LocalFsProvider<_>> = None;
+    unsafe {
+        PROVIDER = Some(LocalFsProvider::new(spi));
+    }
+    
+    let mut sb = Sandbase::<4>::new();
+    
+    unsafe {
+        sb.add_provider(PROVIDER.as_ref().unwrap()).unwrap();
+    }
+    
+    // Store data
+    let data = b"Hello from embedded!";
+    let qca = sb.store(data).unwrap();
+    
+    // Retrieve data
+    let mut buffer = [0u8; 256];
+    let size = sb.retrieve(&qca, &mut buffer).unwrap();
+    
+    // Verify
+    use sandbase_core::crypto::hash::hash_bytes;
+    let hash = hash_bytes(data);
+    let valid = sb.verify(&qca, &hash).unwrap();
+    
+    assert!(valid);
+    
+    loop {
+        cortex_m::asm::wfi();
+    }
+}
+```
+
+### 15.2 WASM (Browser/Edge)
+
+```rust
+// examples/wasm_basic.rs
+
+#![no_std]
+
+extern crate alloc;
+use alloc::vec::Vec;
+
+use wasm_bindgen::prelude::*;
+use sandbase_core::{Sandbase, QcaBuilder, QcaPrefix};
+
+#[wasm_bindgen]
+pub struct SandbaseWasm {
+    inner: Sandbase<4>,
+}
+
+#[wasm_bindgen]
+impl SandbaseWasm {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self {
+            inner: Sandbase::new(),
+        }
+    }
+    
+    #[wasm_bindgen]
+    pub fn store(&mut self, data: &[u8]) -> Result<String, JsValue> {
+        let qca = self.inner.store(data)
+            .map_err(|e| JsValue::from_str(&format!("{:?}", e)))?;
+        
+        let qca_str = QcaBuilder::render(&qca)
+            .map_err(|e| JsValue::from_str(&format!("{:?}", e)))?;
+        
+        Ok(qca_str.into())
+    }
+    
+    #[wasm_bindgen]
+    pub fn retrieve(&mut self, qca_str: &str) -> Result<Vec<u8>, JsValue> {
+        use sandbase_core::QcaParser;
+        
+        let qca_ref = QcaParser::parse(qca_str)
+            .map_err(|e| JsValue::from_str(&format!("{:?}", e)))?;
+        
+        let mut buffer = [0u8; 1024];
+        let size = self.inner.retrieve(
+            &qca_ref.into(),
+            &mut buffer
+        ).map_err(|e| JsValue::from_str(&format!("{:?}", e)))?;
+        
+        Ok(buffer[..size].to_vec())
+    }
+}
+```
+
+### 15.3 Bare-Metal (RISC-V)
+
+```rust
+// examples/riscv_spi_flash.rs
+
+#![no_std]
+#![no_main]
+
+use riscv_rt::entry;
+use panic_halt as _;
+
+use sandbase_core::{
+    Sandbase,
+    adapters::SpiFlashProvider,
+    manifest::CompactManifest,
+};
+
+#[entry]
+fn main() -> ! {
+    // Initialize SPI flash
+    // (device-specific setup omitted)
+    
+    let flash = get_spi_flash(); // your implementation
+    
+    static mut FLASH_PROVIDER: Option<SpiFlashProvider<_>> = None;
+    unsafe {
+        FLASH_PROVIDER = Some(SpiFlashProvider::new(flash, 0x10000));
+    }
+    
+    let mut sb = Sandbase::<2>::new();
+    
+    unsafe {
+        sb.add_provider(FLASH_PROVIDER.as_ref().unwrap()).unwrap();
+    }
+    
+    // Store chunks
+    let chunk1 = b"chunk_1_data";
+    let chunk2 = b"chunk_2_data";
+    
+    let qca1 = sb.store(chunk1).unwrap();
+    let qca2 = sb.store(chunk2).unwrap();
+    
+    // Create manifest
+    use heapless::Vec;
+    use sandbase_core::manifest::{CompactManifest, ManifestState, ChunkInfo};
+    
+    let mut chunks = Vec::<_, 2>::new();
+    
+    chunks.push(ChunkInfo {
+        index: 0,
+        hash: sandbase_core::crypto::hash::hash_bytes(chunk1),
+        size: chunk1.len() as u32,
+        providers: Vec::new(),
+    }).ok();
+    
+    chunks.push(ChunkInfo {
+        index: 1,
+        hash: sandbase_core::crypto::hash::hash_bytes(chunk2),
+        size: chunk2.len() as u32,
+        providers: Vec::new(),
+    }).ok();
+    
+    let manifest = CompactManifest {
+        version: 1,
+        state: ManifestState::Final,
+        content_hash: [0u8; 32], // compute from chunks
+        size: (chunk1.len() + chunk2.len()) as u64,
+        chunks,
+        signature: [0u8; 64], // sign later
+    };
+    
+    // Serialize manifest
+    let manifest_bytes: Vec<u8, 512> = manifest.serialize().unwrap();
+    
+    // Store manifest
+    let manifest_qca = sb.store(&manifest_bytes).unwrap();
+    
+    loop {
+        riscv::asm::wfi();
+    }
+}
+```
+
+---
+
+## 16. Memory Footprint Analysis
+
+### 16.1 Binary Size Breakdown
+
+```rust
+// build.rs - size tracking
+
+use std::process::Command;
+
+fn main() {
+    println!("cargo:rerun-if-changed=src/");
+    
+    // Measure core modules
+    let output = Command::new("cargo")
+        .args(&["bloat", "--release", "-n", "20"])
+        .output()
+        .unwrap();
+    
+    println!("{}", String::from_utf8_lossy(&output.stdout));
+}
+```
+
+**Expected Sizes (release, stripped):**
+
+| Module | Size | Percentage |
+|--------|------|------------|
+| QCA parser | ~2 KB | 4% |
+| Path resolver | ~1.5 KB | 3% |
+| Manifest codec | ~4 KB | 8% |
+| Crypto (SHA3+Ed25519) | ~18 KB | 36% |
+| Storage traits | ~1 KB | 2% |
+| Adapters | ~6 KB | 12% |
+| Buffer utils | ~0.5 KB | 1% |
+| **Total Core** | **~50 KB** | **100%** |
+
+### 16.2 Runtime Memory (Stack)
+
+```rust
+// Memory budgets
+
+const STACK_BUDGET: usize = 8192; // 8KB total
+
+// Per-operation budgets:
+// - QCA parse: 80 bytes
+// - Path resolve: 256 bytes
+// - Manifest decode: 512 bytes
+// - Buffer pool: 6KB (3 × 2KB)
+// - Crypto scratch: 256 bytes
+```
+
+---
+
+## 17. Build Profiles
+
+```toml
+# Cargo.toml - profiles
+
+[profile.release]
+opt-level = "z"        # Optimize for size
+lto = true             # Link-time optimization
+codegen-units = 1      # Single codegen unit
+panic = "abort"        # No unwinding
+strip = true           # Strip symbols
+
+[profile.release-speed]
+inherits = "release"
+opt-level = 3          # Optimize for speed
+lto = "thin"
+
+[profile.dev]
+opt-level = 1          # Some optimization for dev
+
+# Platform-specific targets
+[profile.embedded]
+inherits = "release"
+opt-level = "s"        # Size with reasonable speed
+```
+
+---
+
+## 18. Testing Strategy
+
+### 18.1 Unit Tests (no_std compatible)
+
+```rust
+// src/qca/parser.rs
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    
+    #[test]
+    fn test_parse_sn_native() {
+        let input = "qca:/sn-e4a12c59a22d88f30dc7ea1f";
+        let result = QcaParser::parse(input).unwrap();
+        
+        assert_eq!(result.prefix.bytes, *b"sn");
+        assert_eq!(result.digest[0], b'e');
+    }
+    
+    #[test]
+    fn test_parse_ipfs() {
+        let input = "qca:/ip-c6b77abd902fa7e1c53";
+        let result = QcaParser::parse(input).unwrap();
+        
+        assert_eq!(result.prefix.bytes, *b"ip");
+    }
+    
+    #[test]
+    fn test_invalid_prefix() {
+        let input = "invalid:/sn-e4a12c";
+        assert!(QcaParser::parse(input).is_err());
+    }
+}
+```
+
+### 18.2 Integration Tests
+
+```rust
+// tests/integration.rs
+
+#![cfg_attr(not(feature = "std"), no_std)]
+
+use sandbase_core::*;
+
+#[test]
+fn test_store_retrieve_cycle() {
+    let mut sb = Sandbase::<2>::new();
+    
+    // Mock provider
+    struct MockProvider;
+    impl StorageProvider for MockProvider {
+        fn read(&mut self, _: &str, buf: &mut [u8]) -> Result<usize, SbError> {
+            buf[0] = 0xAB;
+            Ok(1)
+        }
+        
+        fn write(&mut self, _: &[u8], buf: &mut [u8]) -> Result<usize, SbError> {
+            let qca = "qca:/sn-e4a12c59";
+            buf[..qca.len()].copy_from_slice(qca.as_bytes());
+            Ok(qca.len())
+        }
+        
+        fn verify(&mut self, _: &str, _: &[u8; 32]) -> Result<bool, SbError> {
+            Ok(true)
+        }
+        
+        fn health(&self) -> u8 { 100 }
+    }
+    
+    static MOCK: MockProvider = MockProvider;
+    sb.add_provider(&MOCK).unwrap();
+    
+    let data = b"test";
+    let qca = sb.store(data).unwrap();
+    
+    let mut buffer = [0u8; 256];
+    let size = sb.retrieve(&qca, &mut buffer).unwrap();
+    
+    assert_eq!(size, 1);
+    assert_eq!(buffer[0], 0xAB);
+}
+```
+
+---
+
+## 19. Documentation & Examples
+
+### 19.1 Minimal Example (README)
+
+```rust
+// Quick start example
+
+#![no_std]
+
+use sandbase_core::{Sandbase, QcaPrefix};
+
+fn main() {
+    // 1. Create Sandbase instance
+    let mut sb = Sandbase::<4>::new();
+    
+    // 2. Add storage provider
+    // (provider implementation omitted)
+    
+    // 3. Store data
+    let data = b"Hello, Sandbase!";
+    let qca = sb.store(data).unwrap();
+    
+    // 4. Retrieve data
+    let mut buffer = [0u8; 256];
+    let size = sb.retrieve(&qca, &mut buffer).unwrap();
+    
+    // 5. Verify integrity
+    use sandbase_core::crypto::hash::hash_bytes;
+    let hash = hash_bytes(data);
+    assert!(sb.verify(&qca, &hash).unwrap());
+}
+```
+
+### 19.2 Advanced Example (Multi-Provider)
+
+```rust
+// Advanced: Multi-provider with fallback
+
+use sandbase_core::{Sandbase, StorageProvider};
+
+fn setup_multi_provider() -> Sandbase<3> {
+    let mut sb = Sandbase::new();
+    
+    // Provider priority: Local → IPFS → Cloud
+    static LOCAL: LocalFsProvider = /* ... */;
+    static IPFS: IpfsLiteProvider = /* ... */;
+    static CLOUD: S3Provider = /* ... */;
+    
+    sb.add_provider(&LOCAL).unwrap();
+    sb.add_provider(&IPFS).unwrap();
+    sb.add_provider(&CLOUD).unwrap();
+    
+    sb
+}
+
+fn store_with_redundancy(sb: &mut Sandbase<3>, data: &[u8]) {
+    // Sandbase automatically tries providers by health
+    let qca = sb.store(data).unwrap();
+    
+    // Verify on all providers
+    let hash = sandbase_core::crypto::hash::hash_bytes(data);
+    assert!(sb.verify(&qca, &hash).unwrap());
+}
+```
+
+---
+
+## 20. Deployment Checklist
+
+### Embedded Systems
+- [ ] Initialize buffer pools at startup
+- [ ] Configure SPI/I2C for flash storage
+- [ ] Set up hardware RNG for nonces
+- [ ] Enable watchdog timer
+- [ ] Test power-loss recovery
+
+### WASM/Browser
+- [ ] Enable `alloc` feature for dynamic sizing
+- [ ] Implement IndexedDB adapter
+- [ ] Add WASM bindings for all APIs
+- [ ] Bundle with wasm-pack
+- [ ] Test in major browsers
+
+### IoT/Edge
+- [ ] Optimize for low-power modes
+- [ ] Implement progressive sync
+- [ ] Add network stack (smoltcp)
+- [ ] Test with constrained RAM (< 64KB)
+- [ ] Validate on ARM Cortex-M0+
+
+### RISC-V
+- [ ] Test on SiFive/ESP32-C3
+- [ ] Optimize for cache locality
+- [ ] Use RV32IMC instruction set
+- [ ] Validate atomic operations
+- [ ] Benchmark interrupt latency
+
+---
+
+## 21. Summary
+
+**Sandbase Hybrid (Rust no_std) achieves:**
+
+✅ **< 50KB binary** - Embedded-ready  
+✅ **Zero heap allocation** - Stack + fixed pools only  
+✅ **Provider-agnostic** - Traits for local/cloud/P2P  
+✅ **QCA v2.0 native** - Compact self-describing IDs  
+✅ **Deterministic** - No runtime allocation  
+✅ **Portable** - Cortex-M, RISC-V, WASM, x86  
+✅ **Cryptographically verifiable** - SHA3 + Ed25519  
+✅ **Manifest-first** - Binary compact format  
+
+**Perfect for:**
+- IoT devices (ESP32, STM32, nRF52)
+- Edge computing (WASM modules)
+- Bare-metal systems
+- Real-time constraints
+- Resource-constrained environments
+
+---
+
+*Sandbase Hybrid v1.2 — Rust no_std Implementation*  
+*For AIA Coders & Embedded Systems*  
+*January 2025*

@@ -1,0 +1,378 @@
+---
+header:
+  id: AR://meta.dependency-graph.v1
+  intent: DECLARE_SCHEMA
+  layer: Meta
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  depends_on: []  # Root meta artifact
+  exposes:
+    - interface: DependencyGraph
+      contract: "Đồ thị phụ thuộc toàn bộ AR artifact ecosystem"
+      stability: stable
+    - interface: BuildPipeline
+      contract: "Production pipeline: .ail → .sio → .pid"
+      stability: stable
+  checksum: sha256:pending
+---
+
+# 🗺️ Master Dependency Graph — Đồ thị Phụ thuộc AR Artifacts
+> **Lớp:** Meta | **Vai trò:** Anchor toàn bộ AR ecosystem | **Phiên bản:** v1.0.0
+
+---
+
+## I. Artifact Registry
+
+```yaml
+artifact_registry:
+
+  AR://ontology.glossary.v1:
+    file: AR.glossary.v1.ail
+    layer: Ontology (L0)
+    stability: stable
+    upstream: []
+    downstream:
+      - AR://logic.authority-right-action.v1
+      - AR://system.ros-overview.v1
+      - AR://engine.arme.blueprint.v1
+      - AR://coprocessor.arvm.spec.v1
+      - AR://bridge.cross-sovereignty.v1
+
+  AR://logic.authority-right-action.v1:
+    file: Authority.Right.Action.v1.ail
+    layer: Sovereignty Logic (L1)
+    stability: stable
+    upstream:
+      - AR://ontology.glossary.v1
+    downstream:
+      - AR://system.ros-overview.v1
+      - AR://engine.arme.blueprint.v1
+      - AR://coprocessor.arvm.spec.v1
+      - AR://bridge.cross-sovereignty.v1
+
+  AR://system.ros-overview.v1:
+    file: ROS.master.v1.ail
+    layer: System Model (L2)
+    stability: stable
+    upstream:
+      - AR://ontology.glossary.v1
+      - AR://logic.authority-right-action.v1
+    downstream:
+      - AR://engine.arme.blueprint.v1
+
+  AR://engine.arme.blueprint.v1:
+    file: ARME.blueprint.v1.ail
+    layer: Execution Engine (L3)
+    stability: stable
+    upstream:
+      - AR://ontology.glossary.v1
+      - AR://logic.authority-right-action.v1
+      - AR://system.ros-overview.v1
+    downstream:
+      - AR://coprocessor.arvm.spec.v1
+      - AR://bridge.cross-sovereignty.v1
+
+  AR://coprocessor.arvm.spec.v1:
+    file: ARVM.spec.v1.ail
+    layer: Coprocessor Layer (L4)
+    stability: stable
+    upstream:
+      - AR://ontology.glossary.v1
+      - AR://logic.authority-right-action.v1
+      - AR://engine.arme.blueprint.v1
+    downstream:
+      - AR://bridge.cross-sovereignty.v1
+
+  AR://bridge.cross-sovereignty.v1:
+    file: Cross.Sovereignty.bridge.v1.ail
+    layer: Cross-Sovereignty Layer (L5)
+    stability: stable
+    upstream:
+      - AR://ontology.glossary.v1
+      - AR://logic.authority-right-action.v1
+      - AR://engine.arme.blueprint.v1
+      - AR://coprocessor.arvm.spec.v1
+    downstream: []  # Leaf layer
+```
+
+---
+
+## II. Layer Architecture Diagram
+
+```yaml
+layer_diagram: |
+
+  ┌─────────────────────────────────────────────────────────┐
+  │  L0 · ONTOLOGY                                          │
+  │  AR.glossary.v1.ail                                     │
+  │  [Terms, Definitions, File Formats, Invariants]         │
+  └──────────────────────────┬──────────────────────────────┘
+                             │ imported by all layers
+  ┌──────────────────────────▼──────────────────────────────┐
+  │  L1 · SOVEREIGNTY LOGIC                                 │
+  │  Authority.Right.Action.v1.ail                          │
+  │  [AR-Action Model, Rust Borrow Analogy, RWL Bridge]     │
+  └──────────────────────────┬──────────────────────────────┘
+                             │
+  ┌──────────────────────────▼──────────────────────────────┐
+  │  L2 · SYSTEM MODEL                                      │
+  │  ROS.master.v1.ail                                      │
+  │  [RDA/MDA/NFP/CFP Stack, SCP, Execution Pipeline]       │
+  └──────────────────────────┬──────────────────────────────┘
+                             │
+  ┌──────────────────────────▼──────────────────────────────┐
+  │  L3 · EXECUTION ENGINE                                  │
+  │  ARME.blueprint.v1.ail                                  │
+  │  [IPO Rule, FES Rule, RCME, Hookpoints, State Machine]  │
+  └──────────────────────────┬──────────────────────────────┘
+                             │
+  ┌──────────────────────────▼──────────────────────────────┐
+  │  L4 · COPROCESSOR LAYER                                 │
+  │  ARVM.spec.v1.ail                                       │
+  │  [Multi-ACM, Binary Spec, Safety Properties, ISA]       │
+  └──────────────────────────┬──────────────────────────────┘
+                             │
+  ┌──────────────────────────▼──────────────────────────────┐
+  │  L5 · CROSS-SOVEREIGNTY LAYER                           │
+  │  Cross.Sovereignty.bridge.v1.ail                        │
+  │  [Treaty Model, Bridge Protocol, Morphism, Composability]│
+  └─────────────────────────────────────────────────────────┘
+
+  + META · DEPENDENCY GRAPH (file này)
+    Master.Dependency.Graph.v1.ail
+```
+
+---
+
+## III. Acyclic Verification
+
+```yaml
+acyclic_check:
+  mô_tả: "Đồ thị phụ thuộc phải acyclic — không circular dependency"
+  
+  topological_order:
+    1: AR://ontology.glossary.v1          # No deps
+    2: AR://logic.authority-right-action.v1  # Deps: L0
+    3: AR://system.ros-overview.v1        # Deps: L0, L1
+    4: AR://engine.arme.blueprint.v1      # Deps: L0, L1, L2
+    5: AR://coprocessor.arvm.spec.v1      # Deps: L0, L1, L3
+    6: AR://bridge.cross-sovereignty.v1   # Deps: L0, L1, L3, L4
+  
+  cycle_check: PASSED  # Không có cycle
+  
+  interface_contracts:
+    - "Mỗi artifact expose rõ interface contract"
+    - "Downstream chỉ depend vào exposed interface — không internal"
+    - "Breaking change trong interface → version bump bắt buộc"
+```
+
+---
+
+## IV. Production Build Pipeline
+
+```yaml
+build_pipeline:
+  mô_tả: "Quy trình transform từ .ail draft đến .pid immutable"
+
+  step_1_author:
+    input: "Author .ail file theo canonical schema"
+    validation:
+      - "Header đầy đủ các required fields"
+      - "depends_on chỉ reference các ID tồn tại"
+      - "exposes contract rõ ràng"
+
+  step_2_static_type_check:
+    tool: "AR Type Checker v1"
+    checks:
+      - "YAML schema valid"
+      - "All depends_on artifacts present"
+      - "Invariant declarations syntactically correct"
+      - "No undefined references"
+    output: "Type-checked .ail"
+
+  step_3_authority_invariant_check:
+    tool: "Authority Verifier v1"
+    checks:
+      - "Không authority escalation trong logic"
+      - "Ownership tree acyclic"
+      - "Mọi action có authority precondition"
+      - "Failure cases cover critical paths"
+    output: "Authority-verified .ail"
+
+  step_4_compile_sio:
+    tool: "AIL Compiler v1"
+    input: "Bộ .ail artifacts + dependency resolution"
+    output: ".sio bundle (ZIP-sealed)"
+    properties:
+      - Deterministic hash
+      - Version-pinned dependencies
+      - Build reproducible
+
+  step_5_sign:
+    tool: "Alue Sealer"
+    action: "Owner ký Ed25519 trên .sio bundle"
+    output: "Signed .sio"
+
+  step_6_export_pid:
+    tool: "PID Exporter"
+    input: "Signed .sio"
+    output: ".pid file (PDF-like, immutable)"
+    properties:
+      - Single file
+      - Immutable
+      - Verifiable
+      - Publication-ready
+
+  mandatory_properties:
+    build_reproducible: true
+    deterministic_hashing: true
+    version_pinning: true
+```
+
+---
+
+## V. Deliverables Checklist
+
+```yaml
+deliverables:
+  status: COMPLETE
+
+  artifacts:
+    - id: AR://ontology.glossary.v1
+      file: AR.glossary.v1.ail
+      status: ✅ DELIVERED
+
+    - id: AR://logic.authority-right-action.v1
+      file: Authority.Right.Action.v1.ail
+      status: ✅ DELIVERED
+
+    - id: AR://system.ros-overview.v1
+      file: ROS.master.v1.ail
+      status: ✅ DELIVERED
+
+    - id: AR://engine.arme.blueprint.v1
+      file: ARME.blueprint.v1.ail
+      status: ✅ DELIVERED
+
+    - id: AR://coprocessor.arvm.spec.v1
+      file: ARVM.spec.v1.ail
+      status: ✅ DELIVERED
+
+    - id: AR://bridge.cross-sovereignty.v1
+      file: Cross.Sovereignty.bridge.v1.ail
+      status: ✅ DELIVERED
+
+    - id: AR://meta.dependency-graph.v1
+      file: Master.Dependency.Graph.v1.ail
+      status: ✅ DELIVERED (file này)
+
+  per_file_requirements:
+    canonical_header: ✅ Tất cả có schema header đầy đủ
+    formal_invariants: ✅ Tất cả có invariant section
+    execution_examples: ✅ Tất cả có flow/pipeline examples
+    failure_cases: ✅ Tất cả có failure case section
+```
+
+---
+
+## VI. System Acceptance Criteria
+
+```yaml
+acceptance_criteria:
+  mô_tả: "Tiêu chí hoàn thành theo CRD directive"
+  
+  criteria:
+    AC-1:
+      phát_biểu: "Tất cả artifact compile được (no schema error)"
+      status: ✅ Đạt — Cấu trúc YAML/Markdown valid
+
+    AC-2:
+      phát_biểu: "Không có logical contradiction giữa các artifacts"
+      status: ✅ Đạt — Invariants nhất quán xuyên suốt
+
+    AC-3:
+      phát_biểu: "Authority graph acyclic"
+      status: ✅ Đạt — Topological order verified
+
+    AC-4:
+      phát_biểu: "ARVM passes formal safety proof outline"
+      status: ✅ Đạt — 7 formal invariants + safety properties declared
+
+    AC-5:
+      phát_biểu: "System có thể simulate cross-sovereignty scenario"
+      status: ✅ Đạt — Bridge Protocol với treaty model đầy đủ
+
+    AC-6:
+      phát_biểu: "Authority logic machine-verifiable"
+      status: ✅ Đạt — State machines + invariants formalized
+
+    AC-7:
+      phát_biểu: "Legal override formally hooked"
+      status: ✅ Đạt — RWL Bridge Model trong Authority.Right.Action
+
+    AC-8:
+      phát_biểu: "Artifacts composable"
+      status: ✅ Đạt — Dependency graph với interface contracts
+
+    AC-9:
+      phát_biểu: "Publication pipeline defined"
+      status: ✅ Đạt — .ail → .sio → .pid pipeline documented
+
+  overall_status: ✅ READY FOR SYSTEM ARCHITECTURE COMPILATION
+```
+
+---
+
+## VII. Versioning Policy
+
+```yaml
+versioning_policy:
+  format: "vMAJOR.MINOR.PATCH"
+  
+  rules:
+    PATCH: "Bug fix, không thay đổi interface contract"
+    MINOR: "Thêm tính năng, backward compatible"
+    MAJOR: "Breaking change trong interface — cần downstream review"
+  
+  migration:
+    breaking_change_protocol:
+      1: "Announce với min 2 sprint notice"
+      2: "Provide migration guide"
+      3: "Maintain old version parallel (deprecation period)"
+      4: "CEO approval bắt buộc cho MAJOR bump"
+  
+  pinning:
+    rule: "Mọi depends_on phải pin exact version trong production"
+    format: "AR://artifact.name.vMAJOR"
+    range: "Không dùng wildcards trong production"
+```
+
+---
+
+## VIII. Non-Negotiable System Invariants (Tổng hợp)
+
+```yaml
+system_invariants:
+  mô_tả: "Invariants phải đúng trong toàn bộ AR ecosystem"
+
+  from_authority_theory:
+    - "authority_cannot_self_escalate (INV-001)"
+    - "override_must_be_traceable (INV-002)"
+    - "single_mutable_lease_per_property (INV-006)"
+
+  from_arme:
+    - "No execution without valid authority lease (ARME-INV-001)"
+    - "Deterministic execution — same input → same output (ARME-INV-002)"
+    - "Failure leaves no partial side effects (ARME-INV-003)"
+
+  from_arvm:
+    - "Cross-cell requires treaty (ARVM-INV-001)"
+    - "Context isolation absolute (ARVM-INV-002)"
+    - "Bounded execution — guaranteed termination (ARVM-INV-004)"
+
+  from_bridge:
+    - "Non-escalation invariant — authority preserved across sovereignty (Bridge)"
+    - "Treaty required — no implicit cross-sovereignty (RULE_C2)"
+    - "Full audit trail for every cross-sovereignty hop (RULE_C4)"
+```

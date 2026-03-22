@@ -1,0 +1,474 @@
+# QPID Variants — Các biến thể định danh
+<!-- AIL Document | SMF://hk.qpid.variants.v1 | vi-85 -->
+
+---
+
+```yaml
+header:
+  id: SMF://hk.qpid.variants.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  domain: identity
+  created: "2025-11-01"
+  tags: [qpid, variants, aid, qia, qca, qtx, qed, cvid, qq, qa]
+```
+
+---
+
+## 1. Bảng tổng hợp biến thể
+
+Toàn bộ ROS Ecosystem sử dụng 9 biến thể QPID, mỗi biến thể phục vụ một use case cụ thể:
+
+```yaml
+variant_registry:
+  QPID:
+    prefix: "QPID:"
+    purpose: "Định danh fractal gốc — generic entity"
+    length_bytes: "32-96"
+    replaces: [ULID, "random-entity-id"]
+
+  AID:
+    prefix: "AID:"
+    purpose: "Actor Identifier — định danh thực thể có hành vi"
+    length_bytes: "24-48"
+    replaces: [UUIDv4, "user-id", "actor-id"]
+
+  CVID:
+    prefix: "CVID:"
+    purpose: "Context Vector ID — vector ngữ cảnh đa chiều"
+    length_bytes: "48-64"
+    replaces: ["device-id", "session-context-id"]
+
+  QIA:
+    prefix: "qia://"
+    purpose: "Queryable Intelligence Address — địa chỉ thông minh realtime"
+    variants: [QIA-S, QIA-M, QIA-Q, QIA-H]
+    length_bytes: "24-128"
+    replaces: ["socket-id", "stream-address", "realtime-id"]
+
+  QED:
+    prefix: "QED:"
+    purpose: "Queryable Embedded Data — dữ liệu nhúng trực tiếp vào ID"
+    length_bytes: "32-256"
+    replaces: ["cache-key", "micro-payload-id"]
+
+  QCA:
+    prefix: "QCA:"
+    purpose: "Queryable Content Address — định danh nội dung / tài liệu / proof"
+    length_bytes: "48-64"
+    replaces: ["content-hash", "document-id", "file-key"]
+
+  QTX:
+    prefix: "QTX:"
+    purpose: "Queryable Transaction — định danh giao dịch xuyên chuỗi"
+    length_bytes: "48-64"
+    replaces: ["tx-hash", "transaction-id", "correlation-id"]
+
+  QQ:
+    prefix: "QQ://"
+    purpose: "Queryable Query — câu truy vấn là tài sản số có định danh"
+    length_bytes: "24-128"
+    replaces: ["raw-query-string", "search-id"]
+
+  QA:
+    prefix: "QA://"
+    purpose: "Queryable Address / Action — lệnh gọi service / contract"
+    length_bytes: "32-128"
+    replaces: ["REST-path", "RPC-call-id", "service-invoke-id"]
+```
+
+---
+
+## 2. QPID — Định danh fractal gốc
+
+**QPID** là base ID cho mọi thực thể trong hệ thống khi chưa xác định loại cụ thể hơn.
+
+```yaml
+QPID:
+  format: "QPID:{version}.{entity_type}.{region}.{trust}.{entropy}.{timestamp}.{options?}"
+  fields:
+    version:
+      type: string
+      example: "v4"
+      note: "Schema version"
+    entity_type:
+      type: enum
+      values: [H, A, O, D]
+      note: "Human / AI-Agent / Organization / Device"
+    region:
+      type: string
+      example: "VNHCM"
+      note: "ADMT location code"
+    trust:
+      type: u8
+      range: "0-255"
+    entropy:
+      type: base58
+      min_bytes: 8
+    timestamp:
+      type: unix_ms_compact
+      example: "202510311430"
+    options:
+      type: string
+      required: false
+      example: "t=fin;m=1"
+
+  examples:
+    - "QPID:v4.H.VNHCM.92.8xR4Z1kL.202510311430.t=fin"
+    - "QPID:v4.A.SGSIN.88.kPmN3xQ2.202511010900"
+    - "QPID:v4.O.USNYC.75.rT9vW1sK.202511011200.t=biz"
+```
+
+---
+
+## 3. AID — Actor Identifier
+
+**AID** là định danh cho mọi thực thể có hành vi (actor): người dùng, AI agent, tổ chức.
+
+```yaml
+AID:
+  format: "AID:{entity_type}.{subtype}.{birth_year}.{region}.{trust}.{hash_prefix}"
+  fields:
+    entity_type:
+      type: enum
+      values: [H, A, O]
+      label: "Human / AI-Agent / Organization"
+    subtype:
+      type: string
+      examples:
+        H: [M, F, X]        # Male / Female / Non-binary
+        A: [DX, GN, RC]     # Diagnostic / General / RuleContract
+        O: [C, G, N]        # Corporate / Government / NGO
+    birth_year:
+      type: u16
+      encoding: "last 3 digits of year: 1984→184, 2005→205"
+    region:
+      type: string
+      example: "VNHCM"
+    trust:
+      type: u8
+      range: "0-100"
+    hash_prefix:
+      type: hex
+      length: 4
+      note: "Short hash để phân biệt collision"
+
+  examples:
+    - id: "AID:H.M.184.VNHCM.85.a1b2"
+      note: "Người nam, sinh 1984, TP.HCM, trust 85"
+    - id: "AID:A.DX.205.VNHN.92.b2c3"
+      note: "AI Diagnostic, khởi tạo 2005, Hà Nội, trust 92"
+    - id: "AID:O.C.198.SGSIN.78.c3d4"
+      note: "Doanh nghiệp, thành lập 1998, Singapore, trust 78"
+
+  ros_mapping:
+    AMO_id: QPID
+    Actor_id: AID
+    HK_node_id: AID
+    Federation_actor: AID
+```
+
+---
+
+## 4. CVID — Context Vector ID
+
+**CVID** là định danh cho vector ngữ cảnh đa chiều, với bảo mật phân cấp trên cùng một chuỗi.
+
+```yaml
+CVID:
+  format: "cvid://{version}-{vector_type}-{entity}-{ASTC_segment}-{EMO_segment}-{GOV_segment}"
+  principle: "Cùng một chuỗi CVID hiển thị khác nhau tùy quyền truy cập"
+
+  segments:
+    ASTC:
+      admt_key: A
+      security_level: public
+      fields: [position, timestamp]
+    EMO:
+      admt_key: E
+      security_level: protected
+      fields: [anger, calm, joy, stress]
+    GOV:
+      admt_key: G
+      security_level: confidential
+      fields: [trust_score, compliance, authority_flags]
+
+  access_matrix:
+    public_router:
+      sees: [ASTC]
+      example: "A:237607764r8y"
+    trust_system:
+      sees: [ASTC, EMO]
+      example: "A:237607764r8y | E:ja5s"
+    authority:
+      sees: [ASTC, EMO, GOV]
+      example: "full decode"
+
+  example:
+    raw: "cvid://v1-V-HMN-A:237607764r8y-E:ja5s-G:902h"
+    decoded_authority:
+      ASTC:
+        position: "10.8231,106.6297"
+        time: "202510311430"
+      EMO:
+        anger: 0.8
+        calm: 0.2
+      GOV:
+        trust_score: 90
+        compliance: true
+
+  ros_mapping:
+    device_id: CVID
+    session_context: CVID
+    behavioral_profile: CVID
+```
+
+---
+
+## 5. QIA — Queryable Intelligence Address
+
+**QIA** là địa chỉ thông minh cho thực thể đang hoạt động realtime, có 4 biến thể:
+
+```yaml
+QIA:
+  variants:
+
+    QIA_S:
+      name: "Standard"
+      purpose: "Địa chỉ chuẩn — kết hợp phần tĩnh và phần động"
+      format: "qia://{stable_part}@{dynamic_part}"
+      examples:
+        - "qia://alfa.container.ctn789abc.logistics@vn.hp.port&loading&0.92&202510311430&temp=2.5"
+        - "qia://EU123VNHCM@SH&088&202510311430&DV=MB&CV=1500000"
+
+    QIA_M:
+      name: "Multi-dimensional"
+      purpose: "Đa chiều với timeline — theo dõi lịch sử thay đổi"
+      format: "qia://{stable}@[{state_1},{state_2},{state_n}]"
+      example: |
+        qia://LCTN789ABCVNHP@[
+          VNHNWHS&AR&085&20251031080000&TP=220&WT=0,
+          VNHNWHS&LD&092&20251031100000&TP=250&WT=15000,
+          VNHPHWY&TR&091&20251031140000&TP=260&WT=14998
+        ]
+
+    QIA_Q:
+      name: "Query Interface"
+      purpose: "Giao diện truy vấn với pattern matching"
+      format: "qia://{selector}@{filters}?{options}"
+      examples:
+        - "qia://L*VNH[N|P|D|B]@TR&trust>0.85&limit=50"
+        - "qia://E*VNHCM@(SH and CV>=1500000 and trust>0.9)"
+        - "qia://H*@(not ST)&HR>100"
+
+    QIA_H:
+      name: "Hooked"
+      purpose: "Tích hợp hook system — tự động kích hoạt sự kiện"
+      format: "qia://{stable}@{dynamic}#{hook_config}"
+      hook_types:
+        on_state_change: "Khi trạng thái thay đổi"
+        on_threshold: "Khi vượt ngưỡng"
+        on_schedule: "Theo lịch định sẵn"
+        on_query: "Khi được truy vấn"
+      examples:
+        - "qia://LCTN789@VNHP&TR&092#on_temp_high=alert|on_arrival=notify"
+        - "qia://HP789@BV108&ST&095#on_hr_above_100=emergency|on_spo2_below_90=alert"
+
+  ros_mapping:
+    realtime_address: QIA-S
+    event_stream: QIA-M
+    distributed_query: QIA-Q
+    hook_driven_actor: QIA-H
+```
+
+---
+
+## 6. QED — Queryable Embedded Data
+
+**QED** cho phép nhúng dữ liệu trực tiếp vào ID, không cần storage riêng.
+
+```yaml
+QED:
+  format: "QED:{data_type}.{encoding}.{data}.{checksum}.{meta?}"
+  fields:
+    data_type:
+      type: enum
+      values: [TXT, JSON, NUM, BIN]
+    encoding:
+      type: enum
+      values: [B58, B64, HEX]
+    data:
+      type: string
+      encoding: "per data_type + encoding combination"
+    checksum:
+      type: hex
+      length: 6
+    meta:
+      required: false
+      format: "key=value;key=value"
+
+  examples:
+    - id: "QED:TXT.B64.aGVsbG8gd29ybGQ=.c3d4e5"
+      decoded: "hello world"
+    - id: "QED:NUM.B58.8xR4Z1kL.a1b2c3.ttl=300"
+      note: "Sensor data, TTL 300s"
+    - id: "QED:JSON.B64.eyJuYW1lIjoiVGVzdCJ9.d4e5f6.ver=1"
+      note: "Config JSON"
+
+  use_cases:
+    - IoT sensor data trong ID
+    - Micro-transaction không cần storage
+    - Cache hints
+    - Proof of presence ngắn hạn
+```
+
+---
+
+## 7. QCA — Queryable Content Address
+
+**QCA** là định danh cho nội dung có thể xác minh: document, file, proof, asset.
+
+```yaml
+QCA:
+  format: "QCA:{chain}.{ledger}.{owner}.{content_type}.{hash}.{policy}.{timestamp}"
+  fields:
+    chain:
+      type: string
+      example: "AABC.MEDIA.VN1"
+    ledger:
+      type: enum
+      values: [SCHEMA, ASSET, PROOF, RULE, RC]
+    owner:
+      type: AID
+    content_type:
+      type: enum
+      values: [IMAGE, VIDEO, INVOICE, CONTRACT, PROOF, DOC]
+    hash:
+      type: hex
+      length: 16
+      algorithm: blake3_truncated
+    policy:
+      type: string
+      example: "ATP7-FIT3"
+    timestamp:
+      type: unix_compact
+      length: 14
+
+  examples:
+    - "QCA:AABC.MEDIA.VN1.SCHEMA.AID-VN-MEDIA001.IMAGE.9AF12CDE54B2AAEF.ATP7-FIT3.20251031123000"
+    - "QCA:AAUC.RC.CRD.RULE.AID-CRD-001.PROOF.8BC3D1EA52F4AB01.ATP9-FIT5.20251101090000"
+
+  ros_mapping:
+    HK_object_id: QCA
+    HK_policy_id: QCA
+    RCO_id: QCA
+    canon_content_id: QCA
+```
+
+---
+
+## 8. QTX — Queryable Transaction
+
+**QTX** là định danh cho giao dịch xuyên chuỗi, thay thế TX hash truyền thống.
+
+```yaml
+QTX:
+  format: "QTX:{src_chain}.{dst_chain}.{src_entity}.{dst_entity}.{tx_type}.{timestamp}.{entropy}"
+  fields:
+    src_chain:
+      type: string
+      example: "AABC.FIN.VN1"
+    dst_chain:
+      type: string
+      example: "AABC.SUPPLY.US3"
+    src_entity:
+      type: AID
+    dst_entity:
+      type: AID
+    tx_type:
+      type: enum
+      values: [PAY, SHIP, EXEC, PROOF, SWAP, BURN, MINT]
+    timestamp:
+      type: unix_compact
+      length: 14
+    entropy:
+      type: base58
+      min_bytes: 6
+
+  examples:
+    - "QTX:AABC.FIN.VN1.AABC.SUPPLY.US3.AID-VN-FIN001.AID-US-SUP999.PAY.20251101083045.8xR4Z1"
+    - "QTX:AABC.RC.AID-CALLER.AID-CALLEE.EXEC.20251101090000.kPmN3x"
+
+  ros_mapping:
+    HK_transaction_id: QTX
+    RCME_execution_id: QTX
+    log_trace_id: QTX
+    cross_chain_tx: QTX
+```
+
+---
+
+## 9. QQ & QA — Query và Action
+
+**QQ** biến câu truy vấn thành tài sản số có định danh. **QA** là lệnh gọi service/contract.
+
+```yaml
+QQ:
+  purpose: "Queryable Query — câu hỏi là tài sản, có thể cache, replay, audit"
+  format: "QQ://{query_type}/{conditions}@{version}"
+  examples:
+    - "QQ://T001/ASID=0xABC&ATP>0.8@v1"
+    - "QQ://U001/LOC=VNHCM&ATP>0.85&AGE>25@v1"
+    - "QQ://E*VNHCM@SH&08*&CV>1000000?limit=100@v1"
+
+QA:
+  purpose: "Queryable Address — lệnh gọi service / smart contract"
+  format: "QA://{service}/{param_1}/{param_n}/{conditions}@{version}"
+  examples:
+    - "QA://TradeASID/A1234/M1000/T07@v1"
+    - "QA://Transfer/FROM:UID001/TO:UID002/AMT:500/T08@v1"
+    - "QA://Swap/TOKEN:ETH/TOKEN:USDT/AMT:1.5/SLIP:0.5@v2"
+
+  ros_mapping:
+    QQ: [distributed_query, audit_trail, cached_query]
+    QA: [service_invoke, contract_call, RPC_replacement]
+```
+
+---
+
+## 10. Ma trận tính năng
+
+```yaml
+feature_matrix:
+  # Ký hiệu: full=✔ / partial=~ / none=✗
+  variants:
+    QPID:  { self_describing: full, queryable: full, compact: full, fractal: full, proof_ready: full }
+    AID:   { self_describing: full, queryable: partial, compact: full, fractal: partial, proof_ready: full }
+    CVID:  { self_describing: full, queryable: full, compact: full, fractal: full, proof_ready: full }
+    QIA_S: { self_describing: full, queryable: full, compact: full, fractal: partial, proof_ready: full }
+    QIA_M: { self_describing: full, queryable: full, compact: partial, fractal: full, proof_ready: full }
+    QIA_Q: { self_describing: full, queryable: full, compact: partial, fractal: full, proof_ready: partial }
+    QED:   { self_describing: full, queryable: partial, compact: partial, fractal: full, proof_ready: full }
+    QCA:   { self_describing: full, queryable: full, compact: full, fractal: partial, proof_ready: full }
+    QTX:   { self_describing: full, queryable: full, compact: full, fractal: full, proof_ready: full }
+    QQ:    { self_describing: full, queryable: full, compact: partial, fractal: partial, proof_ready: partial }
+    QA:    { self_describing: full, queryable: full, compact: partial, fractal: partial, proof_ready: partial }
+```
+
+---
+
+```yaml
+# --- References ---
+related_docs:
+  - SMF://hk.qpid.overview.v1
+  - SMF://hk.qpid.id-canon.v1
+  - SMF://hk.qpid.qide.v1
+
+changelog:
+  - version: "1.0.0"
+    date: "2025-11-01"
+    note: "Initial release — all 9 QPID variants documented"
+```

@@ -1,0 +1,487 @@
+# ARE Reactor Execution Canon v1.0
+
+## Artifact: Reactor Execution Model for Actor Runtime Executor (Rada / Royda)
+
+```yaml
+header:
+  id: RC://rosa.are.reactor.execution.v1
+  intent: DECLARE_SCHEMA
+  status: CANON
+  locale: vi-85
+```
+
+---
+
+# I. Mục tiêu Canon
+
+Canon này **đóng băng mô hình thực thi Reactor** của ARE.
+
+Nó định nghĩa chính xác:
+
+* Royda **tạo và điều khiển Reactor**
+* cách **Engine được invoke**
+* cách **Reality transition** diễn ra
+* cách **Execution được commit vào Poly Ledger**
+
+ARE không thay thế OS cổ điển.
+
+Thay vào đó:
+
+```
+Classic OS (Android / iOS / Windows / Linux)
+        ↓
+Rada Runtime (Modern Actor OS – embedded)
+        ↓
+Royda Runtime (Reality Executor)
+        ↓
+Reality Reactor
+        ↓
+Execution Engines
+```
+
+Do đó:
+
+**Rada = Modern OS layer (embedded)**
+**Royda = Reality Execution runtime**
+
+---
+
+# II. Reactor Concept
+
+Reactor là **execution container cho một Reality transition**.
+
+Reactor không phải process OS.
+
+Reactor là:
+
+```
+deterministic execution capsule
+```
+
+Properties:
+
+```
+isolated
+deterministic
+context-bound
+short-lived
+```
+
+Một Reactor chỉ tồn tại cho **một execution plan**.
+
+---
+
+# III. Reactor Lifecycle
+
+Royda quản lý lifecycle Reactor:
+
+```
+REACTOR_CREATED
+↓
+REACTOR_INITIALIZED
+↓
+REACTOR_EXECUTING
+↓
+REACTOR_FINALIZING
+↓
+REACTOR_TERMINATED
+```
+
+Lifecycle này **không phụ thuộc OS host**.
+
+Host OS chỉ cung cấp:
+
+```
+thread
+memory
+io
+```
+
+---
+
+# IV. Reactor Composition
+
+Một Reactor gồm:
+
+```
+RealityContext
+ExecutionPlan
+EngineRouter
+ExecutionState
+```
+
+Schema:
+
+```yaml
+entity:
+  name: ReactorInstance
+  fields:
+    reactor_id:
+      type: hash
+    reality_context:
+      type: RealityContext
+    execution_plan:
+      type: ExecutionPlan
+    execution_state:
+      type: map
+```
+
+---
+
+# V. Rada Role (Modern Actor OS)
+
+Rada đóng vai trò **Actor OS embedded trong classic OS**.
+
+Rada chịu trách nhiệm:
+
+```
+Actor session
+Intent orchestration
+Context composition
+RCC assembly
+Royda invocation
+```
+
+Flow:
+
+```
+ActorIntent
+↓
+RCC Composition
+↓
+RealityContext
+↓
+Royda.execute()
+```
+
+Rada **không chạy engine**.
+
+---
+
+# VI. Royda Role (Reality Executor)
+
+Royda chịu trách nhiệm:
+
+```
+Reactor creation
+Execution orchestration
+Engine invocation
+Reality commit
+```
+
+Royda pipeline:
+
+```
+RealityContext
+↓
+ReactorManager
+↓
+ExecutionPlanner
+↓
+EngineInvoker
+↓
+OutcomeCollector
+↓
+RealityCommit
+```
+
+---
+
+# VII. Execution Model
+
+Royda sử dụng **plan-driven execution**.
+
+Execution flow:
+
+```
+RealityContext
+↓
+RSM Planner
+↓
+ExecutionPlan
+↓
+Reactor Execution
+↓
+ExecutionOutcome
+```
+
+ExecutionPlan định nghĩa:
+
+```
+engine sequence
+dependency graph
+execution boundaries
+```
+
+---
+
+# VIII. Engine Invocation Model
+
+Royda gọi engines qua **Engine Router**.
+
+Invocation:
+
+```
+ExecutionPlan
+↓
+EngineRouter
+↓
+EngineInvoker
+↓
+EngineRuntime
+```
+
+Engine types:
+
+```
+Mother Engines
+Macro Engines
+Domain Engines
+```
+
+Royda không chứa logic engine.
+
+---
+
+# IX. Deterministic Execution
+
+Reactor execution phải đảm bảo:
+
+```
+same input
+same plan
+same engines
+→ same outcome
+```
+
+Do đó Reactor:
+
+```
+no shared mutable state
+no implicit randomness
+no OS clock dependency
+```
+
+Nếu cần time:
+
+```
+Ahron (Authority Chron)
+```
+
+---
+
+# X. Engine Sandbox
+
+Mỗi engine invocation chạy trong:
+
+```
+engine sandbox
+```
+
+Sandbox rules:
+
+```
+bounded memory
+bounded cpu
+explicit IO
+```
+
+Engine không được:
+
+```
+spawn threads
+modify reactor state directly
+```
+
+Engine phải trả:
+
+```
+ExecutionArtifact
+```
+
+---
+
+# XI. Execution Graph
+
+ExecutionPlan tạo thành **Execution Graph**.
+
+Nodes:
+
+```
+EngineInvocation
+```
+
+Edges:
+
+```
+dependency relation
+```
+
+Royda thực thi graph theo:
+
+```
+topological order
+```
+
+---
+
+# XII. Reactor Isolation
+
+Mỗi Reactor phải:
+
+```
+not share memory
+not share state
+not share engine context
+```
+
+Giữa các Reactor.
+
+Isolation đảm bảo:
+
+```
+parallel deterministic execution
+```
+
+---
+
+# XIII. Reality Commit Pipeline
+
+Sau khi Reactor hoàn thành:
+
+```
+ExecutionOutcome
+↓
+BCA Attestation
+↓
+RCL Record
+↓
+DIM Snapshot
+↓
+Poly Ledger Commit
+```
+
+Royda chịu trách nhiệm pipeline này.
+
+---
+
+# XIV. Failure Handling
+
+Nếu engine fail:
+
+```
+execution abort
+```
+
+Royda phải:
+
+```
+rollback reactor state
+discard outcome
+emit failure artifact
+```
+
+Không có partial commit.
+
+---
+
+# XV. Multi-Reactor Execution
+
+Royda có thể chạy nhiều Reactor song song:
+
+```
+ReactorPool
+```
+
+Scheduler:
+
+```
+deterministic queue
+```
+
+Reactor execution **không phụ thuộc OS thread scheduling**.
+
+---
+
+# XVI. Cross-Platform Execution
+
+Reactor model phải chạy trên:
+
+```
+windows
+linux
+android
+ios
+wasm
+```
+
+Host OS chỉ cung cấp:
+
+```
+memory
+threads
+filesystem
+network
+```
+
+Reality logic nằm trong ARE runtime.
+
+---
+
+# XVII. Runtime Stack
+
+ARE runtime stack:
+
+```
+Classic OS
+↓
+Rada (Actor OS)
+↓
+Royda (Reality Executor)
+↓
+Reality Reactor
+↓
+Execution Engines
+↓
+Poly Ledger
+```
+
+---
+
+# XVIII. Canon Statement
+
+Reactor là **execution primitive của Actor Civilization**.
+
+ARE runtime biến:
+
+```
+ActorIntent
+```
+
+thành:
+
+```
+Reality Transition
+```
+
+Thông qua:
+
+```
+Rada
+→ Royda
+→ Reactor
+→ Engines
+→ Ledger
+```
+
+UniFeda vì vậy **không chỉ là framework**.
+
+Nó là:
+
+```
+Runtime Civilization OS
+```
+
+---
+
+**Canon sealed – ARE Reactor Execution Model**

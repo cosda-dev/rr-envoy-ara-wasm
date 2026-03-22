@@ -1,0 +1,215 @@
+---
+id: "AIL://ha.know.topics.qpid.c.intro.v1"
+intent: DECLARE_SCHEMA
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "CSA"
+seal: PENDING_CEO
+zone: c
+topic: "qpid"
+---
+
+# QPID Framework — Canon Intro
+
+> **Canon v1.0** | CSA | 2026-03-14  
+> Nguồn: `ha:/k/v2/qpid/qipe-greenpager.ail` + `qide-greenpager.ail` + `01-qpid-overview.ail`
+
+---
+
+## 1. Định nghĩa & Triết lý
+
+**QPID (Queryable Position ID)** là hệ thống danh tính thế hệ mới thay thế UUID/ULID trong ROS Ecosystem.
+
+```yaml
+core_philosophy:
+  position_as_semantic:
+    principle: "Vị trí segment = ngữ nghĩa bất biến"
+    meaning: "Đọc ID → hiểu entity — không cần DB lookup"
+    contrast: "UUID là opaque (không có ngữ nghĩa); QPID tự mô tả"
+
+  three_non_negotiables:
+    deterministic: "Cùng input → cùng output — mọi lần, mọi platform"
+    offline_decode: "Không bao giờ cần network để decode"
+    no_shift: "Optional field vắng mặt → '~' placeholder, KHÔNG compact segments"
+
+  separator_duality:
+    canonical: "'.' — dùng cho sig input và internal"
+    display:   "'-' — dùng cho human-readable output"
+    rule: "Sig LUÔN tính trên canonical form"
+```
+
+---
+
+## 2. Ba Schemes
+
+```yaml
+schemes:
+
+  qid:
+    prefix: "qid://"
+    semantic: "1:1 — danh tính tĩnh, binding bất biến"
+    sig: "Bắt buộc — identity claim phải verifiable"
+    format: "qid://<authority>/<prefix>.<ver>.<seg1>...<segN>.<alg:sig>"
+    example: "qid://gov.vn/gvct.v1.0123456789abcdef.20240101.vn.e7:3xKp..."
+    use_when: "Danh tính người, tổ chức, tài sản, thiết bị"
+
+  qia:
+    prefix: "qia://"
+    semantic: "1:N — truy vấn động, resolve về nhiều QID"
+    sig: "Tùy chọn"
+    variants:
+      static:  "qia://path?key=val&key=val — pre-resolved, cacheable"
+      dynamic: "qia://path?key>=val — evaluates at resolution time"
+      hook:    "qia://entity@ctx#on_event=action — QIA-H declarative event"
+    example_hook: "qia://HP789@BV108&ST&095#on_hr_above_100=emergency"
+    use_when: "Group query, dynamic binding, event-driven hooks"
+
+  qed:
+    prefix: "qed://"
+    semantic: "Offline payload — data không cần network"
+    sig: "Tùy chọn"
+    modes:
+      data:  "qed://data/{b58_payload}     — raw content"
+      proof: "qed://proof/sha256.{hex}     — cryptographic digest"
+      ref:   "qed://ref/{encoded_qid}      — pointer to QID"
+      pack:  "qed://pack/{segments}        — multi-value bundle"
+    use_when: "QR code, NFC tag, BLE beacon, offline certificate"
+```
+
+---
+
+## 3. SDM — Schema Decode Memory
+
+QPID không bao giờ gọi network khi decode. Toàn bộ schema được preload vào SDM.
+
+```yaml
+sdm_tiers:
+  L1_core:
+    size: "< 5 MB"
+    content: "18 HACE native schemas — baked vào binary"
+    access: "O(1) hashmap — zero latency"
+    examples: [gvct, bzsn, aia, ape, qtx, qca]
+
+  L2_publish:
+    size: "< 50 MB"
+    content: "512+ global schemas (GTIN, IBAN, BIC, UUID, ...)"
+    access: "O(1) từ sealed .sio bundle"
+    sync: "Periodic pull — không phải per-request"
+
+  L3_edge:
+    size: "< 2 MB"
+    content: "Domain-optimized subset (AIA-selected)"
+    target: "IoT/mobile với storage hạn chế"
+
+  L4_cache:
+    size: "< 512 KB"
+    content: "LRU session cache — warm từ L2"
+    target: "Hot path optimization"
+
+  lookup_order: "L1 → L3 → L4 → L2 → REJECT"
+  no_network: "Tuyệt đối — network failure ≠ identity failure"
+```
+
+---
+
+## 4. QIPE — Processing Pipeline
+
+QIPE là embedded deterministic pipeline xử lý mọi identity string.
+
+```yaml
+qipe_states:
+  S0_RECEIVE:    "Nhận raw string — init context"
+  S1_EDGE_DETECT: "Nhận diện scheme + prefix (strict/loose/fingerprint/embedded)"
+  S2_TOKENIZE:   "Phân tách theo separator hierarchy"
+  S3_SDM_LOAD:   "O(1) schema lookup"
+  S4_VALIDATE:   "Structural validation — segment count, length, charset"
+  S5_CANONICALIZE: "Enforce canonical form ('.' sep, lowercase, '~' explicit)"
+  S6_SIG_VERIFY: "Cryptographic verify (ed25519/FALCON-512/ECDSA)"
+  S7_DECODE:     "Map positions → typed field_map"
+  S8_DISPATCH:   "Emit typed hooks (SYNC)"
+  S9_AIA_OBSERVE: "Passive learning feed (ASYNC)"
+  S10_AUDIT_EMIT: "QPID_PARSE_EVENT → ERPE (ASYNC)"
+  S11_END:       "Return QpidObject"
+  S_REJECT:      "Hard reject — no partial output"
+
+  key_invariants:
+    - "S4: segment_count PHẢI == schema.fixed_seg_count"
+    - "S5: sig input = canonical payload WITHOUT sig segment"
+    - "S8: sync — consumers nhận TRƯỚC khi pipeline tiếp tục"
+    - "S9: async — KHÔNG block, AIA read-only"
+```
+
+---
+
+## 5. QIDE — Macro Engine
+
+QIDE bao bọc QIPE và mở rộng thành full lifecycle engine.
+
+```yaml
+qide_components:
+  Detector:
+    modes: [strict_1.00, loose_prefix_0.95, loose_pattern_0.80, embedded_scan_0.70]
+    ambiguous: "Emit on_ambiguous — KHÔNG auto-resolve"
+
+  Encoder:
+    principle: "Deterministic — entropy + timestamp LUÔN từ caller"
+    forbidden: ["OS RNG call", "system clock call", "internal randomness"]
+    output: [qid, qia, qed, AID, QTX, QCA]
+
+  Decoder:
+    security_levels: [public_0, protected_1, confidential_2, authority_3]
+    pii: "Audit log → hash(pii_field), không log plaintext"
+
+  Validator:
+    layers: 4
+    nature: "Tất cả 4 layers đều chạy — KHÔNG short-circuit"
+    L4_trust: "Informational ONLY — không fail validation"
+
+  Router:
+    principle: "Zero-query — route từ ID pattern, KHÔNG inspect payload"
+    mechanism: "Wildcard dot-notation prefix match"
+
+  HookEngine:
+    purpose: "Xử lý QIA-H declarative hooks"
+    triggers: [on_state_change, on_threshold, on_schedule, on_query]
+```
+
+---
+
+## 6. Critical Invariants (Bất biến tuyệt đối)
+
+```yaml
+critical_invariants:
+  I1: "Positions NEVER shift — '~' mandatory cho absent optional"
+  I2: "Sig input ALWAYS canonical form với '.' separator"
+  I3: "SDM NEVER gọi network tại runtime"
+  I4: "L4 AIA NEVER block pipeline — hint only"
+  I5: "Engine NEVER generate entropy internally — caller inject"
+  I6: "Router NEVER inspect payload content"
+  I7: "Published schema NEVER modified — version mới thay thế"
+  I8: "Audit log KHÔNG chứa PII plaintext — hash only"
+  I9: "Ambiguous → QPID_AMBIGUOUS event, KHÔNG tự chọn schema"
+
+  migration_rules:
+    forbidden_patterns:
+      - "uuid::Uuid::new_v4()"
+      - "ulid::Ulid::new()"
+      - "rand::random::<String>()"
+    ci_gate: "cargo xtask check-id-patterns — fail on detect"
+    dual_mode: "Phase 1: RosId { legacy_uuid: Option<String>, qpid: String }"
+```
+
+---
+
+## 💬 Governance
+
+```yaml
+governance:
+  status: "CANON v1.0 — PENDING_SEAL"
+  compiler: "CSA"
+  approver: "CEO"
+  principle: "Quân tử - không vượt quyền HI"
+  source_ref: "ha:/k/v2/qpid/ (greenpager suite)"
+```

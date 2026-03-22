@@ -1,0 +1,270 @@
+# ARA Greenpaper — 04: RAC / RAIC Integration
+# AR://authority.ara64.canon.v1
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## 1. Architectural Principle
+
+> Transport is never a trust boundary.
+> Trust is enforced at: Registry + RAID + ARA + Capability Token.
+
+RAC (Request Authority Chain) and RAIC (Request Authority & Integrity Chain) are the
+canonical execution mechanisms that carry ARA tokens. Neither HTTP verbs, gRPC service
+names, nor FFI symbols confer authority — only the ARA mask in the capability token does.
+
+---
+
+## 2. Port Registration with ARA Mask
+
+Every engine port MUST be registered with an explicit ARA-64 mask:
+
+```yaml
+port_registration:
+  raid: "raid:K3F91A:7GH2LM9Q"
+  feature_code: "FRZ"
+  endpoint: "request"
+  mode: "command"
+  schema: "FreezeIntent.v2"
+  required_ara_mask: 0x0020_0002_0000_040C   # constitutional freeze
+  idempotent: true
+  transport_bindings:
+    - type: internal_rac
+    - type: rpc
+      protocol: grpc
+      method: "FreezeService/Freeze"
+    - type: http
+      method: POST
+      path: /api/v1/freeze
+    - type: ffi
+      symbol: freeze_entry
+      wrapper: rac_adapter
+```
+
+**Rule:** `required_ara_mask` is the single authoritative source of port access control.
+Transport-level binding metadata (HTTP path, gRPC method, FFI symbol) is routing
+information only — it carries zero authority semantics.
+
+---
+
+## 3. Canonical RAC Envelope
+
+All transport adapters MUST produce a canonical RAC envelope before registry evaluation:
+
+```yaml
+rac_envelope:
+  version: "1"
+  source_raid: "raid:CALLER:INSTANCEID"
+  target_afc: "raid:K3F91A:7GH2LM9Q#FRZ@request"
+  hlc: 1735689600000000001           # Hybrid Logical Clock timestamp
+  nonce: "a3f8c2d1e7b94f05"          # 128-bit random nonce
+  capability_token:
+    issuer: "CRD"
+    subject_raid: "raid:CALLER:INSTANCEID"
+    ara_mask: 0x0020_0002_0000_040C
+    expiry_hlc: 1735693200000000000
+    signature: "ed25519:base64sig..."
+  payload_hash: "sha256:hexdigest..."
+```
+
+The `capability_token.ara_mask` is evaluated against `port.required_ara_mask`.
+
+---
+
+## 4. Gate Enforcement Algorithm
+
+```python
+def enforce_gate(rac: RACEnvelope, port: PortRegistration) -> GateResult:
+    """
+    Registry-layer gate enforcement. Called for every inbound RAC.
+    Returns GateResult(allowed: bool, reason: str).
+    """
+
+    # Step 1: Token integrity
+    if not verify_ed25519(rac.capability_token):
+        return GateResult(False, "INVALID_SIGNATURE")
+
+    # Step 2: Token expiry
+    if not hlc_within_window(rac.capability_token.expiry_hlc, rac.hlc):
+        return GateResult(False, "TOKEN_EXPIRED")
+
+    # Step 3: ARA-64 subset comparison (core algebraic check)
+    caller_mask   = rac.capability_token.ara_mask
+    required_mask = port.required_ara_mask
+
+    if (caller_mask & required_mask) != required_mask:
+        return GateResult(False, "ARA_INSUFFICIENT")
+
+    # Step 4: Control flag post-checks
+    if required_mask & CONTROL_HUMAN_VALIDATION:
+        if not human_approval_present(rac):
+            return GateResult(False, "HUMAN_APPROVAL_MISSING")
+
+    if required_mask & CONTROL_TEMPORAL_LIMIT:
+        if not temporal_window_valid(rac.capability_token):
+            return GateResult(False, "TEMPORAL_WINDOW_INVALID")
+
+    if required_mask & CONTROL_REQUIRE_BARRIER:
+        if not barrier_crossed(rac):
+            return GateResult(False, "BARRIER_NOT_CROSSED")
+
+    # Step 5: Freeze window check
+    if freeze_mode_active():
+        action_bits = (caller_mask >> 16) & 0xFFFFFFFF
+        mutating_actions = 0x00FFFFFC  # all mutation bits
+        if action_bits & mutating_actions:
+            if not (action_bits & (FREEZE | UNFREEZE)):
+                if not raic_commit_token_present(rac):
+                    return GateResult(False, "FREEZE_WINDOW_VIOLATION")
+
+    # Step 6: Audit (if required)
+    if required_mask & CONTROL_AUDIT_MANDATORY:
+        audit_log(rac, port, "ALLOW")
+
+    return GateResult(True, "OK")
+```
+
+---
+
+## 5. RAIC Routing Constraint
+
+RAIC (Request Authority & Integrity Chain) adds integrity proofs to the RAC envelope.
+ARA evaluation is identical — RAIC adds:
+
+1. **Chain hash:** Each hop in a multi-engine call chain appends a signed hash.
+2. **Commit token:** Required when `CONTROL_REQUIRE_BARRIER` is set.
+3. **RAIC depth limit:** Maximum hop depth enforced per cluster policy.
+
+```python
+def enforce_raic_routing(raic: RAICEnvelope, port: PortRegistration) -> bool:
+    # RAIC inherits all RAC checks
+    if not enforce_gate(raic.rac, port).allowed:
+        return False
+
+    # Additional RAIC integrity checks
+    if not verify_chain_hash(raic.chain):
+        return False
+
+    if raic.depth > cluster_policy.max_raic_depth:
+        return False
+
+    return True
+```
+
+---
+
+## 6. FEP Path Binding
+
+FEP (Federated Execution Path) paths are logical routing identifiers. They do not carry
+authority. A FEP path resolves to a RAID + AFC, which is then evaluated against the
+ARA mask.
+
+```yaml
+fep_resolution:
+  fep_path: "fep://cluster-alpha/economy/transfer"
+  resolves_to:
+    raid: "raid:E3D92F:9KL4MN2R"
+    afc: "raid:E3D92F:9KL4MN2R#TRF@request"
+    required_ara_mask: 0x0008_8000_00C0_000A
+```
+
+FEP resolution is read-only. Authority enforcement occurs at the resolved port, not
+at the FEP layer.
+
+---
+
+## 7. Engine Multi-Port Example
+
+An engine with multiple roles registers separate ports with distinct ARA masks:
+
+```yaml
+engine:
+  raid: "raid:ECON01:7KF2LM"
+  name: "EconomyEngine-01"
+  ports:
+    - feature: "TRF"
+      endpoint: "request"
+      required_ara_mask: 0x0008_8000_00C0_000A   # transfer + hsm + barrier
+    - feature: "BAL"
+      endpoint: "query"
+      required_ara_mask: 0x0008_0000_0003_0000   # view + read, no control
+    - feature: "FRZ"
+      endpoint: "request"
+      required_ara_mask: 0x0028_0002_0000_040C   # freeze, constitution+economy
+    - feature: "AUDIT"
+      endpoint: "stream"
+      required_ara_mask: 0x0008_0008_0000_0400   # audit, mandatory logging
+  gates:
+    - feature: "TRF"
+      endpoint: "result"
+    - feature: "BAL"
+      endpoint: "response"
+```
+
+Each port is independently gated. A caller with economy transfer authority cannot
+access the freeze port without also holding constitutional domain bits.
+
+---
+
+## 8. ⊑ Comparison Algorithm (Bitwise)
+
+The canonical ARA-64 comparison reduces to:
+
+```python
+def ara64_subseteq(caller_mask: int, required_mask: int) -> bool:
+    """
+    Returns True iff caller_mask ⊒ required_mask
+    (caller holds at least what is required).
+    Single CPU instruction equivalent: (caller & required) == required
+    """
+    return (caller_mask & required_mask) == required_mask
+```
+
+Properties verified:
+- O(1) time complexity
+- No external state access
+- Deterministic for any fixed input pair
+- Correct for all 2^128 possible (caller, required) combinations
+
+---
+
+## 9. Transport Adapter Contract
+
+Every transport adapter MUST:
+
+```yaml
+transport_adapter_contract:
+  produce_canonical_rac: mandatory
+  authority_in_transport_layer: forbidden
+  capability_token_in_envelope: mandatory
+  direct_port_invocation_bypass: forbidden
+  ffi_direct_symbol_invoke: forbidden_without_rac_wrapper
+  error_on_missing_token: mandatory
+```
+
+Transport adapters that violate this contract introduce authority drift and are
+non-compliant with `AR://authority.ara64.canon.v1`.
+
+---
+
+## 10. Delegation Flow
+
+```
+CRD issues:    τ_parent = 0x0008_8000_00C0_000A  (full economy transfer)
+Delegate to:   τ_grant  = 0x0008_0000_0040_0000  (transfer only, no settle)
+
+Delegated:     τ_child  = τ_parent ∧ τ_grant
+             = (0x0008_8000_00C0_000A) & (0x0008_0000_0040_0000)
+             = 0x0008_0000_0040_0000
+```
+
+The delegated token is strictly ⊑ the parent. Delegation uses bitwise AND — the
+algebraic meet operation. Any attempt to issue τ_child ⊋ τ_parent MUST be rejected
+by the registry.
+
+```python
+def issue_delegated_token(parent: int, grant_request: int) -> int:
+    delegated = parent & grant_request
+    assert (delegated & parent) == delegated, "Anti-escalation violation"
+    return delegated
+```

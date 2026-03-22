@@ -1,0 +1,59 @@
+# RFN: rcme.sdm.hot_cache — Draft Zone (x/)
+
+```yaml
+header:
+  status: DRAFT
+  write_authority: [AIA-Cogen, Alliance-Engineer]
+```
+
+---
+
+## Cogen TODOs
+
+```yaml
+cogen_tasks:
+
+  task_1:
+    target: "lip:rcme.sdm.hot_cache.eviction.v1"
+    desc: "TTL eviction + zero-fill"
+    hint: >
+      - Track TTL per zone entry (epoch counter, không wall clock)
+      - On eviction: zero-fill toàn bộ memory range
+      - PURGE_ALL: iterate all zones, zero-fill in order C→B→A→E
+      - Zone D chỉ evict sau emit_confirmed signal
+    rust_constraints:
+      - "no heap — fixed arena per zone"
+      - "zero_memory = core::ptr::write_bytes(ptr, 0, len)"
+    location_hint: "ha:/e/<partner>/me/rcme/core/sdm/eviction.rs"
+  
+  task_2:
+    target: "lip:rcme.sdm.hot_cache.isolation.v1"
+    desc: "Branch partition enforcement cho Zone C"
+    hint: >
+      - Zone C layout: array of [branch_rc_id → delta_buffer_slice]
+      - Write: assert caller_branch_id == target_partition_id
+      - Read: RCVM chỉ được read partition của mình
+      - Cross-read attempt → log + reject (không panic, không expose data)
+    location_hint: "ha:/e/<partner>/me/rcme/core/sdm/isolation.rs"
+  
+  task_3:
+    target: "cep:rcme.sdm.hot_cache.core.v1"
+    desc: "SDM operations core (.wasm)"
+    requires: [task_1, task_2]
+    memory_layout:
+      strategy: "Fixed-size arena allocator"
+      zone_A_arena: "1MB static array, 64 slots × 16KB"
+      zone_C_arena: "4MB static array, 64 slots × 64KB"
+    location_hint: "ha:/e/<partner>/me/rcme/core/sdm/src/lib.rs"
+
+open_questions:
+  Q1:
+    q: "Zone D max_retention 100 blocks — đủ nếu Poly Ledger writer chậm không?"
+    status: OPEN
+    priority: P1
+  
+  Q2:
+    q: "Có nên add Zone F cho compensation artifacts (RC.SAGA) không?"
+    csa_note: "Sẽ xem xét khi SAGA spec hoàn chỉnh. Giữ 5 zones hiện tại."
+    status: DEFERRED
+```

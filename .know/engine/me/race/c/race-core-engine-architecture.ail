@@ -1,0 +1,405 @@
+---
+id: AIL://hace.k.engine.me.race.core-engine-architecture.v1
+intent: DECLARE_CANON
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RACE Core Engine Architecture (Canon)"
+  vi: "Kiến trúc lõi RACE (Canon)"
+canon:
+  sealed: true
+  level: c
+dependencies:
+  related:
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+    - "ha:/k/engine/infra/core/rac/c/rac-core-infra-canon.ail"
+---
+
+# RACE (RAC Macro Engine)
+
+## Purpose (Mục đích)
+
+**Definition**: RACE is the **RAC Macro Engine** that implements COMET logic for RAC protocol operations:
+build canonical envelopes, sign, dispatch via transport bindings, verify returns, and integrate ledger/WAL
+— across Python, Rust, WebAssembly, and Dart/Flutter.
+
+**Tiếng Việt**: RACE là một engine thực thi các lệnh RAC với tính chất xác định được, hỗ trợ nhiều 
+runtime (Python, Rust, Wasm, Dart) trừu tượng hóa việc tạo chữ ký, xây dựng envelope, phân phối lệnh 
+và xác minh kết quả trả về.
+
+## Runtime position (canon)
+
+RACE lives in the **COMET Layer** (Actor Internet), between APE and Kernel IO.
+
+See:
+- `ha:/k/topics/rac/c/comet-architecture-canon.ail`
+
+## Problem statement
+
+**The Multi-Runtime Determinism Challenge**:
+
+```
+RAC requires:
+├─ Byte-identical envelope encoding across runtimes
+├─ Deterministic signature computation (no randomness)
+├─ Canonical field serialization (fixed order, no variation)
+├─ Idempotency via deterministic call_id formula
+└─ Cross-runtime validation (Rust = source of truth)
+
+WITHOUT RACE engine:
+├─ Each application manages RAC complexity directly
+├─ Risk of non-deterministic field encoding (Python dicts, Rust HashMaps)
+├─ Potential signature mismatches between runtimes
+├─ Duplicate implementation of canonical encoding
+├─ No unified ledger for idempotency tracking
+└─ Difficult to enforce determinism at compile time
+
+WITH RACE engine:
+├─ Single, canonical implementation per runtime
+├─ Guaranteed byte-for-byte determinism
+├─ Centralized idempotency ledger
+├─ Built-in determinism validation
+└─ Application code uses simple, high-level API
+```
+
+## RACE architecture overview
+
+### 6 core components (mapped to COMET: RAC/RAB/RAM/RAX)
+
+COMET canon:
+```text
+COMET = RAC + RAB + RAM + RAX
+```
+
+RACE implements these COMET modules as engine subsystems:
+
+- **RAC**: protocol adapter + canonical envelope operations
+- **RAB**: actor binding (capability + authority scope binding)
+- **RAM**: address resolution (actor/node/zone → routable target)
+- **RAX**: exchange selection + transport fabric binding (local/p2p/cluster/global)
+
+Implementation note:
+- The deterministic protocol primitives (encoder/crypto/merkle/fee/ledger contracts) are specified in `ha:/k/engine/infra/core/rac/*`.
+
+```yaml
+RACE Engine:
+  tier_0_macro_orchestrator:
+    responsibility: "Workflow sequencing, conditional branching, loop control"
+    locale_vi: "Sắp xếp quy trình, nhánh có điều kiện, điều khiển vòng lặp"
+    inputs: [macro_script, context, ledger]
+    outputs: [execution_result, state_updates]
+    runtime_agnostic: true
+
+  tier_1_rac_envelope_builder:
+    responsibility: "RAC: build canonical envelope with authority binding"
+    locale_vi: "Xây dựng envelope chính tắc với authority binding"
+    subsystems:
+      rc_resolver:
+        role: "Resolve RC (Reality Contract) specifications"
+        determinism: "Pure function - same input → same RC output"
+      authority_binder:
+        role: "RAB: bind actor capability + authority scope (monotonic narrowing)"
+        determinism: "Deterministic scope narrowing (no randomness)"
+      rc_transport_profiler:
+        role: "Resolve RC-T profile → `profile_hash` (canonical)"
+        determinism: "Fixed mapping - RC_ID → RC_T_HASH"
+      federation_planner:
+        role: "RAM+RAX: plan route + commit federation (Merkle) when needed"
+        determinism: "Deterministic fee accumulation"
+      canonical_encoder:
+        role: "Serialize envelope to bytes matching Rust reference"
+        determinism: "Field-by-field ordered serialization"
+
+  tier_2_rac_signer:
+    responsibility: "Create cryptographic signature over canonical envelope"
+    locale_vi: "Tạo chữ ký mật mã trên envelope chính tắc"
+    algorithm: "Ed25519 or secp256k1 (deterministic)"
+    key_custody: "Keyring abstraction (pluggable HSM, file-based, in-memory)"
+    determinism: "Same inputs always produce same signature"
+
+  tier_3_call_dispatcher:
+    responsibility: "RAX: dispatch signed envelope via exchange/transport binding"
+    locale_vi: "Gửi envelope ký tên đến RAC Gateway qua carrier"
+    carrier_binding: "MCP (Model Context Protocol) abstraction"
+    fallback_bindings: ["HTTP", "Direct Socket", "gRPC"]
+    timeout_handling: "Per-hop timeout with exponential backoff"
+    network_resilience: "Automatic retry with ledger-based deduplication"
+
+  tier_4_return_verifier:
+    responsibility: "Validate return envelope signature and fee proof"
+    locale_vi: "Xác nhận chữ ký envelope trả về và fee proof"
+    validation_steps:
+      - "Signature: Valid Ed25519 from gateway/client"
+      - "Merkle Root: Matches sealed path from request"
+      - "Call ID: Matches outbound request"
+      - "Correlation ID: Matches session"
+      - "Fee Proof: Cumulative fee deterministic and < budget"
+    replay_check: "Verify call_id not already processed"
+
+  tier_5_idempotency_ledger_manager:
+    responsibility: "Track call lifecycle and prevent duplicates"
+    locale_vi: "Theo dõi vòng đời lệnh và ngăn chặn nhân bản"
+    ledger_entries:
+      outbound_ledger:
+        key: "(actor_id, call_id)"
+        value: "{call_id, correlation_id, timestamp, status, result_hash}"
+        purpose: "Prevent sending identical call twice"
+      inbound_ledger:
+        key: "(to_actor, call_id)"
+        value: "{call_id, correlation_id, result_hash, timestamp}"
+        purpose: "Detect duplicate requests from upstream"
+      federation_ledger:
+        key: "(call_id, federation_path_hash)"
+        value: "{path, verified_fees, hop_count}"
+        purpose: "Prevent infinite loops in federated calls"
+    persistence: "SQL database (PostgreSQL preferred)"
+    crash_recovery: "Write-ahead log (WAL) for durability"
+
+### Determinism contract
+
+**Definition**: Two executions of the same RACE operation on the same input, 
+regardless of runtime (Python/Rust/Wasm/Dart), MUST produce byte-identical outputs.
+
+```yaml
+Determinism Equivalence Classes:
+  canonical_envelope:
+    invariant: "envelope_bytes(input_A, runtime_1) == envelope_bytes(input_A, runtime_2)"
+    enforced_by: [canonical_encoder, test_vectors]
+    test_vector_format: "Rust output = source of truth"
+
+  call_id_formula:
+    definition: "SHA256(actor_id || scope || intent_hash || nonce)[0..16]"
+    inputs: [actor_id, scope, intent_hash, nonce]
+    invariant: "Same inputs → same call_id across all runtimes"
+    enforced_by: [cryptographic_hash_function, deterministic_nonce]
+
+  signature:
+    invariant: "sign(envelope_bytes, key) produces identical bytes (Ed25519 deterministic)"
+    enforced_by: [deterministic_CSPRNG, Ed25519_RFC_8032]
+
+  fee_computation:
+    formula: "hop_fee_minor = f(rc_t, rax_profile, deterministic_metrics)"
+    invariant: "Integers only in fee-critical paths (minor units, basis points)"
+    enforced_by: [no_float_in_critical_path, fee_proof_validation]
+```
+
+## Runtime Independence
+
+**Goal**: Same RACE API works identically in Python, Rust, WebAssembly, and Dart.
+
+```yaml
+Implementation Strategy:
+  language_bindings:
+    python:
+      location: "ha:/ext/rac/py-rac-engine"
+      role: "Reference implementation, testing, audit trail"
+      api_style: "class-based, pythonic"
+      test_vectors: "Validated against Rust"
+      performance: "Not for critical path (too slow)"
+
+    rust:
+      location: "co:/e/ru/rac/engine"
+      role: "Canonical reference, production critical path"
+      api_style: "trait-based, zero-cost abstractions"
+      guarantees: "No undefined behavior, determinism verified"
+      performance: "High throughput, sub-millisecond determinism validation"
+
+    webassembly:
+      location: "ha:/ext/rac/wasm-rac-engine"
+      role: "Browser/embedded untrusted host"
+      api_style: "JavaScript bindings + wasm binary"
+      constraints: "No access to filesystem or system time"
+      use_case: "UI client-side envelope prep (not production dispatch)"
+
+    dart:
+      location: "ha:/ext/rac/dart-rac-client"
+      role: "Mobile/Flutter UI integration"
+      api_style: "Dart async/await patterns"
+      constraints: "No signature creation (signing done server-side)"
+      use_case: "Call result verification, fee tracking"
+
+  api_surface_contract:
+    python:
+      """
+      class RACEngine:
+          def build_envelope(
+              actor_id: str,
+              scope: str,
+              rc_id: str,
+              intent: dict,
+              federation: bool = False
+          ) -> RACEnvelope:
+              \"\"\"Build and sign envelope. Returns opaque bytes + metadata.\"\"\"
+
+          def dispatch(
+              envelope: RACEnvelope,
+              timeout_ms: int = 5000
+          ) -> RACReturn:
+              \"\"\"Send envelope to gateway, wait for return.\"\"\"
+
+          def verify_return(
+              return_envelope: bytes,
+              call_id: str,
+              merkle_root: bytes
+          ) -> bool:
+              \"\"\"Verify gateway signature and fee proof.\"\"\"
+      """
+
+    rust:
+      """
+      pub trait RACEngine {
+          fn build_envelope(
+              &mut self,
+              actor_id: &ActorId,
+              scope: &Scope,
+              rc_id: &RcId,
+              intent: &[u8],
+              federation: bool,
+          ) -> Result<SignedEnvelope, RACError>;
+
+          async fn dispatch(
+              &self,
+              envelope: &SignedEnvelope,
+              timeout: Duration,
+          ) -> Result<RACReturn, RACError>;
+
+          fn verify_return(
+              &self,
+              return_bytes: &[u8],
+              call_id: &CallId,
+              expected_merkle_root: &Hash,
+          ) -> Result<(), RACError>;
+      }
+      """
+```
+
+## Ledger-Based Idempotency
+
+**Problem**: What if the caller crashes after signature but before return verification?
+
+**Solution**: Query the ledger on restart to find the result.
+
+```yaml
+Idempotency Flow:
+  scenario_1_normal:
+    step_1: "Build envelope, get call_id = H(actor || scope || intent || nonce)"
+    step_2: "Write outbound ledger: outbound[call_id] = PENDING"
+    step_3: "Sign envelope, dispatch to gateway"
+    step_4: "Receive return envelope with same call_id"
+    step_5: "Verify return signature and fee proof"
+    step_6: "Write outbound ledger: outbound[call_id] = COMMITTED (with result_hash)"
+    result: "Caller process continues"
+
+  scenario_2_crash_before_return:
+    step_1: "Caller crashes between dispatch and return verification"
+    step_2: "On restart, application retries the same call (same nonce, same intent)"
+    step_3: "RACE engine queries outbound ledger with same call_id"
+    step_4: "Ledger is missing entry (or marked PENDING) → check gateway ledger"
+    step_5: "Gateway's idempotency ledger has result for this call_id ✓"
+    step_6: "Fetch result from ledger (no double-execution on gateway)"
+    step_7: "Return to application (appears like normal response)"
+    result: "No duplicate execution on gateway"
+
+  scenario_3_network_timeout_without_retry:
+    step_1: "Call dispatched, timeout waiting for response"
+    step_2: "Caller retries immediately with same call_id"
+    step_3: "Gateway already processed first dispatch (ledger has entry)"
+    step_4: "Gateway returns ALREADY_PROCESSED + cached result"
+    step_5: "RACE verifies fee_proof and returns result to application"
+    result: "No duplicate charge, result integrity preserved"
+
+Ledger Requirements:
+  write_ahead_log:
+    purpose: "Ensure ledger durability even in crash scenario"
+    implementation: "SQLite or PostgreSQL with fsync(2)"
+    timing: "Synchronous write before network dispatch"
+
+  query_semantics:
+    semantics: "Exact match on (actor_id, call_id) → return result or PENDING"
+    isolation: "Serializable at isolation level (SERIALIZABLE for PostgreSQL)"
+
+  garbage_collection:
+    policy: "Keep ledger entries for minimum 90 days (or per policy)"
+    reason: "Prevent replay attacks via old call_ids"
+```
+
+## Determinism Validation Framework
+
+**Goal**: Detect determinism violations early (at test/CI time, not production).
+
+```yaml
+Determinism Checker:
+  test_vector_validation:
+    approach: "Execute same operation across all runtimes, compare outputs byte-for-byte"
+    test_vectors:
+      source: "Rust canonical implementation"
+      format: "JSON with binary fields as hex strings"
+      coverage: "All code paths: normal, federation, error, replay"
+
+    execution_matrix:
+      "|            | Python | Rust | Wasm | Dart |"
+      "|------------|--------|------|------|------|"
+      "| Envelope   | ✓      | ✓    | ✓    | -    |"
+      "| Signature  | ✓      | ✓    | ✓    | -    |"
+      "| Call ID    | ✓      | ✓    | ✓    | ✓    |"
+      "| Fee Comp   | ✓      | ✓    | ✓    | -    |"
+      "| Return Ver | ✓      | ✓    | ✓    | ✓    |"
+
+  ci_cd_integration:
+    step_1: "Commit includes test vectors (in JSON format)"
+    step_2: "CI runs Python implementation against vectors"
+    step_3: "CI runs Rust implementation against vectors"
+    step_4: "CI compares outputs: must be identical"
+    step_5: "If mismatch detected: block merge, alert team"
+    step_6: "Track determinism test coverage in metrics"
+
+  production_monitoring:
+    policy: "Random sampling of live calls to detect determinism drift"
+    mechanism: "In shadow mode, execute same operation twice, hash results, compare"
+    frequency: "1 in 10,000 calls (adjustable per deployment)"
+    action_on_failure: "Log incident, alert ops, investigation team"
+    retention: "Store shadow-mode divergence data for forensics"
+```
+
+## Security Properties Enforced by RACE
+
+| Property | Enforced By | Failure Mode |
+|----------|---|---|
+| **No authority expansion** | Authority binder + signature verification | REJECTED |
+| **Signature non-repudiation** | Deterministic Ed25519 | Cannot forge signature |
+| **Envelope immutability** | Signature covers full envelope | Any tampering breaks sig |
+| **Call idempotency** | Deterministic call_id + ledger | No double-execution |
+| **Fee determinism** | Canonical encoding + no floating-point | Fees always same for same input |
+| **Replay prevention** | Ledger + unique nonce per actor | Replayed call detected |
+| **Carrier transparency** | Opaque blob transport | Carrier cannot inspect/modify |
+
+## Next Layers (Dependent on RACE)
+
+```
+Application Layer
+       ↓
+[RACE Macro Engine] ← YOU ARE HERE
+       ↓
+[RAC Gateway State Machine] (validates at destination)
+       ↓
+[RAC Client (RC Executor)] (executes business logic)
+```
+
+**Tiếng Việt**:
+
+RACE engine nằm ở tầng giữa, cung cấp:
+- Abstraction cho phức tạp RAC (signature, encoding, verification)
+- Đảm bảo xác định (determinism) qua các runtime
+- Ledger-based idempotency cho độ tin cậy
+- Unified API cho tất cả ứng dụng
+
+---
+
+**Specification Status**: Complete (awaiting implementation)  
+**Last Updated**: Era 5, 2026  
+**Owner**: RACE Engine Team

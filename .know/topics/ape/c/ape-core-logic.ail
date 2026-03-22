@@ -1,0 +1,173 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-core-logic.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+---
+
+# APE Core Logic — Tế bào sống của Cosda
+
+## Narrative
+
+APE là thực thể executor cộng sinh gồm 4 nguyên tử bất khả phân:
+**Alliag** (linh hồn) + **Alliat** (thể xác) + **Knowledge** (thức ăn) + **Skills** (ký ức DNA).
+
+Thiếu bất kỳ một trong 4 nguyên tử → không phải APE, chỉ là partial executor.
+
+### Quy tắc hợp nhất (Union Rules)
+
+```
+APE = ∫(Alliag, Alliat, Knowledge, Skills)
+       ↕ tương tác phi tuyến
+       ↕ ràng buộc bởi ARA + RC
+       ↕ chứa trong RMB (boundary)
+```
+
+Quy trình hợp nhất phải tuân theo **nguyên lý chính danh**:
+- Alliag không gọi trực tiếp resource ngoài ARA scope
+- Alliat không tự nâng quyền (no authority elevation)
+- Knowledge phải có hash anchor (RC binding)
+- Skills không được sync ngược lên CLO sealed
+
+---
+
+## Technical
+
+```yaml
+ape_core_logic:
+  version: "1.0"
+  principle: "Executor composite — 4 nguyên tử cộng sinh bất khả phân"
+
+  # === 4 NGUYÊN TỬ ===
+  atoms:
+    alliag:
+      label: "Soul — Linh hồn"
+      role: "reasoning / planning / decision"
+      binding: "runtime_reference"
+      constraints:
+        - "Phải có AIA certificate (model card)"
+        - "Không được access Alliat ngoài APE boundary"
+        - "Phải emit ObservationReport sau mỗi execution"
+      interface:
+        inputs:  ["task_intent", "knowledge_context", "skill_vectors"]
+        outputs: ["execution_plan", "observation_report", "audit_finding"]
+
+    alliat:
+      label: "Body — Thể xác"
+      role: "execution tool — tác động thực tại"
+      formats: [".py", ".rs", ".wasm", ".so", ".amo"]
+      constraints:
+        - "Phải có FAH (Feature Artifact Hash)"
+        - "Chỉ execute trong RMB boundary"
+        - "Không tự gọi RAC ra ngoài — phải qua Alliag"
+        - "Phải emit ExecutionResult chuẩn IPO"
+      interface:
+        inputs:  ["execution_plan", "input_data"]
+        outputs: ["raw_result", "error_trace"]
+
+    knowledge:
+      label: "Food — Thức ăn"
+      role: "context / rules / resources cho Alliag"
+      types:
+        rc_prompt:
+          desc: "Rule Contract binding — immutable anchor"
+          format: "AIL/YAML"
+          hash_required: true
+        resource_data:
+          desc: "Input data, API responses, docs"
+          format: "any"
+          hash_required: false
+        schema_ref:
+          desc: "AIL schema reference cho output validation"
+          format: ".ail"
+          hash_required: true
+      constraints:
+        - "RC Prompt phải có hash anchor (không thể giả mạo)"
+        - "Resource data phải trong ARA read scope"
+
+    skills:
+      label: "Memory DNA — Ký ức tiến hóa"
+      role: "learned experience — persisted across executions"
+      storage: "CVID vector store"
+      components:
+        embeddings:  "Semantic vector của tasks đã xử lý"
+        task_pattern: "Pattern matching cho task classification"
+        fix_rules:   "Rules rút ra từ audit (anti-repeat errors)"
+        skill_graph: "Dependency graph giữa các skill nodes"
+      constraints:
+        - "Skills KHÔNG bị mất khi APE restart"
+        - "Skills không được sync ngược vào sealed CLO"
+        - "Skill update phải qua seal stage (FAH mới)"
+
+  # === UNION CONTRACT ===
+  union_contract:
+    desc: "Quy tắc ràng buộc khi 4 nguyên tử hợp nhất thành APE"
+    rules:
+      R1_boundary:
+        rule: "Toàn bộ APE chạy trong RMB — không leak ra ngoài"
+        enforce: "Rosa RMB container"
+      R2_authority:
+        rule: "ARA xác định scope — Alliag không vượt quyền HI"
+        enforce: "ARA runtime check"
+      R3_rc_binding:
+        rule: "Knowledge RC Prompt là anchor bất biến — không override runtime"
+        enforce: "Hash verification on load"
+      R4_ipo_compliance:
+        rule: "Mọi execution phải có IPO trace rõ ràng"
+        enforce: "SAE (Semantic Assertion Engine) hook"
+      R5_seal_on_change:
+        rule: "Bất kỳ thay đổi nào (Alliat/Skills) → phải seal FAH mới"
+        enforce: "APE runtime lifecycle"
+
+  # === IPO FRAME ===
+  ipo_frame:
+    desc: "APE thực thi theo mô hình IPO chuẩn"
+    input:
+      sources: ["RAC call", "Hyda program", "HI direct", "Event trigger"]
+      schema:  "Intent Capsule + QPID reference"
+    process:
+      orchestrator: "Alliag"
+      executor:     "Alliat"
+      context:      "Knowledge"
+      memory:       "Skills"
+    output:
+      types:
+        ExecutionResult:  "Kết quả chính của task"
+        ObservationReport: "Đánh giá chất lượng"
+        AuditFinding:     "Phân tích lỗi (nếu có)"
+        SkillUpdate:      "Skill mới được học"
+
+  # === SAE HOOKS ===
+  sae_hooks:
+    desc: "Semantic Assertion Engine — gatekeeper của APE"
+    hook_points:
+      pre_execute:
+        - "Verify ARA authority"
+        - "Verify RC hash anchor"
+        - "Check RMB resource availability"
+      post_observe:
+        - "Validate output schema"
+        - "Check RC compliance"
+        - "Trigger audit if quality_score < threshold"
+      pre_seal:
+        - "Compute FAH"
+        - "Verify no authority elevation occurred"
+        - "Confirm Poly Ledger record"
+
+  # === INVARIANTS ===
+  invariants:
+    I1: "APE phải có đủ 4 nguyên tử — thiếu 1 → REJECT"
+    I2: "FAH phải verified trước khi APE nhận task"
+    I3: "RMB boundary không được vi phạm"
+    I4: "Skills không được ghi đè sealed artifact"
+    I5: "Alliag không được tự gọi RAC WAN mà không có HI context"
+
+  canon:
+    statement: "APE = Tế bào sống của Cosda — composite executor bất khả phân"
+    rule: "Thiếu 1 trong 4 nguyên tử → không được gọi là APE"
+```

@@ -1,0 +1,49 @@
+﻿---
+header:
+  id: RC://rosa.hyda.desktop_scanner.canon.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: HI://Gatong
+  issued_by: CSA
+  updated_at: "2026-03-13"
+  location: ha:/.know/rosa/hace/hydas/desktop-scanner/c/00-desktop-scanner-canon.ail
+  source_ref:
+    - "T:/docs/rosa/hyda/hace-desktop-scanner/Hace Desktop Scanner Architecture.html"
+---
+
+# Hyda Desktop Scanner — Canon
+
+## Narrative
+
+Desktop Scanner là **Hyda Resource Discovery Engine** chạy local trên Rosa node.
+Nó không chỉ là tool dev, mà là gateway vào resource universe của Cosda.
+Vị trí trong stack: Cosda → Rosa Node → Hyda → Desktop Scanner.
+Mục tiêu chính: quét resource local, chuẩn hóa metadata, publish qua RAC.
+Nhấn mạnh **safety + speed** theo policy runtime của Cosda:
+Core dùng **Rust**, Soul dùng **Python**, Surface dùng **Dart**.
+Hạn chế runtime rủi ro (TS/Node) — chỉ cho phép ở lớp connector và phải sealed.
+
+## Technical
+
+```yaml
+identity:
+  hyda_name: hace.scanner
+  class: Hyda
+  role: resource_discovery_engine
+position:
+  stack: Cosda/Rosa/Hyda
+runtime_policy:
+  core: rust
+  soul: python
+  surface: dart
+  restricted:
+    - ts/node
+safety:
+  data_scope: local_only
+  authority_gate: required
+speed:
+  rust_core: high_throughput
+  rac_publish: low_latency
+```

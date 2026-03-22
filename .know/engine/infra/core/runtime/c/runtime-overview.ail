@@ -1,0 +1,277 @@
+# Runtime Layer — Canon Overview
+
+```yaml
+header:
+  id: OLYM://infra.core.runtime.canon.overview.v1.0.0
+  type: canon_overview
+  intent: DECLARE_RUNTIME_CANON
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.runtime.v1.0.0
+  write_authority: [CSA, CRD, CTO]
+  created: 2026-03-22
+  author: CSA
+```
+
+---
+
+## I. Runtime = The Deterministic Pulse
+
+Runtime layer là **substrate thực thi** — không có business logic, không có external IO, chỉ là cơ chế thuần túy điều phối execution theo các nguyên tắc bất biến:
+
+```yaml
+runtime_principles:
+  deterministic: same_input → same_output, always
+  no_std: core primitives không depend vào std
+  no_unsafe: safe Rust only
+  no_external_io: mọi IO qua hasi
+  language_neutral: data model không bind ngôn ngữ
+  stateless_between_events: NKC không giữ state giữa events
+```
+
+---
+
+## II. Runtime Primitives
+
+```yaml
+source_id: AR://rr.infra.core.runtime_primitives.v1
+source_path: rr/infra/core/runtime/runtime_primitives.ail
+
+required_types:
+  RuntimeConfig:   cấu hình runtime instance
+  RoydaRuntime:    runtime context wrapper
+  ScheduleTick:    logical time tick (không dùng wall clock)
+  ExecState:       trạng thái execution hiện tại
+
+required_hooks:
+  pre_event_admission:    trước khi event vào kernel queue
+  post_event_admission:   sau khi event được accept
+  pre_authority_check:    trước authority/trust layer
+  post_authority_check:   sau authority/trust layer
+  pre_execution:          trước reactor execute
+  post_execution:         sau reactor execute
+  pre_commit:             trước reality commit
+  post_commit:            sau reality commit
+
+constraints:
+  no_business_logic: true
+  no_external_io: true
+  deterministic_only: true
+```
+
+**Vai trò:** 8 hooks này là skeleton mà mọi executor trong Cosda phải implement — là "nhịp tim" (pulse) của runtime.
+
+---
+
+## III. Delegation State Machine
+
+```yaml
+source_id: AR://rr.infra.core.delegation_state_machine.v1
+source_path: rr/infra/core/state/delegation_state_machine.ail
+
+states:
+  happy_path:
+    1: EVENT_RECEIVED       ← event vào system
+    2: KERNEL_VALIDATED     ← NKC validate structure + schedule
+    3: AUTHORITY_VERIFIED   ← trust/authority pass
+    4: GOVERNANCE_APPROVED  ← ACM ConsensusDecision = approve
+    5: REACTOR_EXECUTION    ← reactor executing
+    6: REALITY_COMMIT       ← BCA generated, PL anchor
+    7: FINALIZED            ← hoàn thành, immutable
+
+  fail_states:
+    AUTHORITY_REJECTED:  ARM returns denied → log + QUARANTINE
+    GOVERNANCE_REJECTED: ACM returns reject → log + QUARANTINE
+    EXECUTION_ABORTED:   runtime error → log + QUARANTINE
+```
+
+**State transitions là one-way** — không có rollback từ FINALIZED, không re-enter từ QUARANTINE.
+
+---
+
+## IV. RSM — Royal Strategy Manager
+
+```yaml
+source_id: AR://rr.infra.core.strategy.rsm.v1
+source_path: rr/infra/core/strategy/rsm.ail
+
+role: executor selection và routing
+
+input:
+  RealityResult:        kết quả từ reality resolution
+  RFN_target:           Reality Feature Name target
+  resource_constraints: available resources
+
+output: ExecutionPlan
+  selected_executor: ReactorId | APEId
+  routing_path:      Vec<HopId>
+  resource_allocation: ResourceMap
+  fallback_strategy: Option<ExecutionPlan>
+
+strategy_model: >
+  RSM chọn executor tối ưu dựa trên RFN target + resources.
+  Đây là bridge giữa "muốn làm gì" (RFN) và "ai làm" (executor).
+```
+
+---
+
+## V. Kernel Triad: NKC → CKC → CKA
+
+### NKC — Nano Kernel Core (Event Admission)
+
+```yaml
+source_id: AR://rr.infra.core.kernel.nkc.v1
+role: event admission kernel — cổng vào duy nhất
+
+responsibilities:
+  - validate event structure (schema check)
+  - schedule event (vào ScheduleTick queue)
+  - dispatch to authority layer (trust/)
+
+execution_flow: KernelEvent → NKC-L → NKC-TEE → AuthorizedAction
+  NKC-L:   lightweight validation (fast path)
+  NKC-TEE: trusted execution environment path (secure path)
+
+constraints:
+  deterministic: true
+  stateless_between_events: true   # không giữ state giữa events
+  no_external_io: true
+  no_business_logic: true
+```
+
+### CKC — Composite Kernel Core (Sandbox)
+
+```yaml
+source_id: AR://rr.infra.core.kernel.ckc.v1
+role: tạo licensed execution envelope
+
+responsibilities:
+  - bind CKA adapters vào execution context
+  - create sandbox (isolated execution space)
+  - issue resource lease (memory/compute budget)
+  - attach execution guard (watchdog)
+
+constraints:
+  no_execution: true         # CKC không execute — chỉ tạo môi trường
+  no_authority_mutation: true
+```
+
+### CKA — C-Kernel Adapter (Hardware Bridge)
+
+```yaml
+source_id: AR://rr.infra.core.kernel.cka.v1
+role: adapter layer cho engine/runtime/hardware
+
+adapter_types:
+  engine_adapters:   kết nối APE/ME engines
+  runtime_adapters:  kết nối runtime primitives
+  hardware_adapters: kết nối thiết bị vật lý (bare-metal, IoT)
+
+constraints:
+  no_authority_escalation: true   # adapter không tự tăng quyền
+  no_kernel_state_mutation: true  # adapter không sửa kernel state
+
+note: >
+  CGE đã lệnh CTO: "mượn logic từ rr/infra/core/kernel/ để đúc
+  cka.ail cho hace/infra/kernel/ trong Session tới"
+  → cka.ail ở rr là source canonical cho làm điều này
+```
+
+---
+
+## VI. Hook System: CAH + Core Hook Contracts
+
+### CAH — Classic Adapter Hooks
+
+```yaml
+source_id: AR://rr.infra.core.hooks.cah.v1
+role: public extension points cho integration và observability
+
+use_cases:
+  - external observability (metrics, tracing)
+  - toolchain integration (IDE, debugger)
+  - debug instrumentation
+
+constraints:
+  must_not_modify_kernel_state: true
+  must_not_inject_authority: true
+
+partner_use: >
+  Cogen/Vendor được phép attach vào CAH hooks.
+  Không được định nghĩa hook points mới (chỉ rr được làm điều đó).
+```
+
+### Core Hook Contracts
+
+```yaml
+source_id: AR://rr.infra.core.core_hook_contracts.v1
+role: binding contracts cho 8 lifecycle hooks
+
+hooks:
+  - pre_event_admission
+  - post_event_admission
+  - pre_authority_check
+  - post_authority_check
+  - pre_execution
+  - post_execution
+  - pre_commit
+  - post_commit
+
+rules:
+  hook_cannot_mutate_authority: true
+  hook_cannot_bypass_kernel: true
+  hook_must_produce_evidence_log: true
+
+evidence_requirement: >
+  Mọi hook execution phải sinh evidence log entry.
+  Không có "silent" hook. Đây là yêu cầu cứng.
+```
+
+---
+
+## VII. Runtime × Trust Integration
+
+```
+NKC [validate + schedule]
+      ↓ dispatch
+CKC [create sandbox]
+      ↓
+CKA [bind adapters]
+      ↓
+[pre_authority_check hook]  ← CAH
+      ↓
+trust/ {boundary → ACM → ARM → RCM}
+      ↓
+[post_authority_check hook] ← CAH
+      ↓
+RSM [select executor]
+      ↓
+[pre_execution hook]
+      ↓
+EXECUTION
+      ↓
+[post_execution hook]
+      ↓
+[pre_commit hook]
+      ↓
+BCA attestation
+      ↓
+[post_commit hook]
+      ↓
+State: FINALIZED
+```
+
+---
+
+## VIII. Cross-References
+
+```yaml
+cross_refs:
+  nkc_canon:  ha:/k/engine/infra/core/nkc/x/csa/refine_execution_graph.ail
+  hrh:        ha:/k/engine/infra/core/hrh/  # hook resolution hierarchy
+  hooks_sys:  ha:/k/engine/infra/hooks/c/hooks-system-canon.ail
+  rfn:        ha:/k/engine/infra/core/rfn/  # RSM dùng RFN target
+  trust:      ha:/k/engine/infra/core/trust/  # trust layer
+  atd:        ha:/k/engine/infra/core/  # no_std primitives
+  hace_stel:  ha:/k/engine/infra/core/runtime/c/  # stel đặt ở đây (CGE)
+```

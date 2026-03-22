@@ -1,0 +1,637 @@
+# QIPE GREEN PAPER v1.0
+## Queryable Identity Processing Engine — Overview · Blueprint · Modular · Ext
+
+```yaml
+header:
+  id: SMF://hace.qpid.qipe.greenpager.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  author: "CSA"
+  date: "2026-02-28"
+  artifact_type: "greenpager"
+  depends_on:
+    - "qpid-canon.ail v1.1"
+    - "qpid-ros-arch.ail v1.0"
+  tags: [qipe, processing-engine, state-machine, pipeline, hooks, greenpager]
+```
+
+---
+
+## 🟢 PHẦN 1 — OVERVIEW
+
+### 1.1 Định nghĩa
+
+**QIPE (Queryable Identity Processing Engine)** là **lõi thực thi xác minh danh tính** trong QPID Framework. QIPE không phải service — đây là một embedded deterministic pipeline chạy trong mọi node ROS cần xử lý identity string.
+
+```yaml
+qipe_definition:
+  full_name: "Queryable Identity Processing Engine"
+  role: "Core parse/validate/dispatch pipeline"
+  deployment: "Embedded trong mọi ROS node"
+
+  nature:
+    stateless:          true    # Không giữ state giữa các lần gọi
+    deterministic:      true    # Cùng input → cùng output
+    no_network:         true    # Không gọi network lúc runtime
+    side_effect_free:   true    # Core pipeline không có side effect
+
+  not_a:
+    - "Service riêng lẻ (không phải microservice)"
+    - "Database (không lưu trữ)"
+    - "Schema registry (đó là SDM)"
+    - "Business logic engine"
+```
+
+### 1.2 Vị trí trong ROS Stack
+
+```
+                    ┌─────────────────────────────────────┐
+                    │          ROS Stack                  │
+                    │                                     │
+  [INPUT]           │  ┌──────┐   ┌──────┐   ┌──────┐   │
+  raw identity ────▶│  │ ARE  │──▶│QIPE  │──▶│k.mom │   │
+  string            │  └──────┘   └──┬───┘   └──────┘   │
+                    │               │                     │
+                    │          ┌────▼────┐               │
+                    │          │  SDM    │  (schema mem)  │
+                    │          └────┬────┘               │
+                    │               │                     │
+                    │  ┌──────┐   ┌─▼────┐   ┌──────┐   │
+                    │  │ AIA  │◀──│Hooks │──▶│ERPE  │   │
+                    │  └──────┘   └──────┘   └──────┘   │
+                    └─────────────────────────────────────┘
+
+  Consumers: ARE, ERPE, RCME, AIA, k.mother, CEP
+  QIPE emits: QPID_PARSE_EVENT → ERPE evidence stream
+```
+
+```yaml
+ros_placement:
+  layer:   "ARE / k.mother — pre-validation phase"
+  position: "Sau FAP receive, trước business logic"
+
+  integration_points:
+    upstream:   ["FAP input", "QR decode", "NFC payload", "BLE beacon", "CEP"]
+    downstream: ["ARE", "k.mother", "ERPE", "RCME", "AIA Observer"]
+
+  emits:
+    event:       "QPID_PARSE_EVENT"
+    destination: "ERPE evidence stream"
+    ahron_bound: true
+```
+
+### 1.3 Tại sao QIPE tồn tại
+
+QIPE giải quyết 3 vấn đề cốt lõi khi xử lý identity ở scale:
+
+```yaml
+problem_statement:
+
+  P1_ambiguity:
+    problem: "Cùng chuỗi có thể là UUID, IBAN, GTIN-13, hoặc QPID — không rõ"
+    qipe_solution: "5-layer detection với confidence scoring, SDM lookup"
+
+  P2_no_shift:
+    problem: "Optional field bị omit → các field sau bị shift index → decode sai"
+    qipe_solution: "Enforce placeholder '~', strict segment count validation"
+
+  P3_sig_scope:
+    problem: "Display separator '-' vs canonical '.' → cùng entity nhưng sig khác"
+    qipe_solution: "Canonicalize trước khi sig verify — '.' always in sig input"
+```
+
+---
+
+## 📐 PHẦN 2 — BLUEPRINT & SPECS
+
+### 2.1 State Machine — 11 States
+
+QIPE là một deterministic finite state machine với 11 operational states + 1 reject sink.
+
+```yaml
+state_machine:
+
+  states:
+    S0_RECEIVE:
+      label:   "Nhận raw identity string"
+      input:   "string | bytes | embedded_context"
+      action:  "Init parse context, reset flags"
+      next:    "S1_DETECT"
+
+    S1_EDGE_DETECT:
+      label:   "Xác định scheme và prefix"
+      action:  "3-mode detection cascade"
+      modes:
+        strict:    { trigger: "qid:// | qia:// | qed://", confidence: 1.00 }
+        loose:     { trigger: "^[a-z]{4}\\.v[0-9]+\\.", confidence: 0.95 }
+        embedded:  { trigger: "sliding window text scan", confidence: 0.70 }
+      next:    { success: "S2_TOKENIZE", fail: "S_REJECT" }
+
+    S2_TOKENIZE:
+      label:   "Phân tách string theo separator hierarchy"
+      action:  "Split 7-level hierarchy"
+      hierarchy:
+        L1: "://"    # scheme
+        L2: "/"      # authority + path + query
+        L3: ". | -"  # value segments (normalize to '.')
+        L4: "?"      # path + query (qia)
+        L5: "&"      # query conditions (qia)
+        L6: ":"      # alg:value (sig)
+        L7: "+"      # ze multi-proof
+      normalize:
+        placeholder: "'~' preserved — KHÔNG skip"
+        case:        "lowercase enforce"
+        sep_canon:   "'-' → '.' trong canonical context"
+      next:    { success: "S3_SDM_LOAD", fail: "S_REJECT" }
+
+    S3_SDM_LOAD:
+      label:   "Load schema từ SDM"
+      action:  "O(1) hashmap lookup bằng prefix"
+      lookup:  "SDM[prefix.version]"
+      order:   "L1(core) → L3(edge) → L4(cache) → L2(publish)"
+      no_network: true
+      next:    { success: "S4_VALIDATE_PATTERN", miss: "S_REJECT" }
+
+    S4_VALIDATE_PATTERN:
+      label:   "Kiểm tra structural pattern"
+      checks:
+        segment_count:  "tokens.count == schema.fixed_seg_count"
+        fixed_length:   "len(value) == schema.segment[n].length"
+        type_class:     "value ∈ allowed_charset(type)"
+        choice_values:  "value ∈ schema.choices (nếu type=choice)"
+      reject_fast:      "First violation → S_REJECT ngay"
+      next:    { valid: "S5_CANONICALIZE", invalid: "S_REJECT" }
+
+    S5_CANONICALIZE:
+      label:   "Enforce canonical form"
+      actions:
+        sep:    "Replace display '-' → canonical '.'"
+        case:   "Lowercase all values"
+        ph:     "'~' explicit — không collapse"
+        qia:    "Lexicographic sort query keys"
+        ze:     "Sort ze proofs ascending hex"
+      output:  "canonical_string — dùng cho sig input"
+      next:    "S6_SIGNATURE_VERIFY (nếu sig_required) | S7_DECODE"
+
+    S6_SIGNATURE_VERIFY:
+      label:   "Verify chữ ký"
+      skip_if: "schema.sig_required = false"
+      input:   "SHA-256(canonical_string_without_sig)"
+      verify:  "alg.verify(hash, sig_value, schema.public_key)"
+      alg_map:
+        e7: "ed25519"
+        k7: "FALCON-512 (PQC)"
+        e5: "ECDSA-P256"
+      next:    { valid: "S7_DECODE", invalid: "S_REJECT + sec_alert" }
+
+    S7_DECODE:
+      label:   "Map positions → typed field_map"
+      output:
+        schema_id:    "gov.vn.citizen.v1"
+        prefix:       "gvct"
+        scheme:       "qid | qia | qed"
+        field_map:    "{ field_name: typed_value }"
+        flags:        "[optional_present, placeholder_used, multi_proof]"
+        raw:          "Original string preserved"
+        canonical:    "Canonical form"
+      next:    "S8_DISPATCH"
+
+    S8_DISPATCH:
+      label:   "Emit typed hooks → downstream consumers"
+      mode:    "Synchronous — blocks pipeline"
+      events:  "See Hook Dispatcher section"
+      next:    "S9_AIA_OBSERVE"
+
+    S9_AIA_OBSERVE:
+      label:   "Push metadata → AIA Observer"
+      mode:    "Asynchronous — KHÔNG block pipeline"
+      data:    "schema_freq, anomaly_hints, confidence_drift"
+      constraint: "AIA NEVER modifies schema hoặc QPID object"
+      next:    "S10_AUDIT_EMIT"
+
+    S10_AUDIT_EMIT:
+      label:   "Emit QPID_PARSE_EVENT → ERPE"
+      mode:    "Asynchronous — KHÔNG block"
+      pii:     "Hash(pii_fields) — không log plaintext"
+      next:    "S11_END"
+
+    S11_END:
+      label:   "Return decoded QPID object"
+      output:  "QpidResult { decoded, canonical, field_map, flags, audit_id }"
+
+    S_REJECT:
+      label:   "Hard reject"
+      actions:
+        - "Set rejection reason code"
+        - "Emit audit_fail → ERPE"
+        - "Alert → HRH nếu sig_fail hoặc anomaly"
+      no_partial_output: true
+```
+
+### 2.2 Performance Specifications
+
+```yaml
+performance:
+  complexity:
+    S1_detect:   "O(1)  — prefix pattern"
+    S2_tokenize: "O(n)  — n = string length"
+    S3_sdm:      "O(1)  — hashmap"
+    S4_validate: "O(k)  — k = segment count"
+    S5_canon:    "O(n)"
+    S6_sig:      "O(1)  — fixed-size crypto"
+    S7_decode:   "O(k)"
+    total:       "O(n) linear in string length"
+
+  latency_targets:
+    schemas_lt_500:   "< 0.5 ms"
+    schemas_lt_2000:  "< 1.2 ms"
+    embedded_scan:    "< 2 ms per 1KB text"
+
+  memory:
+    qipe_core:    "< 1 MB (stateless runtime)"
+    sdm_L1_core:  "< 5 MB (baked schemas)"
+    sdm_L2:       "< 50 MB (512+ schemas)"
+    sdm_L3_edge:  "< 2 MB (domain subset)"
+    sdm_L4_cache: "< 512 KB (LRU session)"
+
+  platform:
+    wasm_ready:             true
+    no_std_compatible:      true
+    no_heap_alloc_hot_path: true
+    edge_ready:             true
+```
+
+### 2.3 Security Constraints
+
+```yaml
+security_constraints:
+  input_limits:
+    max_total_length:    512   # chars
+    max_segment_count:   32
+
+  reject_if:
+    null_bytes:          true
+    control_chars:       true
+    non_ascii:           true
+    executable_in_qed:   true
+    unknown_prefix:      true
+    segment_shift:       true  # no placeholder → REJECT
+    length_violation:    true
+
+  schema_protection:
+    no_dynamic_load:     true   # runtime không load schema mới
+    sdm_readonly:        true
+    schema_sig_required: true
+
+  anti_abuse:
+    max_qia_conditions:  16
+    max_ze_proofs:       8
+    entropy_floor:       "≥ 30 bits cho identity segments"
+```
+
+---
+
+## 🧩 PHẦN 3 — MODULAR & HOOKS
+
+### 3.1 Module Decomposition
+
+QIPE được cấu thành từ các sub-module độc lập:
+
+```yaml
+modules:
+
+  EdgeDetector:
+    purpose: "S1 — xác định scheme + prefix"
+    input:   "raw string"
+    output:  "DetectResult { scheme, prefix, confidence, mode }"
+    impl:    "Precompiled regex + pattern fingerprint"
+    replaceable: true  # có thể swap implementation
+
+  Tokenizer:
+    purpose: "S2 — phân tách theo separator hierarchy"
+    input:   "DetectResult + raw"
+    output:  "TokenStream { segments[], query_params?, ze_proofs? }"
+
+  SDMLoader:
+    purpose: "S3 — resolve schema O(1)"
+    input:   "prefix + version"
+    output:  "SchemaObject | Miss"
+    interface: "SDMHandle trait — inject tại init"
+
+  PatternValidator:
+    purpose: "S4 — structural validation"
+    input:   "TokenStream + SchemaObject"
+    output:  "ValidationResult { valid, violations[] }"
+
+  Canonicalizer:
+    purpose: "S5 — enforce canonical form"
+    input:   "TokenStream"
+    output:  "canonical_string"
+
+  SignatureVerifier:
+    purpose: "S6 — cryptographic verify"
+    input:   "canonical_string + schema.public_key"
+    output:  "SigResult { valid, alg, key_ref }"
+    pqc_ready: true
+
+  FieldDecoder:
+    purpose: "S7 — map positions → typed fields"
+    input:   "TokenStream + SchemaObject"
+    output:  "QpidObject { field_map, flags, canonical, raw }"
+
+  HookDispatcher:
+    purpose: "S8 — emit typed events"
+    input:   "QpidObject"
+    async:   false   # sync với pipeline
+    output:  "DispatchReceipt"
+
+  AIAObserver:
+    purpose: "S9 — passive learning feed"
+    async:   true
+    constraint: "read-only, never modifies"
+
+  AuditEmitter:
+    purpose: "S10 — ahron-bound event record"
+    async:   true
+    pii:     "hash-only"
+```
+
+### 3.2 Hook System — Typed Events
+
+```yaml
+hook_events:
+
+  on_qid_valid:
+    trigger:   "S8 sau decode thành công (scheme=qid)"
+    payload:
+      qpid_object: "decoded fields"
+      canonical:   "canonical form"
+      sig_verified: bool
+    consumers:  ["k.mother", "ARE", "RCME", "ERPE"]
+    semantics:  "Đồng bộ — consumer nhận trước khi S9"
+
+  on_qia_resolved:
+    trigger:   "S8, scheme=qia, resolution thành công"
+    payload:
+      qid_list:   "[qid://...]"
+      conditions: "evaluated query conditions"
+      evidence:   "resolution proof"
+    consumers:  ["AIA", "ERPE", "swarm_coordinator"]
+
+  on_qed_payload:
+    trigger:   "S8, scheme=qed"
+    payload:
+      mode:    "data | proof | ref | pack"
+      content: "decoded payload"
+    consumers:  ["RCME", "ERPE"]
+
+  on_sig_fail:
+    trigger:   "S6 — signature invalid"
+    payload:
+      schema_id:      string
+      raw:            string
+      failure_reason: "invalid_sig | expired_key | wrong_alg | replay"
+    consumers:  ["ERPE", "HRH"]
+    action:     "Hard reject + security alert — không emit downstream"
+
+  on_schema_miss:
+    trigger:   "S3 — prefix not in SDM"
+    payload:
+      prefix:   string
+      raw_hint: string
+    consumers:  ["AIA Observer", "SDM miss log"]
+    action:     "REJECT + flag for SDM update proposal"
+
+  on_embed_detect:
+    trigger:   "S1 embedded_scan mode"
+    payload:
+      source_context: string
+      detected:       string
+      confidence:     float
+    consumers:  ["AIA Observer"]
+    action:     "Confirm if confidence >= 0.80"
+
+  on_ambiguous:
+    trigger:   "S4 — multiple schemas match với score tương đương"
+    payload:
+      candidates:   "[schema_id, score]"
+      raw:          string
+    consumers:  ["ERPE", "HRH"]
+    action:     "Emit QPID_AMBIGUOUS — never auto-accept"
+```
+
+### 3.3 Dispatch Rules
+
+```yaml
+dispatch_rules:
+  sync_events:   ["on_qid_valid", "on_qia_resolved", "on_qed_payload", "on_ambiguous"]
+  async_events:  ["on_embed_detect"]
+
+  hard_reject:
+    on_sig_fail:   "REJECT ngay, KHÔNG dispatch on_qid_valid"
+    on_schema_miss: "REJECT, log, propose SDM update"
+
+  no_mutation: "HookDispatcher KHÔNG thay đổi QpidObject"
+
+  consumer_registration:
+    mechanism:     "Trait injection tại startup"
+    interface:     "QpidEventConsumer trait"
+    hot_plug:      false   # static registration
+```
+
+---
+
+## 🔭 PHẦN 4 — EXTENSIONS (EXT)
+
+### 4.1 SDM Extension — Custom Schema Bundles
+
+```yaml
+sdm_extension:
+  purpose: "Cho phép domain-specific schema bundles bên cạnh core"
+  mechanism: "L2 bundle format (.sio) với merkle-root sealed"
+
+  custom_bundle_example:
+    name: "sdm-agriculture-vn-v1.sio"
+    schemas:
+      - "eu.eudr.lot.v2    prefix: eudr"
+      - "wco.hs.v2022      prefix: hscv"
+      - "fao.agrovoc.v1   prefix: agro"
+    verify:
+      method:   "Merkle root check + authority sig"
+      authority: "Schema Registry Board"
+
+  bundle_update_flow: |
+    Propose → entropy check → collision sim → conflict test
+    → CGE vote → seal → distribute → edge pull
+    (Không hot-patch — atomic replace by version)
+```
+
+### 4.2 ZK Extension — Zero-Knowledge Proofs
+
+```yaml
+zk_extension:
+  purpose: "Verify identity properties mà không reveal data"
+  interface: "ZkVerifierPlugin trait — inject vào QIPE S6"
+
+  proof_types:
+    prove_trust_threshold:
+      claim:   "trust >= threshold"
+      reveals: "boolean only — không tiết lộ trust thực"
+      hook:    "Thay thế S6 sig verify cho ZK-mode schemas"
+
+    prove_ownership:
+      claim:   "sở hữu QID này"
+      reveals: "hash của QID — không tiết lộ secret key"
+
+    prove_membership:
+      claim:   "thuộc về tập thực thể"
+      reveals: "boolean — không tiết lộ ID cụ thể"
+
+  pipeline_integration:
+    S6_variant: "ZkVerify — khi schema.sig_algorithm = 'zk'"
+    output:     "ZkProofResult { claim, verified, proof_hash }"
+```
+
+### 4.3 ALPE Extension — Multi-language Labels
+
+```yaml
+alpe_extension:
+  purpose: "Localized labels cho field names và MTO terms"
+  principle: "Field ID = English immutable; label = localizable"
+
+  mto_qipe:
+    vi:
+      "Queryable Identity Processing Engine": "Lõi xử lý danh tính có thể truy vấn"
+      "edge detect": "phát hiện biên"
+      "canonical form": "dạng chuẩn"
+      "signature verify": "xác minh chữ ký"
+      "schema miss": "thiếu schema"
+      "placeholder": "ký tự giữ chỗ"
+      "segment shift": "dịch chuyển vị trí segment"
+    en_label:
+      "~":  "Optional segment absent placeholder"
+      "e7": "ed25519 signature"
+      "k7": "FALCON-512 PQC signature"
+      "e5": "ECDSA-P256 signature"
+```
+
+### 4.4 AIA Learning Extension
+
+```yaml
+aia_extension:
+  purpose: "Passive learning từ QIPE parse metadata"
+  constraint: "Read-only — KHÔNG bao giờ modify schema hoặc QPID"
+
+  learning_streams:
+    schema_frequency:
+      tracks: "Map<prefix, parse_count>"
+      use:    "Optimize SDM.L3 edge subset"
+
+    anomaly_patterns:
+      tracks: "valid prefix + invalid structure"
+      use:    "Detect schema abuse"
+
+    sig_failure_stats:
+      tracks: "[timestamp, schema_id, alg, failure_type]"
+      use:    "Security intelligence"
+
+    embed_confidence_drift:
+      tracks: "Confidence score distribution"
+      use:    "Tune embedded detection thresholds"
+
+    unknown_prefix_log:
+      tracks: "[timestamp, prefix, context_hash]"
+      threshold: "> 100 in 7 days"
+      use:    "Trigger SDM update proposal → CGE"
+```
+
+### 4.5 Edge Deployment Profile
+
+```yaml
+edge_profile:
+  target: "IoT / mobile / embedded Linux"
+  sdm_subset: "L1 + L3 (domain-optimized, < 7 MB total)"
+  sync: "Periodic pull — không push; atomic replace"
+
+  capabilities:
+    S1_detect:   true
+    S2_tokenize: true
+    S3_sdm:      "L1 + L3 only"
+    S4_validate: true
+    S5_canon:    true
+    S6_sig:      "Ed25519 only (no FALCON on constrained)"
+    S7_decode:   true
+    S8_dispatch: "Local hooks only"
+    S9_aia:      "Stats buffer — flush khi online"
+    S10_audit:   "Buffer → batch emit khi online"
+
+  no_std_mode:
+    stack_alloc: true
+    heap_alloc:  false
+    os_calls:    false
+```
+
+---
+
+## 📋 PHẦN 5 — QUICK REFERENCE
+
+```yaml
+quick_ref:
+  pipeline_summary:
+    S0:  "receive raw"
+    S1:  "detect scheme + prefix"
+    S2:  "tokenize"
+    S3:  "load schema from SDM"
+    S4:  "validate pattern"
+    S5:  "canonicalize"
+    S6:  "verify sig"
+    S7:  "decode → field_map"
+    S8:  "dispatch hooks (sync)"
+    S9:  "AIA observe (async)"
+    S10: "audit emit (async)"
+    S11: "return QpidObject"
+    SR:  "reject + alert"
+
+  critical_rules:
+    no_shift:    "Omit optional → placeholder '~', KHÔNG shift index"
+    canonical:   "Sig input LUÔN dùng '.' separator"
+    no_auto_accept: "Ambiguous → QPID_AMBIGUOUS, KHÔNG tự chọn"
+    sdm_readonly: "Runtime KHÔNG load schema động"
+    pii_hash:    "Audit KHÔNG log PII plaintext"
+
+  mto:
+    vi:
+      "QIPE":       "Lõi xử lý danh tính truy vấn"
+      "SDM":        "Bộ nhớ giải mã schema"
+      "canonical":  "Dạng chuẩn"
+      "~":          "Ký tự giữ chỗ (segment vắng)"
+      "sig_fail":   "Chữ ký không hợp lệ"
+      "schema_miss": "Schema không tìm thấy"
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  status:   "GREENPAGER v1.0 — ACTIVE"
+  compiler: "CSA"
+  approver: "CGE / Core Four"
+
+  pending:
+    - "Rust reference implementation QIPE state machine"
+    - "ABNF grammar files cho 512 schemas"
+    - "ZkVerifierPlugin trait specification"
+    - "Edge deployment test suite"
+
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END OF QIPE GREENPAGER v1.0**
+*CSA — 2026-02-28*
+*Hash: {{to_be_sealed}}*

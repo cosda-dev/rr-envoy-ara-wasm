@@ -1,0 +1,165 @@
+# RAC: Remote Actor Call v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.hasi.rac.v1.0.0
+  intent: DEFINE_REMOTE_ACTOR_CALL
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.hasi.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+rac (Remote Actor Call) là authority-safe IPC + network bridge, đóng vai trò RC-N + RC-A glue layer.
+
+```yaml
+rac:
+  purpose: authority_safe_ipc_network_bridge
+  role: RC-N + RC-A glue layer
+  principle: no_unauthorized_transport
+```
+
+---
+
+## II. Core Functions
+
+### 2.1 resolve_fan
+
+```yaml
+resolve_fan:
+  signature: resolve_fan() -> FAN_Address
+  returns:
+    FAN_Address: Fully_Authorized_Name
+  behavior:
+    - lookup_authority_registry
+    - resolve_target_fan
+    - verify_reachability
+```
+
+### 2.2 verify_authority_chain
+
+```yaml
+verify_authority_chain:
+  signature: verify_authority_chain() -> ChainResult
+  returns:
+    ChainResult:
+      valid: boolean
+      chain: [AID, ...]
+      depth: integer
+  behavior:
+    - extract_AID (Actor Identity)
+    - traverse_delegation_chain
+    - verify_signatures
+    - check_revocation_status
+```
+
+### 2.3 produce_alr_stub
+
+```yaml
+produce_alr_stub:
+  signature: produce_alr_stub() -> ALR_Stub
+  returns:
+    ALR_Stub: Authority_Log_Record_Stub
+  behavior:
+    - create_stub_structure
+    - bind_authority_context
+    - prepare_for_logging
+```
+
+---
+
+## III. AID Binding
+
+```yaml
+AID_binding:
+  AID:
+    - Actor_Identity
+    - Unique_identifier
+    - Authority_scope
+  binding:
+    - verify_AID_validity
+    - check_authority_scope
+    - enforce_ruleset
+```
+
+---
+
+## IV. Ruleset Enforcement
+
+```yaml
+ruleset_enforcement:
+  order:
+    - check_capability
+    - verify_scope
+    - enforce_policy
+    - authorize_transport
+  before_transport:
+    - all_rules_must_pass: true
+    - no_partial_authorization: true
+```
+
+---
+
+## V. RC-N + RC-A Glue
+
+```yaml
+glue_layer:
+  RC-N:
+    role: network_layer
+    provides: transport_mechanism
+  RC-A:
+    role: authority_layer
+    provides: authorization_check
+  rac:
+    role: glue_layer
+    binds:
+      - network_transport (RC-N)
+      - authority_verification (RC-A)
+```
+
+---
+
+## VI. Transport Security
+
+```yaml
+transport_security:
+  requirements:
+    - encrypted_channel: required
+    - authenticated_endpoint: required
+    - integrity_check: required
+  enforcement:
+    - pre_transport_validation: true
+    - in_transit_protection: true
+    - post_delivery_confirmation: true
+```
+
+---
+
+## VII. Integration
+
+```yaml
+integration:
+  - component: hasi
+    interface: network_interface
+  - component: tube
+    interface: message_transport
+  - component: DIM
+    interface: authority_context
+  - component: ALR
+    interface: logging_stub
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.hasi.v1.0.0
+  enforced_by: RAC Authority Engine
+  canon_status: CONFIRMED
+```

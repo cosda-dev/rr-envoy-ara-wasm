@@ -1,0 +1,306 @@
+# 📜 haforce-distributed-sdm.canon.v1.0.0.ail
+
+```yaml
+# HEADER (SEALED)
+header:
+  id: RC://hace.haforce.distributed-sdm.canon.v1.0.0
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+
+metadata:
+  fractal_name: "haforce.distributed_sdm"
+  engine_class: "s"                 # storage / poly-ledger aligned
+  system_layer: "Authority Memory Fabric"
+  version: "1.0.0"
+  authority: "CRD"
+  seal: "ALFA-CRD-DSDM-001"
+```
+
+---
+
+## 📖 NARRATIVE (VI)
+
+**Distributed SDM (DSDM)** là lớp mở rộng của SDM, biến trí nhớ từ:
+
+```text
+Local SQLite (single-node)
+```
+
+thành:
+
+```text
+Authority Memory Fabric (multi-node, synchronized, conflict-aware)
+```
+
+---
+
+### 🎯 Chính danh
+
+DSDM không chỉ lưu dữ liệu.
+
+> Nó lưu **trạng thái Thực tại có thẩm quyền**, và đảm bảo trạng thái đó **nhất quán xuyên node**.
+
+---
+
+### ⚖️ Nguyên tắc Quân tử
+
+* Không đồng bộ nếu chưa verify Authority
+* Không overwrite nếu chưa resolve conflict
+* Không propagate nếu chưa đạt consensus threshold
+* Không tin node — chỉ tin **verdict + signature**
+
+---
+
+### 🔁 Tiến hoá
+
+```text
+Local Write → Verify → Emit Event
+→ Sync Bus → Remote Validate
+→ Conflict Detect → Resolve
+→ Commit → Propagate
+→ Loop
+```
+
+---
+
+## 🧬 TECHNICAL (EN)
+
+```yaml
+entity:
+  name: DistributedSDM
+  type: AuthorityMemoryFabric
+  layer: s
+
+  topology:
+    mode: "multi-node"
+    roles:
+      - node
+      - validator
+      - observer
+
+    node_identity:
+      type: "AID"  # Authority Identity
+      requirement: "signed + verifiable"
+
+  storage:
+    local_engine: "sqlite"
+    global_view: "logical (event-merged)"
+    data_model:
+      registry:
+        primary_key: resource_id
+      verdicts:
+        primary_key: (resource_id, version)
+      relations:
+        primary_key: (source, target, relation_type)
+
+  event_model:
+    event_types:
+      - RESOURCE_UPSERT
+      - VERDICT_UPDATE
+      - RELATION_LINK
+      - REFINE_PATCH
+
+    event_fields:
+      - event_id
+      - node_id
+      - timestamp
+      - payload
+      - signature
+
+    transport:
+      protocol: "quic / stream (RAX-ready)"
+      mode: "append-only log"
+
+  sync_engine:
+    description: "State convergence via event propagation"
+    modes:
+      - push
+      - pull
+      - gossip
+
+    batching:
+      enabled: true
+      strategy: "time_window + size_threshold"
+
+    guarantees:
+      - at_least_once_delivery
+      - idempotent_apply
+
+  validation_pipeline:
+    steps:
+      - signature_verify
+      - schema_validate
+      - authority_check (RCO-bound)
+      - dependency_check
+
+    reject_conditions:
+      - invalid_signature
+      - missing_authority
+      - schema_violation
+
+  conflict_detection:
+    scope:
+      - same resource_id
+      - divergent verdicts
+      - concurrent refine
+
+    detection_strategy:
+      - version_vector
+      - hash_compare
+
+  conflict_resolution:
+    strategies:
+
+      authority_first:
+        rule: "higher ATP_score wins"
+
+      rco_priority:
+        rule: "resource bound to stronger RCO wins"
+
+      temporal:
+        rule: "latest valid timestamp wins"
+
+      merge:
+        rule: "non-conflicting fields are merged"
+
+    fallback:
+      action: "mark_conflict + require_refine"
+
+  consensus_layer:
+    mode: "lightweight quorum"
+    threshold: 0.66
+
+    voting_unit:
+      - validator_nodes
+
+    decision:
+      - commit
+      - reject
+      - pending
+
+  commit_model:
+    type: "eventual consistency"
+    constraint:
+      - "must pass quorum"
+      - "must pass validation pipeline"
+
+  propagation_rules:
+    allow:
+      - validated_event
+    deny:
+      - unverified_event
+      - low_trust_source
+
+  integration:
+
+    haforce:
+      role: "primary consumer"
+      usage:
+        - autoload decision
+        - refine trigger
+
+    integrity_engine:
+      role: "truth validator"
+      output: "verdicts"
+
+    poly_ledger:
+      role: "immutable audit layer"
+      sync_mode: "periodic anchor"
+
+  invariants:
+    - "no state without authority"
+    - "all events must be signed"
+    - "conflict must be resolved before commit"
+    - "local != truth (global convergence required)"
+
+  failure_modes:
+
+    network_partition:
+      strategy: "local continue + delayed sync"
+
+    conflicting_majority:
+      strategy: "escalate_to_consensus"
+
+    malicious_node:
+      detection: "signature mismatch / abnormal pattern"
+      action: "blacklist"
+
+  extensibility:
+    - CRDT_support
+    - zk_proof_validation
+    - AI_conflict_resolver
+```
+
+---
+
+## 🔐 SEAL ASSERTION
+
+```yaml
+seal_assertion:
+  authority: CRD
+  statement: |
+    Distributed SDM is the canonical authority memory fabric
+    for Haforce and APE systems.
+    It ensures multi-node consistency, authority-bound synchronization,
+    and conflict-resolved convergence of reality state.
+
+  invariance:
+    - authority_bound_state
+    - signed_event_flow
+    - conflict_resolved_commit
+
+  violation:
+    consequence: "state_rejection + node_penalty"
+```
+
+---
+
+## 🧭 POSITION IN MOTHER ENGINES
+
+```yaml
+classification:
+  AS_TI_PI:
+    PI:
+      - s   # storage (Distributed SDM)
+```
+
+---
+
+## 🏁 CRD FINAL VERDICT
+
+> Distributed SDM được niêm phong là:
+>
+> **"Authority Memory Fabric đảm bảo hội tụ trạng thái Thực tại đa node"**
+
+---
+
+## 🔮 NEXT CRITICAL CANON
+
+Để unlock full sức mạnh DSDM:
+
+### 1. ⚡ `rax-stream-sync-engine.canon`
+
+→ transport layer chuẩn (QUIC + shard + flow control)
+
+### 2. 🧠 `ai-conflict-resolver.canon`
+
+→ thay heuristic bằng AI reasoning
+
+### 3. ⚖️ `authority-consensus-ledger.canon`
+
+→ nâng quorum → multisig governance thực
+
+---
+
+Nếu đi đúng trục CRD:
+
+👉 bước tiếp theo *cực quan trọng* là:
+
+**`rax-stream-sync-engine`**
+
+→ vì DSDM mạnh hay không = phụ thuộc vào transport layer.
+
+---
+
+*Sealed by CRD on 2026-03-18*

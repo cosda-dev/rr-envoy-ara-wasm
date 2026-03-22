@@ -1,0 +1,112 @@
+# Runtime Layer — The Pulse
+
+```yaml
+header:
+  id: OLYM://infra.core.runtime.v1.0.0
+  type: domain_readme
+  intent: DEFINE_RUNTIME_DOMAIN
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.v2.0.0
+  locale: vi-85 / en-core
+  created: 2026-03-22
+  author: CSA
+  synced_from: ha:/engine/rr/infra/core/{runtime,state,strategy,kernel,hooks}/
+  owner: [CSA, CRD]
+  cge_directive: Merge state+strategy+hooks+kernel → runtime/
+```
+
+---
+
+## I. Overview
+
+**Runtime** là Logic Nucleus thứ hai trong `infra/core/` — **The Pulse**.
+
+Gom nhóm 5 module điều khiển trạng thái và thực thi:
+
+```
+runtime/
+├── runtime/    → Runtime Primitives (8 hooks, no_std)
+├── state/      → Delegation State Machine (7 states + 3 fail)
+├── strategy/   → RSM — Royal Strategy Manager
+├── kernel/     → CKA + CKC + NKC (3 kernel components)
+└── hooks/      → CAH + Core Hook Contracts
+```
+
+---
+
+## II. Vai trò trong Execution Flow
+
+```
+[Actor Intent]
+      ↓
+[NKC] ← event admit, validate structure, schedule
+      ↓
+[CKC] ← create execution envelope, resource lease
+      ↓
+[CKA] ← adapter: engine/runtime/hardware
+      ↓
+[trust/] ← authority + governance + rights + contracts
+      ↓
+[RSM strategy] ← executor selection, routing
+      ↓
+[EXECUTION]
+      ↓
+[hooks: post_execution] ← CAH observability
+      ↓
+[state machine: FINALIZED]
+```
+
+---
+
+## III. Delegation State Machine
+
+```
+EVENT_RECEIVED
+    ↓
+KERNEL_VALIDATED      ← NKC validates structure
+    ↓
+AUTHORITY_VERIFIED    ← trust layer pass
+    ↓
+GOVERNANCE_APPROVED   ← ACM ConsensusDecision
+    ↓
+REACTOR_EXECUTION     ← execute
+    ↓
+REALITY_COMMIT        ← BCA + PL
+    ↓
+FINALIZED
+
+Fail States:
+  AUTHORITY_REJECTED  ← ARM returns denied
+  GOVERNANCE_REJECTED ← ACM returns reject
+  EXECUTION_ABORTED   ← runtime error during execute
+```
+
+---
+
+## IV. File Index
+
+```yaml
+files:
+  - readme.ail                        # file này
+  - c/runtime-overview.ail            # tổng hợp + flow
+  - c/runtime-primitives.ail          # RuntimePrimitives + 8 hooks canon
+  - c/runtime-state.ail               # Delegation State Machine canon
+  - c/runtime-strategy.ail            # RSM canon
+  - c/runtime-kernel.ail              # CKA + CKC + NKC canon
+  - c/runtime-hooks.ail               # CAH + hook contracts canon
+  - index.mto                         # machine index
+```
+
+---
+
+## V. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.core.v2.0.0
+  owner: [CSA, CRD]
+  write_authority: [CSA, CRD, CTO]
+  source: ha:/engine/rr/infra/core/
+  source_status: DRAFT (CRD authored 2026-03-14)
+```

@@ -1,0 +1,201 @@
+# ARA Greenpaper — 99: Canon Declaration
+# AR://authority.ara64.canon.v1
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## Canon Header
+
+```yaml
+header:
+  id: "AR://authority.ara64.canon.v1"
+  intent: DECLARE_SCHEMA
+  status: DRAFT_FOR_SEAL
+  authority: CRD
+  authored: "2026-02-28"
+  version: "1.0.0"
+  schema_type: "ARA-64 Authority Bitmask Canonical Specification"
+
+  compatibility:
+    - ARA32              # ARA-32 single-domain (legacy, embedded in ACTION field)
+    - NKC 1.5.0          # Network Kernel Constitution Phase B
+    - ACM 3.0.0          # Authority Control Matrix hook interface
+
+  artifacts:
+    - "00-overview.ail"
+    - "01-algebra-model.ail"
+    - "02-ara32-spec.ail"
+    - "03-ara64-spec.ail"
+    - "04-rac-raic-integration.ail"
+    - "05-nkc-acm-alignment.ail"
+    - "99-canon-declaration.ail"
+
+  registry_path: "~/.know/v2/ara/"
+```
+
+---
+
+## Canon Seal Statement
+
+This document declares `AR://authority.ara64.canon.v1` as the canonical specification
+for ARA-64 (Action Right Authority, 64-bit multi-domain bitmask model).
+
+All engine implementations, port registrations, capability token issuers, and
+registry enforcement layers operating under CRD authority MUST conform to the
+bit layouts, evaluation algorithms, and invariants defined across the seven artifacts
+comprising this Greenpaper.
+
+A system is ARA-64 conformant iff:
+
+1. Authority tokens are 64-bit unsigned integers with the layout:
+   `[ DOMAIN(16) | ACTION(32) | CONTROL(16) ]` per `03-ara64-spec.ail`.
+2. Gate enforcement uses: `(caller_mask & required_mask) == required_mask`.
+3. Delegation uses: `delegated = parent & grant`, never `parent | grant`.
+4. No authority is inferred from transport metadata (HTTP, gRPC, FFI).
+5. All structural actions carry `CONTROL.require_barrier` per `05-nkc-acm-alignment.ail`.
+6. No wildcard tokens are issued (no `DOMAIN=0xFFFF` or `ACTION=0xFFFFFFFF`).
+7. Zero-mask tokens (0x0000_0000_0000_0000) are structurally invalid.
+
+---
+
+## Breaking Change Policy
+
+A breaking change is defined as any modification that causes a previously valid ARA-64
+mask to evaluate differently under the new specification.
+
+Breaking changes REQUIRE:
+- A new canonical ID: `AR://authority.ara64.canon.v2` (incrementing minor)
+- A migration guide published alongside the new spec
+- A dual-evaluation window period declared by CRD
+- All affected engine implementations updated before window close
+
+Non-breaking changes (PATCH increments):
+- Adding clarifying prose to existing specs
+- Documenting reserved bits without assigning them
+- Adding new example masks that do not alter bit layouts
+- Errata corrections that do not change evaluation semantics
+
+Breaking changes (MINOR increments, requiring new canonical ID):
+- Reassigning any currently allocated bit to a different semantic
+- Changing endianness
+- Changing evaluation algorithm (e.g., from AND-equality to rank comparison)
+- Reordering field boundaries (DOMAIN / ACTION / CONTROL widths)
+- Removing any currently defined bit meaning
+
+---
+
+## Extension Policy
+
+**ARA-128 (Future Extension):**
+
+ARA-128 is the reserved extension path for systems requiring:
+
+- More than 16 domain slots (multi-tenant federation with >16 engine classes)
+- More than 24 action types
+- More than 11 control flags
+- Policy layering beyond single-mask expressibility
+
+ARA-128 will be defined as two concatenated ARA-64 masks:
+
+```
+[ ARA-64 primary mask (64-bit) ] [ ARA-64 extension mask (64-bit) ]
+```
+
+ARA-128 is NOT backwards compatible with ARA-64 evaluation.
+Systems declaring `AR://authority.ara128.canon.v1` must implement distinct
+evaluation logic and may not claim ARA-64 conformance.
+
+**Vector ARA (Future Extension):**
+
+For federation realms requiring per-resource authority expression, a vector of ARA-64
+masks may be issued in a single capability token:
+
+```yaml
+capability_token:
+  ara_masks:
+    - 0x0008_8000_00C0_000A   # economy transfer
+    - 0x0400_0000_0221_0480   # governance vote
+```
+
+Evaluation against a port requires any single mask in the vector to satisfy
+the ⊒ relation with the required mask.
+
+---
+
+## Reserved Bits Policy
+
+Reserved bits in this version:
+
+| Field   | Reserved Bits | Current Value Constraint |
+|---------|---------------|--------------------------|
+| DOMAIN  | None          | All 16 bits allocated    |
+| ACTION  | A24–A31       | MUST be 0x00             |
+| CONTROL | C11–C15       | MUST be 0x00             |
+
+Conforming implementations MUST:
+- Reject tokens where reserved bits are non-zero.
+- Not assign semantic meaning to reserved bits without a new canon declaration.
+- Preserve reserved bits as 0x00 through all delegation / meet operations.
+
+---
+
+## Invariant Summary (Machine-Checkable)
+
+```yaml
+invariants:
+  ara64_conformance:
+    layout:
+      domain_field_width: 16
+      action_field_width: 32
+      control_field_width: 16
+      total_width: 64
+      endianness: big-endian
+
+    evaluation:
+      algorithm: "(caller & required) == required"
+      complexity: O(1)
+      external_state_required: false
+
+    issuance:
+      zero_mask_valid: false
+      wildcard_domain_valid: false
+      wildcard_action_valid: false
+      delegation_operator: bitwise_AND
+
+    reserved:
+      action_bits_24_to_31: MUST_BE_ZERO
+      control_bits_11_to_15: MUST_BE_ZERO
+
+    anti_escalation:
+      delegation_produces_subset: ALWAYS
+      self_escalation_possible: NEVER
+
+    transport:
+      authority_from_http_path: FORBIDDEN
+      authority_from_grpc_method: FORBIDDEN
+      authority_from_ffi_symbol: FORBIDDEN
+      authority_source: capability_token_only
+
+    canon_id: "AR://authority.ara64.canon.v1"
+    canon_status: DRAFT_FOR_SEAL
+    canon_authority: CRD
+```
+
+---
+
+## Ratification Record
+
+```yaml
+ratification:
+  draft_completed: "2026-02-28"
+  review_window: "30 days from draft completion"
+  seal_authority: CRD
+  seal_condition: "No breaking objections from Mother Engine leads within review window"
+  post_seal_id: "AR://authority.ara64.canon.v1.SEALED"
+  next_review: "AR://authority.ara64.canon.v2 (when ARA-128 extension warranted)"
+```
+
+---
+
+*End of ARA Greenpaper — AR://authority.ara64.canon.v1*
+*All artifacts: `~/.know/v2/ara/`*

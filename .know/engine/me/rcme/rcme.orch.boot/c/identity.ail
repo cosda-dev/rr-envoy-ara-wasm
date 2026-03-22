@@ -1,0 +1,61 @@
+# RFN: rcme.orch.boot — Canon Identity
+# Trái tim điều phối của RCME
+
+```yaml
+header:
+  id: "RFN://rcme.orch.boot.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANON_SHELL
+  version: "1.0.0"
+  era: 5
+  locale: vi-85
+  sealed: false
+  seal_pending: "NKC approval required before ACTIVE"
+
+metadata:
+  rfn: "rcme.orch.boot"
+  full_name: "RCME Orchestrator Boot"
+  role: "Khởi động và điều phối toàn bộ RCME execution pipeline"
+  layer: "Engine / Orchestration"
+  fap: "ha/e/rcme/orch/boot"
+  priority: P0
+
+lineage:
+  parent_spec: "RC://engine.rcme.v2.spec"
+  aligned_with:
+    - "RCME-RCVM-SPEC-v1.0.ail"
+    - "RC-INTEGRATION-SPEC-v1.0.ail"
+    - "RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  authority_root: "RC-L1"
+
+execution:
+  class: deterministic
+  energy_class: C2
+  rcme_compat: ">=2.0.0"
+  deployment_modes:
+    - wasm
+    - native
+    - embedded
+
+particles:
+  required:
+    - id: "NEP://rcme.orch.boot.fsm.v1"
+      type: NEP
+      desc: "FSM controller: Idle→Loading→...→Sealed"
+    - id: "NEP://rcme.orch.boot.pipeline.v1"
+      type: NEP
+      desc: "Canonical execution pipeline (9 steps)"
+    - id: "CEP://rcme.orch.boot.core.v1"
+      type: CEP
+      target: "rcme-orch-boot.wasm"
+      status: PENDING_BUILD
+  optional:
+    - id: "KIP://rcme.orch.boot.health.v1"
+      type: KIP
+      desc: "Health pattern knowledge cho boot diagnostics"
+
+notes: >
+  Shell được CSA khởi tạo 2026-03-10.
+  Logic implementation thuộc về Allia Cogen — xem /x/impl.draft.ail.
+  Sau khi Cogen submit → CSA review → move to /c → NKC seal.
+```

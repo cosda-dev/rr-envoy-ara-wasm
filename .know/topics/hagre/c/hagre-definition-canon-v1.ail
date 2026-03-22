@@ -1,0 +1,347 @@
+---
+id: "AIL://ha.know.topics.hagre.c.definition.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+type: definition
+topic: "hagre"
+authority: "CSA"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-18"
+sealed_by: "CSA"
+---
+
+# Hagre — PostgreSQL Refine (RMB Storage Engine)
+## Canon Definition — FES/CAEM Authority Layer
+
+> **SEALED**. This is the canonical definition for Hagre within HACE Studio.
+> Breaking changes require CSA + CEO consensus.
+
+---
+
+## 📐 Entity Definition (FES)
+
+```yaml
+entity:
+  id: "SMF://hagre.engine.rmbstorage.v1"
+  name: "Hagre"
+  type: "RMB.Storage.Engine"
+  classification: "Allia.Storage.Kernel"
+  
+  purpose:
+    vi: "Lớp lưu trữ tri thức có cấu trúc + vector retrieval c"
+    en: "Structured Knowledge layer + semantic vector retrieval"
+  
+  role:
+    primary: "Knowledge Brain (iData orchestrator)"
+    secondary: "Vector Database (similarity search)"
+  
+  artifact:
+    backend: "PostgreSQL 16+"
+    extensions: ["pgvector", "uuid-ossp"]
+    auth_model: "AJO (Authority Judicial Officer)"
+
+artifact_classification:
+  - postgres_binary: "CEP (Core Execution Primitive)"
+  - hagre_abstraction: "ALLIA (Authority + Logic + IO + Schema)"
+```
+
+---
+
+## 🏗️ Architecture Position (FED)
+
+```yaml
+cosda_hierarchy:
+  Cosda:
+    level: "Cloud Platform"
+    
+    Rosa:
+      level: "Node Runtime"
+      
+      Reda:
+        level: "Studio Instance (Local)"
+        
+        Hyda:
+          level: "Processing Flow"
+          
+          Hagre:
+            level: "Storage Engine"
+            components:
+              - postgres_database: "Relation + transactions"
+              - pgvector_index: "Vector similarity"
+              - schema_layer: "Data definition"
+              - authority_gate: "Access control (AJO)"
+```
+
+---
+
+## 🧬 CAEM Mapping (IPO + PEG)
+
+### IPO (Input → Process → Output)
+
+```yaml
+data_flow:
+  input_stage:
+    - name: "shard_metadata"
+      type: "BlobMetadata"
+      source: "Hacetral / RockDB append-only"
+    
+    - name: "embedding_vector"
+      type: "Vec<f32> (1536|3072 dims)"
+      source: "Python embedding bridge"
+    
+    - name: "domain_context"
+      type: "domain_tag: String"
+      source: "DIM (Dimensional Intent Model)"
+    
+    - name: "snapshot_reference"
+      type: "dim_ref: String"
+      source: "DIM snapshot link"
+  
+  process_stage:
+    - validate_schema
+    - apply_ruleset: [RC-D (Rule Compliance), RC-K (Knowledge)]
+    - vector_normalization
+    - relational_linking
+    - index_commit_to_postgres: "ACID guarantee"
+  
+  output_stage:
+    - shard_id: "UUID (immutable identifier)"
+    - similarity_result_set: "Top-K vector matches"
+    - structured_query_result: "Relation query result"
+    - creation_timestamp: "Audit trail"
+```
+
+### PEG (Port → Execute → Gate)
+
+```yaml
+execution_model:
+  port:
+    sqlx_connection_pool:
+      type: "PgPool (20 max, 5 min)"
+      protocol: "TCP/5432"
+      timeout: "5s"
+    
+    rest_soul_bridge:
+      type: "HTTP/JSON"
+      path: "/api/v1/hagre/*"
+      source: "Python bridge (TI-Aura)"
+    
+    rac_remote_actor:
+      type: "Remote Actor Call"
+      protocol: "A2A (Actor-to-Actor)"
+      source: "Hacetral kernel"
+  
+  execute:
+    - insert_shard(shard_data) → uuid
+    - search_vector(query_vector, limit) → [shard_ids]
+    - query_context(domain, dim_ref) → [relation_rows]
+    - validate_integrity(shard_id) → bool
+  
+  gate:
+    ajo_authority:
+      type: "AJO (Authority Judicial Officer)"
+      requirement: "Every external query must pass AJO gate"
+      cache: "10 min TTL"
+    
+    rc_ruleset_check:
+      type: "Rule Compliance validation"
+      bindings: [RC-D, RC-K]
+    
+    dim_validation:
+      type: "Dimensional Intent validation"
+      requirement: "dim_ref must exist in DIM registry"
+```
+
+---
+
+## 🧱 Core Table Schema (Relational + Vector)
+
+```yaml
+table_definition:
+  name: "reality_shards"
+  
+  columns:
+    - shard_id:
+        type: "UUID"
+        constraints: ["NOT NULL", "PRIMARY KEY", "DEFAULT gen_random_uuid()"]
+        description: "Immutable shard identifier"
+    
+    - domain_tag:
+        type: "VARCHAR(128)"
+        constraints: ["NOT NULL"]
+        description: "Domain context (finance, legal, etc)"
+        examples: ["finance", "legal", "market", "governance"]
+    
+    - vector_embedding:
+        type: "vector(1536)"
+        constraints: ["NOT NULL"]
+        description: "Semantic vector for similarity search"
+        model_ref: "all-MiniLM-L6-v2 (default), replaceable"
+    
+    - file_path:
+        type: "TEXT"
+        constraints: ["NOT NULL"]
+        description: "Original/reference file path"
+    
+    - dim_ref:
+        type: "UUID"
+        constraints: ["NOT NULL", "FOREIGN KEY → dim_snapshot.id"]
+        description: "Reference to DIM snapshot context"
+    
+    - content_hash:
+        type: "VARCHAR(64)"
+        constraints: ["UNIQUE","NOT NULL"]
+        description: "SHA256 of raw content (dedup)"
+    
+    - created_at:
+        type: "TIMESTAMP WITH TIMEZONE"
+        constraints: ["NOT NULL", "DEFAULT CURRENT_TIMESTAMP"]
+        description: "Audit trail creation time"
+    
+    - updated_at:
+        type: "TIMESTAMP WITH TIMEZONE"
+        constraints: ["DEFAULT CURRENT_TIMESTAMP"]
+        description: "Last modification time"
+  
+  indexes:
+    - idx_vector:
+        type: "IVFFLAT"
+        columns: ["vector_embedding"]
+        operator: "vector_cosine_ops"
+        param: "lists = 100"
+        purpose: "Fast semantic similarity"
+    
+    - idx_domain:
+        type: "BTREE"
+        columns: ["domain_tag"]
+        purpose: "Fast domain filtering"
+    
+    - idx_dim_ref:
+        type: "BTREE"
+        columns: ["dim_ref"]
+        purpose: "Context linkage"
+    
+    - idx_content_hash:
+        type: "BTREE"
+        columns: ["content_hash"]
+        purpose: "Deduplication check"
+```
+
+---
+
+## 🔒 Authority Model (MANDATORY)
+
+```yaml
+authority:
+  access_control:
+    - role: "user_hagre"
+      permissions: [SELECT, INSERT, UPDATE]
+      restrictions: ["NO DROP", "NO TRUNCATE", "NO SCHEMA ALTER"]
+      intent: "Default application user"
+    
+    - role: "user_hagre_admin"
+      permissions: [ALL]
+      restrictions: ["LOGIN ONLY FROM localhost"]
+      intent: "Emergency maintenance only"
+  
+  query_gate:
+    requirement: "EVERY query must pass AJO validation"
+    cached: "10 min TTL for auth tokens"
+    audit_log: "ALL operations logged to RC_audit"
+  
+  forbidden:
+    - "Direct superuser (postgres) access from Soul Layer"
+    - "Raw SQL concatenation (use sqlx prepared statements)"
+    - "Full table vector scan (must use index + limit)"
+    - "Schema modification from application layer"
+```
+
+---
+
+## ⚙️ Configuration Profile (RMB Envelope)
+
+```yaml
+environment:
+  docker_compose:
+    image: "postgres:16-alpine"
+    container: "hagre_rmb"
+    
+    performance_tuning:
+      shared_buffers: "4GB"
+      effective_cache_size: "12GB"
+      work_mem: "64MB"
+      maintenance_work_mem: "1GB"
+      wal_buffers: "16MB"
+      max_connections: "200"
+    
+    reliability:
+      wal_level: "replica"
+      max_wal_senders: "3"
+      wal_keep_segments: "64"
+    
+    storage:
+      volume: "hagre_data:/var/lib/postgresql/data"
+      init_script: "init_hagre.sql"
+```
+
+---
+
+## 🎯 Boundaries (CANONICAL CONSTRAINTS)
+
+| Layer | Responsibility | Must NOT |
+|:---|:---|:---|
+| **RockDB** | Append-only event stream | Query structured data |
+| **Hagre** | Structured knowledge queries | Write to event stream |
+| **RC** | Authority + compliance | Store data directly |
+| **DIM** | Context + dimensional intent | Generate embeddings |
+| **Python Soul** | Embedding generation | Access database directly |
+
+---
+
+## 📊 SIO Alignment (Data + DIM = iData)
+
+```yaml
+sio_mapping:
+  data_component: "file_path + created_at"
+  dim_component: "dim_ref (snapshot link)"
+  intelligence: "vector_embedding"
+  
+  combined:
+    sio: "reality_shards row = Data + DIM = iData enriched"
+    implication: "Can reconstruct full context from shard_id + vector"
+```
+
+---
+
+## 🚀 Promotion Path
+
+```yaml
+promotion:
+  from_draft:
+    gate: [CSA, CEO]
+    condition: "CTO implementation complete + verified"
+  
+  to_engine:
+    target: "ha:/e/hace/infra/core/sdm/hagre/"
+    gate: [CSA, CTO]
+    when: "sql_adapter.rs + embedding_pipeline.rs ready"
+  
+  to_gopia:
+    target: "go:/c/storage/hagre_policy/"
+    gate: [CGE, CEO]
+    when: "policy + governance rules finalized"
+```
+
+---
+
+## 📝 Audit Trail
+
+```yaml
+audit:
+  canonical_sealed:
+    date: "2026-03-18"
+    authority: "CSA"
+    status: "IMMUTABLE"
+    breaking_changes: "Require CSA + CEO consensus"
+```

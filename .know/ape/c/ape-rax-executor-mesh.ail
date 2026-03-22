@@ -1,0 +1,58 @@
+---
+header:
+  id: RC://cosda.ape.rax_executor_mesh.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/ape/c/ape-rax-executor-mesh.ail
+  source_ref:
+    - "user://chat/2026-03-17"
+    - "artifact://are-distributed-rax-runtime.v1.0.0.ail"
+  updated_at: "2026-03-17"
+---
+
+# APE RAX Executor Mesh (Summary)
+
+## Narrative
+
+APE la execution unit trong RAX distributed runtime. APE nhan RaxPacket,
+thuc thi theo execution_hint, va phat feedback packet + observation.
+APE co the duoc goi inline, async, hoac deferred.
+
+## Executor Contract
+
+```yaml
+ape_executor:
+  input: RaxPacket
+  modes: [inline, async, deferred]
+  authority_required: true
+  output:
+    - ExecutionResult
+    - ObservationTrace
+    - FeedbackPacket
+```
+
+## Teleport Execution
+
+```yaml
+teleport:
+  enabled: true
+  transport: comet_quic
+  flow:
+    - receive_teleport_packet
+    - convert_to_rax_packet
+    - validate_aconx_and_alue
+    - execute
+    - emit_feedback
+```
+
+## Compliance Rules
+
+1. Validate Aconx if present
+2. Verify Alue if present
+3. Respect Ahron ordering when provided
+4. Emit feedback stream after execution
