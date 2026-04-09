@@ -1,0 +1,86 @@
+header:
+  id: RC://rac.uri.v1_1.canon
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+schema:
+  rac_uri: "rac:/<ns>.<type>.v<ver>/<gate>:<rna>:<port>/<allia>/<feature>/*"
+
+parser:
+  fields:
+    ns:
+      type: string
+      constraint: "0-11 chars"
+      role: "APA namespace asset"
+    type:
+      enum: [abi, ffi, rpc, ws, a2a, e2e]
+    ver:
+      type: u8
+    gate:
+      enum: [loc, ant, nitro, mesh]
+    rna:
+      type: bytes32
+    port:
+      type: u16
+    allia:
+      type: string
+    feature:
+      type: string
+
+resolve:
+  output: FBI-128
+  flow:
+    - parse
+    - ns -> ns_id
+    - type -> type_bits
+    - allia -> allia_id
+    - feature -> feature_id
+    - rna -> blake3 -> truncate48
+    - pack -> fbi128
+
+fbi128:
+  total_bits: 128
+  layout:
+    - ns_id: 16
+    - type: 4
+    - version: 4
+    - gate: 4
+    - reserved: 4
+    - rna_hash: 48
+    - port: 16
+    - allia_id: 16
+    - feature_id: 16
+
+encoding:
+  endian: big
+  pack_order:
+    - ns
+    - type
+    - version
+    - gate
+    - reserved
+    - rna_hash
+    - port
+    - allia_id
+    - feature_id
+
+enum_table:
+  type:
+    abi: 0x1
+    ffi: 0x2
+    rpc: 0x3
+    ws:  0x4
+    a2a: 0x5
+    e2e: 0x6
+  gate:
+    loc:   0x1
+    ant:   0x2
+    nitro: 0x3
+    mesh:  0x4
+
+rules:
+  - invalid_ns -> reject
+  - invalid_rna -> reject
+  - unknown_feature -> fallback_handler
+  - zero_alloc_parser: true

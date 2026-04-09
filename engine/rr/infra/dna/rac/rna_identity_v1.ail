@@ -1,0 +1,34 @@
+header:
+  id: RC://identity.rna.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+rna:
+  formula: "blake3(SO || HI || HW || SW || ASTC)"
+  output:
+    size: 32
+    encoding: hex
+
+components:
+  so: "sovereign owner id"
+  hi: "human signature / biometric hash"
+  hw: "TEE / CPU / TPM fingerprint"
+  sw: "kernel FAH hash"
+  astc: "authority council weight"
+
+identity_object:
+  rna: bytes32
+  metadata:
+    owner: so
+    device: hw
+    runtime: sw
+  verification:
+    - hardware_attestation
+    - kernel_hash_check
+    - hi_signature
+
+rules:
+  - rna_unique: true
+  - rna_not_nullable: true
+  - ref_mapping_only: true

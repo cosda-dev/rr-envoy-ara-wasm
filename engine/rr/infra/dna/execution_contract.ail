@@ -1,0 +1,310 @@
+---
+header:
+  id: AR://rr.infra.dna.execution_contract.v1
+  intent: CONTRACT_CANON
+  status: DRAFT
+  authority: CRD
+  owner: rr
+  layer: infra-dna
+  locale: vi-85
+  date: 2026-03-22
+  version: "1.0.0"
+  canon_ref: "ARE Canon v1.0 | IPO-CANON-G7"
+---
+
+# Execution Contract — IPO Canon
+
+## Mục đích (VI)
+
+`execution_contract` là **khế ước thực thi bất biến** của toàn bộ Infra Runtime.
+
+Mọi APE, Allia, Artifact khi đi qua infra đều phải tuân thủ hợp đồng này:
+- **I** — Input phải là SIO hợp lệ, DIM-bound, có origin đã xác minh
+- **P** — Process phải deterministic, atomic, tuân thủ RC ruleset
+- **O** — Output phải là SIO schema-valid, kèm APA evidence bundle
+- **PEG** — Mọi transport đi qua Port → Execute → Gate (không bỏ qua bước nào)
+
+Đây là **sợi chỉ đỏ** nối DNA → IO → Core → Kernel → IME → CAEM.
+Không có execution_contract → CAEM không có gì để map.
+
+---
+
+## IPO Model
+
+```yaml
+ipo_contract:
+  id: "IPO-CANON-v1.0"
+  owner: rr
+  mutability: IMMUTABLE
+
+  input:
+    type: SIO
+    label: "Sovereign Intent Object — đầu vào chuẩn hóa"
+    constraints:
+      dim_bound:
+        rule: "Input MUST carry a valid DIM snapshot reference"
+        failure: INPUT_DIM_MISSING
+      astc_required:
+        rule: "Input MUST carry ASTC (Authority State Token + Context)"
+        failure: INPUT_ASTC_MISSING
+      origin_verified:
+        rule: "Input origin MUST be verified via BCA attestation chain"
+        failure: INPUT_ORIGIN_UNVERIFIED
+      schema_valid:
+        rule: "Input payload MUST conform to declared SIO schema"
+        failure: INPUT_SCHEMA_MISMATCH
+
+  process:
+    type: ExecutionUnit
+    label: "Đơn vị thực thi — bao bọc toàn bộ business logic"
+    constraints:
+      deterministic:
+        rule: "Same input → same output, always. No ambient entropy."
+        failure: PROCESS_NONDETERMINISTIC
+      atomic:
+        rule: "Process MUST fully commit or fully rollback. No partial state."
+        failure: PROCESS_NON_ATOMIC
+      rc_bound:
+        rule: "Process MUST apply RuleContract (RC) + Ruleset before execution"
+        failure: PROCESS_RC_UNBOUND
+      no_authority_escalation:
+        rule: "Process MUST NOT escalate authority beyond declared ABI scope"
+        failure: PROCESS_AUTHORITY_ESCALATION
+      energy_metered:
+        rule: "Process MUST report EnergyUnits consumed via haceto::EnergyMeter"
+        failure: PROCESS_ENERGY_UNMETERED
+
+  output:
+    type: SIO
+    label: "Sovereign Intent Object — đầu ra chuẩn hóa"
+    constraints:
+      deterministic:
+        rule: "Output MUST be identical given identical input + process"
+        failure: OUTPUT_NONDETERMINISTIC
+      schema_valid:
+        rule: "Output payload MUST conform to declared output SIO schema"
+        failure: OUTPUT_SCHEMA_MISMATCH
+      evidence_attached:
+        rule: "Output MUST carry APA evidence bundle (pre + exec + post)"
+        failure: OUTPUT_EVIDENCE_MISSING
+
+  evidence:
+    type: APA_Bundle
+    label: "Authority Proof Artifact — bằng chứng thực thi bất biến"
+    components:
+      pre_evidence:
+        fields: [manifest_hash, seal_hash, input_hash, astc_snapshot, moment_start]
+      exec_evidence:
+        fields: [trace_id, instructions_executed, energy_consumed,
+                 authority_checks, rc_ruleset_applied, moment_start, moment_end]
+      post_evidence:
+        fields: [exit_code, output_hash, state_delta_hash, moment_end]
+      chain:
+        merkle_root: "SHA256(pre || exec || post)"
+        signature: "ed25519 — signed by hacetime"
+    constraints:
+      immutable: true
+      causality_linked: true
+      poly_ledger_anchored: true
+```
+
+---
+
+## PEG Model
+
+```yaml
+peg_contract:
+  id: "PEG-CANON-v1.0"
+  owner: rr
+  mutability: IMMUTABLE
+  label: "Port → Execute → Gate"
+
+  port:
+    type: "ABI | RAC | RAX"
+    label: "Điểm tiếp nhận — cổng vào duy nhất hợp lệ"
+    variants:
+      abi:
+        use_case: "Binary struct-level contract, Rust/FFI"
+        format: "AbiPacket { header: ASTC, payload: Vec<u8>, proof: APA }"
+        gate: "NKC ABI Loader"
+      rac:
+        use_case: "Remote Actor Call — cross-ARE messaging"
+        format: "CallEnvelope { caller, callee, payload, token, nonce }"
+        gate: "hasi::rac auth gate"
+      rax:
+        use_case: "Async stream — AI agent, long-running CAEM flow"
+        format: "StreamFrame { seq, payload, sender, moment }"
+        gate: "hasi::tube FIFO gate"
+    constraints:
+      no_bypass:
+        rule: "Execution MUST NOT begin without passing through a valid Port"
+        failure: PEG_PORT_BYPASSED
+      single_entry:
+        rule: "Only one port type per execution context"
+        failure: PEG_MULTIPLE_PORTS
+
+  execute:
+    type: "KernelRuntime"
+    label: "Lõi thực thi — kernel materialization"
+    binding:
+      nkc: "ha:/e/rr/infra/core/kernel/nkc — event admission"
+      ckc: "ha:/e/rr/infra/core/kernel/ckc — execution envelope"
+      cka: "ha:/e/hace/infra/kernel/adapter/cka — adapter layer"
+    constraints:
+      kernel_only:
+        rule: "Kernel is the ONLY execution authority. No direct invocation."
+        failure: EXECUTE_BYPASS_KERNEL
+      blueprint_frozen:
+        rule: "ExecutionBlueprint MUST be frozen before execute phase"
+        failure: EXECUTE_BLUEPRINT_MUTABLE
+
+  gate:
+    type: "RulesetAuthority"
+    label: "Cổng ra — kiểm tra thẩm quyền + phát evidence"
+    components:
+      ruleset_check:
+        source: "ha:/e/rr/infra/core/contracts/rcm — RCM resolution"
+        applies: "RC Frame → RuleResolution before commit"
+      authority_verdict:
+        source: "ha:/e/rr/infra/core/authority/authority_boundary"
+        rule: "Runtime cannot grant/escalate authority"
+      evidence_emit:
+        source: "ha:/e/rr/infra/core/attestation/bca — BCA Record"
+        timing: "post reactor execution → pre reality commit"
+      poly_ledger_commit:
+        destination: "RCL → Poly Ledger"
+        format: "ALR (Authority Log Record)"
+    constraints:
+      no_silent_pass:
+        rule: "Gate MUST emit evidence on EVERY execution — pass or fail"
+        failure: GATE_SILENT_PASS
+      acm_binding:
+        rule: "Governance decisions route through ACM (Actor Consensus Mechanism)"
+        source: "ha:/e/rr/infra/core/governance/acm"
+```
+
+---
+
+## Binding Rules
+
+```yaml
+binding_rules:
+  BR-001:
+    rule: "ALL execution MUST follow IPO model — no exceptions"
+    enforcement: COMPILE_TIME + RUNTIME
+
+  BR-002:
+    rule: "ALL transport MUST pass PEG — Port → Execute → Gate in strict order"
+    enforcement: KERNEL_ADMISSION
+
+  BR-003:
+    rule: "Input MUST be SIO — DIM-bound, ASTC-carrying, origin-verified"
+    enforcement: NKC_VALIDATION
+
+  BR-004:
+    rule: "Output MUST carry APA evidence bundle — complete pre+exec+post chain"
+    enforcement: HACETIME_POST_HOOK
+
+  BR-005:
+    rule: "Kernel is the ONLY execute authority — no direct invocation path"
+    enforcement: AUTHORITY_BOUNDARY
+
+  BR-006:
+    rule: "Refine layer MUST NOT make decisions — transform only"
+    enforcement: REFINE_CONTRACT
+
+  BR-007:
+    rule: "ALL execution paths MUST be resolvable by IME (RFN + FAP + DIM)"
+    enforcement: IME_RESOLVER
+
+  BR-008:
+    rule: "Evidence chain MUST be anchored to Poly Ledger before reality commit"
+    enforcement: BCA_COMMIT_HOOK
+```
+
+---
+
+## Integration Points
+
+```yaml
+integration:
+  rc_pipeline:
+    flow:
+      - dim_snapshot       # capture DIM state before execution
+      - astc_validate      # validate authority state token
+      - policy_stack       # apply governance policy stack
+      - ruleset_compile    # compile RC → RuleResolution
+      - execution          # kernel execute with blueprint
+      - alr_emit           # emit ALR to Poly Ledger
+    contract_ref: "ha:/e/rr/infra/core/contracts/rcm"
+
+  kernel_binding:
+    royal_source: "ha:/e/rr/infra/core/kernel/{nkc,ckc,cka}"
+    hace_adapter: "ha:/e/hace/infra/kernel/adapter/cka"
+    rule: "hace adapter WRAPS rr kernel — never replaces"
+
+  rac_protocol:
+    steps: [discovery, challenge, apa_proof, tunnel]
+    contract_ref: "ha:/k/engine/infra/core/rac/c"
+
+  ime_binding:
+    resolves: [RFN, FAP, DIM_position]
+    maps: [actor_to_endpoint, artifact_to_runtime_slot]
+    required_before: EXECUTE_PHASE
+
+  caem_binding:
+    feeds: [execution_metrics, energy_consumed, apa_bundle, alr_sequence]
+    role: "CAEM consumes APA bundles from this contract as execution map data"
+```
+
+---
+
+## Error Taxonomy
+
+```yaml
+execution_errors:
+  INPUT_DIM_MISSING:        { code: "EC-001", severity: CRITICAL, action: REJECT }
+  INPUT_ASTC_MISSING:       { code: "EC-002", severity: CRITICAL, action: REJECT }
+  INPUT_ORIGIN_UNVERIFIED:  { code: "EC-003", severity: CRITICAL, action: REJECT }
+  INPUT_SCHEMA_MISMATCH:    { code: "EC-004", severity: HIGH,     action: REJECT }
+  PROCESS_NONDETERMINISTIC: { code: "EC-005", severity: CRITICAL, action: QUARANTINE }
+  PROCESS_NON_ATOMIC:       { code: "EC-006", severity: CRITICAL, action: ROLLBACK }
+  PROCESS_RC_UNBOUND:       { code: "EC-007", severity: CRITICAL, action: REJECT }
+  PROCESS_AUTHORITY_ESCALATION: { code: "EC-008", severity: CRITICAL, action: QUARANTINE }
+  PROCESS_ENERGY_UNMETERED: { code: "EC-009", severity: HIGH,     action: WARN }
+  OUTPUT_NONDETERMINISTIC:  { code: "EC-010", severity: CRITICAL, action: QUARANTINE }
+  OUTPUT_SCHEMA_MISMATCH:   { code: "EC-011", severity: HIGH,     action: REJECT }
+  OUTPUT_EVIDENCE_MISSING:  { code: "EC-012", severity: CRITICAL, action: ROLLBACK }
+  PEG_PORT_BYPASSED:        { code: "EC-013", severity: CRITICAL, action: ABORT }
+  PEG_MULTIPLE_PORTS:       { code: "EC-014", severity: HIGH,     action: REJECT }
+  EXECUTE_BYPASS_KERNEL:    { code: "EC-015", severity: CRITICAL, action: ABORT }
+  EXECUTE_BLUEPRINT_MUTABLE:{ code: "EC-016", severity: HIGH,     action: REJECT }
+  GATE_SILENT_PASS:         { code: "EC-017", severity: CRITICAL, action: QUARANTINE }
+```
+
+---
+
+## Compliance
+
+```yaml
+compliance:
+  canon_ref: "ARE Canon v1.0"
+  aligned_with:
+    - "ha:/e/rr/infra/core/runtime/runtime_primitives"
+    - "ha:/e/rr/infra/core/authority/authority_boundary"
+    - "ha:/e/rr/infra/core/contracts/rcm"
+    - "ha:/e/rr/infra/core/attestation/bca"
+    - "ha:/e/rr/infra/core/governance/acm"
+    - "ha:/e/rr/infra/core/hooks/core_hook_contracts"
+    - "ha:/k/engine/infra/core/ros-infra-core-catalog"
+
+  root_invariants_preserved: true
+  zero_ambient_authority: true
+  determinism_guaranteed: true
+  evidence_chain_complete: true
+```
+
+---
+
+*End of Execution Contract v1.0*
+*ha:/e/rr/infra/dna/execution_contract | ARE Canon v1.0 aligned | owner: rr | CRD*

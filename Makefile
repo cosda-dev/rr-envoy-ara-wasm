@@ -6,6 +6,9 @@ CARGO=cargo
 TOOLCHAIN_MANIFEST=engine/hace/dev/toolchain/Cargo.toml
 ENGINE_PATH=engine/rr/infra
 ENGINE_CORE_PATH=engine/rr/infra/core
+DNA_PATH=engine/rr/infra/dna
+DNA_PID=rr-infra-dna.pid
+CORE_PID=rr-infra-core.pid
 
 RR_VALIDATE=$(CARGO) run -q --manifest-path $(TOOLCHAIN_MANIFEST) -p cargo-rr-validate --
 RR_FIX=$(CARGO) run -q --manifest-path $(TOOLCHAIN_MANIFEST) -p cargo-rr-fix --
@@ -84,6 +87,20 @@ seal:
 	$(CARGO) check --manifest-path engine/rr/infra/core/Cargo.toml --no-default-features
 	$(RR_SEAL) --path $(ENGINE_CORE_PATH) --id rr-infra-core --out rr-infra-core.pid
 	@echo ">> SEALED SUCCESSFULLY"
+
+.PHONY: seal-dna
+seal-dna:
+	@echo ">> SEAL rr-infra-dna"
+	$(RR_HYGIENE_AUDIT) --path $(DNA_PATH)
+	$(RR_ATTR_VALIDATE) --path $(DNA_PATH)
+	$(RR_VALIDATE) --path $(DNA_PATH) --strict
+	$(CARGO) check --manifest-path $(DNA_PATH)/Cargo.toml --no-default-features
+	@test -f $(CORE_PID) || (echo "Missing $(CORE_PID). Seal core first."; exit 1)
+	$(RR_SEAL) --path $(DNA_PATH) --id rr-infra-dna --out $(DNA_PID)
+	@CORE_HASH=$$(awk '/^hash:/{print $$2}' $(CORE_PID)); \
+	  printf "\ndependency:\n  core_hash: \"%s\"\n" "$$CORE_HASH" >> $(DNA_PID)
+	@grep -q "status: SEALED" $(DNA_PID) || (echo "DNA seal verification failed"; exit 1)
+	@echo ">> DNA SEALED: $(DNA_PID)"
 
 .PHONY: ci
 ci:

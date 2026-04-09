@@ -1,0 +1,44 @@
+header:
+  id: RC://rac.core.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+goal:
+  - engine-gen: "Đúc JID"
+  - rac-core: "Thực thi JID"
+  - multi-binding: "Kết nối vạn vật"
+  - unified_ffi: "rac.h"
+
+modules:
+  resolver:
+    - alias -> JID
+    - rac_uri -> FBI-128 -> JID
+  executor:
+    - raci (ptr jump)
+    - racin (shared memory)
+    - racex (network)
+  envelope:
+    - RacEnvelope (ABI-stable)
+  bridge:
+    - execute_envelope_with_shared
+  runtime:
+    - hacetime
+    - cesi
+    - ze
+    - alr
+
+execution_flow:
+  - input: alias | rac_uri
+  - resolve: JID
+  - build: RacEnvelope
+  - execute: raci | racin | racex
+  - enforce: CESI
+  - evidence: ZE
+  - legalize: ALR
+
+rules:
+  - single_jid_table: true
+  - shm_required_for_gc_langs: true
+  - cesi_enforcement: always_on
+  - ze_binding: required_for_alr
