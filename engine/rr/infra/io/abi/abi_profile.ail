@@ -1,0 +1,367 @@
+---
+header:
+  id: AR://rr.infra.io.abi.abi_profile.v1
+  intent: CONTRACT_CANON
+  status: DRAFT
+  authority: CRD
+  owner: rr
+  layer: infra-io-abi
+  locale: vi-85
+  date: 2026-03-22
+  version: "1.0.0"
+  canon_ref: "DNA-ABI-CANON-OVERVIEW | ARE Canon v1.0"
+---
+
+# ABI Profile — Binary Contract Canon
+
+## Mục đích (VI)
+
+`io/abi/abi_profile` là **cổng kiểm soát nhị phân** duy nhất giữa
+DNA layer và Core/Runtime execution.
+
+ABI = **màng tế bào di truyền** — không phải API thông thường mà là
+"ngữ pháp sinh học" cho phép DNA intent đi qua execution boundary
+mà không làm ô nhiễm authority.
+
+Quy tắc tuyệt đối:
+- Không ABI hợp lệ → REJECT — không có execution
+- ABI bị phá (checksum mismatch) → APOPTOSIS — tự hủy
+- ABI là stateless — không cache, không session, không handle
+
+---
+
+## ABI Frame Binary Format v1.0
+
+```yaml
+abi_frame:
+  id: "ABI-FRAME-v1.0"
+  owner: rr
+  mutability: IMMUTABLE
+  encoding: "Little-Endian"
+
+  layout:
+    # ─── ABI_HEADER (48 bytes) ───────────────────────────────────────────
+    header:
+      magic:
+        offset: "0x00"
+        size: 4
+        value: "AAAB"
+        label: "Magic identifier — must match exactly"
+      abi_version:
+        offset: "0x04"
+        size: 2
+        value: "0x0100"
+        label: "ABI version 1.0"
+      endian:
+        offset: "0x06"
+        size: 1
+        value: "0x00"
+        label: "0 = little-endian"
+      flags:
+        offset: "0x07"
+        size: 1
+        value: "0x00"
+        label: "Reserved — must be zero"
+      mca_id:
+        offset: "0x08"
+        size: 32
+        format: "UTF-8, zero-padded"
+        label: "Mother.Child.Anchor ID — bound to exactly one entity"
+      abi_type:
+        offset: "0x28"
+        size: 1
+        values:
+          "0x00": "call — synchronous invocation"
+          "0x01": "event — async notification"
+        label: "Execution type discriminant"
+      reserved:
+        offset: "0x29"
+        size: 7
+        value: "[0x00; 7]"
+        label: "Reserved — must be zeroed"
+
+    # ─── ABI_SCHEMA (CBOR Canonical) ─────────────────────────────────────
+    schema:
+      encoding: "CBOR — RFC 8949 deterministic (Section 4.2)"
+      structure:
+        input:
+          type: object
+          fields:
+            - name: string
+              type: "primitive | composite"
+              required: bool
+        output:
+          type: object
+          fields:
+            - name: string
+              type: "primitive | composite"
+      constraints:
+        - "Key ordering: ASCII lexicographic"
+        - "No undefined fields"
+        - "No optional extensions in v1.0"
+
+    # ─── ABI_POLICY_HINT (Optional, 0 bytes if absent) ───────────────────
+    policy_hint:
+      optional: true
+      content:
+        suggested_mode:
+          values: ["observe", "strict", "relaxed"]
+        evidence_required:
+          type: bool
+      note: "Gợi ý chỉ — không có hiệu lực pháp lý, Core có thể bỏ qua"
+
+    # ─── ABI_CHECKSUM (32 bytes) ──────────────────────────────────────────
+    checksum:
+      algorithm: "SHA3-256"
+      scope: "All preceding bytes (header + schema + policy_hint)"
+      enforcement:
+        mismatch: "REJECT + emit AnomalyEvent(SealMismatch) → QUARANTINE"
+```
+
+---
+
+## ABI Profiles (Execution Classes)
+
+```yaml
+abi_profiles:
+  description: "Bốn profile execution class — align với infra/core validation"
+
+  core_profile:
+    id: "ABI-PROF-CORE"
+    label: "Kernel core execution"
+    abi_type_allowed: ["call"]
+    schema_strict: true
+    evidence_required: true
+    seal_level: EXACT_MATCH
+    authority_tier: [rr, hace]
+    forbidden: ["event", "policy_hint_relaxed"]
+
+  governed_profile:
+    id: "ABI-PROF-GOV"
+    label: "Governed execution — với ACM binding"
+    abi_type_allowed: ["call", "event"]
+    schema_strict: true
+    evidence_required: true
+    seal_level: EXACT_MATCH
+    authority_tier: [hi, hace]
+    acm_binding: true
+    arm_binding: true
+
+  edge_profile:
+    id: "ABI-PROF-EDGE"
+    label: "Edge execution — no_std, minimal overhead"
+    abi_type_allowed: ["call"]
+    schema_strict: false
+    evidence_required: false
+    seal_level: BASIC_COMPAT
+    authority_tier: [hace, partner]
+    constraint: "No APA evidence chain required — energy metering still required"
+
+  partner_profile:
+    id: "ABI-PROF-PARTNER"
+    label: "Partner/Dina execution — sandboxed"
+    abi_type_allowed: ["call", "event"]
+    schema_strict: true
+    evidence_required: true
+    seal_level: STANDARD_COMPAT
+    authority_tier: [partner_via_stel]
+    constraint: "Cannot escalate to core/governed seal level"
+    sandbox: true
+```
+
+---
+
+## ABI Loader Contract
+
+```yaml
+abi_loader:
+  id: "ABI-LOADER-v1.0"
+  description: "NKC ABI Loader — validation pipeline before ARE execution"
+  position: "io/abi → NKC admission → CKC envelope → ARE execute"
+
+  validation_pipeline:
+    step_1:
+      name: "magic_check"
+      check: "frame[0x00..0x04] == 'AAAB'"
+      failure: "ABI_MAGIC_INVALID → REJECT"
+
+    step_2:
+      name: "version_check"
+      check: "frame[0x04..0x06] == 0x0100"
+      failure: "ABI_VERSION_MISMATCH → REJECT"
+
+    step_3:
+      name: "mca_id_validate"
+      check: "mca_id is valid UTF-8, non-empty, ≤32 bytes, registered in URG"
+      failure: "ABI_MCA_INVALID → REJECT"
+
+    step_4:
+      name: "schema_cbor_canonical"
+      check: "schema block is valid deterministic CBOR (RFC 8949 §4.2)"
+      failure: "ABI_SCHEMA_NONDETERMINISTIC → REJECT"
+
+    step_5:
+      name: "profile_compatibility"
+      check: "abi_type matches execution context profile (core/governed/edge/partner)"
+      failure: "ABI_PROFILE_MISMATCH → REJECT"
+
+    step_6:
+      name: "checksum_verify"
+      check: "SHA3-256(header + schema + hint) == abi_frame.checksum"
+      failure: "ABI_CHECKSUM_MISMATCH → APOPTOSIS → QUARANTINE"
+
+  on_all_pass:
+    output: "AbiPacket { header: ASTC, payload: Vec<u8>, proof: APA }"
+    next: "CKC envelope creation"
+
+  constraint:
+    stateless: "Loader holds no state between validations"
+    deterministic: "Same ABI frame → same validation result"
+    no_partial: "All 6 steps must pass — no partial approval"
+```
+
+---
+
+## Binding Rules
+
+```yaml
+binding_rules:
+  ABR-001:
+    rule: "Every execution MUST present valid ABI Frame before admission"
+    enforcement: NKC_ADMISSION_GATE
+    failure: REJECT
+
+  ABR-002:
+    rule: "ABI Frame MUST bind to exactly ONE MCA ID — no alias, no wildcard"
+    enforcement: MCA_REGISTRY_CHECK
+    failure: REJECT
+
+  ABR-003:
+    rule: "ABI Frame is STATELESS — no caching, no handle, no session"
+    enforcement: LOADER_DESIGN
+    failure: ARCHITECTURE_VIOLATION
+
+  ABR-004:
+    rule: "ABI Frame MUST use CBOR deterministic encoding (RFC 8949 §4.2)"
+    enforcement: SCHEMA_VALIDATOR
+    failure: REJECT
+
+  ABR-005:
+    rule: "Profile seal level CANNOT be escalated at runtime"
+    enforcement: AUTHORITY_BOUNDARY
+    failure: QUARANTINE
+
+  ABR-006:
+    rule: "Checksum mismatch = mutation detected → APOPTOSIS"
+    enforcement: CHECKSUM_GATE
+    failure: QUARANTINE
+```
+
+---
+
+## Forbidden Patterns
+
+```yaml
+forbidden:
+  - pattern: "ABI Frame with dynamic/runtime-generated schema"
+    reason: "Non-deterministic → hash mismatch guaranteed"
+    code: "ABI-F001"
+
+  - pattern: "Sharing ABI Frame across multiple MCA IDs"
+    reason: "One Frame : One MCA — immutable binding"
+    code: "ABI-F002"
+
+  - pattern: "Subfolder or dynamic include in abi_profile"
+    reason: "ABI must be a flat, complete, self-contained artifact"
+    code: "ABI-F003"
+
+  - pattern: "Non-canonical CBOR (duplicate keys, non-lexicographic order)"
+    reason: "Breaks deterministic hash → APOPTOSIS on verify"
+    code: "ABI-F004"
+
+  - pattern: "ABI Frame generated in cloud / remote domain"
+    reason: "Seal must be generated in Local Sovereign Domain only"
+    code: "ABI-F005"
+
+  - pattern: "Skipping ABI validation in development/debug builds"
+    reason: "Debug profile still requires ABI validation — evidence mode may differ"
+    code: "ABI-F006"
+```
+
+---
+
+## Rust Reference Types
+
+```rust
+/// ABI packet after successful loader validation.
+/// [vi-85]: Gói ABI đã qua xác thực — sẵn sàng cho CKC envelope.
+pub struct AbiPacket {
+    pub header: ASTC,           // Authority State Token + Context
+    pub payload: Vec<u8>,       // Canonical CBOR payload
+    pub proof: APA,             // Authority Proof Artifact
+    pub mca_id: [u8; 32],       // Bound MCA ID (UTF-8, zero-padded)
+    pub abi_type: AbiType,      // call | event
+    pub profile: AbiProfile,    // core | governed | edge | partner
+}
+
+/// ABI execution type.
+#[repr(u8)]
+pub enum AbiType {
+    Call  = 0x00,
+    Event = 0x01,
+}
+
+/// Execution class profile.
+#[derive(PartialEq)]
+pub enum AbiProfile {
+    Core,
+    Governed,
+    Edge,
+    Partner,
+}
+
+/// ABI validation error — every path produces Evidence.
+pub enum AbiError {
+    MagicInvalid,
+    VersionMismatch,
+    McaInvalid,
+    SchemaNonDeterministic,
+    ProfileMismatch,
+    ChecksumMismatch,   // → APOPTOSIS + QUARANTINE
+}
+```
+
+---
+
+## Compliance Checklist
+
+```yaml
+compliance_checklist:
+  - id: ABI-CHK-01
+    check: "magic == 'AAAB'"
+  - id: ABI-CHK-02
+    check: "abi_version == 0x0100"
+  - id: ABI-CHK-03
+    check: "endian == 0x00"
+  - id: ABI-CHK-04
+    check: "flags == 0x00"
+  - id: ABI-CHK-05
+    check: "reserved == [0x00; 7]"
+  - id: ABI-CHK-06
+    check: "mca_id is valid UTF-8, non-empty, ≤32 bytes"
+  - id: ABI-CHK-07
+    check: "schema is CBOR canonical (RFC 8949 §4.2)"
+  - id: ABI-CHK-08
+    check: "checksum is SHA3-256(header+schema+hint)"
+
+  compliance_ref:
+    - "ha:/k/engine/infra/dna/abi/c/overview"
+    - "ha:/e/rr/infra/dna/execution_contract"
+    - "ha:/e/rr/infra/core/authority/authority_boundary"
+    - "ha:/k/engine/infra/core/ros-infra-core-catalog"
+```
+
+---
+
+*End of ABI Profile v1.0*
+*ha:/e/rr/infra/io/abi/abi_profile | DNA-ABI-CANON aligned | owner: rr | CRD*

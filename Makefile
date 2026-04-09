@@ -12,8 +12,10 @@ ACM_PATH=engine/rr/infra/acm
 ACM_PID=rr-infra-acm.pid
 HOOKS_PATH=engine/rr/infra/hooks
 IME_PATH=engine/rr/infra/ime
+IO_PATH=engine/rr/infra/io
 HOOKS_PID=rr-infra-hooks.pid
 IME_PID=rr-infra-ime.pid
+IO_PID=rr-infra-io.pid
 CORE_PID=rr-infra-core.pid
 
 RR_VALIDATE=$(CARGO) run -q --manifest-path $(TOOLCHAIN_MANIFEST) -p cargo-rr-validate --
@@ -142,6 +144,32 @@ pre-seal-ime:
 	$(RR_VALIDATE) --path $(IME_PATH) --strict
 	$(CARGO) check --manifest-path $(IME_PATH)/Cargo.toml --no-default-features
 	@echo ">> ime pre-seal gates PASSED"
+
+.PHONY: pre-seal-io
+pre-seal-io:
+	@echo ">> PRE-SEAL rr-infra-io"
+	$(RR_HYGIENE_AUDIT) --path $(IO_PATH)
+	$(RR_ATTR_VALIDATE) --path $(IO_PATH)
+	$(RR_VALIDATE) --path $(IO_PATH) --strict
+	$(CARGO) check --manifest-path $(IO_PATH)/Cargo.toml --no-default-features
+	@echo ">> io pre-seal gates PASSED"
+
+.PHONY: seal-io
+seal-io:
+	@echo ">> SEAL rr-infra-io"
+	$(MAKE) pre-seal-io
+	@test -f $(CORE_PID) || (echo "Missing $(CORE_PID). Seal core first."; exit 1)
+	@test -f $(DNA_PID) || (echo "Missing $(DNA_PID). Seal dna first."; exit 1)
+	@test -f $(IME_PID) || (echo "Missing $(IME_PID). Seal ime first."; exit 1)
+	@test -f $(HOOKS_PID) || (echo "Missing $(HOOKS_PID). Seal hooks first."; exit 1)
+	$(RR_SEAL) --path $(IO_PATH) --id rr-infra-io --out $(IO_PID)
+	@CORE_HASH=$$(awk '/^hash:/{print $$2}' $(CORE_PID)); \
+	  DNA_HASH=$$(awk '/^hash:/{print $$2}' $(DNA_PID)); \
+	  IME_HASH=$$(awk '/^hash:/{print $$2}' $(IME_PID)); \
+	  HOOKS_HASH=$$(awk '/^hash:/{print $$2}' $(HOOKS_PID)); \
+	  printf "\ndependency:\n  core_hash: \"%s\"\n  dna_hash: \"%s\"\n  ime_hash: \"%s\"\n  hooks_hash: \"%s\"\n" "$$CORE_HASH" "$$DNA_HASH" "$$IME_HASH" "$$HOOKS_HASH" >> $(IO_PID)
+	@grep -q "status: SEALED" $(IO_PID) || (echo "IO seal verification failed"; exit 1)
+	@echo ">> IO SEALED: $(IO_PID)"
 
 .PHONY: seal-ime
 seal-ime:

@@ -1,0 +1,57 @@
+# LOADER CANON: Execution Capsule Contract v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.load.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  scope: shared
+  version: 1.0.0
+  authority: RR
+```
+
+---
+
+## I. Purpose
+Loader materializes execution capsule from resolver descriptor.
+
+## II. Inputs
+```yaml
+engine_descriptor:
+  id: string
+  fap: string
+  kind: [core, mod, x]
+  abi: { major: int, minor: int }
+  rac: [attested, disabled, local, policy_stack, federation_mode]
+abi_info:
+  version: { major: int, minor: int }
+  vendor: string
+```
+
+## III. Output
+```yaml
+execution_capsule:
+  engine_id: string
+  fap: string
+  abi: { major: int, minor: int }
+  sealed: bool
+  rac: [attested, disabled, local, policy_stack, federation_mode]
+```
+
+## IV. Rules
+```yaml
+rules:
+  - reject if descriptor.abi != abi_info.version
+  - sealed = (kind == core)
+  - no_core_override
+  - deterministic
+  - rac_gate: policy must allow abi + api + mcp + bridge
+```
+
+## V. Errors
+```yaml
+errors:
+  - ABI_MISMATCH
+  - CORE_OVERRIDE_FORBIDDEN
+  - INVALID_DESCRIPTOR
+```
