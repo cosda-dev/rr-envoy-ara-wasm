@@ -1,0 +1,45 @@
+header:
+  id: "SMF://engine.infra.msis.canon.v1"
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+position:
+  narrative: "MSIS la ISA cua Reality CPU trong CAEM"
+  rrp_root: "rr://engine/infra/msis/"
+  physical_root: "engine/rr/infra/msis/"
+
+caem:
+  input:
+    - behavior_graph
+    - fah_ir
+  process:
+    - msis_encode
+    - instruction_plan_build
+    - validation
+    - execution
+  gate:
+    - deterministic_check
+    - ara_check
+  output:
+    - execution_trace
+    - result
+
+rrp_modules:
+  core: "rr://engine/infra/msis/core/"
+  isa: "rr://engine/infra/msis/isa/"
+  runtime: "rr://engine/infra/msis/runtime/"
+  validator: "rr://engine/infra/msis/validator/"
+  encoder: "rr://engine/infra/msis/encoder/"
+  decoder: "rr://engine/infra/msis/decoder/"
+  stdlib: "rr://engine/infra/msis/stdlib/"
+  ir: "rr://engine/infra/msis/ir/"
+  verifier: "rr://engine/infra/msis/verifier/"
+
+module_roles:
+  encoder:
+    function: "emit/decode MSIS Execution IR binary"
+    artifact: "ir_binary + checksum"
+  verifier:
+    function: "constraint build + solver interface + proof-ready bundle"
+    artifact: "verification_result + proof_bundle"
