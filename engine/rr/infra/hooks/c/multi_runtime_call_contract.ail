@@ -1,0 +1,48 @@
+# RR Infra Hooks Multi Runtime FAN Call Contract
+
+```yaml
+multi_runtime_call:
+  runtimes:
+    - rust
+    - python
+    - wasm
+    - php
+    - typescript
+  connect_modes:
+    - rac_abi
+    - rac_ffi
+    - local_abi
+    - local_ffi
+  matrix:
+    rust:
+      allow: [rac_abi, rac_ffi, local_abi, local_ffi]
+    wasm:
+      allow: [rac_abi, local_abi]
+      forbid: [rac_ffi, local_ffi]
+    python:
+      allow: [rac_abi, rac_ffi]
+      forbid: [local_abi, local_ffi]
+    php:
+      allow: [rac_abi, rac_ffi]
+      forbid: [local_abi, local_ffi]
+    typescript:
+      allow: [rac_abi, rac_ffi]
+      forbid: [local_abi, local_ffi]
+  required_fields:
+    rac:   [rac_endpoint]
+    abi:   [abi_id]
+    ffi:   [ffi_symbol]
+  capability:
+    required:
+      - allowed_fans
+      - allowed_modes
+      - max_isolation
+  ordering:
+    required: "calls must be sorted by fan, then fap, then rrp"
+  replay_protection:
+    required: "nonce check with reject on duplicate"
+  guard:
+    - "all calls must produce deterministic e2e fingerprint"
+    - "transport layer does not mutate authority"
+    - "unsafe isolation must be explicitly authorized"
+```

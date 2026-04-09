@@ -10,6 +10,10 @@ DNA_PATH=engine/rr/infra/dna
 DNA_PID=rr-infra-dna.pid
 ACM_PATH=engine/rr/infra/acm
 ACM_PID=rr-infra-acm.pid
+HOOKS_PATH=engine/rr/infra/hooks
+IME_PATH=engine/rr/infra/ime
+HOOKS_PID=rr-infra-hooks.pid
+IME_PID=rr-infra-ime.pid
 CORE_PID=rr-infra-core.pid
 
 RR_VALIDATE=$(CARGO) run -q --manifest-path $(TOOLCHAIN_MANIFEST) -p cargo-rr-validate --
@@ -119,6 +123,51 @@ seal-acm:
 	  printf "\ndependency:\n  core_hash: \"%s\"\n  dna_hash: \"%s\"\n" "$$CORE_HASH" "$$DNA_HASH" >> $(ACM_PID)
 	@grep -q "status: SEALED" $(ACM_PID) || (echo "ACM seal verification failed"; exit 1)
 	@echo ">> ACM SEALED: $(ACM_PID)"
+
+.PHONY: pre-seal-hooks
+pre-seal-hooks:
+	@echo ">> PRE-SEAL rr-infra-hooks"
+	$(RR_HYGIENE_AUDIT) --path $(HOOKS_PATH)
+	$(RR_ATTR_VALIDATE) --path $(HOOKS_PATH)
+	$(RR_VALIDATE) --path $(HOOKS_PATH) --strict
+	$(CARGO) check --manifest-path $(HOOKS_PATH)/Cargo.toml --no-default-features
+	$(CARGO) check --manifest-path $(HOOKS_PATH)/Cargo.toml --no-default-features --features registry_sdm
+	@echo ">> hooks pre-seal gates PASSED"
+
+.PHONY: pre-seal-ime
+pre-seal-ime:
+	@echo ">> PRE-SEAL rr-infra-ime"
+	$(RR_HYGIENE_AUDIT) --path $(IME_PATH)
+	$(RR_ATTR_VALIDATE) --path $(IME_PATH)
+	$(RR_VALIDATE) --path $(IME_PATH) --strict
+	$(CARGO) check --manifest-path $(IME_PATH)/Cargo.toml --no-default-features
+	@echo ">> ime pre-seal gates PASSED"
+
+.PHONY: seal-ime
+seal-ime:
+	@echo ">> SEAL rr-infra-ime"
+	$(MAKE) pre-seal-ime
+	@test -f $(CORE_PID) || (echo "Missing $(CORE_PID). Seal core first."; exit 1)
+	@test -f $(DNA_PID) || (echo "Missing $(DNA_PID). Seal dna first."; exit 1)
+	$(RR_SEAL) --path $(IME_PATH) --id rr-infra-ime --out $(IME_PID)
+	@CORE_HASH=$$(awk '/^hash:/{print $$2}' $(CORE_PID)); \
+	  DNA_HASH=$$(awk '/^hash:/{print $$2}' $(DNA_PID)); \
+	  printf "\ndependency:\n  core_hash: \"%s\"\n  dna_hash: \"%s\"\n" "$$CORE_HASH" "$$DNA_HASH" >> $(IME_PID)
+	@grep -q "status: SEALED" $(IME_PID) || (echo "IME seal verification failed"; exit 1)
+	@echo ">> IME SEALED: $(IME_PID)"
+
+.PHONY: seal-hooks
+seal-hooks:
+	@echo ">> SEAL rr-infra-hooks"
+	$(MAKE) pre-seal-hooks
+	@test -f $(CORE_PID) || (echo "Missing $(CORE_PID). Seal core first."; exit 1)
+	@test -f $(IME_PID) || (echo "Missing $(IME_PID). Seal ime first."; exit 1)
+	$(RR_SEAL) --path $(HOOKS_PATH) --id rr-infra-hooks --out $(HOOKS_PID)
+	@CORE_HASH=$$(awk '/^hash:/{print $$2}' $(CORE_PID)); \
+	  IME_HASH=$$(awk '/^hash:/{print $$2}' $(IME_PID)); \
+	  printf "\ndependency:\n  core_hash: \"%s\"\n  ime_hash: \"%s\"\n" "$$CORE_HASH" "$$IME_HASH" >> $(HOOKS_PID)
+	@grep -q "status: SEALED" $(HOOKS_PID) || (echo "Hooks seal verification failed"; exit 1)
+	@echo ">> HOOKS SEALED: $(HOOKS_PID)"
 
 .PHONY: ci
 ci:

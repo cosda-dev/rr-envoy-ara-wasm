@@ -1,0 +1,89 @@
+﻿---
+header:
+  id: CSA://plan.infra_hooks.p2_roadmap.v1
+  intent: DECLARE_ROADMAP
+  status: ACTIVE
+  created: 2026-03-23
+  author: CSA
+---
+
+# P2 Roadmap — infra/hooks (multi-runtime transport)
+
+## Completed (this session)
+```yaml
+T13_hook_loader:    DONE  # verify FAH+seal, stub crypto (P3 binds real FEH)
+T14_wasm_bridge:    DONE  # feature-gated wasmtime + no_std stub, return codes canonical
+T15_abi_adapter:    DONE  # CBOR gate wrap, pre/post validate, delegates to inner CoreHook
+T16_cah_observe:    DONE  # Classic Adapter Hook, Shook type, always Continue
+skel/:              DONE  # go/py/ts/dart/php boilerplate with canonical ABI
+```
+
+## P2 Gaps → P3 work items
+
+```yaml
+T17_crypto_bind:
+  what: "Replace stub FAH verify in hook_loader.rs with real FEH hash engine"
+  file: infra/hooks/src/hook_loader.rs
+  dep:  core/evidence/src/apa_emitter.rs (hash fn)
+  note: "Currently: zero-hash bypass (dev mode)"
+
+T18_cbor_schema:
+  what: "Real CBOR decode + schema_id registry in abi_adapter.rs"
+  file: infra/hooks/src/abi_adapter.rs
+  dep:  io/abi/ (pending G2)
+  note: "Currently: size-only validation"
+
+T19_wasmtime_wire:
+  what: "Add wasmtime to workspace Cargo.toml + enable feature in targets"
+  file: rr/Cargo.toml (root)
+  note: "Currently: feature-gated stub active by default"
+
+T20_stel_registry:
+  what: "Register partner AMOs via STEL partner_registry.ail"
+  file: hace/infra/stel/partner_registry.ail (extend)
+  note: "hook_loader needs APMT lookup for FAH"
+
+T21_crh_e2e_test:
+  what: "Integration test: WasmPartnerHook → HookBusImpl → RoydaRuntime"
+  file: src/tests/crh_integration.rs
+  note: "Verify GAKES ordering end-to-end with mock WASM"
+```
+
+## Hook type → runtime matrix (sealed canon)
+
+```yaml
+hook_type_runtime:
+  Ghook:  [rust, wasm_go, wasm_ts]    # governance — can abort
+  Ahook:  [rust_only]                  # authority — Rust ONLY, deterministic
+  Khook:  [rust, wasm_py]             # knowledge — conditional on soul_context
+  Hook:   [rust, wasm_go, wasm_py, wasm_ts, wasm_php]  # general execute
+  Shook:  [wasm_dart, wasm_ts]        # surface — NO abort, UI only
+  RcHook: [rust, wasm_php, wasm_ts]   # rule contract
+  ArHook: [rust_only]                  # ARA64 bitmask — Rust ONLY
+```
+
+## CRH end-to-end flow (current state)
+
+```
+Partner AMO (.wasm)
+  → hook_loader.rs   [verify FAH+seal]
+  → wasm_bridge.rs   [wasmtime sandbox | stub]
+    WasmPartnerHook  implements CoreHook
+  → abi_adapter.rs   [CBOR size gate]
+    AbiAdapterHook   implements CoreHook
+  → HookBusImpl.register()          [core/hbus]
+  → HrhManager.admit(payload)       [core/hrh]  gate check
+  → HookChain.execute(ctx)          [core/hbus] GAKES+ order
+  → RoydaRuntime.step(event)        [core/src]  pipeline stages
+```
+
+## P3 priorities (next session)
+
+```yaml
+P3_PRIORITY:
+  1: T21_crh_e2e_test   # most value — proves the wiring works
+  2: T19_wasmtime_wire  # enables real WASM execution
+  3: T17_crypto_bind    # closes security gap
+  4: T18_cbor_schema    # closes data boundary gap
+  5: T20_stel_registry  # partner onboarding path
+```

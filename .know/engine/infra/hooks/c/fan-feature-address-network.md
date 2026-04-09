@@ -1,5 +1,10 @@
 # FAN — Feature Address Network Canon
 
+> Disambiguation:
+> - In this document, `FAN` means **Feature Address Network** (topology graph).
+> - In RFN/registry/runtime contracts, `FAN` may mean **Feature Artifact Name**.
+> - For runtime loading/seal gates, use `FAN (Feature Artifact Name)` together with `FAH/FAP/RRP`.
+
 ```yaml
 header:
   id: AIL://hace.infra.hooks.fan.v1
