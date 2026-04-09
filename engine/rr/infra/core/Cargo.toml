@@ -1,0 +1,29 @@
+[package]
+name = "rr-infra-core"
+version = "0.1.0"
+edition = "2021"
+description = "Royal Core — production no_std runtime for Rosa Node (< 5ms SLA)"
+authors = ["CTO", "CSA"]
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+default = ["std_stub"]
+std_stub = []     # enable alloc for local dev/test
+trustzone = []    # ARM TrustZone TEE
+sgx = []          # Intel SGX TEE
+sev = []          # AMD SEV-SNP TEE
+ed25519 = []      # enable ed25519 verification hooks
+blake3 = ["dep:blake3"] # enable blake3 hash engine
+crh_e2e = []      # enable crh_e2e_test module
+
+[dependencies]
+bitflags = { version = "2.4", default-features = false }
+spin = { version = "0.9", default-features = false, features = ["mutex", "spin_mutex", "rwlock"] }
+rr-infra-dna = { path = "../dna" }
+blake3 = { version = "1", default-features = false, optional = true }
+
+[dev-dependencies]
+# alloc available in std_stub tests via extern crate alloc

@@ -1,0 +1,221 @@
+---
+header:
+  id: RR://core.macros.master.v1.0.0
+  intent: ROYAL_MANDATE
+  status: ACTIVE
+  version: 1.0.0
+  locale: vi-85 / en-core
+  owner: rr
+  write_authority: [CTO, CSA, CRD]
+  date: 2026-03-22
+---
+
+# Royal Macros — Master Canon
+
+## Narrative
+
+Royal Macros là **Standard Library tối thượng** cho mọi execution trong Cosda.
+Mọi Partner bắt buộc sử dụng để đảm bảo:
+- ABI consistency (cross-partner binary compatibility)
+- Memory safety (no anonymous allocation, no unsafe)
+- Authority enforcement (zero-trust by design)
+- Evidence completeness (mọi action đều có APA trace)
+
+```yaml
+mandate:
+  - Partners MUST use royal macros for memory/io/security
+  - No custom macro redefining core domains at any level
+  - Violation → ensure_invariant! panic → QUARANTINE
+
+tiers:
+  L0_Royal:    rr/infra/core/macros/  — immutable, proc-macro
+  L1_Strategy: hace/infra/core/macro/ — orchestration wrappers
+  L2_Partner:  <partner>/engine/macro/ — domain extension only
+```
+
+---
+
+## Macro Registry
+
+```yaml
+macros:
+
+  authority_gate:
+    type: proc_attribute
+    file: src/authority_gate.rs
+    rfn:  k.auth.gate
+    fan:  fan.core.macro.auth_gate
+    args: { min_level: str, weight_required: f32 }
+    checks: [authority_level, asc_weight, signature]
+    on_fail: emit_violation + return AuthorityError (no panic)
+    on_pass: execute + emit_apa
+    l5_behavior: blocked at L3_prod+ gates
+
+  rac_export:
+    type: proc_attribute
+    file: src/rac_export.rs
+    rfn:  k.io.rac_bind
+    fan:  fan.core.macro.rac_export
+    args: { name: str, auth: str }
+    auto_wraps: authority_gate(min_level=auth)
+    generates: <fn>__rac_register() called at startup
+
+  emit_apa:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.eco.emit
+    fan:  fan.core.macro.apa_emit
+    args: { actor_id, action, input_feh, output_feh }
+    non_blocking: true
+    output: AlrRef
+
+  feh:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.hash.feh
+    purpose: compute SHA256 FEH of value
+    output: [u8; 32]
+
+  royal_alloc:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.mem.alloc
+    fan:  fan.core.macro.mem_safe
+    args: { size: usize, authority: AuthorityId }
+    tagged: true
+    tee_safe: true
+
+  royal_dealloc:
+    type: declarative
+    file: src/macros.rs
+    args: { ptr, authority }
+    verifies: authority matches alloc tag
+    zeroes_memory: true
+
+  ensure_invariant:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.gov.invariant
+    fan:  fan.core.macro.invariant
+    args: { condition, inv_id, message }
+    on_fail: emit_invariant_violation + QUARANTINE + panic
+
+  define_ape:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.sys.define_ape
+    fan:  fan.core.macro.define_ape
+    args: { name, version, capabilities: [...] }
+    auto_registers: [SDM, RAC]
+
+  transfer_apa:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.eco.transfer
+    fan:  fan.core.macro.transfer_apa
+    args: { from, to, amount, contract_ref }
+    guards: [balance_check(ensure_invariant), rcm_resolve, emit_apa]
+
+  log_alr:
+    type: declarative
+    file: src/macros.rs
+    rfn:  k.ledger.log
+    fan:  fan.core.macro.log_alr
+    args: { level, event_kind, payload }
+    non_blocking: true
+    batch_flush: per_ScheduleTick
+```
+
+---
+
+## Full Execution Flow
+
+```
+Actor Intent → RAC call
+      ↓
+#[authority_gate] intercept
+      ↓
+  rr_runtime::authority::check_level()    [L0]
+      ↓ FAIL → emit_violation + AuthorityError
+      ↓ PASS
+  rr_runtime::asc::check_weight()         [L1]
+      ↓ FAIL → emit_violation + AuthorityError
+      ↓ PASS
+  rr_runtime::signature::verify()         [L2]
+      ↓ FAIL → emit_violation + AuthorityError
+      ↓ PASS
+  rr_runtime::tpm::verify_quote()         [L3 TEE, optional]
+      ↓
+  EXECUTE function body
+      ↓
+  emit_apa!(actor, action, i_feh, o_feh)  [evidence]
+      ↓
+  CAEM datapoint update
+      ↓
+  Return result to caller
+```
+
+---
+
+## Partner Access Matrix
+
+```yaml
+partner_access:
+  L0_root:  ALL macros (kernel/rr internal)
+  L1_nano:  [royal_alloc, ensure_invariant, log_alr, emit_apa]
+  L2_edge:  + [define_ape, rac_export, feh]
+  L3_prod:  + [transfer_apa, authority_gate usage]
+  L4_gov:   ALL macros
+  L5_vibe:  [emit_apa, log_alr, feh] ONLY
+
+constraints:
+  - L5 cannot pass L3_prod authority_gate
+  - Partners cannot define new core macros
+  - Royal (rr) is sole hookpoint definer
+```
+
+---
+
+## Tier Hierarchy
+
+```yaml
+tier_mapping:
+  L0_Royal (rr/infra/core/macros/):
+    type: no_std proc-macro
+    macros: [authority_gate, rac_export, ensure_invariant,
+             emit_apa, royal_alloc, define_ape, transfer_apa, log_alr, feh]
+    owner: rr (immutable)
+    vibe: Constitutional Law
+
+  L1_Strategy (hace/infra/core/macro/):
+    type: strategy wrappers
+    macros: [dispatch_rac, caem_track, ui_bind]
+    owner: hace
+    vibe: Policy Layer
+    rule: wraps L0 macros, cannot replace them
+
+  L2_Partner (<partner>/engine/macro/):
+    type: domain-specific extensions
+    macros: [partner_log, custom_hook, vibe_check]
+    owner: partner (L2-L4 only)
+    vibe: Creative Expression
+    rule: >
+      fan.vibe.ext.hook — partner can define HookPoints
+      for L5 Vibers to attach, using CAH contracts.
+      fan.vibe.log.flow — custom log styling (output stays standard).
+      Cannot override L0 logic.
+```
+
+---
+
+## Phase 2 Upgrade Path
+
+```yaml
+phase_2:
+  signature: ed25519 verify (ed25519-dalek, no_std)
+  tpm:       SGX / SEV / TrustZone attestation
+  memory:    slab/region allocator + guard pages
+  ledger:    async batch + Merkle tree + shard routing
+  asc:       multi-sig quorum engine
+  evidence:  ring buffer → Poly Ledger flush
+```

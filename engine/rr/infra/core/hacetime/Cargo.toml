@@ -1,0 +1,46 @@
+[package]
+name = "hacetime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+hasi = { path = "../../refine/hasi" }
+anyhow  = { version = "1",  optional = true }
+sha3    = { version = "0.10", optional = true }
+wasmtime = { version = "18", optional = true }
+rr-infra-dag-core = { path = "../dag", optional = true }
+rr-infra-alr-core = { path = "../alr", optional = true }
+wasm-bindgen = { version = "0.2", optional = true }
+spin = { version = "0.9", optional = true }
+
+# io_dispatch: bridges hacetime → rr-infra-io-hasi Executor trait.
+# Requires std (Mutex for interior mutability).
+# Enables: rr_infra_io_hasi::Executor impl on HacetimeIoDispatch.
+rr-infra-io-hasi = { path = "../../io/hasi", optional = true }
+rr-wasm-runtime = { path = "../../../wasm/runtime", optional = true }
+
+[features]
+default = []
+no_std  = []
+std     = [
+  "dep:anyhow",
+  "dep:sha3",
+  "dep:wasmtime",
+  "dep:rr-infra-dag-core",
+  "dep:rr-infra-alr-core",
+]
+
+# web — SharedArrayBuffer RMB bindings (wasm32 only).
+web = ["dep:wasm-bindgen", "dep:spin"]
+
+# io_dispatch — impl rr_infra_io_hasi::Executor for HacetimeIoDispatch.
+# Pulls in rr-infra-io-hasi; implies std (Mutex).
+io_dispatch = ["dep:rr-infra-io-hasi", "std"]
+
+# hariatime_adapter — bridge hacetime precheck -> rr-wasm-runtime pool execute.
+hariatime_adapter = ["std", "dep:rr-wasm-runtime"]

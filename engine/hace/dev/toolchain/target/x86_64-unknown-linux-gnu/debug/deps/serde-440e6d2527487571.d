@@ -1,0 +1,14 @@
+/mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/deps/serde-440e6d2527487571.d: /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/build/serde-2fc75604cd3fbbe3/out/private.rs
+
+/mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/deps/libserde-440e6d2527487571.rlib: /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/build/serde-2fc75604cd3fbbe3/out/private.rs
+
+/mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/deps/libserde-440e6d2527487571.rmeta: /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs /home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs /mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/build/serde-2fc75604cd3fbbe3/out/private.rs
+
+/home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/lib.rs:
+/home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/integer128.rs:
+/home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/mod.rs:
+/home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/de.rs:
+/home/aloo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/src/private/ser.rs:
+/mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/build/serde-2fc75604cd3fbbe3/out/private.rs:
+
+# env-dep:OUT_DIR=/mnt/t/hace/engine/hace/dev/toolchain/target/x86_64-unknown-linux-gnu/debug/build/serde-2fc75604cd3fbbe3/out
