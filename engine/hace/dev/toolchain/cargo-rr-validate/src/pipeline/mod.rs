@@ -38,6 +38,9 @@ pub fn run_pipeline(cfg: &Config) -> Result<FinalReport> {
     if cfg.fail_fast && cfg.strict && manifest.unresolved_paths > 0 {
         bail!("manifest resolve failed: {} missing canon paths", manifest.unresolved_paths);
     }
+    if cfg.fail_fast && cfg.strict && manifest.manifests_scanned == 0 {
+        bail!("manifest gate failed: no manifest.ail found in scope");
+    }
 
     let mut nostd = nostd::run(cfg)?;
     let mut autofix_applied = false;
@@ -86,6 +89,9 @@ fn enforce(r: &FinalReport, cfg: &Config) -> Result<()> {
     }
     if r.manifest_unresolved > 0 {
         bail!("manifest resolve failed: {} missing canon paths", r.manifest_unresolved);
+    }
+    if cfg.strict && r.manifest_scanned == 0 {
+        bail!("manifest gate failed: no manifest.ail found in scope");
     }
     if r.deterministic_violations > 0 {
         bail!(

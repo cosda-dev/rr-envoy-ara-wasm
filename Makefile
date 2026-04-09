@@ -8,6 +8,8 @@ ENGINE_PATH=engine/rr/infra
 ENGINE_CORE_PATH=engine/rr/infra/core
 DNA_PATH=engine/rr/infra/dna
 DNA_PID=rr-infra-dna.pid
+ACM_PATH=engine/rr/infra/acm
+ACM_PID=rr-infra-acm.pid
 CORE_PID=rr-infra-core.pid
 
 RR_VALIDATE=$(CARGO) run -q --manifest-path $(TOOLCHAIN_MANIFEST) -p cargo-rr-validate --
@@ -101,6 +103,22 @@ seal-dna:
 	  printf "\ndependency:\n  core_hash: \"%s\"\n" "$$CORE_HASH" >> $(DNA_PID)
 	@grep -q "status: SEALED" $(DNA_PID) || (echo "DNA seal verification failed"; exit 1)
 	@echo ">> DNA SEALED: $(DNA_PID)"
+
+.PHONY: seal-acm
+seal-acm:
+	@echo ">> SEAL rr-infra-acm"
+	$(RR_HYGIENE_AUDIT) --path $(ACM_PATH)
+	$(RR_ATTR_VALIDATE) --path $(ACM_PATH)
+	$(RR_VALIDATE) --path $(ACM_PATH) --strict
+	$(CARGO) check --manifest-path $(ACM_PATH)/Cargo.toml --no-default-features
+	@test -f $(CORE_PID) || (echo "Missing $(CORE_PID). Seal core first."; exit 1)
+	@test -f $(DNA_PID) || (echo "Missing $(DNA_PID). Seal dna first."; exit 1)
+	$(RR_SEAL) --path $(ACM_PATH) --id rr-infra-acm --out $(ACM_PID)
+	@CORE_HASH=$$(awk '/^hash:/{print $$2}' $(CORE_PID)); \
+	  DNA_HASH=$$(awk '/^hash:/{print $$2}' $(DNA_PID)); \
+	  printf "\ndependency:\n  core_hash: \"%s\"\n  dna_hash: \"%s\"\n" "$$CORE_HASH" "$$DNA_HASH" >> $(ACM_PID)
+	@grep -q "status: SEALED" $(ACM_PID) || (echo "ACM seal verification failed"; exit 1)
+	@echo ">> ACM SEALED: $(ACM_PID)"
 
 .PHONY: ci
 ci:
