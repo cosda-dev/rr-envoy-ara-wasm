@@ -1,0 +1,178 @@
+header:
+  id: SMF://rr.infra.fan.registry.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+entity:
+  name: FanRegistry
+
+I. 🧠 Vai trò trong rr-infra
+fan_role:
+
+  identity_layer: canonical
+  registry_layer: source_of_truth
+  versioning: enforced
+  governance: bindable (DNA + ACM)
+  discovery: Helio-ready
+
+II. 📂 Structure
+rr/infra/fan/
+├── src/
+│   ├── fan.rs              # canonical FAN struct (reuse core)
+│   ├── version.rs          # versioning logic
+│   ├── alias.rs            # alias URI parsing and runtime match
+│   ├── validator.rs        # FBI gatekeeper + conflict detector
+│   ├── boot.rs             # boot alias index + DAG prewarm plan
+│   ├── registry.rs         # FAN registry
+│   ├── runtime.rs          # multi-runtime local/cloud bridge
+│   ├── resolver.rs         # resolve → hook/artifact
+│   ├── dependency.rs       # strict/optional/version-lock
+│   ├── policy.rs           # version + deprecation rules
+│   ├── error.rs
+│   └── lib.rs
+│
+├── c/
+│   ├── manifest.ail
+│   ├── fan_registry.ail
+│   ├── fan_versioning.ail
+│   ├── fan_resolution.ail
+│   ├── fan_dependency.ail
+│   ├── fan_alias_uri.ail
+│   └── fan_runtime_bridge.ail
+
+III. 🧩 Canon Contracts
+
+fan_registry:
+  authority: source_of_truth
+
+  entry:
+    - name
+    - version
+    - fap
+    - rrp
+    - deprecated
+    - signature
+
+  rules:
+    - unique(name, version)
+    - no duplicate entries
+    - signature validation for cloud sync
+
+fan_versioning:
+  scheme: semver-lite
+
+  rules:
+    - major: breaking change
+    - minor: backward compatible
+
+  resolution:
+    - exact
+    - compatible fallback
+    - latest policy
+
+fan_resolution:
+  input:
+    - FAN
+    - version
+    - policy
+
+  output:
+    - RRP
+
+  reject_if:
+    - not_found
+    - deprecated
+    - policy_violation
+
+fan_dependency:
+  types:
+    - strict: "[!]"
+    - optional: "[?]"
+    - version_lock: "[=]"
+
+  reject_if:
+    - dependency_missing
+    - version_lock_mismatch
+    - dependency_cycle
+
+fan_alias:
+  format: "partner.domain.engine.feature.version"
+  reject_if:
+    - alias_invalid
+    - alias_conflict
+    - alias_runtime_mismatch
+
+fan_runtime_bridge:
+  mode:
+    - local
+    - cloud
+    - hybrid
+  route_select: "prefer_cloud bool"
+
+IV. 🔗 Integration với hệ hiện tại
+
+hooks:
+  resolve_fan(...) → HookDescriptor
+
+RAC:
+  RacEnvelope.fan → registry.resolve(...)
+
+IME:
+  IME = identity mapping → FAN registry lookup
+
+DNA / ACM:
+  DNA:
+    - governance scope theo FAN
+
+  ACM:
+    - consensus theo FAN group
+
+V. ☁️ Helio-ready (quan trọng)
+helio:
+
+  fan_registry:
+    - global publish
+    - signed entries
+    - distributed cache
+
+  access:
+    - RACEX read
+    - RAX contract-bound update
+
+VI. 🧬 Full Identity Stack (final)
+identity:
+
+  FAN: semantic identity
+  VERSION: evolution control
+  FAH: hash identity
+  FAP: relative path
+  RRP: absolute path
+
+VII. 🏁 Final trạng thái hệ
+rr_stack:
+
+  core: SEALED
+  dna: SEALED
+  hooks: SEALED
+  ime: SEALED
+  io: READY
+  fan: NEW (ACTIVE)
+
+system_state: CANONICAL_IDENTITY_COMPLETE
+
+VIII. 🔥 Insight quan trọng nhất
+Trước:
+FAN = string để gọi
+Sau:
+FAN = registry-backed, versioned, governable execution identity
+
+IX. 🚀 Next (rất đáng làm ngay)
+1. Helio sync protocol (publish/subscribe FAN)
+2. Signed FAN entries (ZE proof)
+3. FAN permission per Actor (ARA binding)
+
+X. 👉 Kết luận
+Bạn đã hoàn thiện identity layer cuối cùng của rr-infra
+Hệ thống giờ đạt mức:
+"Self-describing, versioned, governable execution network"

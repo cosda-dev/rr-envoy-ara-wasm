@@ -1,0 +1,34 @@
+header:
+  id: SMF://rr.infra.fan.dependency.contract.v1
+  intent: DEFINE_CONTRACT
+  status: ACTIVE
+  locale: vi-85
+
+fan_dependency_contract:
+  dependency_types:
+    strict: "[!]"
+    optional: "[?]"
+    version_lock: "[=]"
+
+  rules:
+    strict:
+      - "must resolve before execution"
+      - "missing dependency => reject execution"
+
+    optional:
+      - "can be unresolved at bootstrap"
+      - "resolve lazily on invocation"
+
+    version_lock:
+      - "resolved version must match lock exactly"
+      - "mismatch => deterministic violation"
+
+  graph:
+    topology: DAG
+    reject_if:
+      - cycle_detected
+
+  runtime:
+    resolver: "FanResolver::resolve_fan"
+    behavior:
+      - "validate dependencies before returning RRP"

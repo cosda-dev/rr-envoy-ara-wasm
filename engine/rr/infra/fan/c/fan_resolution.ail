@@ -1,0 +1,103 @@
+header:
+  id: SMF://rr.infra.fan.resolution.contract.v1
+  intent: DEFINE_CONTRACT
+  status: ACTIVE
+  locale: vi-85
+
+fan_resolution_contract:
+
+  # Resolution Process
+  resolution_flow:
+    input:
+      - fan: string           # FAN identifier
+      - version: Version     # Requested version
+      - policy: VersionPolicy # Resolution policy
+
+    process:
+      - registry lookup
+      - version matching
+      - policy enforcement
+      - validation checks
+
+    output:
+      - rrp: string          # Resolved Runtime Resource Path
+      - metadata: optional    # Additional resolution info
+
+  # Resolution Rules
+  rules:
+    exact_match:
+      - prefer exact version match
+      - fastest resolution path
+
+    fallback:
+      - compatible version fallback
+      - policy-based selection
+
+    rejection:
+      - not found: return error
+      - deprecated: return error with alternative
+      - policy violation: return error
+
+  # Error Handling
+  errors:
+    not_found:
+      - code: FAN_NOT_FOUND
+      - message: "FAN not found in registry"
+      - recovery: check FAN spelling and version
+
+    deprecated:
+      - code: FAN_DEPRECATED
+      - message: "FAN is deprecated"
+      - recovery: use suggested alternative
+
+    policy_violation:
+      - code: POLICY_VIOLATION
+      - message: "Resolution policy violation"
+      - recovery: adjust policy or version
+
+  # Performance Requirements
+  performance:
+    local_resolution: <1ms
+    cached_resolution: <0.1ms
+    cloud_resolution: <10ms (with cache)
+    timeout: 30s maximum
+
+  # Caching Strategy
+  caching:
+    local_cache: LRU with TTL
+    distributed_cache: Helio sync
+    cache_invalidation: on registry update
+
+  # Security
+  security:
+    authentication: optional for resolution
+    authorization: required for registration
+    audit: full resolution trail
+    non_repudiation: signed operations
+
+  # Integration Points
+  integration:
+    hooks:
+      - resolve → HookDescriptor
+      - execution context binding
+
+    runtime:
+      - RRP → executable binding
+      - resource loading
+
+    governance:
+      - policy enforcement
+      - access control
+
+  # Monitoring
+  metrics:
+    resolution_latency: histogram
+    cache_hit_rate: gauge
+    error_rate: counter
+    policy_usage: counter per policy type
+
+  # Compliance
+  compliance:
+    audit: full resolution audit trail
+    logging: structured logs for debugging
+    metrics: operational visibility

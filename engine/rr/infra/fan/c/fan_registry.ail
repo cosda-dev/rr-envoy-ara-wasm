@@ -1,0 +1,100 @@
+header:
+  id: SMF://rr.infra.fan.registry.contract.v1
+  intent: DEFINE_CONTRACT
+  status: ACTIVE
+  locale: vi-85
+
+fan_registry_contract:
+
+  # Canonical FAN Registry Authority
+  authority: source_of_truth
+
+  # Entry Structure
+  entry_schema:
+    name: string           # FAN identifier
+    version: Version       # Semantic versioning
+    fap: string           # Feature Artifact Path (relative)
+    rrp: string           # Runtime Resource Path (absolute)
+    deprecated: boolean   # Deprecation status
+    signature: optional<string>  # ZE signature for cloud sync
+
+  # Registry Rules
+  rules:
+    uniqueness:
+      - unique(name, version) across registry
+      - reject duplicate registrations
+
+    validation:
+      - name must match FAN naming convention
+      - version must be valid semver-lite
+      - fap must be relative path
+      - rrp must be absolute path
+
+    lifecycle:
+      - entries can be deprecated but not deleted
+      - deprecated entries marked but preserved for audit
+
+  # Access Control
+  access:
+    read: public           # FAN resolution is public
+    write: authorized_only # Registration requires authority
+    update: owner_only     # Only original registrar can update
+    delete: prohibited    # No deletion, only deprecation
+
+  # Integration Points
+  integration:
+    hooks:
+      - resolve_fan → HookDescriptor
+      - hook execution context binding
+
+    rac:
+      - RacEnvelope.fan resolution
+      - runtime execution binding
+
+    ime:
+      - identity mapping lookup
+      - FAN → actor resolution
+
+    dna:
+      - governance scope per FAN
+      - lifecycle management
+
+    acm:
+      - consensus per FAN group
+      - authority validation
+
+  # Cloud Sync (Helio)
+  helio_sync:
+    protocol: publish/subscribe
+    security: signed entries with ZE proof
+    cache: distributed with TTL
+    conflict_resolution: last-write-wins with authority check
+
+  # Performance Requirements
+  performance:
+    resolution: <1ms for local registry
+    registration: <10ms with validation
+    sync: async with background processing
+    cache: LRU with configurable size
+
+  # Error Handling
+  errors:
+    not_found: return null, log warning
+    deprecated: return error, suggest alternative
+    access_denied: return error, log security event
+    validation_failed: return error with details
+
+  # Monitoring
+  metrics:
+    resolution_count: counter
+    resolution_latency: histogram
+    registry_size: gauge
+    sync_status: gauge
+    error_rate: counter
+
+  # Compliance
+  compliance:
+    audit: full audit trail for all operations
+    retention: 7 years for regulatory compliance
+    privacy: no PII in FAN entries
+    security: signed operations with non-repudiation
