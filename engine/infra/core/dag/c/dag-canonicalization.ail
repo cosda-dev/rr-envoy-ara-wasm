@@ -1,0 +1,45 @@
+# DAG Logic — Canonicalization & Hashing
+
+```yaml
+header:
+  id: OLYM://infra.core.dag.canonicalization.v1.0.0
+  type: canon_spec
+  intent: DECLARE_DAG_CANONICALIZATION
+  status: DRAFT
+  version: 1.0.0
+  parent: OLYM://infra.core.dag.v1.0.0
+  write_authority: [CSA, CRD, CTO]
+  created: 2026-03-25
+  author: CTO
+```
+
+---
+
+## I. Canonical JSON Rules
+
+- Key order **lexicographic**
+- UTF-8 encoding
+- Deterministic serialization
+- No optional field drift between runtimes
+
+---
+
+## II. Hashing Rules
+
+- **sha256** là coupling token duy nhất giữa core ↔ bc.
+- FlowSnapshot, MPB, CPB, receipts đều phải có `hash` canonical.
+
+---
+
+## III. Cross-Runtime Replay
+
+- Cùng input → cùng canonical hash (PHP/Python/Go/Rust phải trùng).
+- Golden fixtures + replay tests là bắt buộc trong CI.
+
+---
+
+## IV. Receipt / Attestation (Refine)
+
+- Receipt/attestation phải canonicalize trước khi ký.
+- Verifier cần check signature + canonical hash match.
+- Timeout / escalation policy phải định nghĩa trong manifest.

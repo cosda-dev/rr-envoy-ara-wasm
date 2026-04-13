@@ -1,0 +1,746 @@
+---
+id: "AIL://ha.know.topics.haceptor.o-a-e-model.v1"
+intent: DECLARE_ARCHITECTURE
+type: universal_actor_model
+status: CANONICAL
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CSA + CGE"
+classification: CORE—ALLIA
+related_implementations:
+  - haceptor-ape-architecture.ail
+  - hyda-coda-system-architecture.ail
+  - haceptor-ara-manifest.ail
+  - haceptor-rc-binding.ail
+---
+
+# Haceptor O-A-E Model — Owner-Actor-Authority-Execute Framework
+
+> **Status:** CANONICAL | **Date:** 2026-03-19
+>
+> Defines the **universal actor structure** used across all Haceptor
+> components (Hyda physical execution, Coda cognitive engine, APE executors).
+>
+> **Principle:** Every action in Haceptor follows the O-A-E pattern, 
+> ensuring memory safety (Rust-aligned), authority verification, 
+> and deterministic execution.
+
+---
+
+## PART I: THE O-A-E MODEL FRAMEWORK
+
+### 1.1 Three-Layer Universal Architecture
+
+```yaml
+every_haceptor_actor_follows:
+  
+  layer_O_ownership:
+    name: "Ownership"
+    meaning: "Who owns/controls the resource or capability"
+    mapping: "Rust ownership model (1 owner, N borrows, M mutable)"
+    exemplars:
+      - "Sodina owns Haceptor (constitutional owner)"
+      - "Device (Hyda) borrows Sodina's authority"
+      - "Coda borrows device results (read-only)"
+    enforcement: |
+      Only ONE actor can MUTATE (write/execute).
+      Multiple readers allowed (Coda can read Hyda results).
+      Ownership transfer requires CSA-level amendment.
+  
+  layer_A_authority:
+    name: "Authority / Actor / Actions"
+    meaning: "What rights/capabilities does this actor have?"
+    mapping: "ARA framework (Actor Right Actions)"
+    exemplars:
+      - "Sodina: GLOBAL authority (can delegate)"
+      - "Hyda: LOCAL authority (cannot delegate; can refuse)"
+      - "Coda: READ-ONLY authority (cannot execute)"
+    enforcement: |
+      Rights checked via 3-filter pipeline.
+      Authority pyramid: Constitutional > Global > Local > Read-only.
+      Monotonic narrowing (once narrowed, never expanded).
+  
+  layer_E_execution:
+    name: "Execution / Engine / Executor"
+    meaning: "What is the actual runtime mechanism?"
+    mapping: "APE/RR/Macro Engine stack"
+    exemplars:
+      - "AMO (Authority Module Object) wraps OpenClaw skills"
+      - "APE (Actor Process Executor) runs logic"
+      - "RR (Royda Reactor) deterministic execution core"
+    enforcement: |
+      Every execution must have:
+      - Owner (who triggered it)
+      - Authority (verified via ARA check)
+      - Engine (what code runs)
+      Evidence chain (CommitLog + ZE-Proof) proves execution happened.
+```
+
+### 1.2 O-A-E Mapped to Rust Ownership Semantics
+
+```yaml
+o_a_e_rust_alignment:
+  
+  ownership_layer:
+    rust_concept: "Rust Ownership Rules"
+    rule_1: "One owner at a time"
+    haceptor_mapping: |
+      Sodina owns Haceptor constitution.
+      Hyda cannot re-own (borrows from Sodina).
+      Coda cannot own (reads from Hyda via mirror-sync).
+      
+    rule_2: "Borrowing (read/immutable)"
+    haceptor_mapping: |
+      &Intent — Coda borrows Intent to propose execution.
+      &Result — Coda borrows task result (read-only mirror).
+      Multiple Coda instances can borrow simultaneously.
+    
+    rule_3: "Mutable borrowing (exclusive write)"
+    haceptor_mapping: |
+      &mut CommitLog — Only Hyda can write evidence.
+      &mut DeviceState — Only Hyda can access hardware state.
+      Coda CANNOT write (only reads mirror-sync copy).
+  
+  authority_layer:
+    rust_concept: "Type System + Trait Bounds"
+    trait_ara: "ARA<T> where T: Actor + Authority"
+    haceptor_mapping: |
+      ARA<Sodina> → GLOBAL authority (can delegate)
+      ARA<Hyda> → LOCAL authority (cannot delegate)
+      ARA<Agent> → LIMITED authority (explicit constraints)
+      
+      Trait enforcement:
+      - Hyda: impl Executor for Hyda { fn execute(&mut self) }
+      - Coda: impl Reader for Coda { fn read(&self) }
+      - Sodina: impl Owner for Sodina { fn authorize(&mut self) }
+  
+  execution_layer:
+    rust_concept: "Lifetime + Generic Type System"
+    haceptor_mapping: |
+      'hyda — Local device lifetime (device-scoped)
+      'coda — Cloud lifetime (session-scoped)
+      
+      APE<'action> — Executor with action-scoped lifetime.
+      Result<'evidence> — Evidence valid for 7-year retention.
+      
+      Generics ensure type safety:
+      APE<T: Skill> where T::Authority ⊇ RequiredRights
+```
+
+### 1.3 O-A-E Pattern Structure
+
+```yaml
+o_a_e_pattern_definition:
+  
+  pattern_signature: |
+    struct Actor<O, A, E> {
+      owner: O,           // O: Who controls this actor?
+      authority: A,       // A: What rights does it have?
+      executor: E,        // E: How does it execute?
+    }
+  
+  haceptor_instantiations:
+    
+    hyda_instance:
+      ownership: "Sodina (owns device via constitutional grant)"
+      authority: "ARA<LOCAL> with specific rights (R/W/X on local device)"
+      executor: "APE<Skill> with RR engine for deterministic execution"
+      code_schema: |
+        struct Hyda {
+          owner: Sodina,                    // Sodina owns the device
+          authority: ARA<LOCAL, [R,W,X]>,   // Local execute rights
+          executor: APE<OpenClawSkill>,     // Executes wrapped skills
+        }
+    
+    coda_instance:
+      ownership: "Sodina (owns Coda logic via constitutional grant)"
+      authority: "ARA<READONLY> with read-only intent/results"
+      executor: "LLM engine (no actuator access; cognitive only)"
+      code_schema: |
+        struct Coda {
+          owner: Sodina,              // Sodina owns cognitive layer
+          authority: ARA<READONLY>,   // Cannot execute; reads only
+          executor: LLMEngine,        // Cognitive reasoning
+        }
+    
+    ape_instance:
+      ownership: "Haceptor (owns APE processes)"
+      authority: "ARA<SCOPED> with metered constraints (duration, disk, network)"
+      executor: "Macro Engine with RR deterministic core"
+      code_schema: |
+        struct APE<'action> {
+          owner: Haceptor,
+          authority: ARA<METERED, Constraints>,
+          executor: MacroEngine<'action>,
+        }
+
+    rc_wrapped_instance:
+      ownership: "CSA (owns RC policy via seal)"
+      authority: "ARA<CONSTRAINED> with rules enforced by RC Frame"
+      executor: "RR with RC constraint checking"
+      code_schema: |
+        struct RCWrappedExecution {
+          owner: CSA,
+          authority: ARA<CONSTRAINED, RCPolicy>,
+          executor: RR<RCValidated>,
+        }
+```
+
+---
+
+## PART II: O-A-E APPLIED TO HACEPTOR ARCHITECTURE
+
+### 2.1 Hyda (Rosa Physical Layer) — O-A-E Decomposition
+
+```yaml
+hyda_o_a_e_structure:
+  
+  OWNERSHIP_LAYER:
+    owner: "Sodina (device proprietor)"
+    ownership_relationship: |
+      1. Sodina owns Haceptor constitution (CSA-sealed, immutable).
+      2. Sodina grants Rosa device to Hyda for custody.
+      3. Hyda CANNOT re-own; can only "borrow" from Sodina.
+      4. If Sodina revokes, entire Hyda ceases (no negotiation).
+    
+    custody_model: |
+      Sodina: Constitutional owner (can revoke, amend)
+      Hyda: Trusted custodian (cannot transfer, can refuse)
+      Safeguard: Hyda can REFUSE Intent if policy violated
+        (even if Sodina demands execution).
+  
+  AUTHORITY_LAYER:
+    authority_vector: "ARA<LOCAL, [R,W,X], LIMITED>"
+    
+    rights_granted:
+      read: "R — Can read local device state (files, registry, Ant Tubes)"
+      write: "W — Can write to CommitLog, RockDB, actuators"
+      execute: "X — Can execute AMO-wrapped skills; forbidden patterns rejected"
+    
+    constraints_enforced:
+      - "3-filter pipeline: ARA check → RC check → Constraint validation"
+      - "SILENT_DROP if any filter fails (no notification, logged)"
+      - "Cannot access network directly (Coda is intermediary)"
+      - "Cannot escalate authority (LOCAL is maximum)"
+    
+    delegation: "CANNOT delegate authority (Hyda not Sodina)"
+  
+  EXECUTION_LAYER:
+    executor: "APE (Actor Process Executor) with RR engine"
+    
+    execution_pipeline:
+      step_1: "APE receives Intent from Ant Tubes"
+      step_2: "Authority check (ARA policy)"
+      step_3: "Resource check (RC constraints)"
+      step_4: "Wrapping check (only AMO-wrapped skills allowed)"
+      step_5: "Double-Check (if destructive, 30-sec window)"
+      step_6: "RR execution (deterministic, provable)"
+      step_7: "Evidence capture (CommitLog + ZE-Proof)"
+    
+    engine: "RR (Royda Reactor) — deterministic, auditable, reproducible"
+```
+
+### 2.2 Coda (Cosda Cognitive Layer) — O-A-E Decomposition
+
+```yaml
+coda_o_a_e_structure:
+  
+  OWNERSHIP_LAYER:
+    owner: "Sodina (owns cognitive capability)"
+    ownership_relationship: |
+      1. Sodina owns Coda cognitive engine (constitutional grant).
+      2. Coda CANNOT own Hyda (no write permission).
+      3. Coda borrows Hyda's execution results (via mirror-sync).
+      4. Coda can propose Intent, but Hyda decides (Sodina arbitrates).
+    
+    custody_model: |
+      Sodina: Cognitive owner (can refine, retrain, revoke)
+      Coda: AI engine (reads Hyda results, proposes Intent)
+      Constraint: Coda cannot force Hyda to execute
+  
+  AUTHORITY_LAYER:
+    authority_vector: "ARA<READONLY, [R], NONEXEC>"
+    
+    rights_granted:
+      read: "R — Can read Hyda results, task logs, Poly Ledger"
+      write: "W — DENIED (Coda cannot write to Hyda)"
+      execute: "X — DENIED (Coda cannot execute; cognitive only)"
+    
+    constraints_enforced:
+      - "Cannot call Hyda directly (must use RAC protocol via Ant Tubes)"
+      - "Cannot write to CommitLog (only Hyda can)"
+      - "Cannot access hardware (no sensor/actuator rights)"
+      - "Constrained by Intent timeout (5-minute broadcast window)"
+    
+    delegation: "CANNOT delegate (no authority to delegate)"
+  
+  EXECUTION_LAYER:
+    executor: "LLM Engine (cognitive reasoning, not physical execution)"
+    
+    reasoning_pipeline:
+      step_1: "LLM observes Hyda task results (via mirror-sync)"
+      step_2: "LLM reasons about next action (cognitive only)"
+      step_3: "LLM formulates Intent (proposed, not executed)"
+      step_4: "Intent broadcast to Hyda via Ant Tubes (RAC transport)"
+      step_5: "Hyda decides (authority check; can refuse)"
+      step_6: "Result returns to Coda (mirror-sync feedback loop)"
+    
+    engine: "LLM (Language Model) — cognitive, reasoning, stateless"
+```
+
+### 2.3 APE (Actor Process Executor) — O-A-E Decomposition
+
+```yaml
+ape_o_a_e_structure:
+  
+  OWNERSHIP_LAYER:
+    owner: "Haceptor (collective ownership of APE pool)"
+    ownership_relationship: |
+      1. Haceptor (Hyda + Coda) collectively owns APE instances.
+      2. APE lifetime scoped to execution (created on Intent, destroyed after).
+      3. APE cannot persist state (stateless principle).
+      4. Evidence owned by Hyda (CommitLog), not APE.
+    
+    lifecycle_model: |
+      Creation: APE<'action> spawned on Intent arrival
+      Execution: Runs under RR engine
+      Evidence: Result + proof handed to CommitLog
+      Destruction: APE instance cleaned up (lifetime 'action expires)
+  
+  AUTHORITY_LAYER:
+    authority_vector: "ARA<METERED, [R,W,X], TEMPORARILY>"
+    
+    rights_granted:
+      read: "R — Can read Intent payload, local resources, RC policy"
+      write: "W — Can write to temporary buffers, result to CommitLog"
+      execute: "X — Can execute wrapped skill (only AMO-wrapped allowed)"
+    
+    constraints_enforced:
+      - "Time limit: execution must complete within RC::duration"
+      - "Memory limit: RAM usage must stay < RC::max_memory"
+      - "Disk limit: temporary file usage < RC::max_disk"
+      - "API calls: external calls < RC::max_api_calls"
+      - "Authority narrowing: APE inherits caller's authority (cannot elevate)"
+    
+    delegation: "CANNOT delegate authority (temporary scoped lifetime)"
+  
+  EXECUTION_LAYER:
+    executor: "Macro Engine (with RR deterministic core)"
+    
+    execution_context:
+      inputs:
+        - "Intent payload (what to do)"
+        - "Authority context (who requested)"
+        - "RC constraints (resource limits)"
+      
+      processing:
+        - "Parse Intent"
+        - "Load AMO (Authority Module Object)"
+        - "Meter resources (CPU, memory, disk)"
+        - "Catch exceptions (resource exceeded → SILENT_DROP)"
+        - "Generate evidence (ZE-Proof)"
+      
+      outputs:
+        - "Result (object or error)"
+        - "Evidence (CommitLog entry + ZE-Proof)"
+        - "Metrics (duration, resource used)"
+```
+
+---
+
+## PART III: O-A-E GOVERNANCE MODEL
+
+### 3.1 Authority Pyramid (O-A-E Stacking)
+
+```yaml
+authority_hierarchy_oae:
+  
+  level_0_constitutional:
+    layer_O: "CSA (immutable owner)"
+    layer_A: "CONSTITUTIONAL authority (can amend, can seal/unseal)"
+    layer_E: "RFC voting mechanism (defines policy amendments)"
+    example: "CSA seals Haceptor constitution (unchangeable without CSA)"
+  
+  level_1_global:
+    layer_O: "Sodina (owner via constitutional grant)"
+    layer_A: "GLOBAL authority (can delegate to Hyda/Coda)"
+    layer_E: "Sodina UI / Coda Intent broadcast system"
+    example: "Sodina authorizes 'scan tax documents' (ARA check passes)"
+  
+  level_2_local:
+    layer_O: "Hyda (custodian of device)"
+    layer_A: "LOCAL authority (cannot delegate; can refuse)"
+    layer_E: "3-filter pipeline + SILENT_DROP"
+    example: "Hyda drops Intent if RC says 'too many API calls' (refuses)"
+  
+  level_3_readonly:
+    layer_O: "Coda (reader of results)"
+    layer_A: "READONLY authority (cannot execute)"
+    layer_E: "Mirror-sync (reads Hyda logs, proposes Intent)"
+    example: "Coda reads task result (cannot force re-execution)"
+
+  monotonic_principle: |
+    Authority can ONLY narrow as it cascades down:
+    CONSTITUTIONAL > GLOBAL > LOCAL > READONLY
+    
+    Cannot reverse (READONLY cannot become GLOBAL).
+    Cannot expand (LOCAL cannot grant GLOBAL to APE).
+```
+
+### 3.2 O-A-E Authority Matrix for Haceptor
+
+```yaml
+haceptor_authority_matrix:
+  
+  action: "Execute tax document scan"
+  
+  ownership_check:
+    "Who owns the right to authorize?"
+    Sodina: ✅ YES (owns Haceptor constitution)
+    Coda: ❌ NO (cannot authorize, only propose)
+    Hyda: ❌ NO (cannot authorize, only execute if authorized)
+    Result: ✅ Authorization requires SODINA approval
+  
+  authority_check:
+    "Does Sodina have authority to authorize this action?"
+    Sodina_authority: GLOBAL (can authorize any Haceptor action)
+    Intent_required: GLOBAL (tax scan requires GLOBAL authority)
+    Result: ✅ Authority sufficient (GLOBAL ⊇ GLOBAL)
+  
+  execution_check:
+    "Can Hyda execute this action given authority?"
+    Hyda_authority: LOCAL (cannot delegate; inherits from Sodina)
+    Action_inheritable: ✅ YES (can inherit GLOBAL → LOCAL narrowing)
+    RC_constraints: "time < 10min, disk < 100MB, api_calls < 5"
+    Result: ✅ Can execute if RC constraints met
+  
+  complete_flow:
+    step_1_sodina: "Sodina authorizes (GLOBAL authority)"
+    step_2_coda: "Coda formulates Intent; broadcasts via Ant Tubes"
+    step_3_hyda_receives: "Hyda receives Intent (Ant Tubes subscriber)"
+    step_4_ara_check: "Hyda checks ARA: source_authority ⊇ action_required"
+    step_5_rc_check: "Hyda validates Intent.goal ∈ RC.allowed_actions"
+    step_6_constraint_check: "Hyda verifies RC constraints (time, disk, API)"
+    step_7_double_check: "(optional) User confirmation if destructive"
+    step_8_execute: "Hyda executes via APE + RR engine"
+    step_9_evidence: "CommitLog + ZE-Proof appended (immutable)"
+    step_10_mirror_sync: "Result synced back to Coda (read-only mirror)"
+```
+
+---
+
+## PART IV: O-A-E APPLIED TO KEY PATTERNS
+
+### 4.1 Intent → Execution Flow (O-A-E)
+
+```yaml
+intent_execution_oae_flow:
+  
+  ownership_phase:
+    "Who is in control?"
+    - Sodina owns the Intent (creator/owner)
+    - Coda borrows Intent logic (reads cognitive model)
+    - Hyda borrows execution rights (reads, then executes)
+  
+  authority_phase:
+    "What rights are verified?"
+    - Sodina: Does Sodina have GLOBAL authority? (yes)
+    - Coda: Can Coda propose Intent? (yes; read-only authority sufficient)
+    - Hyda: Can Hyda execute given narrowed authority? (check via 3-filter)
+      * ARA check: source_authority ⊇ action_required
+      * RC check: action ∈ allowed_actions
+      * Constraint: resource_usage ≤ limits
+  
+  execution_phase:
+    "How is it executed?"
+    - APE<'action> spawned with Hyda+narrowed authority
+    - RR engine runs deterministically
+    - Evidence captured (CommitLog + ZE-Proof)
+    - APE lifetime 'action expires (cleanup)
+  
+  result_phase:
+    "Who owns the result?"
+    - Hyda owns CommitLog (immutable evidence; owned by Hyda)
+    - Coda reads result via mirror-sync (borrowed, read-only)
+    - Sodina can inspect via Hacer Studio (audit transparency)
+```
+
+### 4.2 RC (Rule Contract) Constraints (O-A-E)
+
+```yaml
+rc_constraint_oae_model:
+  
+  rc_as_owner_policy:
+    "RC is a policy document that CSA 'owns'"
+    CSA_seals: "RC document cryptographically sealed by CSA"
+    mutation_authority: "Only CSA can amend RC (CSA signature required)"
+    result: "RC is immutable once deployed"
+  
+  rc_as_authority_narrowing:
+    "RC defines how authority narrows from Sodina → Hyda"
+    Sodina_has: "GLOBAL authority"
+    RC_applies: "Constraints that narrow scope (time, disk, API)"
+    Hyda_receives: "LOCAL authority FURTHER constrained by RC"
+    example: |
+      Sodina: GLOBAL (can do anything)
+      RC:tax_processing:v1 says:
+        - max_duration: 10 minutes
+        - max_disk: 100 MB
+        - max_api_calls: 5
+      Result: Hyda gets LOCAL authority + these constraints
+  
+  rc_as_execution_guard:
+    "RC defines what code can execute"
+    allowed_skills: [peekaboo, pdf.extract, file.safe_read]
+    forbidden_skills: [shell_exec, file.delete, system_reboot]
+    crypto_check: "RC signed by CSA; Hyda verifies before execution"
+    violation: "If skill not in allowed_skills, SILENT_DROP"
+  
+  amendment_process:
+    "How to change RC (authority flow)"
+    step_1: "CSA votes to amend RC"
+    step_2: "CSA re-signs RC document"
+    step_3: "Poly Ledger records amendment (immutable audit)"
+    step_4: "Hyda fetches updated RC"
+    step_5: "New constraints apply to next Intent"
+```
+
+### 4.3 Double-Check (User Control) — O-A-E
+
+```yaml
+double_check_oae_model:
+  
+  ownership_principle:
+    "Sodina retains ownership of destructive decisions"
+    Sodina_owns: "Right to approve/reject destructive actions"
+    Double_check: "Requires Sodina's explicit choice within 30 seconds"
+    Hyda_respects: "Cannot execute destructive action without confirmation"
+  
+  authority_narrowing:
+    "System authority NARROWED by user intervention"
+    System_authority:
+      - Sodina: GLOBAL
+      - Coda: READONLY
+      - Hyda: LOCAL (constrained by RC)
+    User_intervention:
+      - Sodina sees Double-Check prompt (30-second window)
+      - Sodina clicks APPROVE or DENY (user is final authority)
+      - Authority: SUBJECT TO USER (overrides GLOBAL during window)
+  
+  execution_model:
+    "APE execution suspended until Sodina chooses"
+    phase_1_check: "Hyda validates ARA (passes)"
+    phase_2_check: "Hyda validates RC (passes)"
+    phase_3_prompt: "Hyda displays Double-Check (destructive action)"
+    phase_4_wait: "APE suspended (lifetime 'action paused 30 sec)"
+    phase_5_user_chooses: |
+      - Sodina: APPROVE → APE resumes (Sodina ownership confirmed)
+      - Sodina: DENY → APE cancelled (Sodina exercises veto)
+      - Sodina: No response → TIMEOUT, APE cancelled (default deny)
+    phase_6_evidence: "All choices logged to CommitLog (audit trail)"
+```
+
+---
+
+## PART V: O-A-E VERIFICATION & COMPLIANCE
+
+### 5.1 O-A-E Checklist for Every Haceptor Action
+
+```yaml
+haceptor_oae_verification_checklist:
+  
+  before_any_execution:
+    - [ ] Ownership verified: Who owns the right to authorize? (CSA/Sodina)
+    - [ ] Authority tested: Does owner have authority for this action? (ARA check)
+    - [ ] Execute identified: What code will run? (APE + RR engine identified)
+    - [ ] RC applied: Is action constrained by Rule Contract? (RC check)
+    - [ ] Authority narrowing: Is authority only narrowed (never expanded)? (check pyramid)
+    - [ ] Evidence ready: Will CommitLog + ZE-Proof capture execution? (check enabled)
+  
+  during_execution:
+    - [ ] 3-filter pipeline: ARA → RC → Constraint (all checks pass?)
+    - [ ] APE scope: Is APE lifetime scoped to 'action? (cleanup after)
+    - [ ] RR deterministic: Is RR engine producing reproducible results? (check debug mode)
+    - [ ] Metering active: Are resource limits (CPU/memory/disk) enforced? (check RR logs)
+    - [ ] Silent drop: If any filter fails, is result SILENT_DROP (no notification)? (by design)
+  
+  after_execution:
+    - [ ] CommitLog entry: Appended with timestamp + actor + action + result? (immutable)
+    - [ ] ZE-Proof generated: Hash chain signed by AJO? (immutabilit
+y proof)
+    - [ ] Mirror-sync sent: Result synced to Coda? (bidirectional link)
+    - [ ] Audit trail: Can CSA query "who did what when"? (Poly Ledger queryable)
+    - [ ] Non-repudiation: Can Sodina prove action happened? (ZE-Proof verifiable)
+  
+  compliance_gates:
+    gate_1_ownership: "✓ Ownership chain unbroken (CSA → Sodina → Hyda/Coda)"
+    gate_2_authority: "✓ Authority monotonic (narrowed, never expanded)"
+    gate_3_execution: "✓ Execution engine identified (APE + RR)"
+    gate_4_evidence: "✓ Evidence immutable (CommitLog + ZE-Proof)"
+    gate_5_audit: "✓ Auditability (Poly Ledger records action)"
+```
+
+### 5.2 O-A-E Violations (What Breaks the Model)
+
+```yaml
+oae_violation_detection:
+  
+  ownership_violation:
+    "Ownership claim changes mid-execution"
+    example: "Hyda claims to own device (not: Sodina owns, Hyda custodians)"
+    detection: "Ownership field changed without CSA amendment"
+    consequence: |
+      ❌ REJECT action immediately
+      🔴 ALERT: CSA (potential security breach)
+      📝 LOG: Ownership violation to Poly Ledger
+  
+  authority_expansion_violation:
+    "Authority narrows incorrectly (expanded instead)"
+    example: "Hyda authority goes LOCAL → GLOBAL (should only go down)"
+    detection: "Authority check shows expansion (not narrowing)"
+    consequence: |
+      ❌ REJECT action (violates monotonic principle)
+      🔴 ALERT: CSA security team
+      📝 LOG: Authority escalation attempt detected
+  
+  exe
+cution_deviation_violation:
+    "Code executed is not the APE + RR plan"
+    example: "Hyda executes skill without AMO wrapping (direct shell_exec)"
+    detection: "APE.executor != RR engine OR skill not AMO-wrapped"
+    consequence: |
+      ❌ REJECT action (enforce wrapping)
+      🔴 ALERT: CSA security team
+      📝 LOG: Unauthorized execution deviation
+  
+  evidence_tampering_violation:
+    "CommitLog or ZE-Proof modified after execution"
+    example: "Action logged as successful, then CommitLog entry rewritten"
+    detection: "RockDB immutability check fails (delete/update detected)"
+    consequence: |
+      ❌ ALERT: CSA forensics team (evidence tampered!)
+      🔴 ESCALATE: May indicate Hyda compromise
+      📝 LOG: Immutability violation to Poly Ledger with timestamp
+  
+  audit_trail_loss_violation:
+    "Action completed but no Poly Ledger entry created"
+    example: "APE executes, but mirror-sync never sends result to Coda"
+    detection: "Action timestamp in CommitLog but missing from Poly Ledger"
+    consequence: |
+      ❌ REJECT action (failed non-repudiation)
+      ⚠️  WARN: Audit trail incomplete
+      📝 LOG: Audit trail gap detected (investigate network issue)
+```
+
+---
+
+## PART VI: O-A-E DOCUMENTATION & TRAINING
+
+### 6.1 O-A-E Conceptual Mapping
+
+```yaml
+understanding_oae:
+  
+  analogy_1_restaurant:
+    ownership: "Restaurant owner (Sodina)"
+    authority: "Chef's rights (what can chef do?)"
+    execution: "Kitchen staff (how is food prepared?)"
+    principle: |
+      Owner authorizes, Chef executes, Kitchen follows protocol.
+      Chef cannot expand authority (cannot fire staff without owner).
+      Kitchen cannot vary recipe (must follow exec plan).
+      All meals logged (evidence trail for hygiene audit).
+  
+  analogy_2_corporation:
+    ownership: "Shareholders (own corporation via CSA/law)"
+    authority: "CEO authority (what can CEO decide?)"
+    execution: "Employees (how is work done?)"
+    principle: |
+      Shareholders own, CEO authorized, Employees execute.
+      CEO authority narrowed by bylaws (RC).
+      Employees cannot escalate authority (obey chain of command).
+      All decisions logged (non-repudiation, audit compliance).
+  
+  analogy_3_government:
+    ownership: "Citizens (own government via constitution)"
+    authority: "Government rights (what can government do?)"
+    execution: "Officials (how is policy enforced?)"
+    principle: |
+      Citizens own (sovereignty), Government authorized (by constitution),
+      Officials execute (within authority scope).
+      Officials cannot expand authority (limits set by law).
+      All actions logged (transparency, oversight).
+```
+
+### 6.2 Teaching O-A-E to CTO Teams
+
+```yaml
+cto_training_curriculum:
+  
+  module_1_understanding:
+    title: "O-A-E: Universal Actor Model"
+    duration: "2 hours"
+    topics:
+      - "Three layers: Ownership, Authority, Execution"
+      - "Rust ownership semantics in Haceptor"
+      - "Mapping to Hyda/Coda/APE structures"
+    deliverable: "CTO can explain O-A-E to engineers"
+  
+  module_2_haceptor_application:
+    title: "O-A-E in Haceptor Architecture"
+    duration: "3 hours"
+    topics:
+      - "Hyda O-A-E: (Sodina owner, LOCAL authority, APE executor)"
+      - "Coda O-A-E: (Sodina owner, READONLY authority, LLM executor)"
+      - "APE O-A-E: (Haceptor owner, METERED authority, RR executor)"
+    deliverable: "CTO understands Haceptor component structure"
+  
+  module_3_authority_management:
+    title: "Authority Pyramid & Monotonic Narrowing"
+    duration: "2 hours"
+    topics:
+      - "Authority levels: CSA → Sodina → Hyda/Coda → APE/RR"
+      - "Monotonic narrowing (can only narrow, never expand)"
+      - "ARA checks, RC constraints, metering"
+    deliverable: "CTO can design authority flow for new features"
+  
+  module_4_implementation:
+    title: "Coding O-A-E Patterns"
+    duration: "4 hours"
+    topics:
+      - "Struct<O, A, E> pattern in Rust"
+      - "Trait bounds for authority enforcement"
+      - "Lifetime scoping for execution (APE<'action>)"
+    deliverable: "Engineers can implement O-A-E in new modules"
+  
+  certification:
+    requirement: "CTO must pass O-A-E verification exam"
+    exam_format: |
+      1. Explain O-A-E model (conceptual)
+      2. Identify O-A-E in Haceptor architecture (practical)
+      3. Design O-A-E for hypothetical new actor (design)
+      4. Detect O-A-E violations (compliance)
+    passing_score: "> 80%"
+```
+
+---
+
+## CONCLUSION
+
+The **O-A-E (Owner-Actor-Authority-Execute) model** is the universal pattern that governs every action in Haceptor. It ensures:
+
+- ✅ **Ownership clarity** — Who controls the capability?
+- ✅ **Authority verification** — Are rights sufficient?
+- ✅ **Deterministic execution** — How is code run safely?
+- ✅ **Evidence capture** — Is the action auditable?
+- ✅ **Security** — Can violations be detected?
+
+By applying O-A-E consistently across Hyda, Coda, APE, and RR layers, Haceptor achieves a cohesive, Rust-aligned, immutable, auditable execution model that scales from individual actions to civilization-level governance.
+
+---
+
+**Document Status:** CANONICAL  
+**Authority:** CSA (Constitutional Systems Authority)  
+**Effective Date:** 2026-03-19  
+**Classification:** CORE—ALLIA

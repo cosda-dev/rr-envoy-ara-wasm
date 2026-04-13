@@ -1,0 +1,69 @@
+# RFN: rcme.l1.constitution — Draft Zone (x/)
+
+```yaml
+header:
+  id: RFN://rcme.l1.constitution.x.v1
+  status: DRAFT
+  write_authority: [AIA-Cogen, Alliance-Engineer]
+  promotion_path: "x/ → CSA + formal-verifier review → c/"
+  warning: >
+    CEP tại đây PHẢI qua formal verification (Kani) trước khi
+    được promote. Không ngoại lệ. Đây là constitutional root.
+```
+
+---
+
+## Cogen TODOs
+
+```yaml
+cogen_tasks:
+
+  task_1:
+    target: "lip:rcme.l1.constitution.lineage.v1"
+    desc: "Lineage chain walk implementation"
+    algorithm:
+      step_1: "Deserialize lineage_chain: List<RCRef>"
+      step_2: "For each node: fetch sealed RC, verify Ed25519 seal"
+      step_3: "Check node[i].rc_id referenced by node[i-1].parent_rc"
+      step_4: "Check final node domain matches RC-L1 pattern"
+      step_5: "Return Ok(chain_length) hoặc Err(LINEAGE_BROKEN | ROOT_NOT_L1)"
+    rust_constraints:
+      - "no_std"
+      - "no heap allocation — stack-only"
+      - "max_chain_depth: 16 (constitutional limit)"
+    location_hint: "ha:/e/<partner>/me/rcme/core/constitution/lineage.rs"
+  
+  task_2:
+    target: "lip:rcme.l1.constitution.projection.v1"
+    desc: "Authority mask projection"
+    formula: |
+      fn project(mask: &AuthorityMask, dim: Dimension) -> Set<AoPScope> {
+          DIM_SCOPE_MAP[dim]
+              .iter()
+              .filter(|s| mask.scopes.contains(s))
+              .collect()
+      }
+    source_table: "RCME-V2-SPEC.md Section III.3 — dimension_scope_map"
+    location_hint: "ha:/e/<partner>/me/rcme/core/constitution/projection.rs"
+  
+  task_3:
+    target: "cep:rcme.l1.constitution.verify.v1"
+    desc: "Constitutional verifier — compile sang .wasm"
+    requires: [task_1, task_2]
+    formal_verification_checklist:
+      - "Property: ¬∃ input such that PASS emitted with broken lineage"
+      - "Property: ¬∃ input such that child_mask ⊄ parent_mask → PASS"
+      - "Property: identical_input → identical_output"
+    location_hint: "ha:/e/<partner>/me/rcme/core/constitution/src/lib.rs"
+
+open_questions:
+  Q1:
+    q: "max_chain_depth 16 — đủ cho Civilization scale không?"
+    csa_note: "Cosda → Rosa → Rada → Reda → Hyda = 5 tầng. 16 là safe margin."
+    status: RESOLVED
+  
+  Q2:
+    q: "ML-DSA (post-quantum) — khi nào enable bên cạnh Ed25519?"
+    status: OPEN
+    priority: P2
+```

@@ -1,0 +1,327 @@
+---
+header:
+  id: INFRA://io.abi.profile.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  owner: rr
+  layer: infra-io
+  date: 2026-03-22
+  gap_id: G2
+---
+
+# ABI Profile — Infra IO Layer
+
+## Narrative
+
+```yaml
+narrative: |
+  ABI Profile là "cổng kiểm tra biên giới" tại tầng IO.
+  Khác với dna/abi (định nghĩa DNA-level genetic membrane),
+  io/abi/abi-profile định nghĩa RUNTIME packet format và
+  enforcement rules khi data đi qua Port trong PEG model.
+
+  Phân biệt rõ:
+  - dna/abi: Genetic Membrane — compile-time, DNA ↔ Core gate
+  - io/abi:  Runtime Profile  — runtime, execution packet format
+
+  AbiPacket = đơn vị dữ liệu duy nhất đi qua mọi Port (ABI/RAC/RAX).
+  Mọi partner (L2/L3/L4) phải wrap data vào AbiPacket format này.
+```
+
+---
+
+## I. ABRIPACKET — CORE RUNTIME FORMAT
+
+```yaml
+abi_packet:
+  description: "Đơn vị truyền tải duy nhất qua mọi Port"
+  lang: Rust
+  no_std: true
+
+  struct: |
+    pub struct AbiPacket {
+        pub header:  Astc,        // Actor Scope Token Context
+        pub payload: Vec<u8>,     // CBOR canonical encoded
+        pub proof:   Apa,         // Authority Proof Artifact
+    }
+
+  fields:
+
+    header:
+      type: ASTC
+      description: "Actor Scope Token Context — mang identity + authority scope"
+      required: true
+      fields:
+        actor_id:     ActorId      # UUIDv7 của sender
+        scope:        CapabilitySet
+        epoch:        u64
+        nonce:        u128         # replay prevention
+        issued_by:    string       # issuer identity
+        signature:    "[u8; 64]"  # ed25519
+
+    payload:
+      type: "Vec<u8>"
+      encoding: "CBOR canonical (RFC 8949 Section 4.2)"
+      description: "Domain-specific data, deterministically encoded"
+      constraints:
+        - cbor_deterministic: true
+        - max_size_mb: 10
+        - no_dynamic_schema: true   # schema phải declared trong dna/abi
+
+    proof:
+      type: APA
+      description: "Authority Proof Artifact — bằng chứng thẩm quyền"
+      fields:
+        actor_id:       ActorId
+        intent_hash:    "[u8; 32]"
+        authority_tier: enum[hi, hw, sw, os, session]
+        timestamp:      Moment
+        chain_ref:      string     # poly-ledger reference
+        signature:      "[u8; 64]"
+      required: true
+      note: "Thiếu APA → packet bị reject tại Gate"
+```
+
+---
+
+## II. ABI VERSION MATRIX
+
+```yaml
+abi_versions:
+
+  v1_0:
+    id: "1.0.0"
+    status: ACTIVE
+    magic: "AAAB"
+    header_bytes: 48
+    encoding: "CBOR canonical (RFC 8949)"
+    checksum: "SHA3-256"
+    compatibility:
+      backward: true    # tương thích với future minor versions
+      forward:  false   # không chạy được trên loader cũ
+
+  version_negotiation:
+    strategy: "loader checks magic + version field"
+    on_mismatch: "HARD STOP — emit AbiMismatchEvent"
+    upgrade_path: "partner phải update adapter, không tự-upgrade"
+```
+
+---
+
+## III. ENFORCEMENT RULES
+
+```yaml
+enforcement:
+
+  E1_packet_mandatory:
+    rule: "Mọi data qua Port PHẢI là AbiPacket"
+    enforcement: "Gate layer — reject nếu format sai"
+    violation: "HARD STOP + AbiMismatchEvent"
+
+  E2_astc_required:
+    rule: "ASTC header không được thiếu hoặc invalid"
+    enforcement: "NKC ABI Loader validates tại admission"
+    violation: "REJECT + authority_violation_event"
+
+  E3_apa_required:
+    rule: "APA proof là bắt buộc"
+    enforcement: "Gate layer checks APA chain"
+    violation: "REJECT — execution không bắt đầu"
+
+  E4_cbor_deterministic:
+    rule: "Payload phải CBOR canonical (RFC 8949 §4.2)"
+    enforcement: "ABI loader verifies trước khi pass đến kernel"
+    violation: "REJECT + schema_violation_event"
+
+  E5_nonce_unique:
+    rule: "Nonce trong ASTC phải globally unique (replay prevention)"
+    enforcement: "hasi::rac NonceDuplicate check"
+    violation: "REJECT + AuthorityError::NonceDuplicate"
+
+  E6_signature_valid:
+    rule: "ed25519 signature trong ASTC phải verify"
+    enforcement: "ARM verifies trước authority_gate"
+    violation: "REJECT + AuthorityError::SignatureInvalid"
+
+  E7_version_compat:
+    rule: "ABI version phải compatible với loader"
+    enforcement: "Magic + version check tại IO boundary"
+    violation: "HARD STOP — suggest upgrade"
+```
+
+---
+
+## IV. COMPATIBILITY POLICY
+
+```yaml
+compatibility:
+
+  levels:
+    L0_rr:
+      abi_requirement: "exact match"
+      note: "rr contracts không negotiate"
+
+    L1_hace:
+      abi_requirement: "exact match OR hace-approved extension"
+      negotiation: false
+
+    L2_bigtech:
+      abi_requirement: "minor version compatible"
+      extension_via: "stel/io/ adapter"
+      negotiation: "adapter wraps partner format → AbiPacket"
+
+    L3_partner:
+      abi_requirement: "minor version compatible"
+      extension_via: "hookpoint + adapter"
+
+    L4_ext:
+      abi_requirement: "basic compatibility"
+      note: "L4 produces AbiPacket from hook_impl templates"
+
+    L5_viber:
+      abi_requirement: "surface-level — pre-wrapped by SKEL template"
+      note: "Viber không viết AbiPacket trực tiếp"
+
+  version_bump_policy:
+    minor: "backward compatible — adapter không cần update"
+    major: "breaking — partner must update adapter + new treaty"
+    patch: "bugfix only — transparent"
+```
+
+---
+
+## V. EXECUTION FLOW (ABI IN PEG)
+
+```yaml
+peg_flow:
+
+  port_stage:
+    input:  "raw partner data OR existing AbiPacket"
+    action:
+      - "If raw: wrap in AbiPacket (via adapter)"
+      - "Validate magic + version"
+      - "Check ASTC signature + nonce"
+    output: AbiPacket
+
+  execute_stage:
+    input:  AbiPacket
+    action:
+      - "IME resolve rfn từ ASTC.scope"
+      - "ARM check authority_tier"
+      - "Pass to kernel runtime"
+    output: "execution result"
+
+  gate_stage:
+    input:  "execution result + evidence"
+    action:
+      - "Verify APA chain complete"
+      - "Check RCM ruleset"
+      - "Emit evidence (hacetime)"
+    output: "committed result + ALR"
+
+  on_any_check_fail: "HARD STOP — no partial execution"
+```
+
+---
+
+## VI. PARTNER ADAPTER PATTERN
+
+```yaml
+adapter_pattern:
+  description: |
+    Partner (L2/L3/L4) không viết AbiPacket trực tiếp.
+    Họ viết Adapter — wrap native format → AbiPacket.
+
+  adapter_template: |
+    pub struct <Partner>AbiAdapter {
+        partner_id: PartnerId,
+        token:      AuthorityToken,
+    }
+
+    impl <Partner>AbiAdapter {
+        pub fn wrap(&self, native: NativeData) -> AbiPacket {
+            AbiPacket {
+                header: Astc {
+                    actor_id:  self.partner_id.into(),
+                    scope:     self.token.scope.clone(),
+                    epoch:     self.token.epoch,
+                    nonce:     generate_nonce(),
+                    issued_by: self.partner_id.to_string(),
+                    signature: self.token.signature,
+                },
+                payload: cbor_canonical_encode(native),
+                proof:   self.token.to_apa(),
+            }
+        }
+    }
+
+  placement:
+    L2_bigtech: "stel/io/abi_adapter_<partner>.rs"
+    L3_partner: "partner/infra/io/adapter.rs"
+    L4_ext:     "x/adt/abi_adapter.rs"
+```
+
+---
+
+## VII. ABI MISMATCH EVENT
+
+```yaml
+abi_mismatch_event:
+  type: "enum AbimismatchEvent"
+  variants:
+    MagicInvalid:      "magic field không phải 'AAAB'"
+    VersionMismatch:   "version không compatible"
+    AstcInvalid:       "ASTC header malformed hoặc signature fail"
+    ApaInvalid:        "APA proof missing hoặc chain broken"
+    PayloadNonCbor:    "payload không phải CBOR canonical"
+    NonceDuplicate:    "nonce đã được dùng (replay attack)"
+    SizeLimitExceeded: "payload > 10MB"
+
+  on_emit:
+    - log_to_alr:       true
+    - notify_are:       true
+    - quarantine_if:    "3+ violations from same actor"
+    - poly_ledger:      "append event (immutable)"
+```
+
+---
+
+## VIII. INTEGRATION REFERENCES
+
+```yaml
+integration:
+  depends_on:
+    - id: "AR://rr.infra.dna.execution_contract.v1"
+      note: "AbiPacket là unit của IPO.input + IPO.output"
+    - id: "INFRA://core.hookpoint.contract.v1"
+      note: "Hook input/output đều là AbiPacket"
+    - id: "AR://rr.infra.core.rights.arm.v1"
+      note: "ARM verifies ASTC authority_tier"
+    - id: "INFRA://ime.system.v1"
+      note: "IME resolver dùng ASTC.scope để resolve rfn"
+
+  referenced_in:
+    - id: "AR://rr.infra.dna.authority_ladder.v1"
+      note: "Per-level abi_requirement defined there"
+    - id: "CAEM://execution.map.v1.0"
+      note: "Every CAEM edge carries AbiPacket"
+    - id: "ha:/k/topics/stel/c/stel-partner-guide.ail"
+      note: "Partner adapter pattern referenced"
+
+  canonical_source:
+    dna_abi:      "ha:/k/engine/infra/dna/abi/c/overview.ail"
+    frame_format: "ha:/k/engine/infra/dna/abi/x/abi-frame-binary-format.ail"
+    note: >
+      dna/abi = genetic membrane (compile-time, DNA↔Core)
+      io/abi  = runtime profile (runtime, execution packet)
+      Hai layer này COMPLEMENT nhau, không thay thế nhau.
+```
+
+---
+
+**END OF ABI PROFILE v1.0**
+*Runtime packet format — "Hộ chiếu" của mọi execution*
+*owner: rr | authority: CRD | status: ACTIVE | gap_id: G2*

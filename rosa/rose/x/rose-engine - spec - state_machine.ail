@@ -1,0 +1,40 @@
+# ROSE ENGINE — STATE MACHINE SPEC
+
+```yaml
+header:
+  id: RC://rose.x.state_machine.v1
+  intent: DECLARE_ARTIFACT
+  status: DRAFT
+  locale: en-85
+
+metadata:
+  fractal_name: "rose.engine.state_machine"
+  lazy_type: "engine_spec"
+  version: "0.1.0"
+  era: "5-CAFE"
+  language_policy:
+    core: en
+    narrative: vi-85
+```
+
+---
+
+## EN core
+
+Rose supports two primary state machines:
+1. Transaction State Machine (short-lived): states = Created → Validated → Executed → Finalized → Archived
+2. Concession State Machine (long-lived): states = Proposed → Granted → Active → Suspended → Revoked
+
+Transitions are guarded by authority checks and must emit evidence (signed logs). All transitions are deterministic and idempotent.
+
+## VI narrative (~85%)
+
+Chi tiết:
+- Transaction flow: request → ARG resolve → permissions check → pre-hooks (metering/validation) → execute → post-hooks (settlement/audit)
+- Concession lifecycle: Proposal chứa charter + SLA; khi granted sẽ tạo concession record trong Registry AO; revocation phải qua due-process và được Audit AO ghi nhận.
+
+Failure handling:
+- Rollback via compensating transitions; all partial effects are recorded as reversible events.
+- Timeouts are explicit and deterministically handled by scheduler.
+
+Examples of events and evidence formats included in accompanying schema artifact.

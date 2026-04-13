@@ -1,0 +1,57 @@
+# x/rfn/rcme.sdm.hot_cache — Draft Zone
+# AIA Cogen workspace — memory observer hooks only
+
+```yaml
+header:
+  id: "RFN://rcme.sdm.hot_cache.x.draft.v1"
+  status: DRAFT
+  zone: x/
+  locale: vi-85
+  memory_note: >
+    x/ hooks nhận events qua sealed interface — không có direct
+    memory access vào TEE regions. Hot cache nằm trong ATE.
+```
+
+---
+
+## Observer Hook Slots
+
+```yaml
+observer_hooks_only:
+  
+  memory_pressure_hook:
+    interface: "fn on_memory_pressure(usage_pct: u8, branch_id: BranchId) -> ()"
+    purpose: "Alert khi branch delta_buffer gần đầy"
+    trigger: "usage_pct >= 80"
+    constraint: "KHÔNG thể modify allocation"
+  
+  zeroize_complete_hook:
+    interface: "fn on_zeroize_complete(composite_rc_id: Hash256, epoch: u64) -> ()"
+    purpose: "Confirm zeroization cho external audit"
+    constraint: "Chỉ nhận notification — không verify nội dung (đã zeroized)"
+  
+  capacity_metrics_hook:
+    interface: "fn on_execution_complete(delta_size: u64, energy_used: u64) -> ()"
+    purpose: "Collect capacity planning data"
+    constraint: "Aggregate only — không access raw delta content"
+```
+
+---
+
+## Draft Notes
+
+```
+TODO: memory_pressure.hook
+- Alert khi branch delta > 80% capacity
+- Forward to OSME telemetry
+- Useful cho capacity planning của big-tech partners
+
+TODO: capacity_metrics.hook
+- Track delta_buffer sizes per execution class
+- Feed vào kip:capacity_profiles để update C_factor
+- Aggregate per day — không per-execution detail
+```
+
+---
+
+*x/ zone — TEE boundary enforced — no direct memory access*

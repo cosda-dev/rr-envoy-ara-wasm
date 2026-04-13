@@ -1,0 +1,327 @@
+---
+header:
+  id: AR://bridge.cross-sovereignty.v1
+  intent: DECLARE_SCHEMA
+  layer: Cross-Sovereignty Layer
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  depends_on:
+    - AR://ontology.glossary.v1
+    - AR://logic.authority-right-action.v1
+    - AR://engine.arme.blueprint.v1
+    - AR://coprocessor.arvm.spec.v1
+  exposes:
+    - interface: CrossSovereigntyProtocol
+      contract: "Protocol đầy đủ cho cross-sovereignty execution — categorical morphism preserved"
+      stability: stable
+    - interface: TreatyModel
+      contract: "Định nghĩa và validation model của treaty token"
+      stability: stable
+  checksum: sha256:pending
+  source: infra/core/ara/c/Cross.Sovereignty.bridge.v1.ail
+  promoted_by: CSA
+  promoted_at: "2026-03-03"
+---
+
+# 🌐 Cross-Sovereignty Bridge — Giao thức Thực thi Xuyên Chủ quyền
+> **Lớp:** Cross-Sovereignty | **Mô hình:** Categorical Morphism
+> **Phiên bản:** v1.0.0
+
+---
+
+## I. Triết lý Thiết kế
+
+```yaml
+design_philosophy:
+  mô_tả: >
+    Cross-sovereignty execution không phải là "chia sẻ authority" — 
+    mà là "morphism có kiểm soát". Khi Sovereignty A muốn tương tác
+    với Sovereignty B, cấu trúc authority của A phải được preserve
+    và mapped một cách chính xác sang ngữ cảnh của B.
+  
+  categorical_morphism:
+    định_nghĩa: >
+      Bridge call là một morphism f: A → B
+      Phải preserve structure: f(x ∘ y) = f(x) ∘ f(y)
+      Không được: Escalate, collapse, hay merge authority structures
+    
+  non_escalation_invariant: >
+    Nếu A có authority level X, sau khi cross sang B,
+    execution trong B context không bao giờ có authority > X
+```
+
+---
+
+## II. Treaty Token — Mô hình Chi tiết
+
+```yaml
+treaty_token:
+  mô_tả: >
+    Treaty token là contract on-chain giữa hai sovereignty,
+    cho phép scoped execution cross-boundary.
+    Không có treaty → cross-boundary REJECT tuyệt đối.
+
+  schema:
+    treaty_id: UUID v4 (unique globally)
+    sovereignty_a:
+      namespace: "ARE authority namespace của bên A"
+      entity_rw: "Legal entity mapping (KYC validated)"
+      signing_key: "Ed25519 public key"
+    sovereignty_b:
+      namespace: "ARE authority namespace của bên B"
+      entity_rw: "Legal entity mapping (KYC validated)"
+      signing_key: "Ed25519 public key"
+    
+    permitted_scope:
+      actions: [READ, EXECUTE]  # TRANSFER và DESTROY không bao giờ trong treaty
+      properties: ["Property ID list hoặc pattern"]
+      duration:
+        not_before: ISO8601
+        not_after: ISO8601
+      quota:
+        max_calls: integer
+        max_data_transfer: bytes
+        rate_limit: calls_per_minute
+
+    conditions:
+      revocable_by: [sovereignty_a, sovereignty_b, royal]
+      auto_expire: true
+      renewal: requires_both_parties
+
+    signatures:
+      sig_a: Ed25519(treaty_content, key_a)
+      sig_b: Ed25519(treaty_content, key_b)
+      sealed_by: Alue (immutable)
+
+    ledger_record: "Treaty hash ghi lên Poly-Ledger khi issue"
+
+  validation_flow:
+    1: "Verify treaty_id unique và chưa expired"
+    2: "Verify cả hai signatures"
+    3: "Verify action scope — không vượt permitted_scope"
+    4: "Verify quota chưa exhausted"
+    5: "Verify Poly-Ledger record tồn tại"
+    fail: "Bất kỳ bước nào fail → treaty invalid, reject cross-call"
+```
+
+---
+
+## III. Bridge Protocol Flow
+
+```yaml
+bridge_protocol:
+  
+  pre_execution:
+    step_1_request:
+      actor: "ARME của Sovereignty A"
+      action: "Gửi CrossBridgeRequest lên ARVM"
+      payload:
+        - treaty_id
+        - source_cell: "Cell ID của Sovereignty A"
+        - target_namespace: "Namespace của Sovereignty B"
+        - action_type: "Hành động muốn thực hiện"
+        - property_target: "Property trong B"
+        - execution_package: "Sealed execution intent"
+
+    step_2_treaty_validation:
+      actor: ARVM
+      action: "Full treaty validation (6 bước)"
+      fail_fast: true
+
+    step_3_morphism_check:
+      actor: ARVM
+      action: "Verify authority morphism preservation"
+      check:
+        - "Action trong treaty scope?"
+        - "Authority level của A ≤ max level B cho phép?"
+        - "Không escalation?"
+
+    step_4_bridge_cell_creation:
+      actor: ARVM
+      action: "Tạo Bridge Cell isolated"
+      cell_type: BRIDGE_CELL
+      inject: "Treaty-scoped authority context (không phải A's root context)"
+
+  execution:
+    step_5_scoped_execution:
+      actor: "Bridge Cell"
+      action: "Execute trong Treaty scope"
+      constraints:
+        - "Chỉ property trong permitted_scope"
+        - "Chỉ action trong permitted_scope"
+        - "Không modify A's namespace"
+        - "Không modify B's root authority"
+
+    step_6_result_verification:
+      actor: ARVM
+      action: "Verify kết quả từ Bridge Cell"
+      check:
+        - "Postcondition của B's properties"
+        - "Không unauthorized state change"
+        - "Result type match expected"
+
+  post_execution:
+    step_7_result_return:
+      actor: ARVM
+      action: "Return verified result về Cell A (không direct bridge)"
+      method: "ARVM-mediated — không direct cell-to-cell"
+
+    step_8_ledger_commit:
+      actor: ARVM + ARME cả hai phía
+      action: "Cả A và B commit vào Poly-Ledger riêng"
+      data:
+        - treaty_id
+        - execution_id
+        - action_performed
+        - result_hash
+        - timestamp
+      federated: "Cả hai ledger records cross-reference nhau"
+
+    step_9_quota_deduct:
+      actor: ARVM
+      action: "Giảm quota của treaty token"
+      auto_revoke: "Nếu quota về 0 → treaty auto-deactivate"
+```
+
+---
+
+## IV. Composability Rules
+
+```yaml
+composability:
+  mô_tả: >
+    Cross-sovereignty calls có thể compose — A call B, B call C —
+    nhưng phải tuân thủ chain composability rules.
+
+  rules:
+    RULE_C1:
+      phát_biểu: "Chain authority ≤ min(authority A, authority B, authority C)"
+      ý_nghĩa: "Composing treaties không thể escalate authority"
+
+    RULE_C2:
+      phát_biểu: "Mỗi hop phải có treaty — không implicit chaining"
+      ý_nghĩa: "A→B→C cần: treaty(A,B) + treaty(B,C)"
+
+    RULE_C3:
+      phát_biểu: "Max chain depth: 3 hops (configurable bởi Royal)"
+      ý_nghĩa: "Ngăn circular chains"
+
+    RULE_C4:
+      phát_biểu: "Mọi hop đều traceable trên Poly-Ledger"
+      ý_nghĩa: "Full audit trail của toàn chain"
+
+  anti_patterns:
+    - "Treaty chain để bypass authority limits (RULE_C1)"
+    - "Implicit trust propagation (RULE_C2)"
+    - "Cross-sovereignty execution để launder ownership (INV-001)"
+```
+
+---
+
+## V. Non-escalation Invariant (Formal)
+
+```yaml
+non_escalation_formal:
+  statement: >
+    ∀ treaty T(A, B), ∀ execution e crossing A→B:
+    authority_level(e in B) ≤ min(A's authority on target, treaty_scope(T))
+  
+  proof_approach:
+    1: "Bridge Cell inherits only treaty_scope — not A's root"
+    2: "Bridge Cell cannot escalate beyond treaty_scope"
+    3: "ARVM verifies postcondition: no unauthorized state change"
+    4: "Therefore authority level in B bounded by treaty_scope ≤ A's authority"
+
+  enforcement_mechanism:
+    - "Treaty scope injection — không inject A's root context"
+    - "ARVM postcondition check"
+    - "Poly-Ledger immutable trace"
+    - "Royal audit capability"
+```
+
+---
+
+## VI. Treaty Lifecycle
+
+```yaml
+treaty_lifecycle:
+  states:
+    DRAFT: "Đang soạn thảo, chưa ký"
+    PENDING_B: "A đã ký, chờ B ký"
+    ACTIVE: "Cả hai ký, có hiệu lực"
+    SUSPENDED: "Tạm ngưng (Royal freeze hoặc dispute)"
+    EXPIRED: "Hết hạn tự nhiên"
+    REVOKED: "Bị thu hồi (bởi A, B, hoặc Royal)"
+    EXHAUSTED: "Quota về 0"
+
+  transitions:
+    DRAFT → PENDING_B: "A signs"
+    PENDING_B → ACTIVE: "B signs, Poly-Ledger commit"
+    ACTIVE → SUSPENDED: "Royal freeze hoặc dispute"
+    ACTIVE → EXPIRED: "not_after timestamp reached"
+    ACTIVE → REVOKED: "Explicit revoke bởi A, B, hoặc Royal"
+    ACTIVE → EXHAUSTED: "Quota = 0"
+    SUSPENDED → ACTIVE: "Dispute resolved, Royal unfreeze"
+    SUSPENDED → REVOKED: "Dispute concluded with revoke"
+
+  renewal:
+    requirement: "Cả hai bên đồng ý"
+    process: "Tạo treaty mới (không modify treaty cũ — immutable)"
+    old_treaty: "Remain trên ledger cho audit"
+```
+
+---
+
+## VII. Failure Cases
+
+```yaml
+failure_cases:
+  FC-BRIDGE-001:
+    scenario: "Treaty expired trước khi cross-call thực hiện"
+    response: "Cross-call REJECT với TREATY_EXPIRED"
+    recovery: "Renew treaty"
+
+  FC-BRIDGE-002:
+    scenario: "Action vượt ngoài treaty permitted_scope"
+    response: "REJECT với TREATY_SCOPE_VIOLATION"
+    log: "Immutable trace của vi phạm attempt"
+    recovery: "Cần renegotiate treaty với scope rộng hơn"
+
+  FC-BRIDGE-003:
+    scenario: "B's property bị Royal freeze trong khi bridge executing"
+    response: "Bridge Cell force-terminate, result invalid, rollback A"
+    recovery: "Chờ Royal unfreeze — không có bypass"
+
+  FC-BRIDGE-004:
+    scenario: "Chain depth vượt max (RULE_C3)"
+    response: "hop n+1 REJECT với CHAIN_DEPTH_EXCEEDED"
+    recovery: "Redesign để reduce chain depth"
+
+  FC-BRIDGE-005:
+    scenario: "Treaty quota exhausted giữa execution"
+    response: "Bridge Cell terminate, partial rollback nếu needed"
+    recovery: "Renew treaty với quota cao hơn"
+```
+
+---
+
+## VIII. Royal Oversight trong Cross-Sovereignty
+
+```yaml
+royal_oversight:
+  monitoring:
+    - "Royal cell có quyền INSPECT mọi cross-sovereignty execution"
+    - "Không mutate — chỉ observe và log"
+    - "Real-time alert trên anomaly pattern"
+
+  intervention:
+    suspend_treaty: "Royal có thể suspend treaty khi có nghi vấn vi phạm"
+    freeze_bridge_cell: "Royal có thể freeze bridge cell đang chạy"
+    audit_trail: "Royal có full read access vào Poly-Ledger traces"
+
+  constraint:
+    - "Royal không thể modify treaty content — chỉ suspend/revoke"
+    - "Royal intervention phải log với lý do"
+    - "Royal override cần policy justification"
+```

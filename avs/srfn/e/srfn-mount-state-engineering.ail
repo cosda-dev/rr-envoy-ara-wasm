@@ -1,0 +1,251 @@
+# SURFACE MOUNT ENGINE + STATE ENGINE — Engineering Spec
+
+```yaml
+header:
+  id: AVS://srfn.eng.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  date: 2026-03-21
+  parent: AVS://srfn.canon.v1
+  source: CRD srfn_registry + surface_mount_engine + surface_state_engine specs
+```
+
+## Rust Crate: surface_mount
+
+```rust
+// rr/crates/surface_mount/src/lib.rs
+
+pub struct SurfaceNode {
+    pub srfn:      String,
+    pub feh:       String,
+    pub region:    String,
+    pub component: String,
+    pub authority: String,
+    pub namespace: String,
+    pub priority:  i32,
+    pub status:    NodeStatus,
+}
+
+pub enum NodeStatus { Active, Deprecated, Locked }
+
+impl SurfaceNode {
+    pub fn authority_weight(&self) -> u8 {
+        match self.authority.as_str() {
+            a if a.starts_with("royal")   => 100,
+            a if a.starts_with("system")  => 80,
+            a if a.starts_with("partner") => 50,
+            _                             => 10,
+        }
+    }
+    pub fn feh_valid(&self) -> bool {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(self.srfn.as_bytes());
+        h.update(self.component.as_bytes());
+        format!("{:x}", h.finalize()) == self.feh
+    }
+}
+
+pub trait QideSrfnResolver {
+    fn resolve_srfn(&self, srfn: &str) -> Vec<SurfaceNode>;
+}
+
+pub trait RegionAuthorityChecker {
+    fn allow_mount(&self, region: &str, namespace: &str, weight: u8) -> bool;
+}
+
+pub trait SemanticLabelChecker {
+    fn validate_labels(&self, srfn: &str) -> bool;
+}
+
+pub trait DageEmitter {
+    fn emit(&self, event: &str, payload: &str);
+}
+
+pub struct SurfaceMountEngine<Q, R, S, D>
+where Q: QideSrfnResolver, R: RegionAuthorityChecker,
+      S: SemanticLabelChecker, D: DageEmitter,
+{
+    pub qide: Q,
+    pub acm:  R,
+    pub sie:  S,
+    pub dage: D,
+}
+
+impl<Q, R, S, D> SurfaceMountEngine<Q, R, S, D>
+where Q: QideSrfnResolver, R: RegionAuthorityChecker,
+      S: SemanticLabelChecker, D: DageEmitter,
+{
+    pub fn mount(&self, srfn: &str) -> Option<SurfaceNode> {
+        let mut candidates = self.qide.resolve_srfn(srfn);
+
+        // Filter: FEH + authority + SIE
+        candidates.retain(|n|
+            n.feh_valid()
+            && n.status == NodeStatus::Active
+            && self.acm.allow_mount(&n.region, &n.namespace, n.authority_weight())
+            && self.sie.validate_labels(&n.srfn)
+        );
+
+        // Collision: authority_weight > namespace_specificity > priority
+        candidates.sort_by(|a, b|
+            b.authority_weight().cmp(&a.authority_weight())
+             .then(b.namespace.len().cmp(&a.namespace.len()))
+             .then(b.priority.cmp(&a.priority))
+        );
+
+        let selected = candidates.into_iter().next()?;
+
+        self.dage.emit("surface.mount",
+            &format!("srfn={},region={},authority={}",
+                selected.srfn, selected.region, selected.authority));
+
+        Some(selected)
+    }
+}
+```
+
+## Rust Crate: surface_state
+
+```rust
+// rr/crates/surface_state/src/lib.rs
+use std::collections::HashMap;
+
+pub struct SurfaceState {
+    pub srfn:       String,
+    pub state:      HashMap<String, String>,
+    pub version:    u64,
+    pub last_actor: String,
+    pub timestamp:  u64,
+}
+
+pub struct StateTransition {
+    pub srfn:    String,
+    pub action:  String,   // focus | collapse | expand | edit | lock
+    pub payload: HashMap<String, String>,
+    pub actor:   String,
+}
+
+// State constraints
+fn check_constraint(state: &SurfaceState, action: &str) -> Result<(), &'static str> {
+    if state.state.get("locked") == Some(&"true".to_string()) {
+        return Err("Node is locked — cannot apply transition");
+    }
+    if state.state.get("region") == Some(&"reg.overlay".to_string())
+       && action == "collapse" {
+        return Err("Overlay nodes cannot be hidden");
+    }
+    Ok(())
+}
+
+pub struct SurfaceStateEngine<Q, A, S, D>
+where Q: QideSrfnResolver, A: RegionAuthorityChecker,
+      S: SemanticLabelChecker, D: DageEmitter,
+{
+    pub qide: Q,
+    pub acm:  A,
+    pub sie:  S,
+    pub dage: D,
+}
+
+impl<Q, A, S, D> SurfaceStateEngine<Q, A, S, D>
+where Q: QideSrfnResolver, A: RegionAuthorityChecker,
+      S: SemanticLabelChecker, D: DageEmitter,
+{
+    pub fn apply(&self, current: &mut SurfaceState, t: StateTransition) -> bool {
+        // 1. QIDE: node exists?
+        if self.qide.resolve_srfn(&t.srfn).is_empty() { return false; }
+
+        // 2. ACM: actor authorized?
+        let weight = self.actor_weight(&t.actor);
+        if !self.acm.allow_mount(
+            current.state.get("region").map(|s| s.as_str()).unwrap_or(""),
+            &t.actor, weight) { return false; }
+
+        // 3. SIE: action semantics valid?
+        if !self.sie.validate_labels(&t.action) { return false; }
+
+        // 4. Constraints
+        if check_constraint(current, &t.action).is_err() { return false; }
+
+        // 5. Apply
+        for (k, v) in &t.payload { current.state.insert(k.clone(), v.clone()); }
+        current.version  += 1;
+        current.last_actor = t.actor.clone();
+
+        self.dage.emit("surface.state.change",
+            &format!("srfn={},action={},v={}", t.srfn, t.action, current.version));
+        true
+    }
+
+    fn actor_weight(&self, actor: &str) -> u8 {
+        match actor {
+            a if a.starts_with("royal")   => 100,
+            a if a.starts_with("system")  => 80,
+            a if a.starts_with("partner") => 50,
+            _                             => 10,
+        }
+    }
+}
+```
+
+## Flutter Binding (AVS Dart side)
+
+```dart
+// avs/lib/shared/srfn/surface_adapter.dart
+
+// Mount via RAC (NEVER direct string routing)
+Future<Map<String,dynamic>?> mountSrfn(String srfn) async {
+  return await rac.call('surface.mount', {'srfn': srfn});
+}
+
+// State transition via RAC
+Future<void> dispatchTransition(String srfn, String action,
+    Map<String,dynamic> payload) async {
+  await rac.call('surface.state.apply', {
+    'srfn': srfn, 'action': action, 'payload': payload,
+  });
+}
+
+// Riverpod: reactive state per SRFN
+final surfaceStateProvider = StateNotifierProvider
+    <SurfaceStateNotifier, Map<String, dynamic>>((ref) {
+  return SurfaceStateNotifier();
+});
+
+class SurfaceStateNotifier
+    extends StateNotifier<Map<String,dynamic>> {
+  SurfaceStateNotifier() : super({});
+
+  Future<void> dispatch(String srfn, String action,
+      Map<String,dynamic> payload) async {
+    final result = await rac.call('surface.state.apply',
+        {'srfn': srfn, 'action': action, 'payload': payload});
+    if (result != null) {
+      state = {...state, srfn: result};
+    }
+  }
+}
+
+// Widget: FutureBuilder for mounted node
+Widget buildSurfaceRegion(String srfn) {
+  return FutureBuilder<Map<String,dynamic>?>(
+    future: mountSrfn(srfn),
+    builder: (ctx, snap) {
+      if (!snap.hasData) return const SizedBox.shrink();
+      return renderComponent(snap.data!['component']);
+    },
+  );
+}
+```
+
+## SLA
+
+```yaml
+sla:
+  mount_cached:     "< 1ms"
+  mount_uncached:   "< 5ms  (QIDE + ACM + SIE)"
+  state_transition: "< 2ms  (constraint check + apply)"
+  dage_emit:        "async  (non-blocking)"
+```

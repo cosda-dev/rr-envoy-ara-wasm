@@ -1,0 +1,64 @@
+---
+id: "AIL://ha.know.topics.reda.d.csa-reda-surface-runtime.v1"
+intent: DECLARE_SCHEMA
+type: draft_spec
+status: DRAFT
+topic: "reda"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-16"
+author: "CSA"
+source: "T:/docs/infra/AA Infra Execution Map.html; T:/docs/infra/ROSA Workflow Architecture.html"
+---
+
+# REDA - Surface Runtime (Draft)
+
+## Definition
+Reda is the Reality Execute Device App: the actor-facing surface (UI/CLI/API) that captures intent and produces the signed ActorEnvelope before RAC transport.
+
+## Examples
+```yaml
+devices: [mobile, desktop, robot, browser, ar_device]
+```
+
+## Tech Stack (Reference)
+```yaml
+stack:
+  core: rust
+  surface: dart_flutter
+```
+
+## Position in ROSA Stack
+```
+Actor Layer
+  -> Reda Surface / Reda UI
+  -> RAC Transport
+```
+
+## Actor Layer Components
+```yaml
+actor_layer:
+  - Actor Client (Reda / CLI / API)
+  - Intent Builder
+  - Signature Generator
+```
+
+## ActorEnvelope (Minimum Fields)
+```yaml
+ActorEnvelope:
+  fields: [intent_hash, actor_id, signature, payload, timestamp]
+```
+
+## Example Execution Path
+```
+Reda UI
+  -> RAC http
+  -> Kernel Event Loop
+  -> HASI Router
+  -> ACE (legal check)
+  -> HKCS (capability check)
+  -> RFN trade.order.create
+  -> RSME
+  -> Trade Macro Engine
+  -> result
+```

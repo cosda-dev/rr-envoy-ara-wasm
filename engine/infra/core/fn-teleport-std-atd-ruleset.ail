@@ -1,0 +1,883 @@
+---
+# =============================================================================
+# fn-teleport std → atd Ruleset v1.0
+# Format   : AIL (Authority-Indexed Library) *.ail
+# Encoding : Markdown + YAML blocks | en-core | locale: vi-85
+# Canon    : ARE Canon v1.0 – Immutable Spec
+# Ref      : ROS Infra Core Technical Catalog v1.0
+# Author   : CSA (Claude System Architect) via CRD
+# Status   : Constitutional Addendum – Teleport Policy Layer
+# =============================================================================
+
+ail_header:
+  id: "ail://ros/infra-core/teleport/std-atd/v1.0"
+  version: "1.0.0"
+  canon_ref: "ARE Canon v1.0"
+  catalog_ref: "ail://ros/infra-core/catalog/v1.0"
+  locale_primary: "en"
+  locale_secondary: "vi-85"
+  format: "md+yaml"
+  immutable: true
+
+---
+
+# fn-teleport std → atd Ruleset v1.0
+
+> **CSA Declaration**  
+> Teleport của một function từ `std` vào `atd` KHÔNG phải là copy implementation.  
+> Teleport hợp lệ = **Signature Reuse + Semantic Re-Spec + Deterministic Proof**.  
+> Mọi quyết định teleport phải truy xuất được về ARE Canon v1.0 Root Invariants.
+
+---
+
+## PART I — TELEPORT AXIOMS
+
+```yaml
+teleport_axioms:
+
+  AXIOM-1:
+    statement: "Signature reuse is allowed; semantic reuse requires audit."
+    locale_vi: "Tái dùng chữ ký được phép; tái dùng ngữ nghĩa phải qua kiểm toán."
+
+  AXIOM-2:
+    statement: "A function is teleportable only if it satisfies all five gates."
+    gates:
+      - no_ambient_authority
+      - deterministic_semantics
+      - no_os_wall_clock_entropy_dependency
+      - fixed_energy_profile
+      - evidence_path_on_failure
+    locale_vi: "Hàm chỉ được teleport khi thỏa đủ 5 cổng kiểm tra."
+
+  AXIOM-3:
+    statement: "Teleporting implementation without semantic re-spec produces DR-class violations."
+    locale_vi: "Teleport implementation mà không tái đặc tả ngữ nghĩa → vi phạm DR-class."
+
+  AXIOM-4:
+    statement: "ARE is a sovereign runtime, not a stripped-down Rust std."
+    locale_vi: "ARE là runtime sovereign, không phải std bị cắt bớt."
+
+  AXIOM-5:
+    statement: "Cloud has no authority over teleport decisions. Seal stays local."
+    locale_vi: "Cloud không có thẩm quyền với quyết định teleport. Seal ở Local Domain."
+```
+
+---
+
+## PART II — TELEPORT CLASSES
+
+```yaml
+teleport_classes:
+
+  T0_PURE_VALUE:
+    label: "Pure Value"
+    description: "Pure, no alloc, no I/O, no global state, constant energy"
+    locale_vi: "Giá trị thuần túy – không cấp phát, không I/O, không trạng thái toàn cục"
+    action: "Reuse signature; re-implement in atd::*"
+    deterministic_proof: required
+    energy_profile: constant
+
+  T1_ALLOC_DET:
+    label: "Deterministic Alloc"
+    description: "Deterministic allocation via atd::mem arena; manifest-bounded capacity"
+    locale_vi: "Cấp phát tất định – phải dùng atd::mem arena; dung lượng giới hạn bởi manifest"
+    action: "Signature reuse; bind to atd::mem::Arena; declare energy worst-case"
+    constraints:
+      allocator: "atd::mem::Arena"
+      iteration_order_strict: true
+      capacity_bound: "manifest_defined"
+      no_global_allocator: true
+
+  T2_ATD_INTERNAL:
+    label: "atd Internal Only"
+    description: "Allowed inside atd implementation; must not be exposed as public API"
+    locale_vi: "Chỉ dùng nội bộ atd – không được expose ra public API"
+    action: "Wrap; fix ordering model; seed from manifest_hash"
+    public_exposure: forbidden
+
+  F0_FORBIDDEN_AMBIENT:
+    label: "Forbidden – Ambient Authority"
+    description: "Requires OS, threads, wall-clock, entropy, I/O — must route via hasi"
+    locale_vi: "Cấm – cần OS/thread/đồng hồ thực/entropy/I/O → bắt buộc qua hasi"
+    action: "Redirect to hasi::{rb, rac, moment, tube}"
+    teleport: false
+
+  F1_FORBIDDEN_NONDET:
+    label: "Forbidden – Nondeterministic"
+    description: "Hash order variance, float drift, platform-specific behavior"
+    locale_vi: "Cấm – thứ tự hash không tất định, float drift, hành vi phụ thuộc platform"
+    action: "Replace or re-design; see mitigation column"
+    teleport: false
+```
+
+---
+
+## PART III — FIVE-GATE EVALUATION
+
+> **[vi-85]:** Mọi hàm cần teleport phải qua đủ 5 cổng. Thiếu 1 cổng → không phải T0/T1 mà là F0/F1.
+
+```yaml
+five_gate_evaluation:
+
+  GATE-1_no_ambient_authority:
+    test: "Does the function require any OS resource, capability, or privilege?"
+    pass: "No OS/thread/FS/net/env/process dependency"
+    fail_class: F0_FORBIDDEN_AMBIENT
+    locale_vi: "Không phụ thuộc tài nguyên OS nào?"
+
+  GATE-2_deterministic_semantics:
+    test: "Given identical inputs, does the function always produce identical outputs?"
+    pass: "Output is fully determined by inputs"
+    fail_class: F1_FORBIDDEN_NONDET
+    locale_vi: "Cùng đầu vào → luôn cùng đầu ra?"
+
+  GATE-3_no_os_wallclock_entropy:
+    test: "Does the function use wall-clock time, entropy, or platform-specific ops?"
+    pass: "None of the above; uses only logical time if time is needed"
+    fail_class: F0_FORBIDDEN_AMBIENT
+    locale_vi: "Không dùng đồng hồ thực / entropy / op phụ thuộc platform?"
+
+  GATE-4_fixed_energy_profile:
+    test: "Can worst-case energy cost be statically declared?"
+    pass: "worst_case: constant or declared_worst_case"
+    fail_class: T1_ALLOC_DET
+    locale_vi: "Chi phí năng lượng tối đa có thể khai báo tĩnh?"
+
+  GATE-5_evidence_path_on_failure:
+    test: "On every failure path, does the function produce an Evidence record?"
+    pass: "All error returns wrapped in AuthorityError or atd error with evidence"
+    fail_class: "Requires re-spec before teleport"
+    locale_vi: "Mọi nhánh lỗi đều sinh Evidence?"
+```
+
+---
+
+## PART IV — GRANULAR MODULE TELEPORT MATRIX
+
+### IV.1 `std::cmp`
+
+```yaml
+module: std::cmp
+items:
+  - item: "Eq, PartialEq"         class: T0  teleport: YES  notes: "pure trait"
+  - item: "Ord, PartialOrd"       class: T0  teleport: YES  notes: "pure trait"
+  - item: "min, max"              class: T0  teleport: YES  notes: "pure fn"
+  - item: "min_by, max_by"        class: T0  teleport: YES  notes: "pure fn with closure"
+  - item: "clamp"                 class: T0  teleport: YES  notes: "pure fn"
+target_module: atd::cmp
+locale_vi: "Toàn bộ teleportable – thuần túy so sánh giá trị"
+```
+
+---
+
+### IV.2 `std::ops`
+
+```yaml
+module: std::ops
+items:
+  - item: "Add, Sub, Mul, Div, Rem"           class: T0  teleport: YES
+  - item: "BitAnd, BitOr, BitXor, Shl, Shr"  class: T0  teleport: YES
+  - item: "Not, Neg"                          class: T0  teleport: YES
+  - item: "Index, IndexMut"                   class: T0  teleport: YES  notes: "bounds-checked only"
+  - item: "Deref, DerefMut"                   class: T0  teleport: YES  notes: "no ambient"
+  - item: "Drop"                              class: T1  teleport: COND notes: "no side-effect, evidence on panic path"
+target_module: atd::ops
+locale_vi: "Operator traits – thuần túy, không cấp phát"
+```
+
+---
+
+### IV.3 `std::mem`
+
+```yaml
+module: std::mem
+items:
+  - item: "size_of, size_of_val"     class: T0  teleport: YES
+  - item: "align_of"                 class: T0  teleport: YES
+  - item: "replace, swap, take"      class: T0  teleport: YES
+  - item: "forget"                   class: T0  teleport: YES  notes: "no-drop – allowed; energy profile zero"
+  - item: "transmute"                class: F1  teleport: NO   notes: "forbidden unless audited core; unsafe surface"
+  - item: "zeroed, uninitialized"    class: T2  teleport: INTERNAL  notes: "atd::mem internal only"
+target_module: atd::mem
+locale_vi: "mem utilities – transmute cấm trừ core audited"
+```
+
+---
+
+### IV.4 `std::option`
+
+```yaml
+module: std::option
+items:
+  - item: "Option<T> type"                    class: T0  teleport: YES
+  - item: "map, and_then, or_else, filter"    class: T0  teleport: YES
+  - item: "unwrap_or, unwrap_or_else"         class: T0  teleport: YES
+  - item: "is_some, is_none"                  class: T0  teleport: YES
+  - item: "unwrap()"                          class: T0  teleport: RESPEC  notes: "must call atd::panic! not std::panic!"
+  - item: "expect()"                          class: T0  teleport: RESPEC  notes: "must produce Evidence on failure"
+target_module: atd::option (re-exports from core with re-spec panic path)
+locale_vi: "Option – teleport với điều kiện panic path được tái đặc tả"
+```
+
+---
+
+### IV.5 `std::result`
+
+```yaml
+module: std::result
+items:
+  - item: "Result<T,E> type"              class: T0  teleport: YES
+  - item: "map, map_err, and_then, or"    class: T0  teleport: YES
+  - item: "ok(), err()"                   class: T0  teleport: YES
+  - item: "unwrap(), expect()"            class: T0  teleport: RESPEC  notes: "atd::panic! required"
+  - item: "? operator (Try trait)"        class: T0  teleport: YES  notes: "error type must carry Evidence"
+target_module: atd::result
+respec_note: "Error type E must implement EvidenceProducer"
+locale_vi: "Result – ? operator hợp lệ nếu E implement EvidenceProducer"
+```
+
+---
+
+### IV.6 `std::num`
+
+```yaml
+module: std::num
+items:
+  # Integers
+  - item: "i8..i128, u8..u128 checked_*"     class: T0  teleport: YES
+  - item: "saturating_*"                     class: T0  teleport: YES
+  - item: "wrapping_*"                       class: T0  teleport: YES
+  - item: "overflowing_*"                    class: T0  teleport: YES
+  - item: "Wrapping<T>"                      class: T0  teleport: YES
+  - item: "NonZero* types"                   class: T0  teleport: YES
+  # Float
+  - item: "f32/f64 basic arithmetic"         class: F1  teleport: NO   notes: "DR-002: float drift"
+  - item: "f32/f64 transcendental (sin,cos,powf,exp,ln)"  class: F1  teleport: NO
+  - item: "f32/f64 to_bits, from_bits"       class: T0  teleport: YES  notes: "bit-cast only; no computation"
+  - item: "f32/f64 is_nan, is_infinite"      class: T0  teleport: YES  notes: "pure predicate"
+target_module: atd::num
+float_policy: "fixed-point via atd::num::Fixed or strict IEEE mode; deny trig"
+locale_vi: "Integer ops teleportable; float trig/arith cấm – DR-002"
+```
+
+---
+
+### IV.7 `std::slice`
+
+```yaml
+module: std::slice
+items:
+  - item: "len, is_empty"                class: T0  teleport: YES
+  - item: "split_at, split_at_mut"       class: T0  teleport: YES
+  - item: "iter, iter_mut"               class: T0  teleport: YES
+  - item: "get, get_unchecked"           class: T0  teleport: RESPEC  notes: "get_unchecked → T2 internal"
+  - item: "copy_from_slice"              class: T0  teleport: YES
+  - item: "sort (stable)"               class: T1  teleport: COND   notes: "algorithm must be deterministic merge-sort"
+  - item: "sort_unstable"               class: F1  teleport: NO     notes: "platform drift risk"
+  - item: "windows, chunks"             class: T0  teleport: YES
+target_module: atd::slice
+locale_vi: "sort_unstable cấm – dùng stable sort với thuật toán tất định"
+```
+
+---
+
+### IV.8 `std::iter`
+
+```yaml
+module: std::iter
+items:
+  - item: "Iterator trait"                 class: T0  teleport: YES
+  - item: "map, filter, fold, zip, chain"  class: T0  teleport: YES
+  - item: "enumerate, peekable, take"      class: T0  teleport: YES
+  - item: "collect<Vec<_>>"               class: T1  teleport: COND  notes: "arena-bound allocation"
+  - item: "collect<HashMap>"              class: F1  teleport: NO    notes: "DR-003"
+  - item: "collect<BTreeMap>"             class: T1  teleport: COND
+  - item: "sum, product"                  class: T0  teleport: YES   notes: "deterministic accumulation"
+target_module: atd::iter
+locale_vi: "Iterator algebra teleportable; collect vào HashMap cấm"
+```
+
+---
+
+### IV.9 `std::collections`
+
+```yaml
+module: std::collections
+items:
+  # Teleportable (T1)
+  - item: "BTreeMap"       class: T1  teleport: COND  notes: "arena allocator; strict iteration order"
+  - item: "BTreeSet"       class: T1  teleport: COND  notes: "arena allocator; strict iteration order"
+  - item: "BinaryHeap"     class: T1  teleport: COND  notes: "deterministic comparison; arena"
+  - item: "VecDeque"       class: T1  teleport: COND  notes: "arena; capacity manifest-bounded"
+  - item: "LinkedList"     class: T1  teleport: COND  notes: "deterministic; discouraged – fragmentation"
+  # Forbidden (F1)
+  - item: "HashMap"        class: F1  teleport: NO    notes: "DR-003: iteration order nondeterministic"
+  - item: "HashSet"        class: F1  teleport: NO    notes: "DR-003: same reason as HashMap"
+target_module: atd::collections
+constraints:
+  all_t1: "allocator = atd::mem::Arena; no global allocator"
+  replace_hashmap: "BTreeMap or heapless::IndexMap with fixed seed"
+locale_vi: "HashMap/HashSet cấm tuyệt đối – DR-003; BTree* hợp lệ với arena"
+```
+
+---
+
+### IV.10 `std::string`
+
+```yaml
+module: std::string
+items:
+  - item: "String::new, push, push_str"    class: T1  teleport: COND  notes: "arena; capacity bounded"
+  - item: "from_utf8"                      class: T0  teleport: YES
+  - item: "String::from(&str)"             class: T1  teleport: COND
+  - item: "format! output into String"     class: T1  teleport: COND  notes: "deterministic formatter; no locale"
+target_module: atd::string (wraps alloc::String with arena constraint)
+locale_vi: "String hợp lệ với arena và formatter tất định"
+```
+
+---
+
+### IV.11 `std::fmt`
+
+```yaml
+module: std::fmt
+items:
+  - item: "Display trait"     class: T0  teleport: YES
+  - item: "Debug trait"       class: T0  teleport: YES
+  - item: "format! macro"     class: T1  teleport: COND  notes: "no locale; deterministic; no std::io"
+  - item: "Write trait"       class: T0  teleport: YES   notes: "fmt::Write only, not io::Write"
+  - item: "Formatter"         class: T0  teleport: YES
+target_module: atd::fmt
+locale_vi: "fmt::Write (không phải io::Write); format! chỉ dùng formatter tất định"
+```
+
+---
+
+### IV.12 `std::time`
+
+```yaml
+module: std::time
+items:
+  - item: "Duration (struct, arithmetic)"   class: T0  teleport: YES   notes: "pure value; no source"
+  - item: "Instant"                         class: F0  teleport: NO    notes: "wall-clock; replace with atd::time::LogicalTime"
+  - item: "SystemTime"                      class: F0  teleport: NO    notes: "DR-001: nondeterministic"
+  - item: "UNIX_EPOCH"                      class: F0  teleport: NO    notes: "wall-clock origin"
+target_module: atd::time
+replacement:
+  Instant: "atd::time::LogicalTime (manifest-seeded monotonic counter)"
+  SystemTime: "FORBIDDEN – no replacement in atd"
+locale_vi: "Duration struct OK; Instant/SystemTime cấm tuyệt đối – DR-001"
+```
+
+---
+
+### IV.13 `std::sync`
+
+```yaml
+module: std::sync
+items:
+  - item: "atomic::AtomicUsize, AtomicBool, load/store"  class: T2  teleport: INTERNAL  notes: "atd::sync internal; fixed ordering"
+  - item: "atomic::AtomicPtr"                            class: T2  teleport: INTERNAL
+  - item: "Mutex"                                        class: F0  teleport: NO   notes: "blocking; use haceto cooperative model"
+  - item: "RwLock"                                       class: F0  teleport: NO
+  - item: "Condvar"                                      class: F0  teleport: NO
+  - item: "Barrier"                                      class: F0  teleport: NO
+  - item: "mpsc"                                         class: F0  teleport: NO   notes: "replace with hasi::tube"
+  - item: "Arc"                                          class: T1  teleport: COND  notes: "arena-bound; no global allocator"
+  - item: "Weak"                                         class: T1  teleport: COND
+target_module: atd::sync
+locale_vi: "Mutex/RwLock/mpsc cấm – dùng haceto model và hasi::tube"
+```
+
+---
+
+### IV.14 `std::thread`
+
+```yaml
+module: std::thread
+items:
+  - item: "ALL"  class: F0  teleport: NO
+reason: "Breaks single-threaded ARE model; parallelism = multi-ARE only"
+locale_vi: "Cấm toàn bộ – song song = nhiều ARE riêng biệt, không dùng thread"
+```
+
+---
+
+### IV.15 `std::fs`
+
+```yaml
+module: std::fs
+items:
+  - item: "ALL"  class: F0  teleport: NO
+redirect: "hasi::rb (Resource Broker)"
+locale_vi: "Cấm toàn bộ – mọi file access qua hasi::rb"
+```
+
+---
+
+### IV.16 `std::net`
+
+```yaml
+module: std::net
+items:
+  - item: "ALL"  class: F0  teleport: NO
+redirect: "hasi::tube (data channel) / hasi::rac (remote actor call)"
+locale_vi: "Cấm toàn bộ – mọi network qua hasi::tube hoặc hasi::rac"
+```
+
+---
+
+### IV.17 `std::env`
+
+```yaml
+module: std::env
+items:
+  - item: "ALL"  class: F0  teleport: NO
+reason: "Ambient capability; zero ambient authority invariant"
+locale_vi: "Cấm – ambient capability vi phạm Zero Ambient Authority"
+```
+
+---
+
+### IV.18 `std::process`
+
+```yaml
+module: std::process
+items:
+  - item: "ALL"  class: F0  teleport: NO
+reason: "Use ARE state machine (TERMINATE transition via RC-M)"
+locale_vi: "Cấm – dùng ARE state machine TERMINATE thay thế"
+```
+
+---
+
+### IV.19 `std::io`
+
+```yaml
+module: std::io
+items:
+  - item: "io::Read trait"     class: F0  teleport: NO
+  - item: "io::Write trait"    class: F0  teleport: NO  notes: "use fmt::Write for formatting only"
+  - item: "BufReader"          class: F0  teleport: NO
+  - item: "BufWriter"          class: F0  teleport: NO
+  - item: "stdin/stdout/stderr" class: F0 teleport: NO
+redirect: "hasi::{rb, tube, rac} for all I/O"
+locale_vi: "Cấm toàn bộ – mọi I/O qua hasi; fmt::Write cho formatting"
+```
+
+---
+
+### IV.20 `std::hash`
+
+```yaml
+module: std::hash
+items:
+  - item: "Hash trait"         class: T2  teleport: INTERNAL  notes: "wrap in DeterministicHasher"
+  - item: "Hasher trait"       class: T2  teleport: INTERNAL
+  - item: "DefaultHasher"      class: F1  teleport: NO        notes: "nondeterministic seed"
+target_module: atd::hash
+respec:
+  DeterministicHasher:
+    seed_source: manifest_hash
+    algorithm: "blake3 or similar deterministic"
+locale_vi: "DefaultHasher cấm – tạo DeterministicHasher với seed từ manifest_hash"
+```
+
+---
+
+### IV.21 `std::panic`
+
+```yaml
+module: std::panic
+items:
+  - item: "panic! macro"      class: T0  teleport: RESPEC  notes: "must be atd::panic! – produces Evidence + QUARANTINE"
+  - item: "catch_unwind"      class: F1  teleport: NO       notes: "undefined behavior under ARE model"
+  - item: "set_hook"          class: F0  teleport: NO
+target_module: atd::panic
+respec:
+  atd_panic:
+    on_panic:
+      - emit_anomaly_event: true
+      - generate_evidence: true
+      - request_rcm_decision: true
+      - transition_to_QUARANTINE: true
+      - silent_fail: false
+locale_vi: "std::panic! → atd::panic! bắt buộc; catch_unwind cấm"
+```
+
+---
+
+### IV.22 `std::ffi`
+
+```yaml
+module: std::ffi
+items:
+  - item: "ALL"  class: F0  teleport: NO
+reason: "Foreign function calls bypass ARE sovereignty boundary"
+locale_vi: "Cấm – FFI phá sovereignty boundary của ARE"
+```
+
+---
+
+### IV.23 `std::os`
+
+```yaml
+module: std::os
+items:
+  - item: "ALL"  class: F0  teleport: NO
+reason: "OS-specific; all OS access via hasi"
+locale_vi: "Cấm – OS-specific; toàn bộ qua hasi"
+```
+
+---
+
+### IV.24 `std::array`
+
+```yaml
+module: std::array
+items:
+  - item: "array indexing"              class: T0  teleport: YES
+  - item: "len, is_empty"               class: T0  teleport: YES
+  - item: "map (array::map)"            class: T0  teleport: YES
+  - item: "IntoIterator for [T; N]"     class: T0  teleport: YES
+target_module: atd (core::array passthrough)
+locale_vi: "Fixed-size arrays – thuần túy, teleportable"
+```
+
+---
+
+### IV.25 `std::prelude`
+
+```yaml
+module: std::prelude
+items:
+  - item: "ALL raw"  class: F0_partial  teleport: CURATED_ONLY
+respec:
+  atd_prelude: "curated safe subset only"
+  auto_imports:
+    - "atd::option::Option"
+    - "atd::result::Result"
+    - "atd::cmp::{Eq,Ord,PartialEq,PartialOrd}"
+    - "atd::ops::{Drop,Fn,FnMut,FnOnce}"
+    - "atd::iter::Iterator"
+    - "atd::string::ToString"
+    - "core::convert::{From, Into, TryFrom, TryInto}"
+  excluded_from_prelude:
+    - "std::println!"
+    - "std::format! (replaced by atd::fmt::format!)"
+    - "std::Box (requires arena grant)"
+    - "std::Vec (requires arena grant)"
+target_module: atd::prelude
+locale_vi: "Chỉ auto-import subset an toàn đã kiểm toán"
+```
+
+---
+
+## PART V — SEMANTIC DRIFT CATALOGUE
+
+> **[vi-85]:** 4 điểm drift nguy hiểm nhất khi teleport – phải tái đặc tả trước khi dùng.
+
+```yaml
+semantic_drift_catalogue:
+
+  SD-001_panic_semantics:
+    drift: "std::panic! unwinds stack silently; no Evidence produced"
+    required_respec: |
+      atd::panic! must:
+        1. emit AnomalyEvent
+        2. generate PreEvidence + ExecEvidence snapshot
+        3. request RC-M decision
+        4. transition ARE to QUARANTINE
+        5. never silent fail
+    locale_vi: "panic! phải sinh Evidence và yêu cầu RC-M – không được silent"
+
+  SD-002_float_math:
+    drift: "f32/f64 results vary across platforms and optimization levels"
+    required_respec: |
+      Option A: Replace with fixed-point arithmetic (atd::num::Fixed)
+      Option B: Lock IEEE-754 strict mode; deny transcendental functions
+      No float trig or platform intrinsics allowed.
+    locale_vi: "Float không tất định – dùng fixed-point hoặc khóa IEEE strict mode"
+
+  SD-003_hash_order:
+    drift: "HashMap/HashSet iteration order is randomized by default in Rust std"
+    required_respec: |
+      Replace HashMap → BTreeMap (deterministic tree order)
+      Replace HashSet → BTreeSet
+      If hash is needed: DeterministicHasher with manifest_hash seed only
+    risk_ref: DR-003
+    locale_vi: "HashMap cấm – BTreeMap là thay thế tất định; DR-003"
+
+  SD-004_error_types:
+    drift: "std::error::Error has no evidence payload; error context is lost"
+    required_respec: |
+      All error types in atd must implement EvidenceProducer:
+        struct AreError {
+          code:     u32,
+          evidence: Evidence,
+          moment:   LogicalTime,
+        }
+      Every ? propagation must chain evidence.
+    locale_vi: "std::error::Error không đủ – atd error phải mang Evidence"
+```
+
+---
+
+## PART VI — MACRO RE-SPEC TABLE
+
+```yaml
+macro_respec:
+
+  - std_macro: "panic!()"
+    atd_macro: "atd::panic!()"
+    respec: "emit_anomaly + evidence + QUARANTINE"
+    class: RESPEC_REQUIRED
+
+  - std_macro: "assert!()"
+    atd_macro: "atd::assert!()"
+    respec: "on failure: log evidence, then atd::panic!"
+    class: RESPEC_REQUIRED
+
+  - std_macro: "assert_eq!, assert_ne!"
+    atd_macro: "atd::assert_eq!, atd::assert_ne!"
+    respec: "same as atd::assert!()"
+    class: RESPEC_REQUIRED
+
+  - std_macro: "unreachable!()"
+    atd_macro: "atd::unreachable!()"
+    respec: "abort_with_evidence; never silent"
+    class: RESPEC_REQUIRED
+
+  - std_macro: "todo!()"
+    atd_macro: "atd::todo!()"
+    respec: "emit DeterminismViolation anomaly (code path incomplete)"
+    class: RESPEC_REQUIRED
+
+  - std_macro: "format!()"
+    atd_macro: "atd::fmt::format!()"
+    respec: "no locale; no I/O; deterministic formatter only"
+    class: RESPEC_REQUIRED
+
+  - std_macro: "println!()"
+    atd_macro: "FORBIDDEN"
+    respec: "use Evidence path or ALR; no stdout"
+    class: F0_FORBIDDEN
+
+  - std_macro: "vec![]"
+    atd_macro: "atd::avec![] (arena vec)"
+    respec: "allocation bound to atd::mem::Arena; capacity from manifest"
+    class: T1_ALLOC_DET
+```
+
+---
+
+## PART VII — AST ENFORCEMENT RULESET
+
+> **[vi-85]:** Các quy tắc AST này nên được thực thi qua Clippy lint hoặc custom proc-macro gate.
+
+```yaml
+ast_enforcement:
+
+  forbid_paths:
+    - path: "std::thread::*"
+      message: "F0: Thread forbidden in ARE. Use multi-ARE parallelism."
+    - path: "std::time::SystemTime"
+      message: "F0/DR-001: Wall-clock forbidden. Use atd::time::LogicalTime."
+    - path: "std::time::Instant"
+      message: "F0/DR-001: Use atd::time::LogicalTime."
+    - path: "std::fs::*"
+      message: "F0: File I/O forbidden. Use hasi::rb."
+    - path: "std::net::*"
+      message: "F0: Network forbidden. Use hasi::tube or hasi::rac."
+    - path: "std::env::*"
+      message: "F0: Ambient env forbidden. Zero Ambient Authority."
+    - path: "std::process::*"
+      message: "F0: Use ARE TERMINATE transition via RC-M."
+    - path: "std::io::Read"
+      message: "F0: Use hasi I/O layer."
+    - path: "std::io::Write"
+      message: "F0: Use fmt::Write for formatting; hasi for I/O."
+    - path: "std::collections::HashMap"
+      message: "F1/DR-003: Nondeterministic. Use BTreeMap."
+    - path: "std::collections::HashSet"
+      message: "F1/DR-003: Nondeterministic. Use BTreeSet."
+    - path: "std::panic::catch_unwind"
+      message: "F1: Undefined under ARE model."
+    - path: "std::sync::Mutex"
+      message: "F0: Blocking forbidden. Use haceto cooperative model."
+    - path: "std::sync::mpsc"
+      message: "F0: Use hasi::tube FIFO channel."
+
+  require_wrapper:
+    - path: "std::sync::atomic::*"
+      wrapper: "atd::sync::{AtomicCell, AtomicCounter}"
+      message: "T2: Wrap in atd::sync; do not expose raw atomic ordering."
+    - path: "std::hash::*"
+      wrapper: "atd::hash::DeterministicHasher"
+      message: "T2: Must use manifest_hash seed."
+
+  rewrite_rules:
+    - from: "std::time::Duration"
+      to:   "atd::time::Duration"
+      note: "Pure struct; rewrite import only."
+    - from: "alloc::vec::Vec"
+      to:   "atd::mem::ArenaVec"
+      note: "T1: Bind to arena allocator."
+    - from: "alloc::string::String"
+      to:   "atd::string::ArenaString"
+      note: "T1: Bind to arena allocator."
+    - from: "std::panic::panic_any"
+      to:   "atd::panic!"
+      note: "RESPEC: Must produce Evidence."
+
+  float_guard:
+    deny_trig_functions: true
+    deny_platform_intrinsics: true
+    require_strict_ieee_annotation: true
+    affected: ["f32::sin", "f32::cos", "f32::powf", "f32::exp", "f32::ln",
+               "f64::sin", "f64::cos", "f64::powf", "f64::exp", "f64::ln"]
+    message: "F1/DR-002: Float transcendental forbidden. Use fixed-point or strict IEEE."
+```
+
+---
+
+## PART VIII — TELEPORT DECISION MATRIX (SUMMARY)
+
+| std Item                        | Class | Teleport?      | Target Module              | DR/SD Ref  |
+|---------------------------------|-------|----------------|----------------------------|------------|
+| `cmp::*`                        | T0    | YES            | atd::cmp                   | —          |
+| `ops::*`                        | T0    | YES            | atd::ops                   | —          |
+| `mem::size_of, swap, replace`   | T0    | YES            | atd::mem                   | —          |
+| `mem::transmute`                | F1    | NO             | audited T2 only            | —          |
+| `option::Option` + combinators  | T0    | YES+RESPEC     | atd::option                | SD-004     |
+| `result::Result` + combinators  | T0    | YES+RESPEC     | atd::result                | SD-004     |
+| `num::checked_*, saturating_*`  | T0    | YES            | atd::num                   | —          |
+| `num::Wrapping, NonZero*`       | T0    | YES            | atd::num                   | —          |
+| `f32/f64 basic arith`           | F1    | NO             | atd::num::Fixed            | DR-002     |
+| `f32/f64 to_bits, is_nan`       | T0    | YES            | atd::num                   | —          |
+| `f32/f64 sin,cos,powf,exp`      | F1    | NO             | FORBIDDEN                  | DR-002     |
+| `slice::len, split_at, iter`    | T0    | YES            | atd::slice                 | —          |
+| `slice::sort`                   | T1    | COND           | atd::slice                 | —          |
+| `slice::sort_unstable`          | F1    | NO             | FORBIDDEN                  | —          |
+| `iter::Iterator` + map/filter   | T0    | YES            | atd::iter                  | —          |
+| `iter::collect<Vec>`            | T1    | COND           | atd::iter + arena          | —          |
+| `iter::collect<HashMap>`        | F1    | NO             | FORBIDDEN                  | DR-003     |
+| `collections::BTreeMap`         | T1    | COND           | atd::collections           | —          |
+| `collections::BTreeSet`         | T1    | COND           | atd::collections           | —          |
+| `collections::BinaryHeap`       | T1    | COND           | atd::collections           | —          |
+| `collections::VecDeque`         | T1    | COND           | atd::collections           | —          |
+| `collections::HashMap`          | F1    | NO             | FORBIDDEN                  | DR-003     |
+| `collections::HashSet`          | F1    | NO             | FORBIDDEN                  | DR-003     |
+| `string::String`                | T1    | COND           | atd::string                | —          |
+| `fmt::Display, Debug, Write`    | T0    | YES            | atd::fmt                   | —          |
+| `fmt::format!`                  | T1    | COND           | atd::fmt                   | SD-002     |
+| `time::Duration`                | T0    | YES            | atd::time                  | —          |
+| `time::Instant`                 | F0    | NO             | atd::time::LogicalTime     | DR-001     |
+| `time::SystemTime`              | F0    | NO             | FORBIDDEN                  | DR-001     |
+| `sync::atomic::*`               | T2    | INTERNAL       | atd::sync                  | —          |
+| `sync::Arc`                     | T1    | COND           | atd::sync                  | —          |
+| `sync::Mutex, RwLock, Condvar`  | F0    | NO             | haceto cooperative         | —          |
+| `sync::mpsc`                    | F0    | NO             | hasi::tube                 | —          |
+| `thread::*`                     | F0    | NO             | multi-ARE only             | —          |
+| `fs::*`                         | F0    | NO             | hasi::rb                   | —          |
+| `net::*`                        | F0    | NO             | hasi::tube / hasi::rac     | —          |
+| `env::*`                        | F0    | NO             | FORBIDDEN                  | —          |
+| `process::*`                    | F0    | NO             | ARE state machine          | —          |
+| `io::Read, Write, Buf*`         | F0    | NO             | hasi                       | —          |
+| `io::stdin/stdout/stderr`       | F0    | NO             | FORBIDDEN                  | —          |
+| `hash::Hash, Hasher`            | T2    | INTERNAL       | atd::hash                  | DR-004     |
+| `hash::DefaultHasher`           | F1    | NO             | DeterministicHasher only   | DR-004     |
+| `panic!`                        | T0    | RESPEC         | atd::panic!                | SD-001     |
+| `panic::catch_unwind`           | F1    | NO             | FORBIDDEN                  | SD-001     |
+| `ffi::*`                        | F0    | NO             | FORBIDDEN                  | —          |
+| `os::*`                         | F0    | NO             | FORBIDDEN                  | —          |
+| `array::*`                      | T0    | YES            | core passthrough           | —          |
+| `println!`                      | F0    | NO             | FORBIDDEN                  | —          |
+| `vec![]`                        | T1    | RESPEC         | atd::avec![]               | —          |
+
+---
+
+## PART IX — STRATEGIC COVERAGE ESTIMATE
+
+```yaml
+teleport_coverage:
+
+  T0_pure_value:
+    coverage: "~30%"
+    includes: "cmp, ops, mem utils, option, result, integer math, slice basics, iter algebra, fmt traits, time::Duration, array"
+    effort: "low – signature reuse, determinism proof"
+    locale_vi: "~30% thuần túy – effort thấp"
+
+  T1_alloc_deterministic:
+    coverage: "~25%"
+    includes: "BTree*, BinaryHeap, VecDeque, Vec, String, Arc, sort (stable)"
+    effort: "medium – bind to atd::mem arena; declare energy profile"
+    locale_vi: "~25% cấp phát tất định – effort trung bình"
+
+  T2_atd_internal:
+    coverage: "~10%"
+    includes: "atomic, UnsafeCell, Hash/Hasher wrappers"
+    effort: "medium – wrapping + ordering lock + seed injection"
+    locale_vi: "~10% nội bộ atd – cần wrapper chắc chắn"
+
+  F0_forbidden_ambient:
+    coverage: "~25%"
+    includes: "thread, fs, net, env, process, io, ffi, os, sync locks"
+    redirect: "hasi::{rb,rac,moment,tube}"
+    locale_vi: "~25% cấm – redirect sang hasi"
+
+  F1_forbidden_nondet:
+    coverage: "~10%"
+    includes: "HashMap, HashSet, float math, sort_unstable, DefaultHasher, catch_unwind"
+    mitigation: "replace or re-design"
+    locale_vi: "~10% không tất định – thay thế hoặc thiết kế lại"
+```
+
+---
+
+## PART X — CANON ALIGNMENT DECLARATION
+
+```yaml
+canon_alignment:
+  canon_ref: "ARE Canon v1.0 – Immutable Specification"
+  ruleset_ref: "fn-teleport std → atd Ruleset v1.0"
+  declared_by: "CSA (Claude System Architect)"
+
+  alignment_checks:
+    root_invariants_preserved: true
+    zero_ambient_authority: true
+    determinism_constitution: true
+    evidence_paths_complete: true
+    no_std_leakage_into_atd: true
+    replay_drift_impossible: true
+    seal_in_local_domain: true
+
+  teleport_policy:
+    signature_reuse_allowed: true
+    semantic_reuse_requires_audit: true
+    deterministic_proof_required: true
+    allocator_must_be_atd: true
+    ambient_authority_zero: enforced
+    nondeterministic_std_items_forbidden: true
+
+  verdict: >
+    fn-teleport from std to atd is valid only when:
+    (1) All five gates pass,
+    (2) Semantic re-spec is complete,
+    (3) Determinism proof is attached,
+    (4) Energy profile is declared.
+    ~55% of std is usable (T0+T1+T2).
+    ~35% is forbidden or requires hasi redirection.
+    ~10% requires full re-design.
+    ARE remains a sovereign runtime, not a stripped-down std.
+
+  locale_vi: >
+    Teleport hợp lệ khi đủ 5 cổng + tái đặc tả ngữ nghĩa + chứng minh tất định.
+    ~55% std có thể dùng; ~35% cấm/redirect sang hasi; ~10% phải thiết kế lại.
+    ARE là sovereign runtime, không phải std thu gọn.
+```
+
+---
+
+*End of fn-teleport std → atd Ruleset v1.0 — AIL Format*  
+*ail://ros/infra-core/teleport/std-atd/v1.0 | en-core | locale:vi-85 | ARE Canon v1.0 aligned*

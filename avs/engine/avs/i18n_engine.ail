@@ -1,0 +1,37 @@
+---
+header:
+  id: AVS://engine.i18n_engine.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-24
+  author: CTO
+---
+
+# Engine Spec — i18n Engine (RR Core)
+
+## Purpose
+- Authority-bound text resolution.
+- UI không được đọc dictionary trực tiếp.
+
+## Pipeline
+1. `QIDE.resolve(rfn)`
+2. Filter by locale priority
+3. `ACM.validate(authority)`
+4. Verify `FEH + seal`
+5. Return best match
+
+## Data
+- `I18nUnit { rfn, feh, locale, text, authority, namespace, seal }`
+- `LocaleContext { user_locale, system_locale, fallback_chain }`
+
+## Rust Core
+- Path: `engine/rr/avs/i18n_engine/src/lib.rs`
+- Public API:
+  - `I18nEngine::resolve_text()`
+  - `I18nEngine::validate_unit()`
+  - `I18nEngine::fallback_chain()`
+
+## Integration
+- Requires QIDE + ACM + DAGE adapters.

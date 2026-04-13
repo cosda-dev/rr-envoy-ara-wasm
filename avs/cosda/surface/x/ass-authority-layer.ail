@@ -1,0 +1,115 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.exp.ass-authority.v1
+  intent: EXPERIMENT
+  status: RESEARCH
+  locale: vi-85
+```
+
+# ASS AUTHORITY LAYER — Research Spec (DRM + Streaming + Watermark)
+
+## Concept
+
+```
+"lock ASS authority layer"
+-> public/ becomes: Secure Asset Fabric
+-> DRM + ARA (Asset Rights Authority) + streaming
+-> ready for Marda monetization
+```
+
+## Phase Roadmap
+
+```yaml
+phase_1_current:
+  name: "Static ASS"
+  status: DONE
+  features: [manifest, multi-source, authority-check, hot-swap]
+
+phase_2_planned:
+  name: "Authority-Bound ASS"
+  features:
+    - asset_drm: "Encrypted media for paid ASO"
+    - watermark:  "Auto-watermark images below required authority"
+    - streaming:  "ho:/ streams with license check per segment"
+
+phase_3_research:
+  name: "Secure Asset Fabric"
+  features:
+    - aca: "Asset Contract Authority (on-chain license)"
+    - ara: "Asset Rights Authority (runtime enforcement)"
+    - poly_ledger: "Usage tracking per asset-id"
+```
+
+## Asset DRM Model
+
+```yaml
+drm:
+  encrypted_types: [audio, video, style]
+
+  encryption:
+    algorithm: "AES-256-GCM"
+    key_source: "Alue-derived per QID"
+    key_rotation: "per session"
+
+  decrypt_gate:
+    check: "currentAuthority >= asset.authority"
+    check: "ownership.verify(assetId, userQid)"
+    on_fail: "serve watermarked fallback"
+```
+
+## Streaming from ho:/ with License Check
+
+```dart
+// Future: StreamingAssetLoader
+class StreamingAssetLoader {
+  Stream<Uint8List> loadStream(String assetId, String userQid) async* {
+    // 1. License check via ARA
+    if (!await ARA.verify(assetId, userQid)) {
+      yield* _watermarkedFallback(assetId);
+      return;
+    }
+
+    // 2. Stream segments from ho:/
+    final stream = HoClient.streamAsset(assetId);
+    await for (final chunk in stream) {
+      // 3. Emit usage to Poly Ledger
+      PolyLedger.emit(AssetUsageEvent(assetId: assetId, user: userQid));
+      yield chunk;
+    }
+  }
+}
+```
+
+## Watermark System
+
+```dart
+// Future: for images/thumbnails below required authority
+class AssetWatermarker {
+  Future<Uint8List> applyWatermark(Uint8List image, double userAuth) async {
+    final alpha = (1.0 - userAuth).clamp(0.3, 0.8);
+    // Overlay "REQUIRES ASC x.x" text at alpha
+    return _overlayText(image, "REQUIRES ASC", alpha: alpha);
+  }
+}
+```
+
+## Marda Monetization via ASS
+
+```yaml
+marda_asset_economy:
+  free_tier:
+    authority: 0.0
+    assets: [fonts, base-styles, placeholder-images]
+
+  node_tier:
+    authority: 0.5
+    assets: [interaction-sounds, node-images, basic-themes]
+
+  hi_tier:
+    authority: 1.0
+    assets: [enforce-sounds, ambient-video, premium-themes, custom-avatars]
+
+  paid_aso:
+    mechanism: "Marda purchase -> ACA grant -> ASS unlocks"
+    royalty: "0.1 to creator per session"
+```

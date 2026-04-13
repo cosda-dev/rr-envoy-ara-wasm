@@ -1,0 +1,127 @@
+---
+header:
+  id: RC://cosda.comet.execute.v12-pipeline.v1
+  intent: EXECUTE_LOGIC
+  status: CAEM_GRADE
+  authority: CRD
+---
+
+# Comet v1.2 CAEM Pipeline
+
+## Nguyên lý cốt lõi
+> "Transport không mang data — transport mang Reality Execution Chain"
+
+## 7-Stage Pipeline
+
+### Stage 1: QIDE Resolve
+```yaml
+input: rac_call | legacy_adapter | cli_intent
+process: qide_resolution
+output: qide_path + identity
+```
+
+### Stage 2: DIM Injection
+```yaml
+input: qide_path + identity
+process: dim_snapshot_capture
+output: dim_snapshot
+```
+**Purpose**: Context integrity preservation
+
+### Stage 3: RC Binding
+```yaml
+input: dim_snapshot
+process: rc_entry_creation
+output: rc_entry
+```
+**Purpose**: Legal execution binding
+
+### Stage 4: Ruleset Compile
+```yaml
+input: rc_entry
+process: ruleset_compilation
+output: ruleset
+```
+**Purpose**: Authority policy enforcement
+
+### Stage 5: RC Execute
+```yaml
+input: ruleset
+process: rc_instance_execution
+output: alr_entry
+```
+**Purpose**: Reality state mutation with proof
+
+### Stage 6: Stream Transport
+```yaml
+input: alr_entry
+engine: quick_refined
+payload: alr_bound_stream
+output: transported_stream
+```
+**Purpose**: Low-latency delivery
+
+### Stage 7: Proof Anchor
+```yaml
+input: transported_stream
+process: proof_generation + ledger_write
+output: ze_proof + ledger_anchor
+```
+**Purpose**: Audit trail & legal enforcement
+
+## Complete Flow
+
+```
+Input (RAC/Legacy/CLI)
+  ↓
+[1] QIDE Resolve → qide_path + identity
+  ↓
+[2] DIM Injection → dim_snapshot
+  ↓
+[3] RC Binding → rc_entry
+  ↓
+[4] Ruleset Compile → ruleset
+  ↓
+[5] RC Execute → alr_entry
+  ↓
+[6] Stream Transport (Quick) → alr_bound_stream
+  ↓
+[7] Proof Anchor → ze_proof + ledger
+  ↓
+Output (AVS Surface / Helio Ledger)
+```
+
+## Critical Requirements
+
+1. **No Skip**: Mọi stage đều mandatory
+2. **No Direct Transport**: Không được execute từ HARIA thẳng tới Stream
+3. **Authority Complete**: QIDE + ASTC + DIM đầy đủ trước RC Entry
+4. **Causality Lock**: Stream phải mang CausalityLock
+5. **Proof Mandatory**: ALR + ZE Proof + Ledger anchor bắt buộc
+
+## v1.1 vs v1.2
+
+### v1.1 (Incomplete)
+```
+RAC → HARIA → Stream → Target
+```
+**Thiếu**:
+- RC Instance binding
+- Authority Context (ASTC+DIM)
+- Causality/Proof layer
+
+### v1.2 (CAEM Grade)
+```
+RAC → [7 stages] → Proof+Ledger
+```
+**Có đủ**:
+- RC legal binding
+- Complete Authority Context
+- Full audit trail
+- Replay capability
+- Legal enforcement
+
+## Implementation Status
+- **Design**: COMPLETE (CRD audit)
+- **Code**: PENDING (CTO to implement in Rust)
+- **Test**: PENDING (100ms migration test)

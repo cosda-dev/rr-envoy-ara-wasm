@@ -1,0 +1,403 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.c.blueprint.v1"
+intent: DECLARE_SCHEMA
+type: canon_spec
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "c"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CSA"
+source: "T:/docs/rosa/hyda/gveb/GVEB v1.0 Assessment.html"
+seal_status: "UNSEALED"
+---
+
+# GVEB v1.0 — Blueprint Kỹ thuật Canon
+## Glossary Vector Embedding trên Flatbase — Era 5
+
+---
+
+## 1. Định nghĩa & Mục tiêu
+
+**GVEB** (Glossary Vector Embedding trên Flatbase) là sự kết hợp giữa:
+- **GVE** — ngôn ngữ hình học định danh thực thể trong Era 5
+- **Flatbase** — storage engine file-based dùng làm flat storage plane cho SOD
+
+```yaml
+GVEB_Identity:
+  full_name: "Glossary Vector Embedding on Flatbase"
+  abbreviation: "GVEB"
+  layer: "Hyda (Rosa Node — on device)"
+  role: "Knowledge Ledger — Atomic Knowledge OS"
+  era: "Era 5"
+  classification: "SOD Knowledge Ledger — Tier Core Engine"
+  readiness: "85% production-ready (v1.0)"
+```
+
+**Mục tiêu:**
+- Lưu trữ bền vững các bản ghi GVE (term, vector, aliasing, refs) dưới dạng TID-based files
+- Đảm bảo tính toàn vẹn bằng FID (Functional Identity) tích hợp Flatbase
+- Hỗ trợ đa ngôn ngữ qua locale overlay
+- Cho phép teleport nhanh qua Comet protocol (JSON minify, siêu nhỏ)
+- Tích hợp sâu với: SRME, SDM, CGE, RMB, AIDE
+
+---
+
+## 2. Kiến trúc Tổng quan
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Application Layer                         │
+│         (HI, Architect, AIDE, SRME, SDM, CGE, RMB)         │
+└─────────────────────────┬───────────────────────────────────┘
+                          │ GVEB API
+┌─────────────────────────▼───────────────────────────────────┐
+│                     GVEB Engine                              │
+│  • Term Registry (TID → Vector, Metadata)                   │
+│  • Locale Manager                                            │
+│  • Validator (vector constraints, FID checks)               │
+│  • Hook Integration (CGE audit, domain lock)                │
+└─────────────────────────┬───────────────────────────────────┘
+                          │ Flatbase API
+┌─────────────────────────▼───────────────────────────────────┐
+│                     Flatbase 1.0                             │
+│  • Storage Strategies (Prefix, DateTime, Schema)            │
+│  • Compression (zstd) & Encryption (AES-GCM)               │
+│  • FID Integrity Protection                                  │
+│  • Hook & Notification System                               │
+└─────────────────────────┬───────────────────────────────────┘
+                          │ VFS Backend
+┌─────────────────────────▼───────────────────────────────────┐
+│              Physical Storage (Native / TEE / S3)            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+```yaml
+Components:
+  GVEB_Engine:
+    role: "Facade API — đọc/ghi term, quản lý registry, hook Flatbase"
+  Term_Registry:
+    role: "In-memory cache vector + metadata của active terms"
+  Locale_Manager:
+    role: "Quản lý overlay theo ngôn ngữ, merge với core khi cần"
+  Validator:
+    role: "Kiểm tra vector hợp lệ, domain-lock, space-gravity, RMB check"
+  Flatbase:
+    role: "Storage backend: security + integrity"
+```
+
+---
+
+## 3. Cấu trúc Dữ liệu GVE
+
+### 3.1 TID (Term ID)
+
+```yaml
+TID_Spec:
+  definition: "Unique identifier cho mỗi term (ví dụ: RR, RSC, ASC)"
+  mapping: "TID = FID trong Flatbase"
+  file_naming: "{TID}.json hoặc {TID}.yaml"
+  integrity: "Nội dung bảo vệ bởi FID integrity của Flatbase"
+```
+
+### 3.2 Vector 5D
+
+```yaml
+Vector_5D:
+  dimensions: [A, C, E, S, D]
+  A: "Authority — mức độ quyền lực/chính danh"
+  C: "Cognition — mức độ nhận thức/lý luận"
+  E: "Energy — mức độ năng lượng/hoạt tính"
+  S: "Structure — mức độ cấu trúc/hình thức"
+  D: "Domain — mức độ domain-specific"
+  constraints:
+    range: "[0.0, 1.0] cho mỗi chiều"
+    norm: "không bắt buộc unit norm (khác embedding truyền thống)"
+```
+
+### 3.3 Core Record (English — canonical)
+
+```json
+{
+  "tid": "RR",
+  "v": [0.8, 0.1, 0.1, 0.0, 0.0],
+  "t": "Reality Reactor",
+  "a": ["Royal Reactor", "Rolls-Royce Reactor"],
+  "r": ["RSC", "REW", "REH", "RMB"]
+}
+```
+
+```yaml
+Core_Record_Fields:
+  tid: "Term ID (FID key)"
+  v: "Vector 5D [A,C,E,S,D]"
+  t: "Title (English, canonical)"
+  a: "Aliases (array)"
+  r: "Refs — danh sách TID liên quan"
+  storage: "JSON minify (no whitespace, no desc) — tối ưu teleport"
+```
+
+### 3.4 Locale Overlay
+
+```json
+{
+  "tid": "RR",
+  "vi": {
+    "title": "Lò phản ứng Thực tại",
+    "desc": "RR là không gian vận hành thực tại có chủ quyền…"
+  }
+}
+```
+
+```yaml
+Locale_Rule:
+  merge: "GVEB Engine merge core + locale khi HI yêu cầu ngôn ngữ cụ thể"
+  desc_location: "Chỉ có trong locale overlay, KHÔNG trong core (giữ core clean)"
+  supported: ["vi", "zh", "ar", "en"]
+```
+
+### 3.5 JSON Minify cho Core
+
+```yaml
+Minify_Rule:
+  reason: "Giảm kích thước phục vụ Comet teleport"
+  format: "JSON không khoảng trắng"
+  exclude: ["desc"] # desc chỉ trong locale
+  result: "~60% nhỏ hơn so với JSON thường"
+```
+
+---
+
+## 4. Flatbase — Storage Strategy
+
+### 4.1 Prefix Strategy (depth=2)
+
+```
+/data/gve/core/legal/R/R/RR.json      # TID=RR
+/data/gve/core/legal/A/S/ASC.json     # TID=ASC
+/data/gve/core/legal/D/S/DSL-A.json   # TID=DSL-A
+```
+
+```yaml
+Strategy_Rationale:
+  distribution: "Phân bố đều, tránh quá tải một thư mục"
+  listing: "Cho phép liệt kê nhanh theo domain (prefix đầu tiên)"
+```
+
+### 4.2 Storage Policy
+
+```yaml
+Storage_Policy:
+  core:
+    compression: "zstd level 3 (cân bằng tốc độ + tỷ lệ nén)"
+    encryption: "AES-256-GCM"
+    access_mode: "ReadWrite (Architect + CRD only)"
+  locale:
+    compression: "zstd level 1"
+    encryption: "none (không chứa thông tin nhạy cảm)"
+    access_mode: "ReadOnly (mọi service)"
+```
+
+### 4.3 FID Integrity
+
+```yaml
+FID_Integrity:
+  mechanism: "Flatbase tự động tính + so sánh hash với TID"
+  on_read: "Kiểm tra hash trước khi trả về"
+  on_corrupt: "Trả về FidCorruption error → GVEB báo CGE → cách ly + reset"
+  audit_method: "CGE gọi flatbase.metadata(tid_path) để kiểm tra hàng loạt"
+```
+
+---
+
+## 5. GVEB Engine — Rust Struct
+
+```rust
+pub struct GvebEngine {
+    flatbase: Arc<FlatbaseEngine>,
+    registry: Arc<RwLock<HashMap<String, TermCache>>>,
+    locale_manager: LocaleManager,
+    validator: Validator,
+}
+
+struct TermCache {
+    vector: [f32; 5],
+    title: String,
+    aliases: Vec<String>,
+    refs: Vec<String>,
+}
+```
+
+### 5.1 API Chính
+
+```yaml
+API:
+  get_term:
+    sig: "get_term(tid: &str, lang: Option<&str>) -> Result<Term, Error>"
+    desc: "Lấy term với locale tùy chọn. None = core English. Some(lang) = merge locale."
+
+  put_term:
+    sig: "put_term(term: Term, lang: Option<&str>) -> Result<(), Error>"
+    desc: "Ghi term. None = core. Some(lang) = locale overlay."
+
+  list_terms:
+    sig: "list_terms(domain: Option<&str>) -> Result<Vec<String>, Error>"
+    desc: "Liệt kê TIDs theo domain prefix hoặc toàn bộ."
+
+  validate_vector:
+    sig: "validate_vector(tid: &str, vector: [f32;5]) -> Result<(), ValidationError>"
+    desc: "Kiểm tra vector hợp lệ: bounds, domain lock, space gravity, conflict."
+
+  export_terms:
+    sig: "export_terms(tids: &[String]) -> Result<Vec<Vec<u8>>, Error>"
+    desc: "Export cho Comet teleport."
+
+  import_term:
+    sig: "import_term(data: &[u8]) -> Result<(), Error>"
+    desc: "Import từ Comet. Ghi vào Flatbase local."
+
+  invalidate_cache:
+    sig: "invalidate_cache(tid: &str)"
+    desc: "Force reload từ Flatbase."
+```
+
+---
+
+## 6. Quy trình Vận hành
+
+### 6.1 Đọc term (HI / AIA)
+
+```yaml
+Read_Flow:
+  1: "Application gọi gveb.get_term('RR', Some('vi'))"
+  2: "Check cache. Hit → dùng cache"
+  3: "Miss → đọc core file từ Flatbase"
+  4: "Nếu lang chỉ định → đọc locale overlay và merge"
+  5: "Trả về Term đầy đủ"
+```
+
+### 6.2 Ghi term mới (Architect)
+
+```yaml
+Write_Flow:
+  1: "Architect gọi gveb.put_term(term, None)"
+  2: "GVEB gọi flatbase.write_entry với TID làm ID, JSON minify"
+  3: "Flatbase: compression + encryption + write"
+  4: "Hook pre-write: kiểm tra xung đột vector, domain lock"
+  5: "Cache cập nhật"
+```
+
+### 6.3 Teleport (Comet protocol)
+
+```yaml
+Teleport_Flow:
+  1: "SoD nguồn gọi gveb.export_terms(domain)"
+  2: "GVEB đọc từng core file → JSON minify"
+  3: "Comet: gzip nén + gửi qua QUIC"
+  4: "SoD đích: nhận → giải nén → gveb.import_term cho từng TID"
+  advantage: "File rất nhỏ → teleport nhanh ngay cả trên mobile/edge"
+```
+
+### 6.4 Audit bởi CGE
+
+```yaml
+CGE_Audit_Flow:
+  1: "gveb.list_terms() → toàn bộ TID"
+  2: "flatbase.metadata(tid_path) → kiểm tra FID integrity từng TID"
+  3: "Nếu FidCorruption → RMB local cách ly term"
+  4: "Đọc vector → so sánh cross-term → phát hiện xung đột Authority"
+```
+
+---
+
+## 7. Tích hợp Era 5
+
+```yaml
+Integrations:
+  SRME:
+    role: "Dùng GVEB lưu schema definitions. get_schema_by_vector cho auto-match."
+
+  SDM:
+    role: "Gắn term ID vào state objects. Vector quyết định replication strategy."
+
+  CGE:
+    role: "Nguồn chân lý cho term definitions. Rules → vector → audit math."
+    rule: "term.A > 0.9 → bắt buộc bảo vệ bởi RMB"
+
+  RMB:
+    role: "Tra cứu vector entity trong SoD. Distance = f(entity.vector, RMB.vector)."
+    rule: "Nếu lệch quá ngưỡng → RMB kích hoạt cưỡng chế"
+
+  AIDE:
+    role: "Hiển thị danh sách term cho HI. Locale switching tức thì."
+
+  Comet:
+    role: "Transport layer cho teleport. QUIC + gzip + JSON minify."
+```
+
+---
+
+## 8. Security & Integrity
+
+```yaml
+Security:
+  FID_Integrity:
+    desc: "Hash tự động tính khi ghi, kiểm tra khi đọc"
+    on_violation: "FidCorruption → báo CGE → cách ly + reset"
+
+  Encryption:
+    core: "AES-256-GCM. Chỉ Architect + CRD có key ghi."
+    locale: "Không mã hóa (public-safe)"
+
+  Access_Control:
+    core: "read_write: Architect; read_only: mọi service"
+    locale: "read_only: tất cả"
+
+  Domain_Lock:
+    desc: "Validator ngăn vector vi phạm domain constraint"
+    example: "Finance domain: D field phải = 0.1"
+    on_violation: "put_term bị từ chối"
+```
+
+---
+
+## 9. Manifest (gve_manifest.yaml)
+
+```yaml
+version: "1.0"
+databases:
+  - name: gve_core
+    root_path: /data/gve/core
+    schema_name: gve_tid_core
+    extension: json
+    storage_strategy:
+      type: Prefix
+      depth: 2
+    storage_policy:
+      compression: zstd
+      compression_level: 3
+      encryption: aes-gcm
+      encryption_key_id: gve_master_key
+      access_mode: read_write
+      hook_enabled: true
+
+  - name: gve_locale_vi
+    root_path: /data/gve/locales/vi
+    schema_name: gve_locale_vi
+    extension: json
+    storage_strategy:
+      type: Prefix
+      depth: 2
+    storage_policy:
+      compression: zstd
+      compression_level: 1
+      encryption: none
+      access_mode: read_only
+      hook_enabled: false
+```
+
+---
+
+**END: gveb-hyda/c/csa-gveb-blueprint.ail v1.0.0**
+*Era 5 | Author: CSA | Source: GVEB v1.0 Assessment | 2026-03-24*

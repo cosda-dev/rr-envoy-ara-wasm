@@ -1,0 +1,485 @@
+# AMO Spec v1.0 — Authority Module Object
+# Binary Container Hợp Hiến cho APE/FEM Artifacts
+
+```yaml
+header:
+  id: "SMF://era5.amo-spec.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0"
+  parent: "ROS-SUPPLEMENT-v1.0.ail"
+  locale: vi-85
+  file_extension: ".amo"
+  tagline: "Signed constitutional binary with embedded legal lattice"
+```
+
+---
+
+## I. ĐỊNH NGHĨA — AMO LÀ GÌ?
+
+**AMO (Authority Module Object)** không phải ZIP archive. Không phải package thông thường. AMO là:
+
+> **Binary container hợp hiến** — kết hợp container format, execution root, legal governance, và federated identity trong một artifact duy nhất, có seal, có RC binding.
+
+```yaml
+amo_identity:
+  is:
+    - "Signed constitutional binary"
+    - "Embedded legal lattice"
+    - "Deterministic, stream-validated"
+    - "RC-governed execution container"
+    - "Federation-safe artifact"
+  
+  is_not:
+    - "ZIP / TAR archive"
+    - "Docker image"
+    - "NPM / pip package"
+    - "Smart Contract bytecode"
+  
+  combines:
+    container_format: "Cấu trúc binary có section table"
+    execution_root:   "FEH — entry point cho engine"
+    legal_governance: "RC Section với ownership lattice"
+    federated_identity: "HACE với struct_hash"
+```
+
+---
+
+## II. FILE LAYOUT TỔNG QUAN
+
+```
+┌─────────────────────────────┐
+│  AMO Header (64 bytes)      │  ← Fixed, machine-readable
+├─────────────────────────────┤
+│  Section Table              │  ← Directory of all sections
+├─────────────────────────────┤
+│  FEH Section                │  ← Fractal Engine Header (entry point)
+├─────────────────────────────┤
+│  Manifest Section           │  ← manifest.ail (UTF-8 YAML)
+├─────────────────────────────┤
+│  HACE Section               │  ← hace.ail + hace.sio (integrity proof)
+├─────────────────────────────┤
+│  RC Section                 │  ← RC binary encoding (legal lattice)
+├─────────────────────────────┤
+│  Artifact Section           │  ← Executable payloads (.ae/.wasm/etc)
+├─────────────────────────────┤
+│  Signature Block            │  ← Covers toàn bộ file trừ block này
+└─────────────────────────────┘
+```
+
+```yaml
+binary_properties:
+  byte_order: "Little-endian"
+  alignment: "8-byte boundary"
+  default_hash: "SHA-256"
+  magic_bytes: "0x41 0x4D 0x4F 0x01  →  'AMO\\1'"
+```
+
+---
+
+## III. AMO HEADER — 64 BYTES CỐ ĐỊNH
+
+Header là phần duy nhất có offset tuyệt đối trong file. Mọi field phải present và valid trước khi parser tiến tiếp.
+
+```yaml
+amo_header:
+  total_size: 64    # bytes, fixed
+  
+  fields:
+    magic:
+      offset: "0x00"
+      size: 4
+      value: "0x41 0x4D 0x4F 0x01"
+      ascii: "AMO\\1"
+      purpose: "File type identification"
+    
+    version:
+      offset: "0x04"
+      size: 2
+      type: uint16
+      current: 1
+    
+    flags:
+      offset: "0x06"
+      size: 2
+      type: "bitmask"
+      bits:
+        0: "Compressed (global)"
+        1: "Federation-safe"
+        2: "Sealed (signature present)"
+        3: "RC-bound"
+    
+    file_size:
+      offset: "0x08"
+      size: 8
+      type: uint64
+      purpose: "Toàn bộ file size — validate trước khi parse"
+    
+    section_table_offset:
+      offset: "0x10"
+      size: 8
+      type: uint64
+    
+    section_count:
+      offset: "0x18"
+      size: 8
+      type: uint64
+    
+    header_hash:
+      offset: "0x20"
+      size: 32
+      type: "SHA-256"
+      covers: "bytes 0x00 → 0x1F (trước hash field)"
+```
+
+---
+
+## IV. SECTION TABLE
+
+Mỗi entry 32 bytes, đặt liền nhau sau header.
+
+```yaml
+section_table_entry:
+  size_per_entry: 32    # bytes
+  
+  fields:
+    section_type:
+      offset: "+0"
+      size: 4
+      enum:
+        0x01: FEH       # Fractal Engine Header
+        0x02: MANIFEST  # manifest.ail
+        0x03: HACE      # hace.ail + hace.sio
+        0x04: RC        # RC binary encoding
+        0x05: ARTIFACT  # Executable payloads
+        0x06: TEST      # Test artifacts
+    
+    compression:
+      offset: "+4"
+      size: 4
+      enum:
+        0: "None"
+        1: "Zstd"
+        2: "LZ4"
+    
+    offset:
+      offset: "+8"
+      size: 8
+      type: uint64
+      note: "Byte offset từ đầu file"
+    
+    size:
+      offset: "+16"
+      size: 8
+      type: uint64
+      note: "Size SAU decompress"
+    
+    section_hash:
+      offset: "+24"
+      size: 8
+      type: "SHA-256 (first 8 bytes)"
+      note: "Hash của raw bytes SAU decompress"
+```
+
+---
+
+## V. CÁC SECTION — ĐẶC TẢ CHI TIẾT
+
+### V.1 FEH Section — Fractal Engine Header
+
+FEH là entry point của engine. Khi AMO được mount, runtime tìm FEH trước tiên.
+
+```yaml
+feh_section:
+  type: 0x01
+  format: "Raw directory image hoặc packed tar-like structure"
+  
+  must_contain:
+    "/feh/bootstrap": "Entry point binary — được execute đầu tiên"
+    "/feh/identity.aid": "Authority Identity của engine này"
+  
+  bootstrap_declaration:
+    rule: "Offset của bootstrap phải khai báo trong section metadata"
+    why: "Runtime không scan — phải biết chính xác entry point"
+  
+  mount_sequence:
+    1: "Verify FEH section hash"
+    2: "Locate bootstrap via declared offset"
+    3: "Verify identity.aid"
+    4: "Mount FEH vào execution context"
+```
+
+### V.2 Manifest Section — Legal Declaration
+
+```yaml
+manifest_section:
+  type: 0x02
+  format: "UTF-8 encoded manifest.ail"
+  
+  validation_steps:
+    1: "YAML parse — fail nếu malformed"
+    2: "Schema validation — fail nếu không đủ fields"
+    3: "Weld interface extraction — extract declared interfaces"
+  
+  hash_rule:
+    rule: "Hash trong section table phải match raw bytes POST-decompress"
+    why: "Integrity check trước khi parse nội dung"
+  
+  required_fields_in_manifest:
+    - engine_id
+    - version
+    - fes_compliance_version
+    - declared_capabilities
+    - hook_interfaces
+    - output_schema
+```
+
+### V.3 HACE Section — Integrity Proof
+
+**HACE** (Hace Authority Contract Evidence) là lớp bằng chứng toàn vẹn linking manifest với FEH layout.
+
+```yaml
+hace_section:
+  type: 0x03
+  
+  contains:
+    hace_ail: "hace.ail — declaration file"
+    hace_sio: "hace.sio — sealed binary integrity object"
+  
+  integrity_formula:
+    rule: "SHA256(manifest_bytes + FEH_layout_bytes) == hace.sio.struct_hash"
+    meaning: "Bất kỳ thay đổi nào ở manifest hoặc FEH → HACE fail"
+  
+  validation:
+    step_1: "Decompress nếu cần"
+    step_2: "Parse hace.ail"
+    step_3: "Compute SHA256(manifest + FEH)"
+    step_4: "Compare với hace.sio.struct_hash"
+    step_5: "Fail nếu không match"
+```
+
+### V.4 RC Section — Legal Lattice
+
+Đây là trái tim pháp lý của AMO. RC Section chứa quyền lực và ràng buộc của engine.
+
+```yaml
+rc_section:
+  type: 0x04
+  format: "Binary RC canonical encoding"
+  
+  must_contain:
+    ownership_lattice: "Ai sở hữu engine này"
+    operation_rights:  "Được phép làm gì (AoP scope)"
+    federation_flags:  "Có thể federate sang domain nào"
+    revocation_policy: "Khi nào / cách nào RC bị revoke"
+  
+  loader_must:
+    step_1: "Decode RC từ binary"
+    step_2: "Validate signature của RC"
+    step_3: "Evaluate AR-right (Access Rights) TRƯỚC khi mount FEH"
+    step_4: "Bind RC context vào execution frame"
+  
+  critical_rule:
+    rule: "Nếu AR-right fail → AMO KHÔNG được mount"
+    why: "RC là điều kiện tiên quyết — không phải optional layer"
+```
+
+### V.5 Artifact Section — Executable Payloads
+
+```yaml
+artifact_section:
+  type: 0x05
+  format: "Multi-entry subtable"
+  
+  entry_structure:
+    artifact_header:
+      size: 48    # bytes
+      fields:
+        artifact_type:
+          offset: 0
+          size: 4
+          enum:
+            0x10: ".ae   (Authority Executable)"
+            0x11: ".ase  (Authority Sealed Executable)"
+            0x12: ".sio  (Sealed IO Object)"
+            0x13: ".so   (Shared Object — Linux)"
+            0x14: ".wasm (WebAssembly)"
+        
+        flags:
+          offset: 4
+          size: 4
+        
+        artifact_hash:
+          offset: 8
+          size: 32    # SHA-256
+        
+        payload_size:
+          offset: 40
+          size: 8
+    
+    binary_payload:
+      follows: "Immediately after artifact_header"
+      alignment: "8-byte boundary"
+  
+  preferred_format: ".wasm — universal, sandboxed, portable"
+```
+
+---
+
+## VI. SIGNATURE BLOCK — NIÊM PHONG CUỐI CÙNG
+
+```yaml
+signature_block:
+  position: "Final section — sau tất cả sections khác"
+  
+  structure:
+    signature_algorithm:
+      size: 2    # uint16
+      enum:
+        1: "Ed25519"
+        2: "ECDSA P-256"
+        3: "RSA-4096"
+    
+    public_key_length:
+      size: 2    # uint16
+    
+    public_key:
+      size: "variable (per algorithm)"
+    
+    signature_length:
+      size: 4    # uint32
+    
+    signature:
+      size: "variable"
+  
+  coverage:
+    covers: "Toàn bộ file EXCEPT Signature Block itself"
+    meaning: "1-bit thay đổi bất kỳ → Signature invalid"
+  
+  preferred_algorithm: "Ed25519 — compact, fast, secure"
+```
+
+---
+
+## VII. VALIDATION ALGORITHM — DETERMINISTIC LOAD SEQUENCE
+
+Đây là thứ tự bắt buộc. **Không bước nào được bỏ qua hoặc đảo thứ tự:**
+
+```yaml
+validation_sequence:
+  steps:
+    1:
+      action: "Verify Magic bytes"
+      fail: "Abort — không phải AMO file"
+    
+    2:
+      action: "Verify Header hash (0x00→0x1F)"
+      fail: "Abort — header bị tamper"
+    
+    3:
+      action: "Validate file_size khớp với actual file"
+      fail: "Abort — truncated hoặc padded file"
+    
+    4:
+      action: "Parse Section Table"
+      fail: "Abort — section table malformed"
+    
+    5:
+      action: "Verify bounds của mỗi section (không overlap, không out-of-file)"
+      fail: "Abort — section layout invalid"
+    
+    6:
+      action: "Validate hash của mỗi section"
+      fail: "Abort — section bị tamper"
+    
+    7:
+      action: "Validate Signature Block (covers toàn bộ file)"
+      fail: "Abort — file bị tamper hoặc chưa signed"
+    
+    8:
+      action: "Decode và validate RC Section"
+      fail: "Abort — RC invalid hoặc signature fail"
+    
+    9:
+      action: "Evaluate AR-Right từ RC"
+      fail: "Abort — không đủ quyền mount"
+    
+    10:
+      action: "Validate HACE struct_hash"
+      fail: "Abort — manifest/FEH bị tamper"
+    
+    11:
+      action: "Mount FEH"
+      success: "AMO ready for execution"
+  
+  invariant: "Failure tại bất kỳ bước nào → Abort toàn bộ. Không partial mount."
+```
+
+---
+
+## VIII. FORMAL INTEGRITY DEFINITION
+
+```
+AMO_Valid :=
+    Magic_OK
+  ∧ HeaderHash_OK
+  ∧ FileSize_OK
+  ∧ SectionBounds_OK
+  ∧ SectionHash_All_OK
+  ∧ Signature_OK
+  ∧ RC_Valid
+  ∧ AR_Right_Satisfied
+  ∧ HACE_Integrity_OK
+  ∧ FEH_Mountable
+```
+
+---
+
+## IX. SECURITY PROPERTIES
+
+```yaml
+security_properties:
+  tamper_evident:
+    mechanism: "SHA-256 trên mỗi section + signature trên toàn file"
+    coverage: "Mọi byte đều được cover bởi ít nhất một hash"
+  
+  deterministic_parsing:
+    guarantee: "Cùng file → cùng parse result. Không ambiguity."
+  
+  governance_first:
+    guarantee: "RC validate TRƯỚC khi FEH mount. Luật trước thực thi."
+  
+  stream_verifiable:
+    guarantee: "Có thể verify incremental khi stream — không cần load toàn bộ"
+  
+  federation_safe:
+    guarantee: "Federation flags trong RC kiểm soát cross-domain mount"
+```
+
+---
+
+## X. AMO vs ALTERNATIVES
+
+| Đặc tính | AMO | ZIP/TAR | Docker | Wasm Module |
+|---|---|---|---|---|
+| Constitutional binding | ✅ | ❌ | ❌ | ❌ |
+| RC legal lattice | ✅ | ❌ | ❌ | ❌ |
+| AR-Right enforcement | ✅ | ❌ | Partial | ❌ |
+| HACE integrity | ✅ | ❌ | ❌ | ❌ |
+| Federation-safe | ✅ | ❌ | Partial | ❌ |
+| Stream-verifiable | ✅ | ❌ | ❌ | ✅ |
+| Deterministic parse | ✅ | ❌ | ❌ | ✅ |
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "1.0"
+  next: "RC-VS-SC-COMPARATIVE.ail"
+  
+  design_insight: >
+    AMO không phải ZIP.
+    AMO là signed constitutional binary with embedded legal lattice.
+    Nó combine: container format + execution root + legal governance + federated identity.
+```

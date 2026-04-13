@@ -1,0 +1,74 @@
+# QRE - QCA Resolver Engine
+
+```yaml
+header:
+  id: AIL://engine.qre.canon.v1
+  entity: QCA Resolver Engine
+  layer: identity_resolution
+  parent_engine: QIDE
+  status: DRAFT-STABLE
+  location: ha:/ha/engine/me/qide/x/qre-canon
+```
+
+QRE la resolver runtime cho QCA va QRID.
+QRE decode semantic identifier, route sang storage domain, roi fetch artifact contract.
+
+```yaml
+qre_pipeline:
+  detect:
+    input: qca_string
+    action: parse_schema
+
+  decode:
+    fields:
+      - entity_type
+      - owner_id
+      - timestamp
+      - atp
+      - content_address
+
+  route:
+    decision_by:
+      - entity_type
+      - storage_policy
+
+  resolve:
+    output: storage_uri
+
+  fetch:
+    output: artifact
+```
+
+```yaml
+qre_functions:
+  - qca_parse
+  - schema_resolution
+  - semantic_decode
+  - trust_validation
+  - storage_routing
+  - provider_resolution
+  - artifact_fetch_contract
+```
+
+```yaml
+integration:
+  serves:
+    - AVS
+    - CAP_runtime
+    - Comet_streaming
+    - Surface_render
+    - HAR_registry_lookup
+  dependencies:
+    - schema_cache
+    - schema_registry
+    - storage_policy
+```
+
+Example:
+
+```
+v1|MAP|AID88|20260308|ATP92|c91a0f
+-> entity_type MAP
+-> storage_domain gala
+-> ho:/gala/<qca>
+```

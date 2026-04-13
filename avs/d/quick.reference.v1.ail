@@ -1,0 +1,121 @@
+---
+header:
+  id: AVS://quick.reference.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+---
+
+# AVS Quick Reference
+
+## Artifact Manifest Template
+
+```yaml
+---
+header:
+  id: AGX://artifact.{name}.v1
+  intent: EXECUTE_LOGIC | RENDER_EXPERIENCE
+  status: ACTIVE
+
+artifact:
+  name: my_artifact
+  type: CAP | HAP | MAP | DAP
+  owner: org.t3g
+  entry: payload/module.wasm
+
+# ❌ NO files! ✅ URI only
+resources:
+  dataset:
+    - uri: "poly://dataset/data_2024"
+  media:
+    - uri: "https://cdn.domain/img.png"
+
+seal:
+  required: true
+---
+```
+
+## SHL Policy Template
+
+```yaml
+---
+header:
+  id: SHL://policy.{name}.v1
+  intent: DECLARE_POLICY
+
+policy:
+  name: my_policy
+  
+trigger:
+  event: artifact_execute
+
+condition:
+  artifact_owner: external
+  
+action:
+  decision: deny
+  log: true
+---
+```
+
+## Namespace Mapping
+
+```yaml
+"@avs-core": ha:/rosa/infra/avs
+"@surface": ha:/rosa/surface
+"@reactor": ha:/rosa/royda
+```
+
+## URI Schemes
+
+```yaml
+poly: "poly://dataset/market"
+srb: "srb://local/cache"
+cdn: "https://cdn.domain/file"
+ho: "ho://helio/storage"
+```
+
+## Artifact Types
+
+| Type | Purpose | Format |
+|------|---------|--------|
+| HAP | Orchestration | Pipeline |
+| CAP | Execution | .wasm/.dll |
+| MAP | Media ref | URI only |
+| DAP | UI | .aso |
+
+## Hook Events
+
+```yaml
+pre_resolve, post_resolve
+pre_load, post_load
+pre_execute, post_execute
+pre_resource, post_resource
+```
+
+## Security Checklist
+
+```yaml
+✅ must:
+  - Seal artifact
+  - Declare resources
+  - Use namespace
+  - Verify seal
+  
+❌ never:
+  - Pack media in artifact
+  - Hardcode paths
+  - Bypass hooks
+```
+
+## Execution Flow
+
+```
+User → ASO → SHK Pre-Hook → ARR → 
+AGX → ASR → SHK Post-Hook → Render → Evidence
+```
+
+---
+**Version:** 1.0.0  
+**CSA:** Chief System Architect

@@ -1,0 +1,283 @@
+---
+# ⚙️ ros/infra/refine/* — Lớp Thực thi (Execution Substrate)
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-refine-substrate"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-REFINE-2026-0220"
+  physical_path: "t:/aa/infra/refine/*"
+
+---
+
+## I. Triết lý Refine Layer
+
+**Refine** là **"cơ bắp" thực thi** của Reality Reactor — không có não, chỉ có sức mạnh.
+
+> Refine không được chứa Authority Logic.
+> Refine chỉ thực thi những gì Core cho phép.
+
+Nếu xóa `core/*`:
+- Toàn bộ `refine/*` trở thành **vô tri** (inert)
+- Refine không có khả năng tự quyết định bất cứ điều gì
+- Đây là **Teleport Integrity** — bất biến phân mảnh cốt lõi
+
+---
+
+## II. Cấu trúc Refine Layer
+
+```
+infra/refine/
+├── haceto/         → Tokio async runtime wrapper
+├── hace_to/        → Haceto bindings
+├── hace_io/        → HaceIO — IO có bảo vệ thẩm quyền
+├── hasi_v1/        → HASI v1 host interface ★
+└── hacetime/       → Execution Verifier ★
+```
+
+---
+
+## III. HASI v1 — Host-Authority System Interface
+
+### Định nghĩa
+**HASI v1** (Host-Authority System Interface) là **giao thức giao tiếp chính danh**
+duy nhất giữa Host và Guest trong kiến trúc WASM.
+
+### Tại sao HASI thay WASI?
+```yaml
+wasi_vs_hasi:
+  wasi_problems:
+    - "WASI chuẩn cho phép direct filesystem/network syscall"
+    - "Không có authority gate"
+    - "Guest có thể bypass Core"
+    - "Không quản lý tài nguyên ALX"
+  
+  hasi_advantages:
+    - "Mọi IO đều qua Authority Gate (ACM)"
+    - "Tài nguyên ALX được theo dõi"
+    - "Guest chỉ thấy interface được phép"
+    - "Đảm bảo Fractal Invariance"
+```
+
+### Nguyên tắc Cứng
+
+```yaml
+hasi_rules:
+  must:
+    - "Host-Guest binding PHẢI qua HASI v1 hoặc envelope iData"
+    - "Không thêm WASI dependency cho bất kỳ crate runtime nào"
+    - "Interface chính danh dùng HASI v1"
+  
+  forbidden:
+    - "Direct filesystem syscall từ Guest"
+    - "Direct network syscall từ Guest"
+    - "Guest access Authority primitives (AID, SRM, ACM)"
+```
+
+---
+
+## IV. Hacetime — Execution Verifier
+
+### Định nghĩa
+**Hacetime** là lớp xác minh thực thi, kiểm soát pre-execution, metering,
+evidence (ALR), và seal validation.
+
+### Cấu trúc (module map)
+
+```yaml
+hacetime:
+  - pre_execution
+  - authority
+  - cved
+  - alr
+  - metering
+  - seal
+  - rc_model
+```
+
+### Quy tắc
+
+```yaml
+hacetime_rules:
+  - "Chỉ verify, không tự tạo authority"
+  - "Không gọi trực tiếp IO/syscall"
+  - "Evidence phải sinh qua ALR"
+  - "Seal validation theo RC model"
+```
+
+---
+
+## V. Haceto — Tokio Async Runtime Wrapper
+
+### Định nghĩa
+**Haceto** là lớp async runtime dựa trên Tokio, được điều phối bởi NKC.
+Cung cấp nền tảng concurrent execution cho các task trong Phase DAG.
+
+### Đặc điểm
+
+```yaml
+haceto_properties:
+  runtime: "Tokio"
+  schedule_model: "Phase-ordered by NKC"
+  concurrency: "Task-parallel within phase"
+  authority_aware: false  # Haceto không biết về authority
+  controlled_by: "NKC (via CK ExecuteLayer)"
+```
+
+---
+
+## VI. Hace IO — IO có Bảo vệ
+
+### Định nghĩa
+**Hace IO** là lớp trung gian bảo vệ mọi IO operation bằng cách đảm bảo
+không có secret nào bị log, và mọi IO đều có evidence.
+
+```yaml
+hace_io_rules:
+  - "Không log secret/private key"
+  - "Chỉ log sự kiện Canon/Poly-Ledger"
+  - "Mọi IO đều sinh ALR (Authority Ledger Record)"
+  - "IO không có thẩm quyền ACM → HARD REJECT"
+```
+
+---
+
+## VII. Hacedle — Candle ML Engine Wrapper
+
+### Định nghĩa
+**Hacedle** là wrapper xung quanh Candle (Hugging Face ML framework),
+cho phép chạy model inference trong sandbox có thẩm quyền.
+
+### Ranh giới
+
+```yaml
+hacedle_boundary:
+  can_do:
+    - "Chạy inference với model đã được load"
+    - "Trả về token stream qua channel"
+    - "Báo cáo resource consumption cho ALX"
+  
+  cannot_do:
+    - "Tự load model từ filesystem trực tiếp"
+    - "Truy cập AID hoặc private keys"
+    - "Ghi SDM trực tiếp"
+    - "Gọi ACM trực tiếp"
+```
+
+---
+
+## VIII. Hacetral — Mistral Inference Engine
+
+### Định nghĩa
+**Hacetral** là tích hợp Mistral inference engine vào Refine layer,
+cung cấp LLM inference capabilities dưới sự kiểm soát của Core.
+
+---
+
+## IX. Scale Profiles cho Refine
+
+```yaml
+refine_scale_profiles:
+  nano:
+    available: []
+    note: "IoT — không có refine layer"
+  
+  micro:
+    available: ["hace_io (limited)"]
+    note: "Feature phone — IO tối thiểu"
+  
+  mini:
+    available:
+      - "haceto (DualCore)"
+      - "hace_io"
+      - "hacetime"
+      - "hasi_v1"
+    profile: "k.ha"
+  
+  mega:
+    available:
+      - "haceto (ParallelCore<N>)"
+      - "hace_io"
+      - "hacetime"
+      - "hasi_v1"
+      - "hacedle"
+      - "hacetral"
+    profile: "k.ha-heavy"
+  
+  macro:
+    available: "All refine modules"
+    profile: "k.ho (cloud)"
+  
+  union:
+    available: "All refine modules"
+    profile: "k.co (federated)"
+```
+
+---
+
+## X. Lazy Type Naming trong Refine
+
+```yaml
+lazy_type_refine:
+  haceto: "hto (Macro 3 chữ)"
+  hacetime: "wsh (Macro 3 chữ)"
+  hasi_v1: "hsi (Macro 3 chữ)"
+  hacedle: "hdl (Macro 3 chữ)"
+  hacetral: "htr (Macro 3 chữ)"
+  hace_io: "hio (Macro 3 chữ)"
+```
+
+---
+
+## XI. Luồng Thực thi Chuẩn
+
+```
+Core (NKC Phase D — ContextFreeze)
+         ↓
+CK ExecuteLayer (k.mother profile)
+         ↓
+Haceto (async task dispatch)
+         ↓
+Hacetime (nếu WASM task) hoặc native execution
+         ↓
+HASI v1 (nếu cần IO)
+         ↓
+Hace IO (protected IO)
+         ↓
+Phase E — Evidence Emit via DAGE
+```
+
+---
+
+## XII. Điều khoản Bất biến
+
+```yaml
+refine_immutable_rules:
+  authority_isolation:
+    description: "Refine không chứa Authority Logic"
+    violation: "HARD REJECT — không được merge"
+  
+  hasi_only:
+    description: "Host-Guest binding chỉ qua HASI v1"
+    violation: "HARD REJECT"
+  
+  no_direct_syscall:
+    description: "Không direct filesystem/network syscall"
+    violation: "HARD REJECT"
+  
+  inert_without_core:
+    description: "Nếu Core bị xóa, Refine phải inert"
+    test: "Compile refine/* mà không import core/* → phải fail hoặc noop"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/refine-substrate`
+**Relates-to:** `ros:/infra/v2/index`, `ros:/infra/v2/core-spine`
+**Status:** CANONICAL DRAFT

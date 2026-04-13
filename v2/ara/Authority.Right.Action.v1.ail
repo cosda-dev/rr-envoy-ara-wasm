@@ -1,0 +1,331 @@
+---
+header:
+  id: AR://logic.authority-right-action.v1
+  intent: DECLARE_SCHEMA
+  layer: Sovereignty Logic
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  depends_on:
+    - AR://ontology.glossary.v1
+  exposes:
+    - interface: AuthorityRightActionModel
+      contract: "Định nghĩa toàn bộ semantic thẩm quyền hành động — upstream của ARME, ARVM"
+      stability: stable
+  checksum: sha256:pending
+  source: infra/core/ara/c/Authority.Right.Action.v1.ail
+  promoted_by: CSA
+  promoted_at: "2026-03-03"
+---
+
+# ⚖️ Authority Right Action — Lý thuyết Thẩm quyền Hành động
+> **Cảm hứng:** Rust Memory Safety Model → Authority Safety Model
+> **Lớp:** Sovereignty Logic | **Phiên bản:** v1.0.0
+
+---
+
+## I. Ánh xạ Rust → ARE
+
+```yaml
+rust_to_are_mapping:
+  Owner        → Authority Root (Owner namespace)
+  Memory       → Property (RDA / MDA / NFP / NEP / CFP)
+  "&" borrow   → Read Authority (immutable, có thể share)
+  "&mut" borrow→ Execute/Mutate Authority (exclusive)
+  Lifetime     → Lease Duration (có expiry, tự revoke)
+  Move         → Authority Transfer (consume cũ, tạo mới)
+  Drop         → Property Destroy (revoke tất cả lease)
+```
+
+**Nguyên tắc nền:** Không bao giờ tồn tại:
+- Double mutable authority trên cùng property
+- Dangling authority sau khi property bị destroy/transfer
+- Orphan execution context mà không có valid lease
+
+---
+
+## II. Cấu trúc AR-Action
+
+```yaml
+ar_action:
+  actor:          # Chủ thể thực hiện (Owner / Vendor / Consumer / Royal)
+  authority_scope: # Namespace thẩm quyền đã được bind
+  action_type:    # Loại hành động (xem Action Type System)
+  property_target: # Property bị tác động
+  lifetime:       # Expiry timestamp hoặc event trigger
+  constraint:     # Ràng buộc thêm (quota, read-only, no-export...)
+
+validation:
+  - Thiếu bất kỳ field nào → REJECT, không execute
+```
+
+---
+
+## III. Authority Levels
+
+```yaml
+authority_levels:
+
+  OWNERSHIP:
+    mức: Root Authority
+    chỉ_có: Owner
+    cho_phép:
+      - Transfer (Move semantics)
+      - Destroy (Drop)
+      - Publish
+      - Seal (Alue)
+      - Rebind operator
+    tương_đương_rust: "fn drop(self) — chỉ owner gọi được"
+    quy_tắc: Không bao giờ clone ownership
+
+  IMMUTABLE_BORROW:
+    mức: Read Authority
+    cho_phép:
+      - Inspect
+      - Execute deterministic read
+      - Verify state
+    không_cho_phép:
+      - Mutate
+      - Transfer
+      - Delegate
+    quy_tắc: Nhiều immutable borrow tồn tại song song là hợp lệ
+
+  MUTABLE_BORROW:
+    mức: Exclusive Execute Authority
+    cho_phép:
+      - Execute state change
+      - Update configuration
+      - Commit ledger
+    quy_tắc: >
+      Không bao giờ tồn tại 2 mutable authority cùng lúc trên cùng property.
+      ARE bắt buộc enforce quy tắc này qua Authority Borrow Checker (ABC).
+    xung_đột: Không được có đồng thời mutable + immutable borrow
+```
+
+---
+
+## IV. AR-Action Safety Rules
+
+```yaml
+safety_rules:
+
+  RULE_1_SINGLE_MUTABLE:
+    id: R1
+    phát_biểu: "At most 1 mutable authority lease per Property_ID"
+    enforcement: ARE rejects mutable lease request nếu lease hiện tại còn active
+    failure_mode: REJECT với error code AUTH_CONFLICT_MUTABLE
+
+  RULE_2_NO_MIXED_CONFLICT:
+    id: R2
+    phát_biểu: "Không được có mutable lease + immutable lease cùng lúc trên cùng property"
+    tương_đương: Rust borrow checker
+    failure_mode: REJECT với error code AUTH_BORROW_CONFLICT
+
+  RULE_3_LIFETIME_BOUND:
+    id: R3
+    phát_biểu: "Mọi AR-Action đều có expiry. Hết hạn → auto revoke, kill active execution"
+    mục_đích: Ngăn dangling execution
+    mechanism: Lease token mang TTL field
+
+  RULE_4_EXPLICIT_MOVE:
+    id: R4
+    phát_biểu: "Authority transfer phải consume quyền cũ trước khi tạo quyền mới"
+    không_cho_phép: Clone ownership
+    flow: "Revoke old root → Ledger record → Issue new root"
+
+  RULE_5_NO_SELF_ESCALATE:
+    id: R5
+    phát_biểu: "Không actor nào có thể tự nâng authority level của mình"
+    override_exception: "Chỉ XI (Sovereign) hoặc Court Order mới có quyền override"
+```
+
+---
+
+## V. Action Type System
+
+```yaml
+action_types:
+  READ:
+    mô_tả: Inspect, query state
+    yêu_cầu: Immutable borrow
+    có_thể_song_song: true
+
+  EXECUTE:
+    mô_tả: Chạy logic không thay đổi state
+    yêu_cầu: Immutable borrow hoặc scoped execute
+    có_thể_song_song: depends on property policy
+
+  MUTATE:
+    mô_tả: Thay đổi state, write
+    yêu_cầu: Exclusive mutable lease
+    có_thể_song_song: false
+
+  CONFIGURE:
+    mô_tả: Thay đổi tham số cấu hình
+    yêu_cầu: Operator authority
+    có_thể_song_song: false
+
+  PUBLISH:
+    mô_tả: Phân phối artifact ra store
+    yêu_cầu: Owner authority + Alue seal
+    có_thể_song_song: false
+
+  TRANSFER:
+    mô_tả: Chuyển ownership (Move semantics)
+    yêu_cầu: Root authority + RW legal validation
+    có_thể_song_song: false
+    side_effect: "Invalidate tất cả active lease"
+
+  REVOKE:
+    mô_tả: Thu hồi quyền đã cấp
+    yêu_cầu: Owner hoặc Royal (trong boundary)
+    có_thể_song_song: false
+
+  DESTROY:
+    mô_tả: Xóa property, auto-revoke mọi lease
+    yêu_cầu: Root authority
+    side_effect: "Kill tất cả active execution context"
+```
+
+---
+
+## VI. Property Type Declaration
+
+```yaml
+property_type_schema:
+  required_fields:
+    property_type: RDA | MDA | NFP | NEP | CFP
+    owner_id: "Authority namespace của chủ sở hữu"
+    mutable_policy: exclusive | shared | immutable
+    share_mode: private | restricted | public | federated
+    transferable: true | false
+    governance_level: vendor | royal | sovereign
+
+property_examples:
+  CFP:
+    mutable_policy: immutable  # CFP không bao giờ mutate
+    transferable: true          # Ownership có thể transfer
+    note: "CFP không có operator vì nó immutable"
+
+  NEP:
+    mutable_policy: exclusive   # Cần exclusive lease để execute
+    transferable: true
+
+  MDA:
+    mutable_policy: exclusive
+    transferable: false         # Default — MDA gắn với domain vendor
+    override: "CEO có thể enable transfer per case"
+```
+
+---
+
+## VII. Dangling Authority Prevention
+
+```yaml
+dangling_prevention:
+  triggers:
+    - Property bị destroy
+    - Ownership được transfer (Move)
+    - Royal governance freeze
+
+  actions_khi_trigger:
+    - Auto revoke tất cả active lease
+    - Kill active execution context
+    - Log immutable trace lên Poly-Ledger
+
+  invariant: >
+    Không được tồn tại orphan authority — mọi authority phải
+    trỏ về một property tồn tại và một owner hợp lệ
+```
+
+---
+
+## VIII. Multi-Layer Ownership Tree
+
+```yaml
+ownership_tree:
+  cấu_trúc: |
+    RDA Owner
+    └─ MDA Owner  (có thể là vendor khác)
+       └─ NEP Owner  (có thể là vendor khác)
+          └─ NFP Owner  (có thể là vendor khác)
+
+  quy_tắc:
+    - Authority không tự động propagate ngược lên parent
+    - MDA owner không mặc định có root NEP nếu NEP thuộc vendor khác
+    - Mỗi layer phải có explicit authority grant từ layer dưới
+```
+
+---
+
+## IX. Royal Sovereign Layer
+
+```yaml
+royal_authority:
+  loại: Meta-authority (Sovereign)
+  có_quyền:
+    - Override bất kỳ vendor authority nào trong boundary rule
+    - Freeze asset vi phạm policy
+    - Audit mọi namespace
+    - Tạo tạm giữ khi có tranh chấp pháp lý
+  không_được:
+    - Sở hữu vendor IP
+    - Can thiệp IP nếu không có lý do pháp lý (Court / Policy)
+  override_trace: Bắt buộc ghi Poly-Ledger immutable
+```
+
+---
+
+## X. Authority Borrow Checker (ABC)
+
+```yaml
+abc:
+  mô_tả: >
+    Component của ARE thực hiện kiểm tra authority trước mọi execution.
+    Tương đương Rust borrow checker nhưng ở runtime (không compile-time).
+
+  check_sequence:
+    1: Verify ownership tồn tại và hợp lệ
+    2: Kiểm tra lease conflict (Rule R1, R2)
+    3: Kiểm tra lifetime còn hiệu lực (Rule R3)
+    4: Kiểm tra scope constraint
+    5: Issue execution token hoặc REJECT
+
+  failure_codes:
+    AUTH_NOT_FOUND: Property hoặc owner không tồn tại
+    AUTH_CONFLICT_MUTABLE: Vi phạm Rule R1
+    AUTH_BORROW_CONFLICT: Vi phạm Rule R2
+    AUTH_EXPIRED: Lease hết hạn (Rule R3)
+    AUTH_SCOPE_VIOLATION: Vượt ngoài authority scope
+    AUTH_ESCALATION: Vi phạm Rule R5
+```
+
+---
+
+## XI. RWL (Real-World Legal) Integration
+
+```yaml
+rwl_bridge:
+  nguyên_tắc: >
+    ARE phản chiếu quyền đã được công nhận ở RW — không thay thế pháp luật.
+    Dual-layer ownership: Legal Ownership (RW) + Operational Ownership (ARE)
+    Hai lớp phải đồng bộ nhưng không đồng nhất.
+
+  transfer_flow:
+    1: "RW contract ký kết (legal entity)"
+    2: "ARE authority transfer request"
+    3: "Royal validation (nếu infra-level)"
+    4: "Ownership root update + Ledger record"
+
+  inheritance_flow:
+    1: "RW executor xác nhận (probate/legal process)"
+    2: "ARE governance unlock transfer"
+    3: "Authority namespace remap"
+    rule: "Không có RW validation → không unlock transfer"
+
+  ip_enforcement:
+    immutable_hash: "CFP hash = fingerprint không thể giả mạo"
+    authority_seal: "Chỉ owner hợp pháp mới seal version mới (Alue)"
+    execution_guard: "Không authority → không execute (absolute)"
+    anti_clone: "CFP copy trái phép → hash mismatch → execution blocked"
+```

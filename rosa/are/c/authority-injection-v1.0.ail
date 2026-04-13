@@ -1,0 +1,309 @@
+# 📜 Authority Injection Model v1.0 (ACM–NKC)
+
+```yaml
+header:
+  id: ARE://spec.authority-injection.v1.0
+  intent: DEFINE_ARCHITECTURE
+  status: ACTIVE
+  scope: NKC-CORE
+  enforce: mandatory
+  compliance: [OLYM, UEPA-ROS, FAP]
+  fractal_type: "mother.engine"
+  authority_domain: "a.authority"
+```
+
+---
+
+## I. Fractal Engine Architecture (FAP)
+
+### 1.1 Mother Engine Hierarchy
+```yaml
+mother_engines:
+  a.authority:
+    role: "Authority Root - Sovereign Gate"
+    macro_children:
+      - a.acm: "Authority Control Module"
+      - a.nkc: "Nano Kernel Core"
+      - a.policy: "Policy Engine"
+      - a.audit: "Audit Trail"
+```
+
+### 1.2 Fractal Pattern: IPO Invariant
+```rust
+// Input→Process→Output invariant across all fractal levels
+#[repr(C)]
+pub struct IpoInvariant<Input, Output> {
+    input: Input,           // Immutable input data
+    process_fn: fn(Input) -> Output,  // Pure function process
+    output: Output,         // Deterministic output
+}
+
+// Macro-level IPO
+struct MacroIpo {
+    authority_request: AuthorityRequest,
+    evaluation_fn: fn(AuthorityRequest) -> AuthorityVerdict,
+    authority_verdict: AuthorityVerdict,
+}
+
+// Micro-level IPO  
+struct MicroIpo {
+    policy_check: PolicyCheck,
+    check_fn: fn(PolicyCheck) -> ComplianceResult,
+    compliance_result: ComplianceResult,
+}
+```
+
+---
+
+## II. Modular Macro-Engines
+
+### 2.1 ACM (Authority Control Module)
+```yaml
+acm_components:
+  authority_evaluator:
+    type: "macro.engine"
+    fractal_id: "a.acm.evaluator"
+    input: "AuthorityRequest"
+    process: "Evaluate authority level and scope"
+    output: "AuthorityVerdict"
+    invariants: ["pure_function", "deterministic", "no_side_effects"]
+
+  policy_enforcer:
+    type: "macro.engine"  
+    fractal_id: "a.acm.enforcer"
+    input: "ExecutionContext + PolicyRules"
+    process: "Enforce policy compliance"
+    output: "EnforcementResult"
+    invariants: ["immutable_input", "atomic_execution", "evidence_generation"]
+```
+
+### 2.2 NKC (Nano Kernel Core)
+```yaml
+nkc_components:
+  scheduler:
+    type: "macro.engine"
+    fractal_id: "a.nkc.scheduler"  
+    input: "TaskQueue + AuthorityContext"
+    process: "Schedule tasks based on authority weight"
+    output: "ExecutionSchedule"
+    invariants: ["round_robin", "priority_based", "deterministic_order"]
+
+  orchestrator:
+    type: "macro.engine"
+    fractal_id: "a.nkc.orchestrator"
+    input: "WorkflowDefinition + ResourceMap"
+    process: "Orchestrate execution flow"
+    output: "ExecutionPlan"
+    invariants: ["workflow_preservation", "resource_binding", "atomic_commit"]
+```
+
+---
+
+## III. Authority Injection Points
+
+### 3.1 Injection Interface Contracts
+```rust
+// Primary injection interface
+pub trait AuthorityInjector {
+    /// Inject authority into execution context
+    fn inject_authority(
+        &self,
+        context: &mut ExecutionContext,
+        authority: AuthorityToken,
+    ) -> InjectionResult;
+    
+    /// Validate authority compatibility
+    fn validate_compatibility(
+        &self,
+        required: AuthorityRequirements,
+        provided: AuthorityCapabilities,
+    ) -> ValidationResult;
+}
+
+// Signal-based injection interface
+pub trait SignalInjector {
+    /// Handle authority signals (raise, lower, revoke)
+    fn handle_authority_signal(
+        &self,
+        signal: AuthoritySignal,
+        current_state: AuthorityState,
+    ) -> SignalResponse;
+    
+    /// Propagate authority changes
+    fn propagate_authority_change(
+        &self,
+        change: AuthorityChange,
+        affected_components: Vec<ComponentId>,
+    ) -> PropagationResult;
+}
+```
+
+### 3.2 Injection Point Matrix
+```yaml
+injection_points:
+  - point: "TASK_SCHEDULING"
+    location: "a.nkc.scheduler/task_queue"
+    authority_type: "EXECUTION_PRIORITY"
+    injection_method: "WEIGHTED_ALLOCATION"
+    validation: "PRE_EXECUTION_CHECK"
+
+  - point: "RESOURCE_ACCESS"  
+    location: "a.nkc.orchestrator/resource_binding"
+    authority_type: "ACCESS_LEVEL"
+    injection_method: "CAPABILITY_BASED"
+    validation: "REAL_TIME_VERIFICATION"
+
+  - point: "POLICY_ENFORCEMENT"
+    location: "a.acm.enforcer/policy_evaluation"
+    authority_type: "COMPLIANCE_LEVEL"
+    injection_method: "RULE_BASED_INJECTION"
+    validation: "POST_EXECUTION_AUDIT"
+
+  - point: "EVIDENCE_GENERATION"
+    location: "a.audit/evidence_capture"
+    authority_type: "AUDIT_LEVEL"
+    injection_method: "IMMUTABLE_RECORDING"
+    validation: "CHAIN_OF_CUSTODY"
+```
+
+---
+
+## IV. ACM-NKC Interaction Patterns
+
+### 4.1 Interface Contracts
+```rust
+// ACM → NKC authority delegation
+pub struct AuthorityDelegation {
+    pub delegator: ComponentId,      // ACM component
+    pub delegatee: ComponentId,     // NKC component  
+    pub authority: AuthorityScope,
+    pub constraints: ExecutionConstraints,
+    pub expiration: Option<Timestamp>,
+}
+
+// NKC → ACM authority validation  
+pub struct AuthorityValidation {
+    pub validator: ComponentId,     // ACM component
+    pub subject: ComponentId,       // NKC component
+    pub authority_request: AuthorityRequest,
+    pub context: ValidationContext,
+}
+```
+
+### 4.2 Interaction Protocols
+```yaml
+interaction_patterns:
+  - pattern: "DELEGATE_VALIDATE_EXECUTE"
+    steps:
+      1. "ACM delegates authority to NKC scheduler"
+      2. "NKC validates authority with ACM enforcer"
+      3. "NKC executes with injected authority"
+      4. "ACM audits execution evidence"
+    invariants: ["atomic_delegation", "real_time_validation", "complete_audit_trail"]
+
+  - pattern: "REQUEST_GRANT_EXECUTE"
+    steps:
+      1. "NKC requests authority from ACM"
+      2. "ACM evaluates and grants authority"
+      3. "NKC executes with granted authority"
+      4. "NKC returns authority to ACM"
+    invariants: ["least_privilege", "time_bound_authority", "automatic_revocation"]
+```
+
+---
+
+## V. Security Invariants
+
+### 5.1 Authority Separation
+```rust
+// Compile-time authority separation
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AuthorityDomain {
+    Evaluation,     // a.acm.evaluator
+    Enforcement,    // a.acm.enforcer  
+    Scheduling,     // a.nkc.scheduler
+    Orchestration,  // a.nkc.orchestrator
+    Audit,          // a.audit.recorder
+}
+
+// Domain isolation invariant
+pub const fn authority_domain_isolation() -> bool {
+    // Each domain operates in separate memory space
+    // No direct authority transfer between domains
+    // All cross-domain communication through defined interfaces
+    true
+}
+```
+
+### 5.2 Compliance Checklist
+```yaml
+compliance_checklist:
+  - item: "Authority boundaries clearly defined"
+    requirement: "MUST"
+    verification: "Compile-time checks"
+
+  - item: "No authority escalation possible"
+    requirement: "MUST"  
+    verification: "Formal verification"
+
+  - item: "All authority changes audited"
+    requirement: "MUST"
+    verification: "Immutable evidence chain"
+
+  - item: "Deterministic authority evaluation"
+    requirement: "MUST"
+    verification: "Pure function implementation"
+
+  - item: "Time-bound authority grants"
+    requirement: "SHOULD"
+    verification: "Automatic expiration checks"
+```
+
+---
+
+## VI. Implementation Guidelines
+
+### 6.1 Fractal Engine Structure
+```yaml
+fractal_implementation:
+  mother: "a.authority"
+  macros:
+    - "a.acm" -> ["evaluator", "enforcer", "validator"]
+    - "a.nkc" -> ["scheduler", "orchestrator", "dispatcher"]
+    - "a.policy" -> ["repository", "resolver", "composer"]
+    - "a.audit" -> ["recorder", "verifier", "archiver"]
+  
+  micros:
+    - "a.acm.evaluator.micro1": "Basic authority evaluation"
+    - "a.acm.evaluator.micro2": "Advanced authority analysis"
+    - "a.nkc.scheduler.micro1": "Round-robin scheduling"
+    - "a.nkc.scheduler.micro2": "Priority-based scheduling"
+```
+
+### 6.2 IPO Invariant Enforcement
+```rust
+// Enforce IPO invariant at compile time
+#[macro_export]
+macro_rules! enforce_ipo {
+    ($input:ty, $process:path, $output:ty) => {
+        /// Compile-time IPO invariant check
+        const _: () = {
+            // Verify process function signature
+            let _: fn($input) -> $output = $process;
+            
+            // Verify input/output types are compatible
+            #[allow(dead_code)]
+            fnipo_check(_input: $input, _process: fn($input) -> $output, _output: $output) {}
+        };
+    };
+}
+
+// Usage example
+enforce_ipo!(AuthorityRequest, evaluate_authority, AuthorityVerdict);
+```
+
+---
+
+*Authority Injection Model v1.0 - ARE Specification*
+*Compliant with OLYM v2.0, UEPA-ROS v2.5, FAP standards*
+*Fractal Engine Architecture with IPO Invariant enforcement*

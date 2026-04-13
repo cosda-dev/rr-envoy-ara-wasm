@@ -1,0 +1,105 @@
+# ARME Blueprint Arc — Authority Rule Macro Engine (Architecture View)
+# Copied from: t:/hace/.know/me/arme/arme-blueprint-arc.ail · CSA · Era 5
+
+```yaml
+header:
+  id: AR://engine.arme.blueprint.v1
+  intent: EXECUTE_LOGIC
+  layer: Execution Engine
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  hookpoints: [ros_kernel, arvm_bridge]
+  source: infra/core/ara/c/ARME.blueprint.v1.ail
+  promoted_at: "2026-03-03"
+  note: "Architecture-level blueprint (IPO/FES/RCME). See arme-blueprint.ail for Rust impl."
+```
+
+---
+
+## I. Định nghĩa ARME
+
+```yaml
+arme_definition:
+  tên_đầy_đủ: Authority Rule Macro Engine
+  vai_trò: Macro engine thực thi quy tắc authority-bound theo mô hình IPO
+  runtime: no_std
+  execution_model: deterministic
+  macro_expansion: compile-time preferred, runtime fallback với verification
+```
+
+---
+
+## II. IPO Rule
+
+```yaml
+ipo_rule:
+  input:
+    type: validated_authority_state
+    reject_nếu:
+      - Authority không hợp lệ → AUTH_NOT_FOUND
+      - Lease expired → AUTH_EXPIRED
+      - Conflict → AUTH_CONFLICT_MUTABLE
+
+  process:
+    type: rule_evaluation
+    bảo_đảm: [không undefined behavior, không hidden state mutation, fully traceable]
+
+  output:
+    type: artifact_state_transition
+    nội_dung:
+      - New state của property target
+      - Ledger entry (nếu required)
+      - Surface update signal (nếu AVS binding tồn tại)
+      - Audit trail entry
+    commit: "Poly-Ledger ghi nhận sau khi output verified"
+```
+
+---
+
+## III. FES Rule (Fail-Execute-Seal)
+
+```yaml
+fes_rule:
+  FAIL:
+    điều_kiện: "Bất kỳ check nào trong Authority Gate thất bại"
+    action: [Halt, Log error, Return failure, No side effects committed]
+
+  EXECUTE:
+    điều_kiện: "Tất cả checks pass"
+    action: [Run Execution Kernel, Track state change, All or nothing]
+
+  SEAL:
+    điều_kiện: "Execution thành công"
+    action: [Alue seal, Commit Poly-Ledger, Emit surface update, Release mutable lease]
+
+  invariant: "Không bao giờ có trạng thái 'partially executed'"
+```
+
+---
+
+## IV. ARME State Machine
+
+```
+IDLE → LOADING → CHECKING → EXECUTING → SEALING → COMPLETED
+                          ↘                    ↘
+                          FAILED ←─────────── FAILED
+```
+
+---
+
+## V. Formal Invariants
+
+```yaml
+arme_invariants:
+  ARME-INV-001: "Không execution nào bắt đầu khi không có valid authority lease"
+  ARME-INV-002: "Mọi state transition đều deterministic — cùng input → cùng output"
+  ARME-INV-003: "Failure state không để lại partial side effects"
+  ARME-INV-004: "Mọi SEAL phải có Poly-Ledger commit — không seal offline"
+  ARME-INV-005: "Cross-sovereignty bridge call bắt buộc treaty token"
+  ARME-INV-006: "ARME không thể modify authority scope của chính nó"
+```
+
+---
+
+*Source: infra/core/ara/c/ARME.blueprint.v1.ail · CSA · Era 5*

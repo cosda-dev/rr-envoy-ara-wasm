@@ -1,0 +1,239 @@
+# Macro Engine Index — Era 5
+# Alliance Cognitive Processing Stack (ACPS)
+
+```yaml
+header:
+  id: ACPS://engine.index.v1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  authority: CSA
+  approved_by: CEO        # pending ratification
+  era: 5
+  total_engines: 51
+  source: macro-engine-registry.ail·v2.0
+  refs:
+    - ha:/.hace/engine/engine-folder-structure.ail
+    - ha:/.hace/engine/engine-build-rules.ail
+```
+
+---
+
+## I. Fractal Rule Engine Architecture
+
+### IPO Rule — Nguyên tắc bất biến của mọi Engine
+
+```yaml
+ipo_rule:
+  name: "Input → Process → Output"
+  law: "Mọi engine PHẢI có đủ 3 cổng IPO. Không được bypass."
+  ports:
+    I: "Input port  — nhận tín hiệu từ upstream hoặc PEG.port"
+    P: "Process     — xử lý nội bộ, không leak state ra ngoài"
+    O: "Output port — phát tín hiệu tới downstream hoặc PEG.gate"
+  invariants:
+    - "Input không được gọi trực tiếp Process của engine khác"
+    - "Output chỉ phát qua Gate đã đăng ký"
+    - "Process là sovereign domain — không external mutate"
+```
+
+---
+
+### PEG Model — Port → Engine → Gate
+
+```yaml
+peg_model:
+  name: "Port ⟹ Engine ⟹ Gate"
+  description: >
+    Mô hình kết nối chuẩn giữa các engine.
+    Mọi tín hiệu phải đi qua cổng đã đăng ký,
+    không wire trực tiếp internal.
+
+  components:
+    Port:
+      role: "Điểm nhận tín hiệu vào engine"
+      types: [data_port, event_port, command_port, stream_port]
+      rule: "Port phải khai báo trong manifest.ail"
+
+    Engine:
+      role: "Sovereign processing domain"
+      rule: "Chỉ xử lý tín hiệu đã qua Port. Không side-effect ngoài Gate."
+
+    Gate:
+      role: "Điểm phát tín hiệu ra khỏi engine"
+      types: [pass_gate, error_gate, ignore_gate]
+      rule: "Gate map tới orch.rs — điều phối pass/error/ignore"
+
+  wire_rule: "Port → [Engine internal] → Gate → (orch.rs) → next Port"
+```
+
+---
+
+### FES — Fractal Engine Structure
+
+```yaml
+fes:
+  name: "Fractal Engine Structure"
+  law: "Mọi engine ở mọi tầng _FS_ đều có cùng cấu trúc nội bộ này."
+
+  structure:
+    core/:
+      role: "Royal/Hace partner hookpoint"
+      authority: "HI + Royal partner only"
+      immutable_after: "ratify"
+      note: "AIA Cogen KHÔNG được sửa core/ sau khi ratify"
+
+    mod/:
+      role: "Big-tech partner hookpoint"
+      authority: "Named partner với hookname đã đăng ký"
+      note: "hookname phải khai báo trong manifest.ail"
+
+    x/:
+      role: "Vendor / AIA Cogen / imtl hook — extension point"
+      sub_dirs:
+        plg: "plugin — logic mở rộng độc lập"
+        adt: "adapter — bridge tới external system"
+        wid: "widget — UI/surface component"
+        hok: "hook — event intercept/inject"
+        pkg: "package — bundled extension"
+      authority: "Vendor / AIA Cogen / imtl hook ONLY"
+      rule: "Chỉ hook vào x/. Không được write core/ hay mod/."
+
+    orch.rs:
+      role: "OCE entry point — điều phối pass/errors/ignore"
+      modes: [pass, error, ignore]
+      rule: "Mọi Gate output đều đi qua orch.rs trước khi rời engine"
+
+    hace.sio:
+      role: "Soul I/O connector — kết nối engine với ROS soul layer"
+
+    manifest.ail:
+      role: "Khai báo chính thức engine — id, ports, gates, hooks, deps"
+      required: true
+```
+
+---
+
+## II. Engine Registry — 51 Engines
+
+### NHÓM 1 — INPUT (6 engines)
+
+```yaml
+input_engines:
+  - id: IOME  | path: ha:/e/me/iome/  | desc: IO phần cứng, mạng, cảm biến
+  - id: TUIE  | path: ha:/e/me/tuie/  | desc: CLI, bàn phím, giọng nói
+  - id: RIPE  | path: ha:/e/me/ripe/  | desc: Thông tin thô → XXO pipeline
+  - id: HADE  | path: ha:/e/me/hade/  | desc: Input thiết bị nội bộ
+  - id: CLIE  | path: ha:/e/me/clie/  | desc: Lệnh từ Hace CLI
+  - id: MUSE  | path: ha:/e/me/muse/  | desc: Pub/sub event từ ME khác
+```
+
+### NHÓM 2 — PROCESS (24 engines)
+
+```yaml
+process_engines:
+
+  # 2A — Knowledge & Language (5)
+  knowledge_language:
+    - id: KRWE  | path: ha:/e/me/krwe/  | desc: Giga Blob → KSO refinement
+    - id: ALPE  | path: ha:/e/me/alpe/  | desc: Ngôn ngữ, dịch thuật, sinh AIL
+    - id: UGE   | path: ha:/e/me/uge/   | desc: Sinh thực tại từ Grammar axiom
+    - id: CAFE  | path: ha:/e/me/cafe/  | desc: Ontology & thuật ngữ Era 5
+    - id: COGME | path: ha:/e/me/cogme/ | desc: AI Agent runtime & governance
+
+  # 2B — Identity, Rule & Governance (8)
+  identity_governance:
+    - id: DIME  | path: ha:/e/me/dime/  | desc: ID graph, deterministic identity
+    - id: QIDE  | path: ha:/e/me/qide/  | desc: Hash → object resolver
+    - id: AIDE  | path: ha:/e/me/aide/  | desc: Authority scope, signature
+    - id: FANE  | path: ha:/e/me/fane/  | desc: Alias mapping, canonical name
+    - id: ACM   | path: ha:/e/me/acm/   | desc: Access decision, policy eval
+    - id: RCME  | path: ha:/e/me/rcme/  | desc: Deterministic rule VM
+    - id: GOVE  | path: go:/e/me/gove/  | desc: Quản trị luật pháp liên không gian
+    - id: SRME  | path: ha:/e/me/srme/  | desc: Schema versioning, type registry
+
+  # 2C — Fractal & Orchestration Core (6)
+  fractal_orchestration:
+    - id: NKC   | path: ha:/e/me/nkc/   | desc: Nano kernel — nền tảng mọi engine
+    - id: CKM   | path: ha:/e/me/ckm/   | desc: Kernel composition, module isolation
+    - id: FEME  | path: ha:/e/me/feme/  | desc: IPO enforcement, fractal structure
+    - id: OCE   | path: ha:/e/me/oce/   | desc: Workflow IPO orchestration (orch.rs)
+    - id: MEME  | path: ha:/e/me/meme/  | desc: Engine lifecycle — Split/Merge
+    - id: EGME  | path: ha:/e/me/egme/  | desc: Evolution & gene — Actor/Engine
+
+  # 2D — Remote Call & DAG (5)
+  remote_dag:
+    - id: RACE  | path: ha:/e/me/race/  | desc: RAC protocol, teleport routing
+    - id: RAX   | path: ha:/e/me/rax/   | desc: Federation contract, inter-RACE
+    - id: DAGE  | path: ha:/e/me/dage/  | desc: DAG execution
+    - id: COME  | path: ha:/e/me/come/  | desc: Dòng chảy liên không gian
+```
+
+### NHÓM 3 — OUTPUT (10 engines)
+
+```yaml
+output_engines:
+
+  # 3A — Storage & Ledger (5)
+  storage_ledger:
+    - id: SDME  | path: ha:/e/me/sdme/  | desc: Data persistence
+    - id: PLME  | path: ha:/e/me/plme/  | desc: Block logic, merkle
+    - id: ESME  | path: eg:/e/me/esme/  | desc: Token flow, settlement
+    - id: HAME  | path: ha:/e/me/hame/  | desc: Artifact lifecycle local
+    - id: ARE   | path: ha:/e/me/are/   | desc: Arena memory management
+
+  # 3B — Interface & Presentation (5)
+  interface:
+    - id: WIME  | path: ha:/e/me/wime/  | desc: Canvas/Window rendering
+    - id: RIME  | path: ha:/e/me/rime/  | desc: Component tree, layout
+    - id: ACME  | path: ha:/e/me/acme/  | desc: Action → lệnh thực thi
+    - id: FEPE  | path: ha:/e/me/fepe/  | desc: Frontend tổng hợp
+    - id: HACE  | path: ha:/e/me/hace/  | desc: CLI, Editor, Compiler
+```
+
+### NHÓM 4 — SECURITY & INFRA (7 engines)
+
+```yaml
+security_infra:
+  - id: BSME  | path: ha:/e/me/bsme/  | desc: Isolation guard, alien containment
+  - id: HOLE  | path: ha:/e/me/hole/  | desc: Lỗ hổng & bất thường
+  - id: PIME  | path: pi:/e/me/pime/  | desc: Hạ tầng vật lý
+  - id: TIME  | path: ti:/e/me/time/  | desc: Hạ tầng kỹ thuật
+  - id: HOME  | path: ho:/e/me/home/  | desc: Cloud conservation
+  - id: RMRE  | path: pi:/e/me/rmre/  | desc: Resource mapping & allocation
+  - id: HIME  | path: pi:/e/me/hime/  | desc: Hardware abstraction
+```
+
+### NHÓM 5 — FEDERATION & META (5 engines)
+
+```yaml
+federation_meta:
+  - id: HCME       | path: ha:/e/me/hcme/       | desc: Multi-ME orchestrator
+  - id: META-SPINE | path: go:/e/me/meta-spine/  | desc: Cross-domain merkle
+  - id: TOME       | path: ha:/e/me/tome/        | desc: Data/Control flow topology
+  - id: OSME       | path: ha:/e/me/osme/        | desc: Telemetry, audit log
+  - id: LSME       | path: ha:/e/me/lsme/        | desc: Module lifecycle governance
+```
+
+---
+
+## III. Stats & Deployment
+
+```yaml
+stats:
+  total: 51
+  by_group: { input: 6, process: 24, output: 10, security: 7, federation: 5 }
+  spaces: { ha: 38, go: 3, pi: 3, ho: 1, ti: 1, eg: 1, co: 1, ao: 1 }
+
+deployment_phase_1:
+  priority: [OCE, NKC, FEME, DIME, RCME, SDME, ALPE, MUSE, OSME, BSME]
+  init_cmd: "hace me:init --type <engine_id>"
+  templates:
+    oce_base: "ha:/e/me/common/oce_base.rs"
+    hace_sio: "ha:/e/me/common/hace.sio.tmpl"
+    manifest: "ha:/e/me/common/manifest.ail.tmpl"
+```
+
+---
+
+*CSA · Era 5 · ROS v2.0 · DRAFT pending CEO ratification*

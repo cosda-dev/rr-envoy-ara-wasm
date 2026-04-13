@@ -1,0 +1,87 @@
+# DAG Logic — Hook System (DAGE Core)
+
+```yaml
+header:
+  id: OLYM://infra.core.dag.hooks.v1.0.0
+  type: canon_spec
+  intent: DECLARE_DAG_HOOKS
+  status: DRAFT
+  version: 1.0.0
+  parent: OLYM://infra.core.dag.v1.0.0
+  write_authority: [CSA, CRD, CTO]
+  created: 2026-03-25
+  author: CTO
+```
+
+---
+
+## I. Purpose
+
+Hook system là **controlled interception points** trong DAG runtime để:
+
+- Mở rộng hành vi (AI analysis, proof collection, governance checks)
+- Tích hợp adapters ngoài (Orbit, APBX, ALC)
+- Thu thập metrics, eventing
+- Áp dụng domain rules (finance, supply, etc.)
+
+---
+
+## II. Core Architecture
+
+```text
+DAGE Core Runtime
+  ├─ Canonical Scheduler + Flow Engine
+  ├─ Hook Manager
+  │   ├─ Hook Registry
+  │   ├─ Hook Context Resolver
+  │   └─ Hook Executor
+  └─ Canonicalizer / NonceStore / Log
+```
+
+Hook Manager đảm bảo thứ tự ưu tiên, điều kiện ngữ cảnh, và chính sách lỗi.
+
+---
+
+## III. Default Hook Groups
+
+```yaml
+hook_groups:
+  PRE_PROCESS:  "normalize_input, validate_context"
+  EXECUTE:      "instrumentation_hook, ai_delegate_hook"
+  POST_PROCESS: "aggregate_results, emit_metrics"
+  VALIDATION:   "proof_verifier, replay_check"
+  ERROR_HANDLER:"rollback_anchor, quarantine_node"
+```
+
+---
+
+## IV. Hook Manifest (Branch Extension)
+
+```yaml
+hook_manifest:
+  branch: dage-bc
+  version: 1.0.0
+  hooks:
+    - name: onProofCompose
+      group: EXECUTE
+      description: "flow snapshot valid → MPB composition"
+      priority: 10
+      entrypoint: "dage_bc.hooks.on_proof_compose"
+      context_requirements: [flow_snapshot, proof_metadata]
+      critical: true
+    - name: onAnchorReceipt
+      group: POST_PROCESS
+      description: "anchor receipt from RAC/StableChain"
+      priority: 5
+      entrypoint: "dage_bc.hooks.on_anchor_receipt"
+      context_requirements: [cpb_hash, anchor_ref]
+      critical: false
+```
+
+---
+
+## V. Execution Semantics
+
+- Hooks chạy theo **priority** (thấp chạy trước).
+- `critical: true` → lỗi hook dừng pipeline.
+- Hook phải trả output canonical để lineage không bị vỡ.

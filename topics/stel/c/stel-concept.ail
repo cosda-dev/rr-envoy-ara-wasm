@@ -1,0 +1,237 @@
+---
+header:
+  id: "AIL://ha.know.topics.stel.c.concept.v1"
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  topic: stel
+  zone: c
+  date: 2026-03-22
+---
+
+# STEL Concept Canon
+
+## I. Định nghĩa
+
+```yaml
+stel:
+  full_name: "Standard Template Execution Landing"
+  vi: "Bãi đáp thực thi tiêu chuẩn — vùng đệm partner"
+  vibe: "Bãi đáp an toàn cho các ông lớn."
+
+  role: "Execution Buffer — Layer trung gian giữa partner và rr core"
+  position_in_stack: "hace/infra/stel/ (sau hace strategy, trước partner impl)"
+
+  physical_root: "ha:/engine/hace/infra/stel/*"
+  engine_root:   "ha:/e/hace/infra/stel/"
+  knowledge:     "ha:/k/topics/stel/"
+
+  target_users:
+    primary:   L2_bigtech_stg   # Big-tech Dina orchestration
+    secondary: L3_partner_prod  # Partner producer
+
+  invariant: >
+    Partner KHÔNG BAO GIỜ chạm trực tiếp vào rr root.
+    Mọi tích hợp phải đi qua stel landing zone.
+```
+
+---
+
+## II. STEL vs SKEL — Distinction Canon
+
+```yaml
+canonical_distinction:
+
+  SKEL:
+    type:           "SDK / Templates / Structure"
+    role:           "Bộ khuôn đúc để tạo Artifact mới"
+    target:         [L4_partner_ext, L5_viber]
+    physical_home:  "ha:/.hace/skel/*"
+    action:         "copy → rename → fill"
+    content:
+      - dir_structure_blueprints
+      - Cargo_toml_templates
+      - blank_ail_files
+      - rust_boilerplate
+      - manifest_templates
+    analogy:        "Mold để đổ kim loại"
+
+  STEL:
+    type:           "Strategy Landing — Partner Runtime Bridge"
+    role:           "Bãi đáp để partner tích hợp vào Hace/RR"
+    target:         [L2_bigtech_stg, L3_partner_prod]
+    physical_home:  "ha:/engine/hace/infra/stel/*"
+    action:         "land → bind → extend via hooks"
+    content:
+      - adapters              # protocol translators
+      - rac_converters        # partner RAC → rr RAC
+      - partner_invariants    # partner-specific rules
+      - hook_stubs            # pre-wired hookpoints
+      - sdk_scaffolding       # partner-facing SDK
+    analogy:        "Sân bay cho phi công lạ"
+
+  rule_canon:
+    SDK_Templates:          "ha:/.hace/skel/*"
+    Partner_Runtime_Bridge: "ha:/engine/hace/infra/stel/*"
+    violation:
+      wrong: "Partner copies từ rr/infra/core/ trực tiếp"
+      right: "Partner instantiates từ stel/template/"
+```
+
+---
+
+## III. Architecture Stack
+
+```yaml
+stack:
+
+  L0_rr_core:
+    path: "ha:/engine/rr/infra/core/"
+    type: "Constitution (bất biến)"
+    owner: "rr only"
+    immutable: true
+    note: "Không ai được chạm — kể cả hace"
+
+  L1_hace_strategy:
+    path: "ha:/engine/hace/infra/"
+    type: "Strategy refinement layer"
+    owner: "hace"
+    note: "Hace refines rr, không fork"
+
+  L1_5_stel_buffer:
+    path: "ha:/engine/hace/infra/stel/"
+    type: "Execution Buffer (STEL)"
+    owner: "[hace, dina_partners]"
+    mutable: "extend only (không replace)"
+    note: "Partner hạ cánh ở đây"
+
+  L2_partner_impl:
+    path: "<partner>/infra/"
+    type: "Partner implementation"
+    owner: "partner"
+    note: "Partner owns their impl, inherits stel contracts"
+
+analogy: >
+  rr/core = Hiến pháp (không ai sửa)
+  hace strategy = Luật cụ thể hoá
+  stel = Bộ công cụ triển khai + sân bay
+  partner/infra = Thực thi thực tế
+```
+
+---
+
+## IV. STEL Structure
+
+```yaml
+stel_dirs:
+
+  core/:
+    desc: "Core contract stubs cho partner bind"
+    content: [authority_gate_stub, rac_contract_stub, hook_contract_stubs]
+    rule: "Stubs chỉ wrap rr contracts — không override"
+
+  dna/:
+    desc: "DNA templates (trait/struct/type scaffolding)"
+    content: [identity_template, abi_template, agme_stub]
+    rule: "Partner fills DNA fields — structure cố định"
+
+  io/:
+    desc: "I/O adapter templates"
+    content: [abi_adapter_template, rac_adapter_template, bridge_template]
+    rule: "Partner implements adapter, binds qua declared hookpoints"
+
+  refine/:
+    desc: "Refine hooks (haceto/hasi + hace_io at rr/infra/io/hace)"
+    content: [haceto_refine_stub, hasi_refine_stub, hace_io_stub]
+    rule: "Refine không quyết định — chỉ transform"
+
+  sdk/:
+    desc: "Partner-facing SDK scaffolding"
+    content: [sdk_entry, sdk_manifest, sdk_docs]
+    note: "SDK cho partner consume STEL — khác SKEL (SDK cho Artifact)"
+
+  stub/:
+    desc: "Default no-op stubs — partner overrides"
+    rule: "Stubs = readonly reference, không edit source"
+
+  template/:
+    desc: "Copy templates cho partner instantiate"
+    rule: "Partner copies từ đây — không copy từ rr root"
+
+  structure/:
+    desc: "Directory layout guides"
+    content: [partner_infra_layout.md, fes_adapter_guide.md]
+```
+
+---
+
+## V. Partner Lifecycle
+
+```yaml
+partner_lifecycle:
+
+  PROSPECT:
+    desc: "Muốn tích hợp, chưa được approve"
+    action: "Đọc stel docs, submit proposal qua d/"
+
+  ONBOARDING:
+    desc: "CSA/CRD đang review proposal"
+    action: "Copy stel/template/, declare dependency"
+
+  LANDING:
+    desc: "Đang bind vào stel"
+    action: "Implement adapters, bind hookpoints"
+    gate: "CVA verify"
+
+  ACTIVE:
+    desc: "Đã tích hợp, đang run"
+    action: "Maintain impl, submit refinements qua d/"
+    evidence: "BCA records tạo ra mỗi execution"
+
+  DEPRECATED:
+    desc: "Không còn supported"
+    action: "Migration path provided"
+
+  transitions:
+    PROSPECT → ONBOARDING:  "CSA accepts proposal"
+    ONBOARDING → LANDING:   "CRD approves + CVA passes"
+    LANDING → ACTIVE:       "First successful execution"
+    ACTIVE → DEPRECATED:    "Partner discontinues or breaks invariants"
+```
+
+---
+
+## VI. Invariants (Bất biến)
+
+```yaml
+invariants:
+
+  I1_no_direct_rr:
+    rule: "Partner KHÔNG bao giờ import từ rr root trực tiếp"
+    enforcement: "ABI gate + CVA verify"
+    violation: "REJECTED + evidence emitted"
+
+  I2_hook_only_extend:
+    rule: "Partner chỉ impl hooks đã declared — không tạo hookpoint mới"
+    enforcement: "hookpoint_contract.ail level_allowed check"
+
+  I3_stel_not_replacement:
+    rule: "STEL templates = scaffold, KHÔNG phải canon replacement"
+    note: "Mọi stel template phải reference rr contracts"
+
+  I4_abi_compliant:
+    rule: "Partner ABI phải compatible với rr ABI profile"
+    enforcement: "io/abi/abi-profile.ail check"
+
+  I5_evidence_required:
+    rule: "Mọi execution qua stel phải emit evidence"
+    automatic: "Pre-wired trong stel/core/authority_gate_stub"
+```
+
+---
+
+**END OF STEL CONCEPT CANON v1.0**
+*"Bãi đáp an toàn cho các ông lớn."*
+*owner: CSA | status: ACTIVE | topic: stel | zone: c*

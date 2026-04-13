@@ -1,0 +1,229 @@
+# 📜 ARE Permit Token Specification v1.0
+
+**Document ID**: `RC://are.permit.token.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: Permit token structure and security properties
+**Applies to**: `ros/infra/core/acm/*`
+**Authority**: OLYM Charter v2.0
+
+---
+
+# I. PermitToken Structure
+
+```rust
+pub struct PermitToken {
+    id: Uuid,
+    intent_id: Uuid,
+    authority_domain: AuthorityDomain,
+    validity_period: ValidityPeriod,
+    resource_limits: ResourceLimits,
+    execution_constraints: ExecutionConstraints,
+    signature: AuthoritySignature,
+    creation_timestamp: DateTime<Utc>,
+}
+
+// Private constructor - only core/acm can create
+impl PermitToken {
+    fn new(
+        intent_id: Uuid,
+        authority_domain: AuthorityDomain,
+        validity_period: ValidityPeriod,
+        resource_limits: ResourceLimits,
+        execution_constraints: ExecutionConstraints,
+        signature_key: &AuthorityKey,
+    ) -> Result<Self> {
+        // Only core/acm can construct
+    }
+}
+```
+
+---
+
+# II. Authority Domain
+
+```rust
+pub struct AuthorityDomain {
+    pub domain_id: Uuid,
+    pub authority_level: AuthorityLevel,
+    pub jurisdiction: JurisdictionBoundary,
+    pub validation_rules: Vec<ValidationRule>,
+}
+
+pub enum AuthorityLevel {
+    Core,
+    DNA,
+    Refine,
+    External,
+}
+
+pub struct JurisdictionBoundary {
+    pub allowed_operations: Vec<OperationType>,
+    pub resource_quotas: ResourceQuotas,
+    pub temporal_limits: TemporalLimits,
+    pub spatial_constraints: SpatialConstraints,
+}
+```
+
+---
+
+# III. Validity Period
+
+```rust
+pub struct ValidityPeriod {
+    pub not_before: DateTime<Utc>,
+    pub not_after: DateTime<Utc>,
+    pub max_duration: Duration,
+    pub renewable: bool,
+    pub renewal_count: u32,
+}
+```
+
+---
+
+# IV. Resource Limits
+
+```rust
+pub struct ResourceLimits {
+    pub max_fuel: u64,
+    pub max_memory_bytes: u64,
+    pub max_cpu_cycles: u64,
+    pub max_network_bytes: u64,
+    pub max_storage_io: u64,
+    pub max_token_count: u64,
+    pub max_execution_time: Duration,
+}
+```
+
+---
+
+# V. Execution Constraints
+
+```rust
+pub struct ExecutionConstraints {
+    pub allowed_environments: Vec<ExecutionEnvironment>,
+    pub required_capabilities: Vec<CapabilityRequirement>,
+    pub prohibited_operations: Vec<OperationType>,
+    pub data_access_patterns: DataAccessPatterns,
+    pub isolation_requirements: IsolationRequirements,
+}
+
+pub enum ExecutionEnvironment {
+    Hacetime,
+    Hacedle,
+    Composite,
+}
+```
+
+---
+
+# VI. Authority Signature
+
+```rust
+pub struct AuthoritySignature {
+    pub algorithm: SignatureAlgorithm,
+    pub public_key: Vec<u8>,
+    pub signature: Vec<u8>,
+    pub timestamp: DateTime<Utc>,
+}
+
+pub enum SignatureAlgorithm {
+    Ed25519,
+    EcdsaP256,
+    Rsa2048,
+}
+```
+
+---
+
+# VII. Security Properties
+
+## 7.1 Token Forgery Prevention
+
+- **Cryptographic signing**: All tokens signed by core/acm authority
+- **Time-bound validity**: Tokens expire automatically
+- **Resource bounding**: Strict limits on all resources
+- **Domain isolation**: Tokens valid only in specific domains
+
+## 7.2 Construction Rules
+
+- Only `core/acm` module can construct `PermitToken`
+- Constructor is private to external modules
+- All fields must be validated before construction
+- Signature must be generated with authorized keys
+
+## 7.3 Validation Rules
+
+```rust
+impl PermitToken {
+    pub fn validate(&self, current_time: DateTime<Utc>) -> ValidationResult {
+        // Check signature validity
+        // Check time validity
+        // Check authority domain
+        // Check resource limits consistency
+    }
+}
+```
+
+---
+
+# VIII. Usage Patterns
+
+## 8.1 Core Usage
+
+```rust
+// Core creates token during authority evaluation
+let token = PermitToken::new(
+    intent.id,
+    authority_domain,
+    validity_period,
+    resource_limits,
+    execution_constraints,
+    &authority_key,
+)?;
+```
+
+## 8.2 Refine Usage
+
+```rust
+// Refine receives token via ExecutionHandle
+struct ExecutionHandle {
+    permit: PermitToken,
+    // Other execution parameters
+}
+```
+
+## 8.3 Validation Usage
+
+```rust
+// Core validates token before execution
+if !token.validate(Utc::now()).is_valid() {
+    return Err(Error::InvalidPermitToken);
+}
+```
+
+---
+
+# IX. Invariants
+
+1. **No token, no execution**: `AreMachine<Executing>` requires `PermitToken`
+2. **Core authority only**: Only core can create tokens
+3. **Time-bound validity**: Tokens automatically expire
+4. **Resource bounded**: Execution cannot exceed token limits
+5. **Cryptographic integrity**: Tokens cannot be forged or modified
+
+---
+
+# X. Failure Semantics
+
+- **Expired token**: Execution rejected at gate
+- **Invalid signature**: Immediate rejection
+- **Exceeded limits**: Execution terminated
+- **Domain violation**: Authority breach detected
+
+---
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms
+**Cryptography**: Requires FIPS 140-3 compliant algorithms

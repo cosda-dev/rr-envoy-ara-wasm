@@ -1,0 +1,119 @@
+---
+header:
+  id: AVS://artifact.execution.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+---
+
+# Artifact Graph Execution Canon (AGX) v1.0
+
+## Tổng quan
+
+**AGX** là cơ chế thực thi artifact theo mô hình DAG (Directed Acyclic Graph). Đảm bảo deterministic execution, verifiable artifact và resource externalization.
+
+## Artifact Types
+
+```yaml
+artifact_types:
+  HAP:
+    name: Hyper Artifact Particle
+    purpose: Orchestration logic, pipeline, workflow
+    contains: Automation, agent logic
+    
+  CAP:
+    name: Crystallized Artifact Particle
+    purpose: Compiled execution module
+    contains: Binary (.wasm, .dll, .so, .pyd)
+    
+  MAP:
+    name: Media Artifact Particle
+    purpose: Media resource reference
+    critical_rule: "NO media file inside, only URI/embed/ref"
+    
+  DAP:
+    name: Decoration Artifact Particle
+    purpose: UI decoration
+    contains: Widget, style, theme (.aso)
+```
+
+## Artifact Structure (QUAN TRỌNG)
+
+⚠️ **Artifact KHÔNG đóng gói resource lớn!**
+
+```yaml
+correct_structure:
+  layout: |
+    artifact/
+     ├─ manifest.ail
+     ├─ payload/module.wasm
+     └─ seal.sig
+  
+  manifest_contains:
+    - artifact metadata
+    - resource URIs (không phải file thật)
+    - dependencies
+    - execution policy
+
+incorrect_structure:
+  layout: |
+    artifact/
+     ├─ payload/
+     │   ├─ media.png      ❌ SAI
+     │   ├─ dataset.csv    ❌ SAI
+```
+
+## Manifest Example
+
+```yaml
+manifest:
+  header:
+    id: AGX://artifact.analytics.v1
+    intent: EXECUTE_LOGIC
+    
+  artifact:
+    name: analytics_pipeline
+    type: CAP
+    owner: org.t3g
+    entry: payload/analytics.wasm
+  
+  # Resource references - URI only!
+  resources:
+    media:
+      - uri: "https://cdn.hace.studio/chart.png"
+      - uri: "poly://media/dashboard_bg"
+    dataset:
+      - uri: "poly://dataset/market_2024"
+```
+
+## Execution Flow
+
+```yaml
+execution_pipeline:
+  - resolve_graph: Build artifact DAG
+  - verify_seals: Verify all seals
+  - load_artifacts: Load payload modules
+  - bind_runtime: Bind to Dart/Python/Go
+  - execute: Execute graph
+```
+
+## URI Schemes
+
+```yaml
+uri_schemes:
+  poly: "poly://dataset/market_2024"
+  srb: "srb://local/cache/data"
+  cdn: "https://cdn.domain/asset.png"
+  ho: "ho://helio/storage/file"
+```
+
+## Canonical Principles
+
+1. Artifact Immutable
+2. Resource Externalized (NO media inside)
+3. Graph Deterministic
+4. Authority Required
+
+---
+**Canon ID:** `RC://avs.artifact-execution.v1.0.canon`

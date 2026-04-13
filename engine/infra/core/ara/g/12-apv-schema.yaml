@@ -1,0 +1,503 @@
+# APV Schema — Authority Power Vector
+# Artifact: infra/core/ara/g/csa/12-apv-schema.yaml
+# Author: CSA | Version: v1.0 | Status: CANONICAL_DRAFT
+# Ref: 11-apv-gpt.md
+
+---
+
+meta:
+  description: >
+    Machine-readable schema cho APV (Authority Power Vector).
+    8-trục chuẩn hóa từ ARS 14 quyền.
+    Dùng cho: collision calculation, dominance analysis, A1 risk scoring.
+  version: "1.0"
+
+---
+
+# ============================================================
+# APV AXES DEFINITION
+# ============================================================
+apv_axes:
+  L:
+    code: L
+    name: Legislative_Power
+    formula: "ARS[AR_LEGISLATE]"
+    description: "Khả năng tạo và ban hành rule mới"
+    range: [0.0, 1.0]
+
+  I:
+    code: I
+    name: Interpretive_Power
+    formula: "ARS[AR_INTERPRET]"
+    description: "Khả năng xác định nghĩa cuối cùng của rule"
+    range: [0.0, 1.0]
+
+  E:
+    code: E
+    name: Enforcement_Power
+    formula: "max(ARS[AR_ENFORCE], ARS[AR_SANCTION])"
+    description: "Khả năng cưỡng chế thực tế (reactive + proactive)"
+    range: [0.0, 1.0]
+
+  O:
+    code: O
+    name: Override_Power
+    formula: "max(ARS[AR_OVER_RIGHT], ARS[AR_REVOKE_EXISTENCE])"
+    description: "Khả năng rewrite quyền và giải thể entity"
+    range: [0.0, 1.0]
+
+  J:
+    code: J
+    name: Jurisdiction_Reach
+    formula: "(ARS[AR_JURISDICT] + ARS[AR_EXTRATERRITORIAL]) / 2"
+    description: "Tầm với tài phán — nội địa + extraterritorial"
+    range: [0.0, 1.0]
+
+  C:
+    code: C
+    name: Economic_Control
+    formula: "(ARS[AR_TAX] + ARS[AR_FREEZE] + ARS[AR_LICENSE]) / 3"
+    description: "Kiểm soát luồng kinh tế"
+    range: [0.0, 1.0]
+
+  S:
+    code: S
+    name: Standard_Setting
+    formula: "ARS[AR_DEFINE_STANDARD]"
+    description: "Quyền xác lập chuẩn mực kỹ thuật / normative"
+    range: [0.0, 1.0]
+
+  G:
+    code: G
+    name: Symbolic_Legitimacy
+    formula: "max(ARS[AR_EXCLUDE_MEMBERSHIP], ARS[AR_NORMATIVE_OVERRIDE])"
+    description: "Quyền lực biểu tượng — văn hóa, tín ngưỡng, membership"
+    range: [0.0, 1.0]
+
+---
+
+# ============================================================
+# CANONICAL APV REGISTRY
+# ============================================================
+canonical_apv:
+
+  "ag:gov.VN":
+    L: 1.00
+    I: 0.85
+    E: 1.00
+    O: 1.00
+    J: 0.70
+    C: 0.85
+    S: 0.30
+    G: 0.50
+    norm: 2.39
+    tier: sovereign_political
+
+  "ag:gov.US":
+    L: 1.00
+    I: 0.90
+    E: 0.95
+    O: 0.95
+    J: 0.95
+    C: 0.95
+    S: 0.40
+    G: 0.30
+    norm: 2.51
+    tier: sovereign_political
+    notes: "OFAC extraterritorial + CLOUD Act = highest J among sovereigns"
+
+  "ag:gov.CN":
+    L: 1.00
+    I: 0.85
+    E: 1.00
+    O: 1.00
+    J: 0.75
+    C: 0.90
+    S: 0.40
+    G: 0.25
+    norm: 2.44
+    tier: sovereign_political
+
+  "ag:gov.IN":
+    L: 1.00
+    I: 0.85
+    E: 0.95
+    O: 0.95
+    J: 0.65
+    C: 0.80
+    S: 0.30
+    G: 0.35
+    norm: 2.34
+    tier: sovereign_political
+
+  "ag:union.EU":
+    L: 0.90
+    I: 0.85
+    E: 0.80
+    O: 0.70
+    J: 0.90
+    C: 0.75
+    S: 0.70
+    G: 0.30
+    norm: 2.26
+    tier: supranational
+    notes: "Brussels Effect = very high J despite not being sovereign state"
+
+  "ag:alliance.NATO":
+    L: 0.20
+    I: 0.20
+    E: 0.95
+    O: 0.60
+    J: 0.50
+    C: 0.30
+    S: 0.20
+    G: 0.40
+    norm: 1.47
+    tier: military_alliance
+    notes: "E dominates — coercive force. Low L/I — not a legislative body."
+
+  "ag:intl.WTO":
+    L: 0.60
+    I: 0.70
+    E: 0.55
+    O: 0.50
+    J: 0.45
+    C: 0.35
+    S: 0.40
+    G: 0.50
+    norm: 1.58
+    tier: trade_finance
+
+  "ag:intl.IMF":
+    L: 0.50
+    I: 0.50
+    E: 0.60
+    O: 0.70
+    J: 0.40
+    C: 0.60
+    S: 0.30
+    G: 0.30
+    norm: 1.49
+    tier: trade_finance
+    notes: "High O — conditionality effectively rewrites national economic policy"
+
+  "ag:intl.FATF":
+    L: 0.30
+    I: 0.30
+    E: 0.50
+    O: 0.40
+    J: 0.40
+    C: 0.30
+    S: 0.30
+    G: 0.80
+    norm: 1.38
+    tier: trade_finance
+    notes: "High G — blacklist = membership exclusion from correspondent banking"
+
+  "ag:std.ISO":
+    L: 0.20
+    I: 0.30
+    E: 0.10
+    O: 0.00
+    J: 0.20
+    C: 0.23
+    S: 0.95
+    G: 0.70
+    norm: 1.28
+    tier: standards
+    notes: "S = 0.95 — dominant in technical standard-setting"
+
+  "ag:std.IEC":
+    L: 0.20
+    I: 0.30
+    E: 0.10
+    O: 0.00
+    J: 0.20
+    C: 0.23
+    S: 0.95
+    G: 0.70
+    norm: 1.28
+    tier: standards
+
+  "ag:std.ITU":
+    L: 0.30
+    I: 0.30
+    E: 0.20
+    O: 0.10
+    J: 0.30
+    C: 0.27
+    S: 0.95
+    G: 0.60
+    norm: 1.37
+    tier: standards
+    notes: "Higher L/J than ISO due to spectrum allocation treaty basis"
+
+  "ag:std.W3C":
+    L: 0.10
+    I: 0.20
+    E: 0.10
+    O: 0.00
+    J: 0.05
+    C: 0.10
+    S: 0.90
+    G: 0.50
+    norm: 1.09
+    tier: standards
+
+  "ag:pro.FIFA":
+    L: 0.30
+    I: 0.30
+    E: 0.65
+    O: 0.50
+    J: 0.20
+    C: 0.07
+    S: 0.20
+    G: 0.90
+    norm: 1.40
+    tier: professional
+    notes: "G = 0.90 — membership exclusion is supreme punishment in football"
+
+  "ag:intl.WHO":
+    L: 0.40
+    I: 0.50
+    E: 0.40
+    O: 0.30
+    J: 0.30
+    C: 0.10
+    S: 0.50
+    G: 0.50
+    norm: 1.29
+    tier: professional
+
+  "ag:faith.ISLAM":
+    L: 0.50
+    I: 0.70
+    E: 0.35
+    O: 0.30
+    J: 0.00
+    C: 0.00
+    S: 0.20
+    G: 0.95
+    norm: 1.38
+    tier: faith_cultural
+    notes: "I = 0.70 (scholarly interpretation), G = 0.95 (normative override)"
+
+  "ag:faith.CHRIST":
+    L: 0.40
+    I: 0.60
+    E: 0.25
+    O: 0.25
+    J: 0.00
+    C: 0.00
+    S: 0.20
+    G: 0.85
+    norm: 1.24
+    tier: faith_cultural
+
+  "ag:faith.HINDU":
+    L: 0.40
+    I: 0.50
+    E: 0.25
+    O: 0.20
+    J: 0.00
+    C: 0.00
+    S: 0.15
+    G: 0.80
+    norm: 1.13
+    tier: faith_cultural
+
+---
+
+# ============================================================
+# DOMAIN RELEVANCE VECTORS
+# ============================================================
+domain_relevance:
+  description: >
+    R_d ∈ [0,1]^8 — trọng số từng APV trục cho mỗi domain.
+    APV(AG, d) = APV(AG) ⊙ R_d
+    DomainScore(AG, d) = Σ APV(AG,d)_k / 8
+
+  domains:
+    data_privacy:
+      L: 0.8   # Legislative: GDPR, CLOUD Act
+      I: 0.7   # Interpretive: ECJ rulings
+      E: 0.6   # Enforcement: fines
+      O: 0.7   # Override: architecture requirements
+      J: 0.9   # Jurisdiction: extraterritorial key
+      C: 0.3   # Economic: some (sanctions)
+      S: 0.2   # Standard: NIST, ISO 27001 minor
+      G: 0.1   # Symbolic: low
+
+    military_defense:
+      L: 0.1
+      I: 0.1
+      E: 1.0   # Enforcement: dominant — coercive force
+      O: 0.8
+      J: 0.7
+      C: 0.3
+      S: 0.1
+      G: 0.2
+
+    technical_standards:
+      L: 0.3
+      I: 0.3
+      E: 0.2
+      O: 0.1
+      J: 0.3
+      C: 0.3
+      S: 1.0   # Standard-setting: dominant
+      G: 0.5
+
+    financial:
+      L: 0.6
+      I: 0.5
+      E: 0.6
+      O: 0.7
+      J: 0.5
+      C: 1.0   # Economic: dominant
+      S: 0.3
+      G: 0.2
+
+    trade:
+      L: 0.7
+      I: 0.7
+      E: 0.6
+      O: 0.6
+      J: 0.7
+      C: 0.6
+      S: 0.3
+      G: 0.2
+
+    telecom:
+      L: 0.4
+      I: 0.3
+      E: 0.3
+      O: 0.3
+      J: 0.5
+      C: 0.4
+      S: 0.9   # ITU dominant
+      G: 0.2
+
+    culture_faith:
+      L: 0.3
+      I: 0.4
+      E: 0.2
+      O: 0.2
+      J: 0.1
+      C: 0.1
+      S: 0.2
+      G: 1.0   # Symbolic: dominant
+
+    ai_digital:
+      L: 0.8   # EU AI Act, national AI laws
+      I: 0.6
+      E: 0.7
+      O: 0.8   # can mandate architecture
+      J: 0.7
+      C: 0.5
+      S: 0.6   # ISO/IEC 42001, NIST AI RMF
+      G: 0.2
+
+---
+
+# ============================================================
+# COLLISION INTENSITY FORMULAS
+# ============================================================
+collision_formulas:
+
+  axis_collision:
+    description: "Collision trên một trục, một domain"
+    formula: "CI_k(AG_i, AG_j, d) = |APV_i_k × R_d_k - APV_j_k × R_d_k|"
+
+  domain_collision:
+    description: "Tổng collision intensity qua tất cả trục, một domain"
+    formula: "CI(AG_i, AG_j, d) = Σ_k CI_k(AG_i, AG_j, d)"
+
+  total_collision:
+    description: "Weighted tổng collision qua tất cả domains"
+    formula: >
+      TCI(AG_i, AG_j) = Σ_d [CI(AG_i, AG_j, d) × Exposure_MNA(d)]
+
+  risk_exposure:
+    description: "MNA total risk exposure từ AG portfolio"
+    formula: >
+      Risk_Exposure(MNA) = Σ_k [APV(AG_k) ⊙ R_exposure] × Exposure_MNA
+
+  risk_weights_R_exposure:
+    L: 0.9
+    I: 0.7
+    E: 1.0
+    O: 0.9
+    J: 0.8
+    C: 0.85
+    S: 0.5
+    G: 0.4
+
+  collision_surface_thresholds:
+    LOW:      { max: 5,    structure: "LA1 only" }
+    MEDIUM:   { max: 15,   structure: "LA1 + RA1" }
+    HIGH:     { max: 35,   structure: "LA1 + RA1 + GA1" }
+    SYSTEMIC: { min: 35,   structure: "Full stack + ARM_G + HI oversight" }
+
+---
+
+# ============================================================
+# DOMINANCE MATRIX — Precomputed top pairs per domain
+# ============================================================
+dominance_by_domain:
+  data_privacy:
+    supremacy_order:
+      - rank: 1
+        ag: "ag:union.EU"
+        score: 0.436
+        note: "Brussels Effect — de-facto global standard"
+      - rank: 2
+        ag: "ag:gov.US"
+        score: 0.489
+        note: "CLOUD Act extraterritorial — higher raw score but contested by EU"
+    conflict_zone:
+      - pair: ["ag:union.EU", "ag:gov.US"]
+        type: normative
+        intensity: 0.235
+        note: "GDPR vs CLOUD Act — HIGH collision"
+
+  military_defense:
+    supremacy_order:
+      - rank: 1
+        ag: "ag:alliance.NATO"
+        score: 0.71
+        note: "Coercive force dominant"
+      - rank: 2
+        ag: "ag:gov.US"
+        score: 0.65
+    no_conflict_if: "Both US and NATO aligned — usually consistent"
+
+  technical_standards:
+    supremacy_order:
+      - rank: 1
+        ag: "ag:std.ISO"
+        score: 0.52
+      - rank: 2
+        ag: "ag:std.IEC"
+        score: 0.52
+      - rank: 3
+        ag: "ag:std.ITU"
+        score: 0.48
+    conflict_zone:
+      - pair: ["ag:std.ISO", "ag:gov.CN"]
+        type: normative
+        note: "GB mandatory standards vs ISO — MEDIUM collision for CN-operating MNCs"
+
+  financial:
+    supremacy_order:
+      - rank: 1
+        ag: "ag:intl.IMF"
+        score: 0.58
+        note: "Conditionality = highest O in financial domain"
+      - rank: 2
+        ag: "ag:intl.FATF"
+        score: 0.47
+    conflict_zone:
+      - pair: ["ag:faith.ISLAM", "banking_system"]
+        type: identity
+        note: "Riba prohibition — parallel Islamic finance system required"

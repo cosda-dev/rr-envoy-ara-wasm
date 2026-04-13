@@ -1,0 +1,72 @@
+# rcme.sdm.hot_cache — Identity Meta
+# RFN: RCME State Data Manager Hot Cache (Bộ nhớ thực thi siêu tốc)
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.sdm.hot_cache.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  seal: PENDING_NKC
+  date: 2026-03-10
+  author: CSA
+
+metadata:
+  rfn_name: "rcme.sdm.hot_cache"
+  rfn_type: "rfn"
+  rfn_class: "state-data-manager"
+  layer: "engine/me/rcme"
+  slot_binding: "ha/e/rcme/core/sdm"
+  priority: P0
+
+  description: >
+    Bộ nhớ thực thi siêu tốc của RCME. SDM (State Data Manager)
+    quản lý hot-path cache cho RC artifacts, lineage results,
+    authority topology, và execution frames. Đây là lớp tăng tốc
+    giữa cold storage và RCME execution core — không phải nguồn
+    sự thật (truth source), chỉ là acceleration layer.
+
+  design_principle: >
+    "Cache không bao giờ là authoritative. Mọi dữ liệu từ cache
+    đều phải có hash-seal để verify trước khi dùng trong execution."
+
+  sdm_role_in_rcme:
+    rcme.orch.boot: "Check cache trước khi load từ storage (step 1)"
+    rcme.l1.constitution: "Cache lineage verification results"
+    rcvm_dispatcher: "Cache compiled bytecode (warm start)"
+
+lineage:
+  parent_rfn: null
+  depends_on: []    # Boot đầu tiên trong RCME — không depend gì
+  authority_root: "RC-L1"
+
+authority:
+  mode: "ara"       # Actor Right Action — không cần asc vì không execute business logic
+  execution_class: "deterministic"
+  energy_class: "C1"
+  aop_scopes: [execute, read]
+  tee_required: true
+  tee_type: "RTE"   # Standard TEE — cache data không cần ATE
+
+particles:
+  required:
+    - id: "cep:rcme.sdm.hot_cache.engine.v1"
+      format: ".wasm"
+      status: PENDING
+      description: "Cache engine bytecode — LRU + sealed entries"
+  optional:
+    - id: "lip:rcme.sdm.eviction.policy.v1"
+      format: ".lip"
+      status: PENDING
+      description: "Eviction policy logic — LRU, priority-based, TTL"
+
+io:
+  input_schema_ref: "schema.input.ail"
+  output_schema_ref: "schema.output.ail"
+
+lifecycle:
+  status: DRAFT
+  boot_order: 0     # Phải boot TRƯỚC tất cả — ngay cả trước l1.constitution
+  next_step: "Cogen implement x/logic.rs → CSA review → NKC seal"
+```

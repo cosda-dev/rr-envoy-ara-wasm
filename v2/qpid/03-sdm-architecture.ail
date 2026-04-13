@@ -1,0 +1,644 @@
+# SDM — SCHEMA DECODE MEMORY · CANON v1.2
+## Tiered Memory · Auto-Evolution · Alliance Learn · Cognitive Pattern
+
+```yaml
+header:
+  id: SMF://hace.qpid.sdm.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: "CSA"
+  date: "2026-02-28"
+  artifact: "03 / 04"
+  depends_on: ["01-qpid-overview.ail", "02-qide-engine.ail"]
+```
+
+---
+
+## 🎯 I. SDM — VAI TRÒ
+
+```yaml
+sdm:
+  full:    "Schema Decode Memory"
+  role:    "In-memory schema registry — thay thế hoàn toàn runtime DB lookup"
+  essence: |
+    SDM là bộ nhớ tĩnh baked-in chứa schema definitions.
+    QIPE/QIDE tra cứu SDM thay vì gọi database hay network.
+    Schema được preload → parse là pure memory operation.
+  
+  guarantee:
+    no_network_at_runtime: true
+    no_db_query:           true
+    o1_lookup:             true    # hashmap by prefix.version
+    immutable_core:        true
+    deterministic:         true
+
+  not_a:
+    - "Database"
+    - "API endpoint"
+    - "Registry service"
+    - "File system (tại runtime)"
+```
+
+---
+
+## 🏗️ II. SDM LAYERS — 4 TẦNG
+
+```yaml
+sdm_layers:
+  topology: |
+    ┌─────────────────────────────────────────────────┐
+    │  L1 CORE  (< 5 MB)  — baked-in, sealed, binary │
+    ├─────────────────────────────────────────────────┤
+    │  L3 EDGE  (< 2 MB)  — device subset of L2      │
+    ├─────────────────────────────────────────────────┤
+    │  L4 CACHE (< 512 KB)— hot path, LRU, session   │
+    ├─────────────────────────────────────────────────┤
+    │  L2 PUBLISH (< 50 MB)— 512+ schemas, offline   │
+    └─────────────────────────────────────────────────┘
+    Lookup order: L1 → L3 → L4 → L2 → REJECT
+```
+
+### 2.1 L1 — Core Layer
+
+```yaml
+sdm_l1_core:
+  size:       "< 5 MB"
+  load_time:  "ARE startup / WASM binary init"
+  mutable:    false
+  authority:  "Sealed by CGE — không ai override"
+  source:     "Compiled into binary — xcode / WASM embed"
+
+  content:
+    hace_native:
+      - "hace.aia.agent.v1  (haag)"
+      - "hace.aia.ape.v1    (hape)"
+      - "hace.aia.aci.v1    (haci)"
+      - "hace.cge.v1        (hcge)"
+      - "hace.cep.v1        (hcep)"
+      - "hace.rep.v1        (hrep)"
+      - "hace.vap.v1        (hvap)"
+      - "hace.fossil.v1     (hfsl)"
+      - "hace.fiid.qpid.v1  (qpid)"
+    meta:
+      - "qpid.schema.meta.v1"
+      - "qpid.sig.v1"
+
+  key_store:
+    desc: "Public keys của schema issuers"
+    format: "Map<issuer_id, {alg, public_key_bytes}>"
+    mutable: false
+    pqc_keys: true
+```
+
+### 2.2 L2 — Publish Layer
+
+```yaml
+sdm_l2_publish:
+  size:       "< 50 MB"
+  load_time:  "CEP assembly phase — not hot path"
+  mutable:    false
+  source:     "Sealed .sio bundle — poly-ledger anchored"
+  sync:       "Manual pull / scheduled pull — NOT hot-path update"
+
+  bundle_format:
+    filename:  "sdm-publish-v{N}.sio"
+    manifest:
+      version:       "sdm-publish.v3"
+      schema_count:  512
+      merkle_root:   "SHA256:..."
+      sealed_at:     "UTC timestamp"
+      authority:     "Schema Registry Board + CGE"
+    verification:
+      root_key:      "Registry authority public key"
+      merkle_chain:  "Each schema file verified against Merkle tree"
+      no_hot_patch:  "Runtime không nhận patch"
+
+  update_strategy:
+    replace_by_version: true
+    keep_previous:      true    # rollback capable
+    no_partial_update:  "Whole bundle atomic"
+
+  structure: |
+    sdm-publish-v3.sio/
+    ├── manifest.ail
+    ├── seal.log
+    ├── schemas/
+    │   ├── core/       # hace.* + qpid.*
+    │   ├── global/     # gs1.*, iso.*, swift.*, ietf.*, ...
+    │   └── regional/   # gov.vn.*, gov.eu.*, ...
+    ├── patterns/
+    │   ├── abnf/       # *.abnf formal grammars
+    │   └── regex/      # precompiled *.regex
+    ├── key_store/      # issuer public keys
+    └── collision_map/  # schema overlap index
+```
+
+### 2.3 L3 — Edge Layer
+
+```yaml
+sdm_l3_edge:
+  size:       "< 2 MB (device-optimized subset)"
+  load_time:  "Device provisioning — one-time"
+  mutable:    false
+  source:     "Subset của L2 cho domain deployment context"
+  authority:  "Device provisioner (human-authorized)"
+
+  selection_criteria:
+    by_domain:
+      agriculture:  ["hs.*, eudr.*, gs1.gtin.*, fao.agrovoc.*"]
+      finance:      ["swift.*, iso.iban.*, gs1.gln.*, lei.*, isin.*"]
+      logistics:    ["gs1.*, un.locode.*, iso.container.*, iata.awb.*"]
+      healthcare:   ["hl7.fhir.*, gs1.gln.hco.*, who.icd11.*"]
+      government:   ["gov.vn.*, icao.mrz.*, iso.3166.*, w3c.did.*"]
+    by_frequency:
+      source: "AIA.schema_frequency stats từ Cloud layer"
+      method: "Top-N schemas theo deployment context"
+
+  optimization_cycle:
+    trigger: "Quarterly review by AIA recommendation"
+    input:   "schema_frequency stats + deployment_type"
+    output:  "Optimized L3 subset bundle (.sio)"
+    authority: "CGE approval required"
+```
+
+### 2.4 L4 — Cache Layer
+
+```yaml
+sdm_l4_cache:
+  size:       "< 512 KB"
+  type:       "Hot schema memory — LRU eviction"
+  load_time:  "Runtime lazy-populate — first access from L2"
+  mutable:    "Append-only within session"
+  scope:      "Session-scoped — reset on restart"
+
+  eviction:
+    policy:  "LRU (Least Recently Used)"
+    trigger: "On capacity exceed"
+    unit:    "Schema object"
+
+  population:
+    on_miss: "L4 miss → load from L2 → cache in L4"
+    on_hit:  "Direct serve, update LRU order"
+
+  performance:
+    lookup: "O(1) hashmap"
+    max_schemas_cached: 256
+    benefit: "Avoid repeated L2 deserialization"
+```
+
+### 2.5 Lookup Orchestration
+
+```yaml
+sdm_lookup:
+  order: "L1 → L3 → L4 → L2"
+  code_flow: |
+    fn lookup(prefix: &str, version: &str) → Schema | Reject:
+      key = format!("{}.{}", prefix, version)
+      
+      // L1: Core (fastest — in-process memory)
+      if let Some(s) = L1_CORE.get(key):    return s
+      
+      // L3: Edge subset (device-local)
+      if let Some(s) = L3_EDGE.get(key):    return s
+      
+      // L4: Session cache (LRU)
+      if let Some(s) = L4_CACHE.get(key):
+        L4_CACHE.touch(key)
+        return s
+      
+      // L2: Publish layer (deserialized on demand)
+      if let Some(s) = L2_PUBLISH.get(key):
+        L4_CACHE.insert(key, s.clone())    // promote to cache
+        return s
+      
+      // Not found → reject + log
+      AIA_OBSERVER.log_unknown_prefix(prefix, version)
+      return Reject::SCHEMA_MISS
+  
+  guarantee: "Zero network call — all layers in-memory or local file"
+```
+
+---
+
+## 🧬 III. SCHEMA OBJECT STRUCTURE
+
+```yaml
+schema_object:
+  id:               "namespace.version  e.g. gov.vn.citizen.v1"
+  prefix:           "gvct"
+  scheme_allowed:   "[qid | qia | qed | all]"
+  version:          "1"
+  fixed_seg_count:  4
+  sig_required:     true
+  sig_position:     "last"
+  sig_algorithms:   ["e7", "k7", "e5"]
+  issuer_id:        "gov.vn.registry"
+
+  segments:
+    - index: 0
+      name:      "prefix_version"
+      type:      "slug"
+      optional:  false
+      note:      "gvct.v1 — included as first segment after scheme"
+
+    - index: 1
+      name:      "entity_code"
+      type:      "fixed16"
+      length:    16
+      char_class: "alnum"
+      optional:  false
+
+    - index: 2
+      name:      "issue_epoch"
+      type:      "int"
+      length:    8
+      format:    "YYYYMMDD"
+      optional:  false
+
+    - index: 3
+      name:      "signature"
+      type:      "b58-48"
+      length:    48
+      optional:  false
+
+  structural_pattern:
+    length_vector:      [null, 16, 8, 48]
+    char_classes:       ["slug", "alnum", "numeric", "base58"]
+    entropy_floors:     [0, 50, 20, 100]
+    checksum:           "none"
+    precompiled_regex:  "^[a-z]{4}\.v[0-9]+\.[a-z0-9]{16}\.[0-9]{8}\.[e-k][57]:[1-9A-HJ-NP-Za-km-z]{48}$"
+
+  template:
+    string:  "<prefix>.<version>.<entity_code>.<issue_epoch>.<sig>"
+    hint_ui: "Format: 16-char code · Date YYYYMMDD"
+
+  collision_neighbors: []    # filled by AIA Observer
+  stability_index:     1.00  # 1.0 = fully stable
+
+  mto:
+    vi: "Định danh công dân Việt Nam"
+    en: "Vietnamese Citizen Identity"
+```
+
+---
+
+## 🤖 IV. AIA OBSERVER — LEARNING ENGINE
+
+### 4.1 Vai trò & Giới hạn
+
+```yaml
+aia_observer:
+  role:    "Passive statistical learning — analytical only"
+  never:
+    - "Modify schema definition"
+    - "Override SDM content"
+    - "Block pipeline execution"
+    - "Auto-accept ambiguous result"
+    - "Auto-push to SDM-Core"
+  always:
+    - "Async only — không block QIPE/QIDE"
+    - "Propose only — human (CGE) approval required"
+    - "Log all observations — immutable"
+```
+
+### 4.2 Learning Streams
+
+```yaml
+learning_streams:
+
+  schema_frequency:
+    structure: "Map<prefix, {count, last_seen, context_distribution}>"
+    window:    "Rolling 30-day + lifetime"
+    use:
+      - "Optimize L3 edge subset selection"
+      - "Prioritize schemas trong L4 cache preload"
+    example:
+      "gtna": {count: 45823, last_seen: "2026-02-28", contexts: ["trade", "retail"]}
+      "iban": {count: 12041, last_seen: "2026-02-28", contexts: ["finance"]}
+
+  anomaly_patterns:
+    trigger:   "valid_prefix + (invalid_length OR invalid_type OR low_entropy)"
+    structure: "[{timestamp, prefix, violation_type, raw_fragment_hash}]"
+    use:       "Detect schema abuse / malformed IDs / data quality issues"
+    escalate:  "Cluster size > 100 in 24h → HRH alert"
+
+  sig_failure_stats:
+    structure: "[{timestamp, schema_id, alg_code, failure_type, issuer_id}]"
+    types:     ["invalid_sig", "expired_key", "wrong_alg", "replay_attempt"]
+    use:       "Security intelligence → ERPE → HRH"
+
+  embed_confidence_drift:
+    tracks:    "Confidence score distribution per detected pattern"
+    window:    "7-day rolling"
+    use:       "Tune loose/embedded detection thresholds"
+    alert:     "If avg confidence < 0.70 for known prefix → SDM integrity check"
+
+  unknown_prefix_log:
+    structure: "[{timestamp, prefix, version, context_hash, frequency}]"
+    batch:     "Daily aggregation"
+    threshold: 100    # occurrences before proposal
+    use:       "Identify schemas missing from SDM → trigger update proposal"
+
+  collision_observation:
+    structure: "Map<schema_a, [{schema_b, overlap_count, context}]>"
+    use:       "Maintain L5 conflict resolution collision_map"
+    update:    "After each QPID_AMBIGUOUS event"
+
+  cognitive_reinforcement:
+    method:    "Bayesian update on detection confidence"
+    formula:   "new_conf = (old_conf × N + new_obs) / (N + 1)"
+    use:       "L4 cognitive scoring weights"
+    immutable_to_schema: true    # chỉ update scoring, không update schema
+```
+
+### 4.3 Cognitive Pattern Model
+
+```yaml
+cognitive_pattern_model:
+  mathematical_model:
+    desc: "Pattern vector similarity for ambiguity scoring"
+    vector: "P = [L, C, E, S, H]"
+    L:      "length vector (normalized)"
+    C:      "char class entropy (0-1)"
+    E:      "Shannon entropy score (0-1)"
+    S:      "separator fingerprint (categorical)"
+    H:      "checksum validity (0 or 1)"
+
+    similarity:
+      method:  "Weighted cosine distance"
+      formula: "sim(Pa, Pb) = Σ(wi × Pi_a × Pi_b) / (|Pa|×|Pb|)"
+      weights: {L: 0.30, C: 0.25, E: 0.25, S: 0.10, H: 0.10}
+      use:     "Learning layer only — Conflict Resolution dùng L5 deterministic"
+
+  cognitive_hint_output:
+    type:    "CognitiveHint — NEVER binding decision"
+    fields:
+      schema_candidate:       "Top candidate from cognitive scoring"
+      confidence:             "0.00 - 1.00"
+      anomaly_flag:           "bool"
+      entropy_floor_suggested: "bits"
+      similar_schemas:        "[{schema_id, similarity_score}]"
+    consumer: "AIA Observer feedback loop + Schema Proposal pipeline"
+```
+
+---
+
+## 🔄 V. AUTO-EVOLUTION — CONTROLLED PIPELINE
+
+### 5.1 Philosophy
+
+```yaml
+evolution_philosophy:
+  principle: |
+    SDM tự động học nhưng KHÔNG tự động thay đổi.
+    Mọi schema evolution phải qua governance pipeline.
+    Edge device không được tự update core schema.
+  
+  allowed:
+    - "Propose new schema version"
+    - "Add experimental namespace (local only)"
+    - "Refine L4 cache confidence scores"
+    - "Optimize L3 edge subset"
+  
+  never:
+    - "Modify existing core schema definition"
+    - "Auto-replace schema template"
+    - "Reduce entropy requirement"
+    - "Auto-push to SDM-Core"
+    - "Schema shadowing (same prefix, different def)"
+```
+
+### 5.2 Edge Learning → Proposal
+
+```yaml
+edge_learning:
+  collects:
+    - "unknown_prefix_log"
+    - "anomaly_patterns"
+    - "cognitive_hint_outputs"
+  
+  threshold_triggers:
+    unknown_schema:  "prefix_count > 100 in 7 days"
+    anomaly_cluster: "same_violation > 50 in 24h"
+    new_pattern:     "cognitive_confidence > 0.85 cho pattern chưa có schema"
+  
+  proposal_bundle:
+    format: "SchemaProposal .ail"
+    content:
+      - "Observed pattern data"
+      - "Frequency stats"
+      - "Structural fingerprint"
+      - "Suggested template"
+      - "Collision analysis"
+    signed_by:   "Edge device key"
+    sent_to:     "Alliance Cloud node"
+    no_auto_apply: true
+```
+
+### 5.3 Cloud → Alliance Learn
+
+```yaml
+alliance_learn:
+  input:     "EdgeProposal bundles từ các edge nodes"
+  
+  validation_pipeline:
+    step1_entropy:
+      desc:   "Entropy analysis — đảm bảo min bits"
+      reject: "If entropy < 30 bits for identity segment"
+    
+    step2_collision_sim:
+      desc:   "Simulate collision với 512 existing schemas"
+      reject: "If collision_rate > 0.10"
+    
+    step3_cross_schema_conflict:
+      desc:   "Full QIDE conflict resolution test"
+      input:  "1000 synthetic samples"
+      reject: "If ambiguity_rate > 0.05"
+    
+    step4_governance_vote:
+      desc:   "Schema Registry Board review"
+      quorum: "CGE + 2 domain experts"
+      output: "APPROVED | REJECTED | NEEDS_REVISION"
+  
+  output_options:
+    approved:
+      action:  "Assign prefix + namespace"
+      next:    "→ schema authoring → seal → SDM bundle update"
+    rejected:
+      action:  "Return rejection reason to proposer"
+    experimental:
+      action:  "Add to experimental namespace (local only)"
+      propagate: false
+```
+
+### 5.4 Publish → SDM Bundle Update
+
+```yaml
+sdm_bundle_update:
+  trigger:    "New schema approved by Alliance governance"
+  
+  process:
+    1_author:    "Write schema .ail (full definition)"
+    2_pattern:   "Generate precompiled regex + ABNF grammar"
+    3_collision: "Run collision simulation vs all existing"
+    4_entropy:   "Verify entropy profile"
+    5_version:   "Increment bundle version: v3 → v4"
+    6_merkle:    "Rebuild Merkle tree for all schemas"
+    7_seal:      "Sign bundle with registry authority key"
+    8_publish:   "Distribute sealed .sio bundle"
+    9_propagate: "Edge nodes sync on next scheduled pull"
+  
+  guarantees:
+    atomic:          "All-or-nothing update"
+    backward_compat: "Old prefix.version still resolve"
+    no_hot_patch:    "Runtime parse path không thay đổi"
+    rollback:        "Previous bundle version retained"
+  
+  sync_protocol:
+    edge_pull:
+      mode:      "Scheduled pull — NOT pushed"
+      frequency: "Daily / Weekly per deployment"
+      verify:    "Merkle root check + authority sig"
+      reject_if: "Any verification fail"
+    
+    delta_sync:
+      supported: true
+      format:    "Diff bundle (new schemas only)"
+      verify:    "Full bundle Merkle still valid after apply"
+```
+
+---
+
+## 🏛️ VI. CLOUD → ALLIANCE TOPOLOGY
+
+```yaml
+cloud_alliance_topology:
+  layers:
+    edge_device:
+      components:  ["SDM.L1_core", "SDM.L3_edge", "SDM.L4_cache"]
+      learning:    ["cognitive_edge_stats", "unknown_prefix_log"]
+      network:     "Offline capable"
+      sync:        "Periodic pull only"
+
+    cloud_node:
+      components:  ["SDM.L2_publish", "global_collision_map"]
+      receives:    "EdgeProposal bundles"
+      validates:   "Entropy + collision + cross-schema tests"
+      outputs:     "Validated proposals → Alliance Registry"
+
+    alliance_registry:
+      components:  ["governance_layer", "schema_seal_authority"]
+      holds:       "Canonical schema authority"
+      outputs:     "Sealed SDM bundles → Cloud distribution"
+
+  data_flow: |
+    Edge Device
+      └─ [collect anomaly + unknown_prefix stats]
+          └─ [threshold exceeded] → EdgeProposal bundle
+    Cloud Node
+      └─ [receive EdgeProposal]
+      └─ [validate: entropy + collision + conflict tests]
+          └─ [pass] → Alliance Registry
+    Alliance Registry
+      └─ [governance vote]
+          └─ [approve] → New schema definition
+          └─ [seal bundle] → sdm-publish-vN.sio
+    Cloud Node
+      └─ [distribute sealed bundle]
+    Edge Device
+      └─ [periodic pull] → verify → load into L2 → L4 cache warm
+```
+
+---
+
+## 📦 VII. SDM BUNDLE FORMAT (.sio)
+
+```yaml
+sdm_sio_format:
+  type:        "Sealed deterministic bundle"
+  compression: "None (store-only) OR deterministic gzip"
+
+  manifest_ail:
+    required_fields:
+      format_version:   "sdm-manifest.v1"
+      bundle_version:   "sdm-publish.v{N}"
+      schema_count:     "integer"
+      merkle_root:      "SHA256:..."
+      sealed_at:        "UTC ISO 8601"
+      sealed_by:        "issuer_id"
+      authority_chain:  "[issuer_cert_hash, ...]"
+
+  determinism_rules:
+    file_order:    "Lexicographic by filename"
+    timestamp:     "Normalized to UTC, filesystem metadata zeroed"
+    compression:   "Deterministic — same input → same bytes"
+    result:        "SHA256(bundle) deterministic across platforms"
+
+  schema_file_format:
+    type:      "YAML"
+    required:
+      - id
+      - prefix
+      - scheme_allowed
+      - fixed_seg_count
+      - segments
+      - structural_pattern
+      - template
+    optional:
+      - sig_required
+      - issuer_id
+      - collision_neighbors
+      - mto
+```
+
+---
+
+## 📌 VIII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  layers:
+    L1: "Core    < 5 MB   — baked, sealed, binary"
+    L2: "Publish < 50 MB  — 512+ schemas, sealed .sio"
+    L3: "Edge    < 2 MB   — device subset of L2"
+    L4: "Cache   < 512 KB — hot LRU, session"
+  
+  lookup_order: "L1 → L3 → L4 → L2 → REJECT"
+  lookup_perf:  "O(1) hashmap at each layer"
+  
+  evolution:
+    edge_propose:  "Threshold trigger → ProposalBundle"
+    cloud_validate: "Entropy + collision + governance"
+    alliance_seal:  "Approve → seal bundle → distribute"
+    edge_pull:      "Periodic sync → verify → load"
+    no_auto_core:   "NEVER auto-modify L1 core"
+  
+  aia_streams:
+    count: 6
+    types: ["schema_frequency", "anomaly_patterns", "sig_failure_stats",
+            "embed_confidence_drift", "unknown_prefix_log", "collision_observation"]
+    all_async: true
+    all_non_blocking: true
+  
+  mto:
+    "SDM":     "Schema Decode Memory"
+    "L1/L2/L3/L4": "SDM tiers"
+    "AIA Observer": "Passive learning engine"
+    "EdgeProposal": "Schema proposal từ edge node"
+    "Alliance Learn": "Governance-approved schema evolution"
+    "collision_map": "Bản đồ chồng lấn giữa schemas"
+```
+
+---
+
+```yaml
+governance:
+  status:    "CANON v1.2"
+  artifact:  "03 / 04 — QPID Framework"
+  compiler:  "CSA"
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+**END OF 03-SDM-ARCHITECTURE.AIL**
+*Hash: {{to_be_sealed}}*

@@ -1,0 +1,201 @@
+# ARA — NKC / ACM ALIGNMENT
+## Căn chỉnh ARA-64 với Network Kernel Constitution và Authority Control Matrix
+
+```yaml
+header:
+  id: RC://ara.nkc-acm-alignment.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.nkc.acm.alignment"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  source: "infra/core/ara/c/05-nkc-acm-alignment.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/03-ara64-spec.ail"
+    - "v2/ara/04-rac-raic-integration.ail"
+```
+
+---
+
+## 1. Tổng quan
+
+ARA-64 tích hợp với hai core system layers:
+
+- **NKC (Network Kernel Constitution):** Define structural authority boundaries, freeze windows, và cross-cluster governance rules.
+- **ACM (Authority Control Matrix):** Enforce capability hooks tại engine execution boundary, governing actions nào có thể proceed dưới điều kiện nào.
+
+ARA-64 là **shared authority language** giữa cả hai hệ thống. NKC dùng ARA masks để define constitutional permissions; ACM dùng ARA masks như enforcement predicates.
+
+---
+
+## 2. ARA ↔ NKC Phase B Alignment
+
+NKC Phase B define constitutional authority model cho cross-cluster operations. ARA-64 ánh xạ trực tiếp đến NKC Phase B constructs:
+
+```yaml
+nkc_phase_b_mapping:
+
+  NKC.ConstitutionalAct:
+    description: "Bất kỳ action nào modify authority boundary hoặc FSM"
+    required_ara:
+      domain:  D5 (rc, Constitution) = 0x0020
+      action:  bind|unbind|freeze|unfreeze|register = 0x00263000
+      control: require_barrier|require_poly_ledger|audit_mandatory = 0x040C
+    canonical_mask: 0x0020_0026_3000_040C
+
+  NKC.ClusterFreeze:
+    description: "Cluster-wide freeze operation"
+    required_ara:
+      domain:  D5|D4 (rc+k) = 0x0030
+      action:  freeze = 0x00020000
+      control: require_barrier|audit_mandatory = 0x0408
+    canonical_mask: 0x0030_0002_0000_0408
+
+  NKC.StructuralMigration:
+    description: "Cross-engine topology change"
+    required_ara:
+      domain:  D4|D6 (k+c) = 0x0050
+      action:  bind|unbind|configure = 0x00103000
+      control: require_barrier|deterministic_only = 0x0028
+    canonical_mask: 0x0050_0010_3000_0028
+
+  NKC.FederationGateCross:
+    description: "Authority crossing federation boundary"
+    required_ara:
+      action:  execute|approve = 0x00000220
+      control: require_barrier|require_tee|audit_mandatory = 0x0409
+    note: "domain bits determined by target federation engine"
+```
+
+**NKC Phase B Rule:** Bất kỳ action nào classified là `NKC.ConstitutionalAct` PHẢI đi kèm valid RAIC commit token. ARA-64 mask encode requirement này qua `CONTROL.require_barrier`.
+
+---
+
+## 3. ARA ↔ ACM Hook Enforcement
+
+ACM enforce pre/post execution hooks trên engine operations. ACM hooks được indexed bởi ARA mask ranges:
+
+```yaml
+acm_hook_table:
+  hook_id: ACM-001
+  trigger_on:
+    action_bits_any: [freeze, unfreeze, mint, burn, settle]
+  pre_execution_hooks:
+    - validate_raic_commit_token
+    - check_freeze_window_state
+    - emit_pre_action_audit_event
+  post_execution_hooks:
+    - emit_post_action_audit_event
+    - update_poly_ledger_entry
+
+  hook_id: ACM-002
+  trigger_on:
+    action_bits_any: [transfer, lock, unlock, approve]
+    domain_bits_any: [D3 (Economy), D14 (Storage)]
+  pre_execution_hooks:
+    - validate_lease_active
+    - check_high_value_threshold
+    - require_hsm_signature_present
+  post_execution_hooks:
+    - settle_poly_ledger
+
+  hook_id: ACM-003
+  trigger_on:
+    control_bits_any: [require_human_validation]
+  pre_execution_hooks:
+    - block_until_human_approval_signal
+    - log_pending_human_approval
+  timeout_policy: reject_after_hlc_window
+```
+
+---
+
+## 4. Monetary Control Flags Mapping
+
+| ARA Control Flag         | Monetary Meaning                                 |
+|--------------------------|--------------------------------------------------|
+| require_hsm              | Private key ops cho signing transactions qua HSM |
+| require_poly_ledger      | Mọi balance mutations log vào Poly Ledger        |
+| require_barrier          | Cross-barrier settlement gate enforced           |
+| high_value_only          | Amount vượt high-value threshold                 |
+| lease_bound              | Execution bound với active liquidity lease       |
+| temporal_limit           | Settlement phải xảy ra trong HLC window          |
+| human_validation_required| High-risk transfer yêu cầu human sign-off       |
+| audit_mandatory          | Settlement event bắt buộc trong audit stream     |
+
+---
+
+## 5. Barrier / Lease Integration
+
+```yaml
+barrier_rules:
+  crossing_requires:
+    - valid_ara_mask_with_domain_bits_for_both_sides
+    - control_bit: require_barrier = 0x0008
+    - RAIC commit token (nếu action là structural)
+  enforcement_point: registry (không phải transport)
+
+lease_integration:
+  lease_ara_mask:
+    domain: D3 (Economy)
+    action: lock|transfer
+    control: lease_bound|temporal_limit = 0x0300
+  lease_expiry: enforced qua HLC (control_bit temporal_limit)
+```
+
+---
+
+## 6. Settlement Enforcement
+
+```python
+def enforce_settlement(rac: RACEnvelope) -> SettlementResult:
+    port = registry.lookup("settle")
+
+    # ARA-64 gate (structural check)
+    if not enforce_gate(rac, port).allowed:
+        return SettlementResult(False, "ARA_GATE_REJECTED")
+
+    # ACM hooks (monetary hooks)
+    hook_result = acm_pre_execute(rac.capability_token.ara_mask, rac.context)
+    if not hook_result.ok:
+        return SettlementResult(False, f"ACM_HOOK_FAILED:{hook_result.hook_id}")
+
+    # Poly Ledger write
+    if (rac.capability_token.ara_mask & CONTROL_POLY_LEDGER):
+        poly_ledger.write(rac)
+
+    result = execute_settlement(rac.payload)
+    acm_post_execute(rac.capability_token.ara_mask, result)
+    return SettlementResult(True, "SETTLED")
+```
+
+---
+
+## 7. Compliance Summary
+
+```yaml
+nkc_acm_compliance:
+  ara64_as_shared_language: confirmed
+  nkc_phase_b_masks_defined: yes
+  acm_hook_trigger_on_ara_bits: yes
+  monetary_flags_mapped: yes
+  barrier_integration: via CONTROL.require_barrier (0x0008)
+  lease_integration: via CONTROL.lease_bound + CONTROL.temporal_limit
+  settlement_enforcement: ARA gate + ACM hook + Poly Ledger write
+  no_rbac_required: confirmed
+  transport_independence: confirmed
+```
+
+---
+
+**END: v2/ara/05-nkc-acm-alignment.ail v1.0.0**
+*Source: infra/core/ara/c/05-nkc-acm-alignment.ail*

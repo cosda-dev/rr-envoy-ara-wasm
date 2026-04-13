@@ -1,0 +1,167 @@
+---
+header:
+  id: RC://cosda.comet.extends.legacy-adapters.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  authority: CSA
+---
+
+# Legacy Protocol Adapters
+
+## Purpose
+Mount "di sản" protocols (SMTP, SMS, MMS) vào Comet để kết nối thế giới bên ngoài Era 5.
+
+Gọi là **External Pulse Adapters** - không phải "legacy" mà là các ống dẫn ngoại vi.
+
+## Mount Structure
+
+```
+/comet/protocols/legacy/
+  ├── mail/        # SMTP/IMAP/POP3
+  ├── telecom/     # SMS/MMS
+  └── bridge/      # haria-legacy-bridge
+```
+
+## 1. Mail Adapter (SMTP/IMAP)
+
+### Role
+Biến Email thành **RAC Asker/Requester**
+
+### Flow
+```
+Email to system@sodina.ai
+  ↓
+Mail Adapter intercept
+  ↓
+HARIA: QIDE resolve sender
+  ↓
+Convert body → RAC Intent
+  ↓
+Execute via RC Instance
+```
+
+### Example
+```
+From: ceo@sodina.ai
+Subject: Status Check
+Body: Get RosaNode health
+
+→ Converted to:
+RAC {
+  caller: qide://ceo.sodina,
+  intent: "status_check",
+  target: "ha:/node/rosa-01",
+  authority_proof: email.signature
+}
+```
+
+### Use Case
+"Gửi email để kích hoạt Reactor"
+
+## 2. SMS/MMS Adapter (Telecom)
+
+### Role
+Kênh thông báo khẩn cấp (Emergency Out-of-band)
+
+### Integration
+```
+SMS Gateway API (Twilio/Internal)
+  ↓
+/comet/io/ input layer
+  ↓
+HARIA routing
+  ↓
+RAC execution
+```
+
+### Flow (Outbound)
+```
+Omina detect critical issue
+  ↓
+HARIA select Target: SMS
+  ↓
+Send to CEO phone via telecom
+```
+
+**Benefit**: Đảm bảo thông tin tới ngay cả khi không có Internet.
+
+### Flow (Inbound)
+```
+SMS from CEO phone
+  ↓
+Telecom Adapter parse
+  ↓
+Extract Intent (via OTP or signature)
+  ↓
+QIDE map phone → identity
+  ↓
+Execute RAC command
+```
+
+## 3. HARIA-Legacy-Bridge
+
+### Purpose
+Dịch giao thức stateless (SMS) sang Comet Streams (stateful).
+
+### Components
+
+```yaml
+bridge_modules:
+  intent_extraction: "Trích xuất ý định từ Text/Body"
+  authority_mapping: "Phone/Email → QIDE Identity"
+  async_wait: "Xử lý độ trễ cao viễn thông"
+```
+
+### Grammar Mapping
+
+```
+Email: mailto:ceo@sodina.ai
+QIDE:  qide://ceo.sodina
+
+Phone: tel:+8490xxxxxxx
+QIDE:  qide://ceo.phone.sodina
+```
+
+## Implementation
+
+### Rust Crates
+```
+lettre (Email handling)
++ telecom-sdk (SMS/MMS)
++ comet-legacy-bridge (adapter logic)
+```
+
+### Config (20-30 crates từ 472 army)
+
+## Security Considerations
+
+### Email
+- DKIM signature verification
+- SPF/DMARC check
+- Authority proof extraction
+
+### SMS
+- OTP verification (stateless)
+- Digital signature in text
+- Phone → QIDE mapping whitelist
+
+## v1.2 Integration
+
+Legacy Adapters → **Stage 1 Input** của CAEM Pipeline
+
+```
+Email/SMS Input
+  ↓
+[1] QIDE Resolve (map sender)
+  ↓
+[2] DIM Injection
+  ↓
+[3-7] Standard CAEM Pipeline
+  ↓
+Output
+```
+
+## Status
+- **Design**: COMPLETE
+- **Mount**: PENDING (CTO to integrate)
+- **Test**: PENDING (SMS → Reactor command test)

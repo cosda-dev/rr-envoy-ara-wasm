@@ -1,0 +1,275 @@
+---
+id: AIL://hace.k.topics.rac.canonical-envelope-spec.v1
+intent: SPECIFY_WIRE_FORMAT
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "Canonical Envelope Specification v1"
+  vi: "Đặc tả Canonical Envelope v1"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  sources:
+    - "t:/docs/gpt/rac/RACE, MCP Adapter.html"
+    - "t:/docs/gpt/rac/RAC-over-MCP Adapter Analysis.html"
+  related:
+    - "ha:/k/topics/rac/c/rac-core-architecture.ail"
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+---
+
+# Canonical Envelope Specification v1
+
+## Byte-Level Encoding for All Runtimes
+
+This specification defines the exact binary layout of RAC envelopes. All runtimes (Python, Rust, Wasm, Go) MUST produce byte-identical encodings following these rules.
+
+## Canonical Envelope Structure
+
+```
+Field                          Bytes    Offset  Notes
+───────────────────────────────────────────────────────────────────
+call_id                        16       0       Deterministic 16-byte id (SHA256 truncated)
+correlation_id                 16       16      Client-supplied request correlator
+rc_hash                        32       32      SHA256(RC specification)
+schema_hash                    32       64      SHA256(RC schema)
+profile_hash                   32       96      SHA256(RC-T transport profile)
+federation_flag               1        128     0x01 = federation present; 0x00 = direct
+federation_merkle             32       129     (conditional) Merkle root of federation path
+authority_length              8        161     Length of authority bundle in bytes
+authority_bytes               [n]      169     Raw authority credentials (variable)
+payload_length                8        169+n   Length of intent payload in bytes
+payload_bytes                 [n]      177+n   RC intent/input payload (variable)
+signature                     64       177+2n  Ed25519 or equivalent signature
+```
+
+**Total Size**:
+- No federation (`federation_flag = 0x00`): `209 + n + m` bytes
+- Federation (`federation_flag = 0x01`): `241 + n + m` bytes
+
+## Encoding Rules (ABSOLUTE)
+
+### Field Order
+- Field order is FIXED and immutable
+- Cannot reorder fields to optimize packing
+- Cannot move optional fields to end
+- Every runtime must follow identical order
+
+### Endianness
+- All multi-byte integers: LITTLE-ENDIAN
+- All hashes: Big-endian representation converted to bytes (native)
+- No runtime variations in byte order
+- System endianness must be detected and fixed
+
+### Type Enforcement
+- No floating-point fields (all integers or bytes)
+- No variable-width integers
+- No delimiters or separators in encoding
+- No JSON serialization for deterministic fields
+- No serde auto-derive for canonical sections
+
+### Canonical Hashing
+- RC Hash: `SHA256(rc_specification_bytes)`
+- Schema Hash: `SHA256(rc_schema_bytes)`
+- Profile Hash: `SHA256(rc_transport_profile_bytes)`
+- All hashes computed before envelope construction
+- Hash inputs must be canonical themselves
+
+## The deterministic `call_id` formula
+
+**DO NOT USE THIS:**
+```
+call_id = UUID.v4()  // Random - changes on every call
+```
+
+**USE THIS:**
+```
+call_id = SHA256(
+    actor_id || 
+    scope || 
+    intent_hash || 
+    client_nonce
+)[0..16]
+
+// Where:
+// - actor_id: bytes of calling actor identity
+// - scope: bytes of operational scope
+// - intent_hash: SHA256(intent_specification)
+// - client_nonce: client-supplied randomness (optional, can be zeros)
+// - [0..16]: take first 16 bytes (128 bits) of SHA256 output
+```
+
+**Properties:**
+- Deterministic: Same inputs always produce same call_id
+- Idempotent: Retries with same data produce same call_id
+- Unique enough: 128 bits = ~10^38 possible call_ids
+- Ledger-friendly: Identical `call_id`s can be detected as duplicates
+- Zero-trust worthy: Cannot be fabricated by carrier or modified
+
+## Authority Binding Format
+
+The authority_bytes field contains serialized authority credentials. Format is system-dependent but must be:
+
+- Deterministically serialized (no optional fields, strict order)
+- Size recorded in authority_length (8 bytes)
+- Directly signable (included in signature material)
+- Examples:
+  - Public key + attestation signature
+  - Delegation chain + proof-of-authority
+  - Cryptographic binding to actor identity
+
+**Size Encoding:**
+```
+authority_length = [8 bytes little-endian integer]
+authority_length integer = byte length of authority_bytes
+```
+
+## Payload Format
+
+The payload_bytes field contains the RC intent/input. Format depends on RC specification but must be:
+
+- Deterministically encoded
+- Size recorded in payload_length (8 bytes)
+- Different from authority (separate length fields)
+- Included in signature material
+
+**Size Encoding:**
+```
+payload_length = [8 bytes little-endian integer]
+payload_length integer = byte length of payload_bytes
+```
+
+## Federation Merkle root (conditional)
+
+Only present if `federation_flag == 0x01`:
+
+```
+federation_flag = 0x01 (indicates federation present)
+federation_merkle = [32 bytes] Merkle root of federation path
+```
+
+When `federation_flag == 0x00`:
+```
+federation_flag = 0x00
+federation_merkle = NOT PRESENT (skip these 32 bytes)
+```
+
+**Merkle computation:**
+- Merkle tree over federation path hops
+- Tree root = deterministic hash of all hops
+- Any single hop change = different root
+- Root must be computed before signing
+- Root is included in signed material
+
+## Signature Field
+
+The signature field covers all preceding fields:
+
+**Signature Covered:**
+- ✓ call_id (16 bytes)
+- ✓ correlation_id (16 bytes)
+- ✓ rc_hash (32 bytes)
+- ✓ schema_hash (32 bytes)
+- ✓ profile_hash (32 bytes)
+- ✓ federation_flag (1 byte)
+- ✓ federation_merkle (32 bytes, if present; 0 bytes if not)
+- ✓ authority_length (8 bytes)
+- ✓ authority_bytes (n bytes)
+- ✓ payload_length (8 bytes)
+- ✓ payload_bytes (m bytes)
+- ✗ signature field itself (not covered, obviously)
+
+**Signature NOT Covered:**
+- Metadata about the message
+- Transport wrapper fields
+- Any fields after signature
+- Timestamp or other runtime values
+
+**Algorithm**: Ed25519 or equivalent deterministic signature scheme
+**Output**: 64 bytes (256-bit signature)
+
+## Multi-Runtime Test Vectors
+
+Each runtime implementation MUST pass identical test vectors:
+
+```
+Test Vector Format:
+{
+  "name": "simple-call",
+  "input": {
+    "actor_id": "0x...",
+    "scope": "...",
+    "intent": "...",
+    "nonce": "...",
+    "authority": "0x...",
+    "payload": "0x..."
+  },
+  "expected": {
+    "call_id": "0x...",
+    "canonical_bytes": "0x...",
+    "signature": "0x...",
+    "federation_merkle": "0x..."
+  }
+}
+```
+
+**Validation Process:**
+1. All runtimes encode the same input
+2. Compare canonical bytes (must be identical)
+3. Compare computed signature (must be identical)
+4. Compare federation merkles (must be identical)
+
+**Failure Criteria:**
+- Any byte difference = implementation bug
+- Runtime not producing identical bytes = not RAC-compliant
+- Different signatures = determinism failure
+
+## Implementation Checklist
+
+- [ ] Field order matches spec exactly
+- [ ] Endianness consistent across all fields
+- [ ] No floating-point in encoding path
+- [ ] Hash inputs are canonical
+- [ ] CallId derived deterministically
+- [ ] Authority and payload lengths correct
+- [ ] Federation merkle computed before signing
+- [ ] Signature covers correct fields
+- [ ] All test vectors pass
+- [ ] Bytes identical to canonical runtime (usually Rust)
+
+## Common Encoding Pitfalls
+
+### ❌ Pitfall 1: Python Dictionary Ordering
+```python
+canonical = json.dumps(envelope_dict)  # Field order varies!
+```
+**Fix**: Use explicit byte-level encoding per spec, not JSON
+
+### ❌ Pitfall 2: Flexible Endianness
+```rust
+let authority_len = u64::from_be_bytes(...);  // Big-endian inconsistency
+```
+**Fix**: All fields must use SAME endianness (typically little-endian)
+
+### ❌ Pitfall 3: System Floating-Point
+```rust
+let fee = 0.1 + 0.2;  // 0.30000000000000004 in binary
+```
+**Fix**: Use integers only, no floating-point in canonical path
+
+### ❌ Pitfall 4: Optional Field Variations
+```rust
+if let Some(merkle) = federation_merkle {
+    envelope.push_bytes(merkle);  // Field dropped if None
+}
+```
+**Fix**: federation_merkle is conditional based on flag, not optional
+
+### ❌ Pitfall 5: Serde Auto-Ordering
+```rust
+#[derive(Serialize)]
+pub struct Envelope { ... }  // Order not guaranteed
+```
+**Fix**: Implement manual encoding, don't use auto-derive for canonical fields

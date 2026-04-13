@@ -1,0 +1,125 @@
+# RACE Federation Contract
+# Copied from: t:/hace/.know/me/race/race-federation-contract.ail · CSA · Era 5
+
+```yaml
+header:
+  id: RC://race.federation-contract.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  domain: race
+  dependencies:
+    - v2/rac/04-rwl-alignment-a1-a1.ail
+    - v2/ara/11-ara-federation-vector.ail
+    - me/race/race-e2e-governance.ail
+```
+
+---
+
+## Tổng quan
+
+Đặc tả cách RACE xử lý **federation RAC** — giao tiếp xuyên Actor owner (A1↔A1, AO↔AO, AC↔AC). Loại phức tạp nhất vì không có hierarchy — chỉ mutual agreement.
+
+---
+
+## Federation Types
+
+```yaml
+ar_contract_processing:
+  rac_type: "ar-contract"
+  parties: "A1a + A1b (bilateral)"
+  hi_oversight: MANDATORY
+  timeout: 86400  # 24h for A1b to respond
+  steps:
+    1: "Receive proposal từ A1a"
+    2: "SB3R_VERIFY"
+    3: "Notify A1b"
+    4: "Await A1b consent (async)"
+    5: "ARME compile contract intent"
+    6: "AIR: OWN_CHECK + REALM_MASK_VERIFY + SB3R_VERIFY"
+    7: "HI oversight log"
+    8: "LEDGER_COMMIT"
+    9: "Activate contract (both sides)"
+
+ar_license_processing:
+  rac_type: "ar-license"
+  parties: "A1 licensor (unilateral)"
+  consent_required: false
+  steps: [Receive, SB3R_VERIFY, ARME compile, AIR, LEDGER_COMMIT, Notify licensee]
+
+ar_federate_processing:
+  rac_type: "ar-federate"
+  parties: "A1a + A1b (hoặc AO+AO, AC+AC)"
+  consensus_required: true
+  hi_oversight: MANDATORY
+  steps:
+    1: "Receive federation proposal"
+    2: "SB3R_VERIFY + REALM_INTERSECT check"
+    3: "If realm_intersection = ∅: REJECT"
+    4: "Negotiate shared_scope (ARA meet)"
+    5: "Both parties sign agreement"
+    6: "HI oversight log"
+    7: "ARME compile"
+    8: "AIR: OWN_CHECK(both) + REALM_MASK_VERIFY + SB3R_VERIFY"
+    9: "LEDGER_COMMIT"
+    10: "Activate shared scope"
+```
+
+---
+
+## Federation Contract Schema
+
+```yaml
+FederationContract:
+  contract_id: string
+  contract_type: [AR_CONTRACT, AR_LICENSE, AR_FEDERATE]
+  party_initiator: actor_ref        # must be A1 or AO
+  party_acceptor: actor_ref         # optional for AR_LICENSE
+  shared_scope: authority_mask      # meet(ARA_initiator, ARA_acceptor)
+  realm_intersection: vector_64     # REALM_INTERSECT(initiator, acceptor) ≠ 0
+  legal_domain: string
+  duration: duration
+  sb3r_proof: proof_ref
+  initiator_signature: signature
+  acceptor_signature: signature     # required for bilateral
+  hi_log_ref: ledger_ref            # required when hi_oversight=MANDATORY
+  status: [PROPOSED, ACTIVE, EXPIRED, TERMINATED]
+```
+
+---
+
+## Consent Protocol
+
+```yaml
+bilateral_consent:
+  propose:  { actor: initiator, timeout: 86400 }
+  review:   { actor: acceptor,  options: [ACCEPT, REJECT, COUNTER_PROPOSE] }
+  counter:  { max_rounds: 5 }
+  accept:   { effect: "Contract → ACTIVE" }
+  reject:   { effect: "Contract → TERMINATED" }
+
+timeout_handling:
+  on_timeout: "Contract → TERMINATED, notify initiator, ledger: true"
+
+termination:
+  who: "Either party"
+  requires: "Mutual consent OR SB3R violation"
+  effect: "TERMINATED + LEDGER_COMMIT"
+```
+
+---
+
+## Governance Matrix
+
+```yaml
+oversight_required:   { ar_contract: true, ar_license: false, ar_federate: true }
+hi_log_required:      { ar_contract: true, ar_license: false, ar_federate: true }
+external_realm_review: "Federation ngoài hệ thống → HRH review + hold pending"
+
+principle: "Liên bang tự nguyện — không ép buộc, không âm thầm"
+```
+
+---
+
+*Source: CSA · Era 5*

@@ -1,0 +1,263 @@
+# I18N ENGINE (i18nme) — Macro Engine Canon v1
+
+```yaml
+header:
+  id: ME://i18n.engine.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: OLYM://me.v2.0.0
+  source:
+    - T:/docs/rosa/rosa/uni-surface-clean.txt
+    - CRD audit (i18n-as-reality-artifact spec)
+```
+
+---
+
+## I. Narrative (VI)
+
+```
+i18n_engine KHONG phai bo dich.
+No la mot Authority Engine chuyen resolve "ngon ngu thuc tai"
+dua tren RFN + FEH + Authority + Context.
+
+Moi text hien thi tren AVS deu phai di qua engine nay.
+Khong cho phep UI doc truc tiep dictionary.
+
+Reframe:
+  i18n != dictionary
+  i18n  = Authority-bound Semantic Artifact
+
+Moi label = 1 I18nUnit co chinh danh (RFN), co bang chung (FEH),
+            co tham quyen (authority), co niem phong (seal).
+
+Engine ket noi:
+  - QIDE  (resolve identity + RFN lookup)
+  - ACM   (authority check per namespace)
+  - DAGE  (emit evidence per render)
+```
+
+---
+
+## II. Core Entities
+
+```yaml
+entity:
+
+  I18nUnit:
+    description: "Authority-bound translation artifact — 1 label = 1 sealed unit"
+    fields:
+      rfn:
+        type: string
+        label: "Reality Feature Name — unique ID of this term"
+        example: "ho.cmd.enforce"
+      feh:
+        type: string
+        label: "Feature Entity Hash — integrity fingerprint"
+      locale:
+        type: string
+        label: "Locale code: vi-85 | en-US | zh-CN"
+      text:
+        type: string
+        label: "Display text in this locale"
+      authority:
+        type: string
+        label: "Who owns this term: system | partner:<id>"
+      namespace:
+        type: string
+        label: "Namespace prefix (e.g. ho.cmd.* for system commands)"
+      seal:
+        type: string
+        label: "Alue seal — tamper-evident signature"
+      version:
+        type: string
+        label: "Semver: 1.0.0"
+      status:
+        type: enum
+        values: [DRAFT, ACTIVE, DEPRECATED, LOCKED]
+
+  LocaleContext:
+    description: "Runtime resolution context passed by AVS"
+    fields:
+      user_locale:
+        type: string
+        label: "User-selected locale (highest priority)"
+      system_locale:
+        type: string
+        label: "Node system locale"
+      fallback_chain:
+        type: array
+        label: "Ordered fallback: [user, system, en-US, rfn_raw]"
+      surface_context:
+        type: string
+        label: "Which panel/component is requesting (for context-aware override)"
+
+  ResolveResult:
+    description: "Output of i18n_engine.resolve()"
+    fields:
+      text:    { type: string }
+      feh:     { type: string }
+      source:  { type: string,  label: "system | partner:<id> | ai_proposed" }
+      locale:  { type: string }
+      cache_hit: { type: bool }
+```
+
+---
+
+## III. Authority Layer
+
+```yaml
+authority_layers:
+  L0_royal:
+    desc: "Technical invariant terms — NEVER translate"
+    owner: "CGE / CRD"
+    namespace: ["rfn.*", "core.*", "k.*"]
+    examples: [RFN, FEH, ASTC, APA, ARA, ACM, NKC, QIDE, DAGE]
+    rule: "Seal required. Mutation = reject."
+
+  L1_system:
+    desc: "System UI labels (commands, status, errors)"
+    owner: CSA
+    namespace: ["ho.cmd.*", "ho.status.*", "ho.err.*", "ho.label.*"]
+    rule: "CSA signs. Hot-reload allowed with re-seal."
+
+  L2_partner:
+    desc: "Partner widget labels (scoped to their namespace)"
+    owner: "partner:<id>"
+    namespace: ["partner.<id>.*"]
+    rule: "Partner signs their own. Cannot override L0/L1."
+
+  L3_user:
+    desc: "User display preference (display-only, no semantic change)"
+    owner: user
+    rule: "Cannot change meaning — only cosmetic alias."
+```
+
+---
+
+## IV. Resolution Logic
+
+```yaml
+logic:
+
+  resolve_text:
+    input:  [rfn, locale_context]
+    output: [ResolveResult]
+
+    steps:
+      1: "QIDE.resolve_rfn(rfn) -> Vec<I18nUnit>"
+      2: "Filter by fallback_chain locale order"
+      3: "ACM.validate(unit.authority, unit.namespace)"
+      4: "FEH verify + seal check"
+      5: "Check cache (key: rfn::locale)"
+      6: "Return best match or rfn_raw fallback"
+
+  fallback_strategy:
+    order:
+      1: user_locale        # highest priority
+      2: system_locale
+      3: en-US              # universal fallback
+      4: rfn_raw            # last resort: show RFN key itself
+
+  forbidden:
+    - "UI reads dictionary directly (no bypass QIDE)"
+    - "Partner overrides system namespace (L1)"
+    - "L3 user changes semantic meaning"
+    - "AI output used without seal validation"
+
+  dage_emit:
+    event: "i18n.resolve"
+    payload:
+      - rfn
+      - locale
+      - feh
+      - source
+      - cache_hit
+      - authority
+```
+
+---
+
+## V. Cache Policy
+
+```yaml
+cache:
+  policy:
+    signed_only:    true    # unsigned entries rejected
+    ttl_ms:         60000   # 60s TTL
+    invalidate_on_authority_change: true
+    invalidate_on_seal_failure: true
+
+  key_format: "rfn::locale"
+
+  poisoning_protection:
+    - "All cache writes require valid FEH"
+    - "Cache entries expire on authority context change"
+    - "Distributed cache (poly-ledger + rmb backed)"
+```
+
+---
+
+## VI. NKC Rules
+
+```yaml
+nkc_rules:
+  I18N-001: "No UI component reads translation directly — must call i18n_engine.resolve()"
+  I18N-002: "L0 Royal terms NEVER translated — RFN/FEH/ASTC etc. invariant"
+  I18N-003: "Partner namespace scoped — cannot override system namespace"
+  I18N-004: "Every render emits DAGE event i18n.resolve (mandatory evidence)"
+  I18N-005: "AI-proposed translations require SIE validation + CSA seal before use"
+  I18N-006: "Cache entries signed_only — unsigned = cache miss, re-resolve"
+  I18N-007: "FEH mismatch on I18nUnit = reject + DAGE alert"
+  I18N-008: "L3 user overrides are display-alias only — semantic meaning preserved"
+```
+
+---
+
+## VII. Integration Points
+
+```yaml
+integration:
+  qide:
+    role: "Resolve RFN -> Vec<I18nUnit> (identity lookup)"
+    interface: "qide.resolve_rfn(rfn: &str) -> Vec<I18nUnit>"
+
+  acm:
+    role: "Authority check per namespace"
+    interface: "acm.validate(authority: &str, namespace: &str) -> bool"
+
+  dage:
+    role: "Evidence emit per resolve call"
+    interface: "dage.emit('i18n.resolve', payload)"
+
+  sie:
+    role: "Semantic Integrity Engine — validate AI proposals before seal"
+    interface: "sie.validate(candidate, signature) -> IntegrityVerdict"
+
+  avs:
+    role: "Surface consumer — calls i18n_engine via RAC"
+    forbidden: "Direct dictionary access"
+    correct: "rac.call('i18n.resolve', rfn: 'ho.cmd.enforce')"
+```
+
+---
+
+## VIII. Pipeline Position
+
+```yaml
+pipeline:
+  position: "processing (between QIDE and DAGE)"
+  layer: "me (Macro Engine)"
+
+  flow:
+    AVS_request
+      -> i18n_engine.resolve(rfn, locale_ctx)
+        -> QIDE.resolve_rfn()
+          -> ACM.validate()
+            -> cache_check()
+              -> FEH_verify()
+                -> DAGE.emit()
+                  -> return ResolveResult
+```

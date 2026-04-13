@@ -1,0 +1,190 @@
+# QPID Framework — Giới thiệu & Triết lý
+<!-- AIL Document | SMF://hk.qpid.overview.v1 | vi-85 -->
+
+---
+
+```yaml
+header:
+  id: SMF://hk.qpid.overview.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  domain: identity
+  created: "2025-11-01"
+  tags: [qpid, identity, fractal, ros-ecosystem]
+```
+
+---
+
+## 1. Tổng quan
+
+**QPID (Queryable Position ID)** là hệ thống định danh fractal nền tảng của toàn bộ ROS Ecosystem, thay thế hoàn toàn UUID/ULID/UID truyền thống.
+
+QPID được thiết kế theo bốn nguyên lý cốt lõi:
+
+- **Self-describing** — mỗi ID chứa đủ thông tin để đọc hiểu mà không cần tra cứu database
+- **Queryable** — hỗ trợ pattern matching và truy vấn ngữ nghĩa trực tiếp trên chuỗi ID
+- **Hierarchical Security** — nhiều lớp quyền truy cập trên cùng một chuỗi định danh
+- **Fractal** — mỗi ID là một phần của cấu trúc định danh lớn hơn, lồng ghép nhau có hệ thống
+
+---
+
+## 2. Triết lý thiết kế
+
+> **"ID không chỉ là định danh — mà là container của ngữ cảnh, ý định và bằng chứng."**
+
+UUID/ULID là chuỗi ngẫu nhiên — không mang ý nghĩa, không tự mô tả, không định tuyến được.
+QPID là **ngôn ngữ định danh** — mỗi chuỗi đều kể câu chuyện của thực thể mà nó đại diện.
+
+```yaml
+design_philosophy:
+  uuid_problem:
+    - opaque: "550e8400-e29b-41d4-a716-446655440000 không nói lên điều gì"
+    - no_routing: "relay phải inspect payload để biết cần làm gì"
+    - no_trust: "không nhúng được trust score hay authority level"
+    - no_context: "mất hoàn toàn ngữ cảnh thực thể"
+
+  qpid_solution:
+    - self_describing: "AID:H.M.184.VNHCM.85.a1b2 → biết ngay: người nam, sinh 1984, HCM, trust 85"
+    - zero_query_routing: "relay đọc prefix pattern, định tuyến không cần inspect payload"
+    - authority_embedded: "trust score nằm trong ID, filter ngay tại relay"
+    - fractal_structure: "ID con nằm trong ID cha, toàn hệ thống một ngôn ngữ"
+```
+
+---
+
+## 3. Nguyên lý hoạt động
+
+Hệ thống QPID hoạt động theo ba nguyên tắc kỹ thuật:
+
+**Schema-First** — mọi ID đều dựa trên Schema Registry (SchemaCB). Không có ID nào tồn tại ngoài schema đã đăng ký. Schema định nghĩa fields, encoding, security level và routing hints.
+
+**Values-Only Interface** — chuỗi ID chỉ chứa giá trị, không chứa ngữ nghĩa dạng text. Ngữ nghĩa được tra cứu từ Schema Registry thông qua QIDE Engine.
+
+**QIDE Engine** — bộ xử lý trung tâm đảm nhận toàn bộ logic đọc/ghi/mã hóa/giải mã/validate/routing. Mọi interaction với QPID đều đi qua QIDE.
+
+```yaml
+operating_principles:
+  schema_first:
+    registry: SchemaCB
+    enforcement: strict
+    versioning: pinned
+
+  values_only_interface:
+    rule: "ID string chứa values, không chứa key names"
+    example:
+      bad:  "entity_type=H&region=VNHCM&trust=85"
+      good: "AID:H.M.184.VNHCM.85.a1b2"
+
+  qide_engine:
+    role: macro_engine
+    responsibilities:
+      - detect
+      - encode
+      - decode
+      - validate
+      - route
+      - hook
+```
+
+---
+
+## 4. Kiến trúc tầng
+
+```yaml
+architecture:
+  layers:
+    layer_4_intelligence:
+      components: [QIA-S, QIA-M, QIA-Q, QIA-H, QED]
+      purpose: "Địa chỉ thông minh, dữ liệu nhúng, hook system"
+
+    layer_3_query:
+      components: [QQ, QA, QCA, QTX]
+      purpose: "Truy vấn, lệnh gọi, nội dung, giao dịch"
+
+    layer_2_identity:
+      components: [QPID, AID, CVID, QID]
+      purpose: "Định danh cốt lõi của mọi thực thể"
+
+    layer_1_foundation:
+      components: [SchemaCB, AMDB, ADMT, QIDE_Engine]
+      purpose: "Nền tảng hạ tầng: schema, metadata, codec, engine"
+```
+
+---
+
+## 5. Vị trí trong ROS Ecosystem
+
+QPID là **identity layer** của toàn bộ ROS Ecosystem. Mọi component đều phụ thuộc vào QPID:
+
+```yaml
+ros_ecosystem_integration:
+  identity_layer: QPID
+  routing_layer: "QIA / QTX pattern"
+  content_layer: QCA
+  governance_layer: CVID
+  execution_layer: QA
+  query_layer: QQ
+
+  hk_integration:
+    hk_object_id: QCA
+    hk_transaction_id: QTX
+    hk_actor_id: AID
+    hk_stream_id: QIA
+    hk_node_id: AID
+
+  deprecation:
+    uuid_v4: DEPRECATED
+    ulid: DEPRECATED
+    random_string_id: FORBIDDEN
+    removal_target: "v2.0.0"
+```
+
+---
+
+## 6. Lợi ích chiến lược
+
+**Zero-Query Routing** — relay quyết định đường đi chỉ bằng prefix pattern, không cần inspect payload. Ví dụ: `QTX:*.AABC→AAFC.*` định tuyến ngay lập tức.
+
+**Authority Embedding** — trust score nằm trong ID. Relay có thể filter theo ngưỡng trust mà không cần gọi thêm service nào.
+
+**Fractal Governance** — HKTE canon ID, policy ID, transaction ID, device state — tất cả dùng chung một ngôn ngữ định danh thống nhất.
+
+**Hiệu quả lưu trữ** — ADMT compression: `VIETNAM_HO_CHI_MINH` → `VNHCM` (73%), `SHOPPING` → `SH` (80%). Binary mode 32-48 bytes.
+
+```yaml
+strategic_benefits:
+  zero_query_routing:
+    mechanism: "prefix pattern match"
+    latency_impact: "zero overhead"
+
+  authority_embedding:
+    field: trust
+    range: "0-100"
+    usage: "relay filter without external call"
+
+  fractal_governance:
+    consistency: "single identity language across ROS"
+
+  storage_efficiency:
+    text_mode: "32-96 bytes"
+    binary_mode: "32-48 bytes"
+    admt_compression: "70-83%"
+```
+
+---
+
+```yaml
+# --- References ---
+related_docs:
+  - SMF://hk.qpid.variants.v1
+  - SMF://hk.qpid.id-canon.v1
+  - SMF://hk.qpid.qide.v1
+
+changelog:
+  - version: "1.0.0"
+    date: "2025-11-01"
+    note: "Initial canon release — ROS ID Canon Spec v1.0"
+```

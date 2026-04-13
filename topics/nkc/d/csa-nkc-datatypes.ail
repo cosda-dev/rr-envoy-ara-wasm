@@ -1,0 +1,514 @@
+---
+version: v1.5.1
+type: CANONICAL_DATA
+title: NKC Data Types & Structures
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# NKC Data Types v1.5.1
+
+## Overview
+
+Comprehensive Rust-like type definitions for all NKC components.
+
+---
+
+## Core Types
+
+### ActionID
+
+```rust
+type ActionID = u64;  // Unique action identifier within session
+
+impl ActionID {
+  fn new() -> Self {
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    COUNTER.fetch_add(1, Ordering::SeqCst)
+  }
+}
+```
+
+### LeaseID
+
+```rust
+type LeaseID = u64;  // Unique lease identifier
+
+invariant: LeaseID != 0  // Always non-zero
+```
+
+### ReactorID
+
+```rust
+type ReactorID = u64;  // Unique reality reactor instance
+
+invariant: ReactorID != 0
+invariant: One reactor per action (1:1 mapping with ActionID)
+```
+
+### ActorID
+
+```rust
+type ActorID = String;  // User@realm format
+
+// Valid: alice@alliance.ai, agent-007@system, service@cluster
+
+invariant: ActorID matches [a-z0-9_-]+@[a-z0-9.-]+
+invariant: ActorID unique within realm
+invariant: ActorID immutable (cannot be reassigned)
+```
+
+### Hash256
+
+```rust
+type Hash256 = [u8; 32];
+
+impl Hash256 {
+  fn from_data(data: &[u8]) -> Self {
+    sha256::digest(data)
+  }
+}
+
+invariant: Cryptographically secure
+invariant: Collision-resistant
+```
+
+### Signature
+
+```rust
+type Signature = [u8; 64];  // Ed25519 signature
+
+invariant: 64 bytes exactly
+invariant: Verifiable against public key
+invariant: Non-repudiable
+```
+
+---
+
+## KernelEvent
+
+```rust
+pub struct KernelEvent {
+  /// Unique event ID
+  pub event_id: EventID,
+  
+  /// Actor communication envelope
+  pub envelope: ActorEnvelope,
+  
+  /// When event arrived at kernel
+  pub arrival_time: Timestamp,
+  
+  /// Priority (0=lowest, u32::MAX=highest)
+  pub priority: u32,
+}
+
+pub type EventID = u64;
+
+pub struct ActorEnvelope {
+  /// Hash of intent payload
+  pub intent_hash: Hash256,
+  
+  /// Who executed
+  pub actor_id: ActorID,
+  
+  /// Ed25519 signature
+  pub signature: Signature,
+  
+  /// Intent payload (JSON/Protobuf)
+  pub payload: Vec<u8>,
+  
+  /// Timestamp of creation
+  pub timestamp: Timestamp,
+}
+```
+
+---
+
+## ArAction
+
+```rust
+pub struct ArAction {
+  /// Entity being acted upon
+  /// 0=file, 1=network, 2=memory, 3=process, 15=system
+  pub entity_kind: u8,
+  
+  /// Actor type
+  /// AH=0 (Human), AG=1 (Agent), AT=2 (Technical)
+  pub actor_kind: u8,
+  
+  /// Operation class
+  /// READ=1, WRITE=2, EXEC=4, DELETE=8, PRIVILEGE=16
+  pub right_class: u8,
+  
+  /// Bound lease identifier
+  pub lease_id: LeaseID,
+  
+  /// System privilege flag
+  /// true = requires system_flag in ActorEnvelope
+  pub system_flag: bool,
+}
+
+impl ArAction {
+  fn validate(&self) -> Result<(), Error> {
+    if self.lease_id == 0 {
+      return Err("Lease ID cannot be zero");
+    }
+    if self.actor_kind > 2 {
+      return Err("Invalid actor kind");
+    }
+    Ok(())
+  }
+}
+```
+
+---
+
+## AuthorizedAction
+
+```rust
+pub struct AuthorizedAction {
+  /// Unique action identifier
+  pub action_id: ActionID,
+  
+  /// Actor who initiated action
+  pub actor_id: ActorID,
+  
+  /// Hash of original intent
+  pub intent_hash: Hash256,
+  
+  /// Bound lease ID
+  pub lease_id: LeaseID,
+  
+  /// Authority level (0.0=none, 1.0=full)
+  pub authority_level: f32,
+  
+  /// Current AAGA state
+  pub aaga_state: AAGAState,
+  
+  /// Assigned reactor for execution
+  pub reactor_id: ReactorID,
+  
+  /// Execution outcome
+  pub outcome: ExecutionOutcome,
+  
+  /// Applied execution guards
+  pub guards_applied: GuardSet,
+  
+  /// Timestamp of authorization
+  pub timestamp: Timestamp,
+}
+
+pub enum AAGAState {
+  Received,
+  MatrixChecked,
+  LeaseBound,
+  ExecGuarded,
+  Mutating,
+  Completed,
+  Rejected,
+  Frozen,
+}
+
+pub enum ExecutionOutcome {
+  Success(Vec<u8>),              // Result data
+  Error(ErrorCode),              // What failed
+  Timeout,                       // Execution exceeded time
+  GuardViolation(String),        // Which guard violated
+}
+
+pub enum ErrorCode {
+  ResourceExhausted,
+  TimeoutExceeded,
+  InvalidInput,
+  EngineFailure,
+  CapabilityDenied,
+  AuthorityFailed,
+}
+```
+
+---
+
+## Lease Structure
+
+```rust
+pub struct Lease {
+  /// Unique lease identifier
+  pub lease_id: LeaseID,
+  
+  /// Actor who owns this lease
+  pub actor_id: ActorID,
+  
+  /// Scope of access
+  pub scope: Scope,
+  
+  /// Expiry time (absolute)
+  pub expiry: Timestamp,
+  
+  /// Operation class allowed
+  pub right_class: u8,
+  
+  /// If delegated, who delegated it
+  pub delegated_from: Option<ActorID>,
+  
+  /// Parent lease (for delegation chains)
+  pub parent_lease: Option<LeaseID>,
+  
+  /// Delegation depth limit
+  pub max_delegation_depth: u8,
+  
+  /// When created
+  pub created_at: Timestamp,
+}
+
+pub struct Scope {
+  /// What objects can be accessed
+  pub objects: Vec<ObjectFilter>,
+  
+  /// Which fields within objects
+  pub fields: Vec<FieldFilter>,
+  
+  /// Time window for access (optional)
+  pub time_window: Option<TimeWindow>,
+  
+  /// Rate limit (operations per window)
+  pub frequency_limit: Option<FrequencyLimit>,
+  
+  /// Network access allowed?
+  pub network_allowed: bool,
+}
+
+pub struct ObjectFilter {
+  /// Resource path (e.g., /data/user/alice)
+  pub path: String,
+  
+  /// Resource type (file, database, queue, ...)
+  pub resource_type: String,
+}
+
+pub struct FieldFilter {
+  /// Field path (e.g., email, phone, ssn)
+  pub field_path: String,
+  
+  /// Sensitivity level (1=public, 5=ultra-secret)
+  pub sensitivity: u8,
+}
+
+pub struct TimeWindow {
+  pub start: Timestamp,  // Absolute time
+  pub end: Timestamp,    // Absolute time
+}
+
+pub struct FrequencyLimit {
+  pub max_operations: u32,
+  pub window_ms: u64,
+}
+```
+
+---
+
+## GuardSet
+
+```rust
+pub struct GuardSet {
+  /// Maximum execution time (milliseconds)
+  pub timeout_ms: u64,
+  
+  /// Maximum memory (megabytes)
+  pub max_memory_mb: u32,
+  
+  /// Maximum file IO operations
+  pub max_io_ops: u32,
+  
+  /// Network access allowed
+  pub network_allowed: bool,
+  
+  /// Maximum network bytes (MB)
+  pub max_network_mb: u32,
+}
+
+impl GuardSet {
+  fn apply_to_reactor(&self, reactor: &mut Reactor) {
+    reactor.set_timeout(self.timeout_ms);
+    reactor.set_memory_limit(self.max_memory_mb);
+    reactor.set_io_limit(self.max_io_ops);
+    // ... etc
+  }
+}
+```
+
+---
+
+## RightMatrix
+
+```rust
+pub struct RightMatrix {
+  /// 3D matrix: [entity_kind][actor_kind][right_class] → allowed
+  entries: Vec<Vec<Vec<bool>>>,
+}
+
+impl RightMatrix {
+  pub fn check(
+    &self,
+    entity: u8,
+    actor: u8,
+    right: u8,
+    system_flag: bool,
+  ) -> bool {
+    if system_flag {
+      return self.check_system_privilege(entity, actor, right);
+    }
+    
+    self.entries[entity as usize][actor as usize][right as usize]
+  }
+  
+  fn check_system_privilege(&self, entity: u8, actor: u8, right: u8) -> bool {
+    // System operations require special handling
+    // ...
+    true
+  }
+}
+```
+
+Example matrix:
+
+```
+RightMatrix[ENTITY=File][ACTOR=Human][RIGHT=READ] → true
+RightMatrix[ENTITY=File][ACTOR=Agent][RIGHT=WRITE] → false  // Requires lease
+RightMatrix[ENTITY=System][ACTOR=System][RIGHT=PRIV] → true  // With system_flag
+```
+
+---
+
+## Evidence & Auditing
+
+```rust
+pub struct EventLog {
+  /// Sequence of all states
+  pub states: Vec<StateTransition>,
+  
+  /// All decisions made
+  pub decisions: Vec<Decision>,
+  
+  /// Cryptographic proof
+  pub seal: Hash256,
+}
+
+pub struct StateTransition {
+  pub from_state: AAGAState,
+  pub to_state: AAGAState,
+  pub timestamp: Timestamp,
+  pub reason: String,
+}
+
+pub struct Decision {
+  pub component: String,  // "MatrixCheck", "LeaseBind", etc
+  pub result: bool,
+  pub details: String,
+}
+```
+
+---
+
+## Serialization
+
+### JSON Example (AuthorizedAction)
+
+```json
+{
+  "action_id": 42,
+  "actor_id": "alice@alliance.ai",
+  "intent_hash": "a1b2c3d4e5f6...",
+  "lease_id": 1001,
+  "authority_level": 0.95,
+  "aaga_state": "Completed",
+  "reactor_id": 5001,
+  "outcome": {
+    "Success": "W3siZGF0YSI6ICJyZXN1bHQifV0="
+  },
+  "timestamp": 1709740800
+}
+```
+
+### Protobuf Schema
+
+```protobuf
+message AuthorizedAction {
+  uint64 action_id = 1;
+  string actor_id = 2;
+  bytes intent_hash = 3;
+  uint64 lease_id = 4;
+  float authority_level = 5;
+  AAGAState aaga_state = 6;
+  uint64 reactor_id = 7;
+  ExecutionOutcome outcome = 8;
+  GuardSet guards_applied = 9;
+  int64 timestamp = 10;
+}
+
+enum AAGAState {
+  RECEIVED = 0;
+  MATRIX_CHECKED = 1;
+  LEASE_BOUND = 2;
+  EXEC_GUARDED = 3;
+  MUTATING = 4;
+  COMPLETED = 5;
+  REJECTED = 6;
+  FROZEN = 7;
+}
+```
+
+---
+
+## Type Invariants
+
+```
+Action ID:
+  ✓ Non-zero
+  ✓ Unique per session
+  ✓ Sequential (mostly)
+
+Lease ID:
+  ✓ Non-zero
+  ✓ Unique system-wide
+  ✓ Immutable
+
+Authority Level:
+  ✓ Range [0.0, 1.0]
+  ✓ Only decreases (never increases)
+  ✓ Represents combined ACE/HKCS/ARM verdict
+
+State Transitions:
+  ✓ Acyclic (no loops in FSM)
+  ✓ Terminal states: Completed, Rejected, Frozen
+  ✓ No implicit transitions
+```
+
+---
+
+## Conversion Functions
+
+```rust
+impl Into<AuthorizedAction> for (ArAction, AuthorityVerdict) {
+  fn into(self) -> AuthorizedAction {
+    let (ar_action, verdict) = self;
+    AuthorizedAction {
+      action_id: ActionID::new(),
+      actor_id: /* from envelope */,
+      authority_level: verdict.authority_level,
+      // ... fill remaining fields
+    }
+  }
+}
+```
+
+---
+
+## Conclusion
+
+All NKC types designed for:
+- ✅ Immutability where needed
+- ✅ Type safety (Rust semantics)
+- ✅ Determinism (no randomness in type ops)
+- ✅ Auditability (full trace possible)
+- ✅ Serialization (JSON/Protobuf ready)

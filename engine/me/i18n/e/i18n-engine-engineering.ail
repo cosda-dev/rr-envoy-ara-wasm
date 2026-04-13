@@ -1,0 +1,288 @@
+# I18N ENGINE — Rust Runtime Engineering Spec
+
+```yaml
+header:
+  id: ME://i18n.engine.eng.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  parent: ME://i18n.engine.v1
+```
+
+## Crate Structure
+
+```
+rr/crates/i18n_engine/
+├── Cargo.toml
+└── src/
+    ├── lib.rs           <- Public API
+    ├── unit.rs          <- I18nUnit + I18nStatus
+    ├── context.rs       <- LocaleContext + ResolveResult
+    ├── engine.rs        <- I18nEngine<Q,A,D> (main logic)
+    ├── cache.rs         <- Signed cache (rfn::locale key)
+    └── fallback.rs      <- Fallback chain logic
+```
+
+## Cargo.toml
+
+```toml
+[package]
+name    = "i18n_engine"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+serde        = { version = "1", features = ["derive"] }
+sha2         = "0.10"
+tracing      = "0.1"
+bincode      = "1"
+```
+
+## Core Types (src/unit.rs)
+
+```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct I18nUnit {
+    pub rfn:       String,
+    pub feh:       String,    // SHA-256 of (rfn + locale + text)
+    pub locale:    String,
+    pub text:      String,
+    pub authority: String,    // "system" | "partner:<id>"
+    pub namespace: String,    // "ho.cmd.*" etc.
+    pub seal:      String,    // Alue ed25519 signature
+    pub version:   String,
+    pub status:    I18nStatus,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub enum I18nStatus { Draft, Active, Deprecated, Locked }
+
+impl I18nUnit {
+    /// Compute expected FEH for integrity check
+    pub fn expected_feh(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(self.rfn.as_bytes());
+        h.update(self.locale.as_bytes());
+        h.update(self.text.as_bytes());
+        format!("{:x}", h.finalize())
+    }
+
+    pub fn feh_valid(&self) -> bool {
+        self.feh == self.expected_feh()
+    }
+}
+```
+
+## LocaleContext (src/context.rs)
+
+```rust
+#[derive(Clone, Debug)]
+pub struct LocaleContext {
+    pub user_locale:   Option<String>,
+    pub system_locale: String,
+    pub fallback_chain: Vec<String>,  // ["vi-85", "en-US"]
+}
+
+impl LocaleContext {
+    pub fn priority_order(&self) -> Vec<String> {
+        let mut chain = vec![];
+        if let Some(u) = &self.user_locale { chain.push(u.clone()); }
+        chain.push(self.system_locale.clone());
+        for f in &self.fallback_chain {
+            if !chain.contains(f) { chain.push(f.clone()); }
+        }
+        if !chain.contains(&"en-US".to_string()) {
+            chain.push("en-US".to_string());
+        }
+        chain
+    }
+}
+
+#[derive(Debug)]
+pub struct ResolveResult {
+    pub text:      String,
+    pub feh:       String,
+    pub source:    String,
+    pub locale:    String,
+    pub cache_hit: bool,
+}
+```
+
+## I18nEngine (src/engine.rs)
+
+```rust
+pub trait QideResolver {
+    fn resolve_rfn(&self, rfn: &str) -> Vec<I18nUnit>;
+}
+
+pub trait AuthorityValidator {
+    fn validate(&self, authority: &str, namespace: &str) -> bool;
+}
+
+pub trait DageEmitter {
+    fn emit(&self, event: &str, payload: &str);
+}
+
+pub struct I18nEngine<Q, A, D>
+where Q: QideResolver, A: AuthorityValidator, D: DageEmitter,
+{
+    pub qide:  Q,
+    pub acm:   A,
+    pub dage:  D,
+}
+
+impl<Q, A, D> I18nEngine<Q, A, D>
+where Q: QideResolver, A: AuthorityValidator, D: DageEmitter,
+{
+    pub fn resolve(&self, rfn: &str, ctx: &LocaleContext) -> Option<ResolveResult> {
+        // 1. QIDE lookup
+        let units = self.qide.resolve_rfn(rfn);
+
+        // 2. Walk priority locale chain
+        for locale in ctx.priority_order() {
+            for unit in units.iter() {
+                if unit.locale != locale { continue; }
+                if unit.status == I18nStatus::Deprecated { continue; }
+
+                // 3. Authority check
+                if !self.acm.validate(&unit.authority, &unit.namespace) {
+                    continue;
+                }
+
+                // 4. FEH integrity
+                if !unit.feh_valid() {
+                    self.dage.emit("i18n.feh_mismatch",
+                        &format!("rfn={},locale={}", rfn, locale));
+                    continue;
+                }
+
+                // 5. Emit evidence
+                self.dage.emit("i18n.resolve",
+                    &format!("rfn={},locale={},feh={},source={}",
+                        rfn, locale, unit.feh, unit.authority));
+
+                return Some(ResolveResult {
+                    text:      unit.text.clone(),
+                    feh:       unit.feh.clone(),
+                    source:    unit.authority.clone(),
+                    locale:    locale.clone(),
+                    cache_hit: false,
+                });
+            }
+        }
+
+        // 6. rfn_raw fallback
+        self.dage.emit("i18n.fallback_raw",
+            &format!("rfn={}", rfn));
+        Some(ResolveResult {
+            text:      format!("[{}]", rfn),
+            feh:       String::new(),
+            source:    "fallback_raw".into(),
+            locale:    "raw".into(),
+            cache_hit: false,
+        })
+    }
+}
+```
+
+## SIE Validator (src/sie.rs)
+
+```rust
+pub enum VerdictStatus { Allow, Warn, Reject }
+
+pub struct IntegrityVerdict {
+    pub status: VerdictStatus,
+    pub score:  f32,
+    pub reason: String,
+    pub flags:  Vec<String>,
+}
+
+pub trait Embedder { fn embed(&self, text: &str) -> Vec<f32>; }
+
+pub struct SemanticIntegrityEngine<E: Embedder, D: DageEmitter> {
+    pub embedder: E,
+    pub dage:     D,
+}
+
+impl<E: Embedder, D: DageEmitter> SemanticIntegrityEngine<E, D> {
+    pub fn validate(&self, candidate: &TranslationCandidate,
+                    sig: &SemanticSignature) -> IntegrityVerdict {
+
+        let vec  = self.embedder.embed(&candidate.text);
+        let sim  = cosine_similarity(&vec, &sig.embedding);
+        let kw   = keyword_coverage(&candidate.text, &sig.keywords);
+        let mut flags: Vec<String> = vec![];
+
+        // Constraint checks
+        if has_negation_flip(&candidate.text, &sig.keywords) {
+            flags.push("NO_NEGATION_FLIP".into());
+        }
+        if has_authority_mutation(&candidate.text) {
+            flags.push("NO_AUTHORITY_MUTATION".into());
+        }
+
+        let score = (sim * 0.7) + (kw * 0.3);
+        let status = if !flags.is_empty() || score < 0.80 {
+            VerdictStatus::Reject
+        } else if score >= 0.92 {
+            VerdictStatus::Allow
+        } else {
+            VerdictStatus::Warn
+        };
+
+        self.dage.emit("i18n.semantic_check",
+            &format!("rfn={},locale={},score={:.2}",
+                candidate.rfn, candidate.locale, score));
+
+        IntegrityVerdict { status, score, reason: "auto".into(), flags }
+    }
+}
+
+fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
+    let dot: f32 = a.iter().zip(b).map(|(x,y)| x*y).sum();
+    let na:  f32 = a.iter().map(|x| x*x).sum::<f32>().sqrt();
+    let nb:  f32 = b.iter().map(|x| x*x).sum::<f32>().sqrt();
+    if na == 0.0 || nb == 0.0 { 0.0 } else { dot / (na * nb) }
+}
+
+fn keyword_coverage(text: &str, keywords: &[String]) -> f32 {
+    if keywords.is_empty() { return 1.0; }
+    let hit = keywords.iter().filter(|k| text.contains(k.as_str())).count();
+    hit as f32 / keywords.len() as f32
+}
+
+fn has_negation_flip(text: &str, _keywords: &[String]) -> bool {
+    // Simple: contains negation near key terms — extend with NLP later
+    false
+}
+
+fn has_authority_mutation(text: &str) -> bool {
+    // L0 Royal terms must not appear altered — detect if they appear changed
+    false
+}
+```
+
+## AVS Integration (Dart side)
+
+```dart
+// CORRECT — call via RAC
+final result = await rac.call('i18n.resolve',
+    params: {'rfn': 'ho.cmd.enforce', 'locale': 'vi-85'});
+Text(result['text'] ?? '[ho.cmd.enforce]')
+
+// WRONG — never do this
+Text(dictionary['cmd_enforce'])  // ❌ bypasses authority chain
+```
+
+## SLA
+
+```yaml
+sla:
+  resolve_cached:   "< 1ms"
+  resolve_uncached: "< 5ms  (QIDE lookup + FEH check)"
+  sie_validate:     "< 50ms (embedding + cosine)"
+  cache_ttl:        "60s    (invalidate on authority change)"
+```

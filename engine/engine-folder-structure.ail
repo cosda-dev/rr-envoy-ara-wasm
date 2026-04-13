@@ -1,0 +1,299 @@
+# Engine Folder Structure — Fractal Structure Rule (_FS_)
+
+```yaml
+header:
+  id: ACPS://engine.folder-structure.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  authority: CSA
+  refs:
+    - ha:/.hace/engine/index.ail
+    - ha:/.hace/engine/engine-build-rules.ail
+```
+
+---
+
+## I. _FS_ — Fractal Structure Definition
+
+`_FS_` là ký hiệu đại diện cho toàn bộ cây thư mục engine tiêu chuẩn.
+Mọi engine build path đều dùng `_FS_` như một template token.
+
+```
+_FS_ =
+  infra/
+  kernel/
+  me/
+  ape/
+```
+
+**Build path pattern:**
+```
+t:/hace/engine/<actor>/<_FS_>/<artifact>
+```
+
+---
+
+## II. _FS_ Tree — Chi tiết
+
+```yaml
+_FS_:
+
+  infra/:
+    role: "Hạ tầng lõi — Foundation layer"
+    authority: "3 tầng infra authority: RR root canon → Hace strategy refine/override nhẹ → Big-tech Dina refine/extend"
+    actors: [rr, hace, <big-tech-dina>]
+    sub_dirs:
+      core/:
+        role: "Lõi bất biến — base runtime primitives"
+        immutable_after: "ratify"
+      refine/:
+        role: "Tinh chỉnh infra — optimization passes"
+      dna/:
+        role: "Khai báo DNA của infra — identity genes"
+      io/:
+        role: "IO abstraction layer"
+        sub_dirs:
+          load/:    "Loader — nạp artifact vào runtime"
+          target/:  "Target descriptor — platform spec"
+          bridge/:  "Bridge tới external infra"
+    authority_layers:
+      rr:
+        path: "t:/hace/engine/rr/infra/*"
+        role: "Royda executor — root partner canon for reality-world foundation"
+        controls:
+          - canonical_infra_contracts
+          - constitutional_runtime_boundaries
+          - root_hook_contracts
+      hace:
+        path: "t:/hace/engine/hace/infra/*"
+        role: "Strategy partner refine/override nhẹ for Ho, Co, Go, As, Ao spaces"
+        controls:
+          - lightweight_refine
+          - space_specific_override
+          - local_execution_materialization
+        preserve:
+          - rr_root_contracts
+      big_tech_dina:
+        path: "t:/hace/partners/<partner>/infra/*"
+        role: "Digital nation refine/extend layer"
+        controls:
+          - refine
+          - extend
+          - declared_hook_implementation
+        may_not:
+          - replace_rr_constitutional_root
+          - bypass_hace_strategy_boundary
+    knowledge:
+      c/: "Canon — CSA/CRD/CGE/CTO release"
+      x/: "AIA draft/suggest/refine (không deploy trực tiếp)"
+
+  kernel/:
+    role: "Kernel layer — NKC, CKM, fractal core"
+    authority: "HI + rr actor ONLY — AIA Cogen không được sửa"
+    actors: [rr, v1, v2, sim]
+    knowledge:
+      c/: "Canon — chuyên gia release"
+      x/: "AIA đề xuất"
+
+  me/:
+    role: "Macro Engine layer — 51 engines ACPS"
+    authority: "3 tầng authority: rr canon core/mod → big-tech refine+hook → vendor/cogen refine+assemble"
+    actors: "*"  # mọi actor hợp lệ
+    per_engine_structure:
+      c/: "Canon HI/AIA experts — CSA/CRD/CGE/CTO release only"
+      x/: "AIA refine/draft/suggest — entry point cho AIA Cogen"
+    authority_layers:
+      rr:
+        path: "t:/hace/engine/rr/me/<me>/"
+        controls:
+          - core
+          - mod
+          - manifest_contract
+        note: "Lõi canon của macro engine"
+      big_tech_partner:
+        path: "t:/hace/partners/<partner>/me/<me>/"
+        controls:
+          - core/refine
+          - mod/refine
+          - mod/new_module
+          - x/*
+        note: "Được thêm hook và tinh chỉnh core/mod khi manifest cho phép"
+      vendor_or_cogen:
+        path: "t:/hace/partners/<partner>/me/<me>/"
+        controls:
+          - mod/refine
+          - x/*
+        connected_layers:
+          - "t:/hace/partners/<partner>/atom/*"
+          - "t:/hace/partners/<partner>/nep/*"
+        note: "Không tạo hook contract mới; chỉ impl hook đã khai báo và assemble"
+    knowledge:
+      c/: "Canon toàn tầng me/"
+      x/: "AIA suggestions toàn tầng me/"
+
+  ape/:
+    role: "Application Processing Engine — user-facing logic"
+    authority: "Theo từng engine, xem manifest.ail"
+    actors: "*"
+    knowledge:
+      c/: "Canon — chuyên gia release"
+      x/: "AIA đề xuất"
+```
+
+---
+
+## III. Per-Engine FES Structure
+
+Mỗi engine tại bất kỳ tầng `_FS_` nào đều có cấu trúc nội bộ sau (FES):
+
+```
+<_FS_>/<engine_id>/
+│
+├── core/                  ← macro core — rr canon, big-tech được refine khi cho phép
+│   ├── src/               # immutable sau ratify
+│   └── refine/            # partner refine zone (không thay canon contract)
+│
+├── mod/                   ← module logic zone
+│   ├── refine/            # partner/vendor tinh chỉnh module hiện có
+│   ├── <module>/          # rr canon module hoặc big-tech brand-new module
+│   └── <hookname>/        # hookname đăng ký trong manifest
+│
+├── x/                     ← Vendor / AIA Cogen / imtl assembly + extension zone
+│   ├── plg/               # plugin — logic mở rộng độc lập
+│   ├── adt/               # adapter — bridge external system
+│   ├── wid/               # widget — UI/surface component
+│   ├── hok/               # hook implementation / intercept / inject
+│   └── pkg/               # package — bundled extension
+│
+├── orch.rs                ← OCE entry — điều phối pass/error/ignore
+├── hace.sio               ← Soul I/O connector
+├── manifest.ail           ← Khai báo: id, ports, gates, hooks, deps, authority, refine_policy
+│
+└── cap/
+    └── revoke.db          ← MCT revocation registry
+```
+
+```yaml
+me_authority_model:
+  rr:
+    owns:
+      - canonical_core
+      - canonical_mod
+      - hook_contract_definition
+    write_scope:
+      - core/src
+      - mod/<module>
+      - manifest.ail
+
+  big_tech_partner:
+    may:
+      - refine_core
+      - refine_mod
+      - add_new_mod
+      - add_hook_when_manifest_declares
+      - extend_x
+    write_scope:
+      - core/refine
+      - mod/refine
+      - mod/<brand_new_module>
+      - x/*
+
+  vendor_or_cogen:
+    may:
+      - refine_mod_only
+      - implement_declared_hook
+      - extend_x
+      - assemble_atom_nep_connections
+    may_not:
+      - mutate_canonical_core
+      - create_new_hook_contract
+    write_scope:
+      - mod/refine
+      - x/*
+      - t:/hace/partners/<partner>/atom/*
+      - t:/hace/partners/<partner>/nep/*
+```
+
+---
+
+## IV. Knowledge Structure Per _FS_ Node
+
+Mỗi node trong `_FS_` đều có thư mục tri thức riêng:
+
+```
+t:/hace/.hace/engine/<_FS_node>/
+├── c/          ← Canon — HI/AIA experts (CSA, CRD, CGE, CTO) release
+│   └── *.ail   # specs, blueprints, insights đã ratify
+└── x/          ← AIA Cogen workspace
+    └── *.ail   # draft, suggest, refine — chờ HI review
+```
+
+```yaml
+knowledge_authority:
+  c/:
+    write_authority: [CSA, CRD, CGE, CTO, HI-experts]
+    read_authority: "*"
+    seal_required: true
+
+  x/:
+    write_authority: [AIA-Cogen, vendor, imtl-hook]
+    read_authority: "*"
+    seal_required: false
+    promotion_path: "x/ → HI review → c/ (nếu approved)"
+```
+
+---
+
+## V. Build Path Examples
+
+```yaml
+build_path_examples:
+  infra_core:
+    path: "t:/hace/engine/rr/infra/core/nkc.rs"
+    actor: rr
+    note: "AIA Cogen không được sửa"
+
+  kernel_v1:
+    path: "t:/hace/engine/v1/kernel/ckm/manifest.ail"
+    actor: v1
+    note: "AIA Cogen không được sửa"
+
+  me_engine_canon:
+    path: "t:/hace/engine/rr/me/qide/manifest.ail"
+    actor: rr
+    write: "rr / HI canon only"
+
+  me_bigtech_refine:
+    path: "t:/hace/partners/acme/me/home/core/refine/*"
+    actor: big-tech partner
+    write: "partner refine OK if manifest allows"
+
+  me_bigtech_new_mod:
+    path: "t:/hace/partners/acme/me/home/mod/federation_adapter/*"
+    actor: big-tech partner
+    write: "partner may add brand-new module"
+
+  me_vendor_impl:
+    path: "t:/hace/partners/codex/me/come/mod/refine/*"
+    actor: vendor_or_cogen
+    write: "vendor refine existing mod only"
+
+  me_vendor_assemble:
+    path: "t:/hace/partners/codex/me/come/x/adt/*"
+    actor: vendor_or_cogen
+    write: "vendor assemble / extend OK"
+
+  me_vendor_atom_nep:
+    path: "t:/hace/partners/codex/atom/ctp/*"
+    actor: vendor_or_cogen
+    write: "vendor assembly/connectivity OK"
+
+  ape_extension:
+    path: "t:/hace/partners/*/ape/<engine>/x/plg/my-plugin.ail"
+    write: "AIA Cogen / vendor OK"
+```
+
+---
+
+*CSA · Era 5 · ROS v2.0*

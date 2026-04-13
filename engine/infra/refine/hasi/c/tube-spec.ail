@@ -1,0 +1,205 @@
+# TUBE: Message Transport v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.hasi.tube.v1.0.0
+  intent: DEFINE_MESSAGE_TRANSPORT
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.hasi.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+tube là deterministic message transport (local or remote), không phải TCP wrapper mà enforce **RC-M lifecycle**.
+
+```yaml
+tube:
+  purpose: deterministic_message_transport
+  principle: not_TCP_wrapper
+  enforces: RC-M_lifecycle
+```
+
+---
+
+## II. Core Functions
+
+### 2.1 send
+
+```yaml
+send:
+  signature: send(msg, policy) -> SendResult
+  parameters:
+    msg: Message
+    policy: TransportPolicy
+  returns:
+    SendResult:
+      success: boolean
+      message_id: UUID
+      timestamp: LogicalTime
+  behavior:
+    - validate_message
+    - check_policy_compliance
+    - enqueue_for_transport
+    - return_result
+```
+
+### 2.2 recv
+
+```yaml
+recv:
+  signature: recv() -> Message
+  returns:
+    Message:
+      id: UUID
+      payload: bytes
+      sender: AID
+      policy: TransportPolicy
+  behavior:
+    - dequeue_message
+    - verify_sender
+    - validate_integrity
+    - return_message
+```
+
+### 2.3 throttle
+
+```yaml
+throttle:
+  signature: throttle(target, rate) -> ThrottleResult
+  parameters:
+    target: AID_or_Channel
+    rate: RateLimit
+  returns:
+    ThrottleResult:
+      applied: boolean
+      current_rate: Rate
+  behavior:
+    - check_current_rate
+    - apply_throttle_if_needed
+    - log_throttle_event
+```
+
+### 2.4 quarantine
+
+```yaml
+quarantine:
+  signature: quarantine(target, reason) -> QuarantineResult
+  parameters:
+    target: AID_or_Channel
+    reason: QuarantineReason
+  returns:
+    QuarantineResult:
+      quarantined: boolean
+      quarantine_id: UUID
+      release_condition: Condition
+  behavior:
+    - isolate_target
+    - log_quarantine_reason
+    - setup_release_condition
+```
+
+---
+
+## III. RC-M Lifecycle
+
+```yaml
+RC_M_lifecycle:
+  stages:
+    - Observe: monitor_behavior
+    - Warn: issue_warning
+    - Throttle: limit_rate
+    - Suspend: pause_operations
+    - Quarantine: isolate_target
+    - Escalate: report_to_authority
+  enforcement:
+    - automatic: true
+    - policy_driven: true
+    - logged: true
+```
+
+---
+
+## IV. Transport Policy
+
+```yaml
+TransportPolicy:
+  rate_limit:
+    max_messages_per_second: integer
+    burst_allowance: integer
+  security:
+    encryption_required: boolean
+    authentication_required: boolean
+  priority:
+    level: enum [high, normal, low]
+    preemptable: boolean
+  quarantine_rules:
+    violation_threshold: integer
+    quarantine_duration: Duration
+```
+
+---
+
+## V. Not TCP Wrapper
+
+```yaml
+not_tcp_wrapper:
+  principle: |
+    tube không phải TCP wrapper.
+    tube enforce policy, lifecycle, và authority.
+  differences:
+    - policy_enforcement: built_in
+    - lifecycle_management: RC_M_stages
+    - authority_binding: AID_required
+    - deterministic: true
+```
+
+---
+
+## VI. Local vs Remote
+
+```yaml
+transport_modes:
+  local:
+    - same_process
+    - same_host
+    - zero_copy_optimization
+  remote:
+    - network_transport
+    - encrypted_channel
+    - integrity_verification
+  unified:
+    - same_API: true
+    - policy_applied: both
+    - lifecycle_enforced: both
+```
+
+---
+
+## VII. Integration
+
+```yaml
+integration:
+  - component: hasi
+    interface: message_interface
+  - component: rac
+    interface: remote_actor_call
+  - component: haceto
+    interface: async_message_handling
+  - component: RC-M
+    interface: lifecycle_enforcement
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.hasi.v1.0.0
+  enforced_by: TUBE Authority Engine
+  canon_status: CONFIRMED
+```

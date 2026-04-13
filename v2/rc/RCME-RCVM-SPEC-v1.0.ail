@@ -1,0 +1,564 @@
+# RCME & RCVM Spec v1.0 — Đặc Tả Engine & Virtual Machine
+
+```yaml
+header:
+  id: "SMF://era5.rcme-rcvm.spec.v1.0"
+  intent: EXECUTE_LOGIC
+  status: CANONICAL
+  version: "1.0"
+  parent: "RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  locale: vi-85
+  covers:
+    - RCME (RC Macro Engine) — Orchestration Layer
+    - RCVM (RC Virtual Machine) — Deterministic Compute Layer
+```
+
+---
+
+## PHẦN I — RCME (RC MACRO ENGINE)
+
+### I.1 Định nghĩa & Vai trò
+
+**RCME** là **Orchestration Layer** — cầu nối giữa RC Frame (constitutional law) và RCVM (deterministic compute kernel).
+
+```yaml
+rcme_definition:
+  type: "Authority-aware deterministic state transition machine"
+  purpose: "RC Frame evaluation, Rule resolution, TPO execution, Artifact sealing"
+  
+  is:
+    - "Deterministic execution engine"
+    - "Authority-constrained orchestrator"
+    - "Seal-verifiable"
+    - "Canonical serialization compatible (RCO)"
+  
+  is_not:
+    - "Code interpreter chung"
+    - "Runtime IO handler"
+    - "Smart contract VM"
+  
+  processes:
+    - "RC Frame evaluation"
+    - "Rule resolution"
+    - "Authority verification"
+    - "TPO execution (state transition)"
+    - "Artifact sealing"
+```
+
+### I.2 Kiến trúc IPO-FES
+
+```
+/rcme/
+├── ipo/          # Runtime Execution Pipeline
+│   ├── input/    # Parse, load, validate
+│   ├── process/  # Evaluate, execute, transform
+│   └── output/   # Build artifact, seal, emit events
+└── fes/          # Governance + Integrity
+    ├── frame/    # RC Frame model & hierarchy
+    ├── execution/# Pre/post conditions, rollback
+    └── seal/     # Cryptographic sealing
+```
+
+### I.3 IPO Layer — Chi tiết
+
+#### `/ipo/input/` — Parser & Loader
+
+```yaml
+ipo_input:
+  modules:
+    rco_loader:
+      function: "Load & verify RCO (RC Container Object)"
+      validation: "Hash + Seal check trước khi parse"
+
+    tpo_loader:
+      function: "Extract & bind TPO (Teleport Procedure Object)"
+
+    amo_resolver:
+      function: "Resolve AMO (Authority Manifest Object) artifacts"
+
+    frame_parser:
+      function: "Parse RC Frame Object theo Meta-Kernel schema"
+
+    canonical_decoder:
+      function: "Deserialize RCO theo canonical byte order"
+
+    schema_validator:
+      function: "Validate input/output trước khi execute"
+      rule: "Reject input sai schema TRƯỚC rc.yaml evaluation"
+```
+
+#### `/ipo/process/` — Core Engines
+
+```yaml
+ipo_process:
+  modules:
+    rule_engine:
+      function: "Evaluate rule tree, Policy resolution"
+      constraint: "Deterministic — không side effect"
+
+    macro_engine:
+      function: "Expand RC macros, bind parameters, inline rule templates"
+      constraint: "Expansion phải deterministic và pre-declared"
+
+    authority_resolver:
+      function: "Verify signer, validate authority graph, resolve hierarchy"
+      rule: "Authority context immutable sau khi resolve"
+
+    tpo_executor:
+      function: "Execute state transition, validate pre-condition, apply mutation"
+      flow:
+        - "Validate precondition"
+        - "Execute transition"
+        - "Apply delta (staged)"
+        - "Emit transition evidence"
+
+    state_machine:
+      function: "Frame lifecycle tracking, Authority state"
+      states: [Loaded, AuthorityValidated, BoundaryChecked, EnergyAllocated, Executing, Completed, Sealed]
+
+    constraint_solver:
+      function: "Giải ràng buộc boundary trước execution"
+
+    deterministic_core:
+      function: "Đảm bảo tính tất định"
+      forbidden: ["randomness", "time.now()", "system_io"]
+```
+
+#### `/ipo/output/` — Output & Evidence
+
+```yaml
+ipo_output:
+  modules:
+    artifact_builder:
+      function: "Build output artifact theo schema"
+
+    rco_serializer:
+      function: "Canonical encode output thành RCO"
+
+    seal_generator:
+      function: "Produce cryptographic seal cho execution"
+
+    execution_log:
+      function: "Audit trail — append-only"
+
+    event_stream:
+      function: "Emit state transition events"
+```
+
+### I.4 FES Layer — Governance & Integrity
+
+#### `/fes/frame/` — Frame Model
+
+```yaml
+fes_frame:
+  modules:
+    frame_model:
+      function: "RC Frame structure definition"
+
+    frame_index:
+      function: "Lookup & reference RC Frame instances"
+
+    hierarchy_map:
+      function: "Parent-child RCO linking"
+
+    inheritance_logic:
+      function: "Sub-RCO inherits từ Master RCO"
+```
+
+#### `/fes/execution/` — Execution Guards
+
+```yaml
+fes_execution:
+  modules:
+    precondition_engine:
+      function: "Validate tất cả điều kiện TRƯỚC execution"
+
+    postcondition_validator:
+      function: "Validate kết quả SAU execution"
+
+    rollback_manager:
+      function: "Hoàn tác delta_buffer nếu postcondition fail"
+
+    teleport_guard:
+      description: "Guard đảm bảo TPO chỉ thực thi khi hợp lệ"
+      checks:
+        - "TPO valid và không bị tamper"
+        - "Authority đủ điều kiện theo AoP scope"
+        - "Không phá vỡ integrity chain"
+
+    execution_context:
+      function: "Isolated context cho mỗi execution instance"
+```
+
+#### `/fes/seal/` — Sealing System
+
+```yaml
+fes_seal:
+  modules:
+    seal_policy:
+      function: "Xác định ai được seal, khi nào, theo điều kiện gì"
+
+    signer_registry:
+      function: "Registry các signer hợp lệ"
+
+    signature_adapter:
+      function: "Adapter cho nhiều scheme chữ ký"
+
+    hash_strategy:
+      function: "Chiến lược hash (domain-separated)"
+
+    integrity_verifier:
+      function: "Verify seal trên RCO bất kỳ"
+  
+  supported:
+    - "Multi-signer"
+    - "Detached seal"
+    - "Nested RCO sealing"
+    - "Canonical hash enforcement"
+```
+
+### I.5 TPO Lifecycle trong RCME
+
+```
+RCO load
+  ↓ Frame bind
+  ↓ Authority check (AoP scope validate)
+  ↓ Precondition validate
+  ↓ TPO execute (via RCVM)
+  ↓ State delta apply (delta_buffer → commit)
+  ↓ Seal generate
+  ↓ New RCO output
+```
+
+### I.6 RCME State Machine (FSM)
+
+```yaml
+rcme_fsm:
+  states:
+    Loaded:           "RC artifact đã load, chưa validate"
+    AuthorityValidated: "Lineage + Scope đã verify"
+    BoundaryChecked:  "Boundary + Schema đã validate"
+    SCA_Passed:       "Static Complexity Analyzer passed"
+    EnergyAllocated:  "AEP budget đã cấp"
+    Executing:        "RCVM đang chạy"
+    Completed:        "RCVM đã hoàn thành"
+    Sealed:           "Evidence đã seal, ALR đã emit"
+
+  safety: "Không transition nào được bỏ qua validation states"
+  
+  liveness: "Nếu valid và đủ energy → eventually Completed"
+```
+
+### I.7 Deployment Modes
+
+```yaml
+rcme_deployment:
+  wasm:     "Registry execution — universal"
+  native:   "Enterprise authority — high performance"
+  embedded: "Device-level policy — IoT/Edge"
+  sandbox:  "Simulation / dry-run — testing"
+  
+  minimal_core:
+    compile_target: "rcme-core.wasm"
+    includes:
+      - "canonical_hash/"
+      - "rule_vm/"
+      - "authority_vm/"
+      - "tpo_vm/"
+      - "seal_vm/"
+```
+
+---
+
+## PHẦN II — RCVM (RC VIRTUAL MACHINE)
+
+### II.1 Định nghĩa & Design Principles
+
+**RCVM** là **Deterministic Compute Layer** — stack-based VM purpose-built cho RC Frame và TPO execution.
+
+```yaml
+rcvm_definition:
+  type: "Deterministic, bounded, stack-based, authority-aware virtual machine"
+  purpose: "Thực thi bytecode RC Frame và TPO trong RCME ESM"
+  
+  properties:
+    deterministic: true
+    authority_constrained: true
+    stack_based: true
+    non_turing_complete: true    # Bounded execution — không infinite loop
+    canonical_hash_aware: true
+    seal_isolated: true
+  
+  forbidden:
+    - "Dynamic code injection"
+    - "Runtime IO"
+    - "Randomness"
+    - "System time access"
+    - "Self-modifying bytecode"
+    - "Recursive calls"
+    - "Pointer arithmetic"
+```
+
+### II.2 Machine State
+
+```yaml
+rcvm_state:
+  struct: "RCVM_State"
+  fields:
+    pc:                   "Program counter"
+    stack:                "Operand stack (max depth: 1024)"
+    frame_context:        "Current frame state (immutable read)"
+    authority_context:    "Resolved authority (immutable)"
+    delta_buffer:         "Staged mutations (chưa commit)"
+    gas_counter:          "Deterministic execution bound"
+    hash_context:         "Domain separated hashing state"
+
+  word_types:
+    - "int64 — deterministic integer"
+    - "string — UTF-8 canonical"
+    - "bool"
+    - "bytes — bounded byte array"
+    - "frame_ref — immutable Frame reference"
+```
+
+### II.3 Instruction Encoding
+
+```yaml
+rcvm_encoding:
+  binary_layout:
+    opcode:         "1 byte"
+    operand_length: "1 byte"
+    operand:        "n bytes (max 255)"
+  
+  endianness: "big-endian"
+  max_operand_size: 255
+```
+
+### II.4 Instruction Set — Đầy đủ
+
+```yaml
+instruction_set:
+
+  # ── STACK ──────────────────────────────────────
+  stack:
+    0x01: { mnemonic: PUSH,  desc: "Push literal lên stack" }
+    0x02: { mnemonic: POP,   desc: "Remove top" }
+    0x03: { mnemonic: DUP,   desc: "Duplicate top" }
+    0x04: { mnemonic: SWAP,  desc: "Swap top two" }
+
+  # ── ARITHMETIC ─────────────────────────────────
+  arithmetic:
+    0x10: { mnemonic: ADD, overflow: ERROR }
+    0x11: { mnemonic: SUB, overflow: ERROR }
+    0x12: { mnemonic: MUL, overflow: ERROR }
+    0x13: { mnemonic: DIV }
+    0x14: { mnemonic: MOD }
+    note: "Integer only — không floating point"
+
+  # ── LOGIC ──────────────────────────────────────
+  logic:
+    0x20: { mnemonic: AND }
+    0x21: { mnemonic: OR }
+    0x22: { mnemonic: NOT }
+
+  # ── COMPARISON ─────────────────────────────────
+  comparison:
+    0x30: { mnemonic: EQ }
+    0x31: { mnemonic: NEQ }
+    0x32: { mnemonic: GT }
+    0x33: { mnemonic: LT }
+    0x34: { mnemonic: GTE }
+    0x35: { mnemonic: LTE }
+
+  # ── CONTROL FLOW ───────────────────────────────
+  control_flow:
+    0x40: { mnemonic: JMP,    desc: "Unconditional jump (bounded)" }
+    0x41: { mnemonic: JMP_IF, desc: "Conditional jump" }
+    0x42: { mnemonic: HALT,   desc: "Dừng thực thi thành công" }
+    0x43: { mnemonic: FAIL,   desc: "Abort — emit error" }
+    note: "No backward infinite loop — gas enforced"
+
+  # ── FRAME ACCESS ───────────────────────────────
+  frame_read:
+    0x50: { mnemonic: FRAME_GET,    desc: "Đọc field từ frame (immutable)" }
+    0x51: { mnemonic: FRAME_EXISTS, desc: "Kiểm tra field tồn tại" }
+    0x52: { mnemonic: FRAME_PARENT, desc: "Truy cập parent frame" }
+    rule: "Cannot mutate frame directly"
+
+  frame_write:
+    0x53: { mnemonic: DELTA_SET,    desc: "Stage mutation vào delta_buffer" }
+    0x54: { mnemonic: DELTA_DELETE, desc: "Stage deletion vào delta_buffer" }
+    note: "Actual apply chỉ xảy ra trong RCME phase APPLY_DELTA"
+
+  # ── AUTHORITY ──────────────────────────────────
+  authority:
+    0x60: { mnemonic: AUTH_CHECK_SCOPE, desc: "Verify action trong AoP scope" }
+    0x61: { mnemonic: AUTH_GET_LEVEL,   desc: "Lấy level của authority hiện tại" }
+    0x62: { mnemonic: AUTH_ASSERT,      desc: "Assert authority — FAIL nếu không đủ" }
+    rule: "Failure → immediate FAIL. Authority context immutable."
+
+  # ── TPO ────────────────────────────────────────
+  tpo:
+    0x70: { mnemonic: TPO_PRECHECK,  desc: "Validate precondition TPO" }
+    0x71: { mnemonic: TPO_EXECUTE,   desc: "Execute state transition" }
+    0x72: { mnemonic: TPO_POSTCHECK, desc: "Validate postcondition TPO" }
+    note: "Chỉ callable trong EXECUTE_TPO phase của RCME"
+
+  # ── HASH ───────────────────────────────────────
+  hash:
+    0x80: { mnemonic: HASH_INIT,   desc: "Initialize hash context" }
+    0x81: { mnemonic: HASH_UPDATE, desc: "Feed data vào hash" }
+    0x82: { mnemonic: HASH_FINAL,  desc: "Finalize và lấy digest" }
+    0x83: { mnemonic: HASH_DOMAIN, desc: "Set domain separator" }
+    domains: [FRAME_STATE, DELTA, SEAL, AUTHORITY, MACRO]
+
+  # ── SEAL ───────────────────────────────────────
+  seal:
+    0x90: { mnemonic: SEAL_PREPARE, desc: "Prepare seal payload" }
+    0x91: { mnemonic: SEAL_SIGN,    desc: "Sign (key không exposed trong VM)" }
+    0x92: { mnemonic: SEAL_VERIFY,  desc: "Verify existing seal" }
+    note: "Accessible chỉ trong GENERATE_SEAL phase"
+
+  # ── MACRO ──────────────────────────────────────
+  macro:
+    0xA0: { mnemonic: MACRO_EXPAND, desc: "Expand pre-declared macro" }
+    0xA1: { mnemonic: MACRO_BIND,   desc: "Bind parameter vào macro" }
+    rule: "Expansion phải deterministic và pre-declared"
+
+  # ── GAS / SAFETY ───────────────────────────────
+  gas:
+    0xB0: { mnemonic: GAS_CHECK,   desc: "Kiểm tra gas còn đủ không" }
+    0xB1: { mnemonic: GAS_CONSUME, desc: "Consume gas cho instruction" }
+    rule: "Mỗi instruction consume fixed deterministic gas"
+    exhaustion: "→ FAIL"
+```
+
+### II.5 Execution Constraints
+
+```yaml
+rcvm_constraints:
+  max_stack_depth: 1024
+  max_instructions: "bounded by gas_counter"
+  no_dynamic_memory_allocation: true
+  no_recursion: true
+  no_reflection: true
+  no_pointer_arithmetic: true
+  no_backward_infinite_loop: true
+```
+
+### II.6 Determinism Guarantees
+
+```yaml
+rcvm_determinism:
+  input_determines_output:
+    inputs:
+      - bytecode
+      - frame_state
+      - authority_context
+      - tpo_input
+    
+    identical_input_produces:
+      - "Identical delta_buffer"
+      - "Identical state_root_hash"
+      - "Identical seal_hash"
+    
+    theorem: "∀ identical inputs: Trace(E1) = Trace(E2)"
+```
+
+### II.7 Error Conditions
+
+```yaml
+rcvm_errors:
+  VM_STACK_UNDERFLOW:       "Pop khi stack rỗng"
+  VM_STACK_OVERFLOW:        "Vượt max depth 1024"
+  VM_INVALID_OPCODE:        "Opcode không tồn tại"
+  VM_GAS_EXHAUSTED:         "Hết gas trước khi HALT"
+  VM_AUTHORITY_DENIED:      "AUTH_ASSERT fail"
+  VM_HASH_DOMAIN_VIOLATION: "Hash domain không hợp lệ"
+  VM_ILLEGAL_PHASE_ACCESS:  "Gọi instruction sai phase"
+  
+  all_errors: "Abort execution deterministically"
+```
+
+### II.8 RCVM Core Structure
+
+```yaml
+rcvm_core:
+  compile_target: "rcvm-core.wasm"
+  modules:
+    - decoder           # Bytecode decoding
+    - executor          # Main execution loop
+    - gas_meter         # Gas tracking
+    - stack_engine      # Stack operations
+    - frame_adapter     # Frame read/write interface
+    - authority_adapter # Authority check interface
+    - hash_adapter      # Domain-separated hashing
+    - delta_buffer      # Staged mutation management
+```
+
+### II.9 RCVM State Machine (FSM)
+
+```yaml
+rcvm_fsm:
+  states:
+    Initialized: "VM khởi tạo, chưa nhận bytecode"
+    Running:     "Đang thực thi bytecode"
+    Halted:      "Dừng (success hoặc error)"
+  
+  constraint: "RCVM.Running ⟺ RCME.Executing"
+  isolation: "RCVM không biết Authority, không biết Jurisdiction"
+```
+
+---
+
+## PHẦN III — FORMAL SOUNDNESS
+
+### III.1 RCME Soundness
+
+```yaml
+rcme_soundness:
+  property: "RCME là sound nếu mọi execution đều:"
+  conditions:
+    - "RC_valid (seal intact, lineage valid)"
+    - "Authority validated trước khi pass xuống RCVM"
+    - "Boundary không bị bypass"
+    - "Energy limit respected"
+    - "Evidence sealed sau execution"
+```
+
+### III.2 RCVM Soundness
+
+```yaml
+rcvm_soundness:
+  security_claim:
+    1: "Không unauthorized action có thể execute"
+    2: "Không execution có thể vượt energy bounds"
+    3: "Không mutable authority escalation"
+    4: "Mọi action provably replayable"
+    5: "Legal và runtime layers tách biệt hoàn toàn"
+```
+
+### III.3 Machine-Verifiable Artifacts
+
+Mỗi RC phải expose verification manifest:
+
+```json
+{
+  "rc_id": "...",
+  "hash": "...",
+  "energy_limit": 10000,
+  "complexity_class": "C2",
+  "execution_class": "deterministic",
+  "authority_lineage_proof": "..."
+}
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "1.0"
+  aligned_with: "RC Framework v2.4.0"
+  next: "RC-INTEGRATION-SPEC-v1.0.ail"
+```

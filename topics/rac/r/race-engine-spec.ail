@@ -1,0 +1,505 @@
+---
+id: "AIL://ha.know.topics.rac.r.race-engine-spec.v1"
+intent: EXECUTE_LOGIC
+type: runtime_spec
+status: DRAFT
+topic: "rac"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+author: "CSA"
+promote_to: "ha:/e/io/race"
+---
+
+# RACE Engine — Runtime Specification
+## Remote Actor Call Execution Engine — Rust Core Implementation Spec
+
+> Spec này dành cho **build/implement** RACE Engine tại `co:/e/ru/rac/server`.
+> Mọi trait/struct/enum phải tuân thủ **RAC Core Spec v2.0.0**.
+
+---
+
+## 1. Crate Layout
+
+```
+co:/e/ru/rac/server/
+├── Cargo.toml
+├── src/
+│   ├── lib.rs
+│   ├── server/
+│   │   ├── mod.rs
+│   │   ├── engine.rs       # RacServerEngine impl
+│   │   ├── resolver.rs     # RcResolver
+│   │   ├── authority.rs    # AuthorityBinder
+│   │   ├── transport.rs    # RcTransportBinder
+│   │   ├── federation.rs   # FederationPlanner
+│   │   ├── builder.rs      # RacEnvelopeBuilder
+│   │   ├── signer.rs       # EnvelopeSigner
+│   │   ├── dispatcher.rs   # RacDispatcher
+│   │   ├── verifier.rs     # RacReturnVerifier
+│   │   └── ledger.rs       # OutboundLedger
+│   ├── gateway/
+│   │   ├── mod.rs
+│   │   ├── engine.rs       # RacGatewayEngine impl
+│   │   ├── port_policy.rs  # GatewayPortPolicy
+│   │   ├── signature.rs    # SignatureVerifier
+│   │   ├── replay.rs       # ReplayProtector
+│   │   ├── federation.rs   # FederationVerifier
+│   │   ├── fee.rs          # FeeEngine
+│   │   ├── receipt.rs      # BridgeReceiptEmitter
+│   │   ├── transport.rs    # GatewayTransport
+│   │   └── ledger.rs       # GatewayLedger
+│   ├── envelope/
+│   │   ├── mod.rs
+│   │   ├── canonical.rs    # Canonical encoding v1
+│   │   ├── types.rs        # RacEnvelope, RcFrame, RC-T types
+│   │   └── cbor.rs         # CBOR RFC 8949 deterministic
+│   ├── ffi/
+│   │   ├── mod.rs
+│   │   ├── buffer.rs       # RacBuffer C ABI
+│   │   ├── error.rs        # RacError C ABI
+│   │   └── execute.rs      # rac_execute(), rac_free_buffer()
+│   └── error.rs            # GatewayError, RacServerError, AdapterError
+├── include/
+│   └── rac_abi.h           # C header cho Dart FFI
+└── spec/
+    ├── envelope_v1.md      # Byte-level canonical spec
+    └── test_vectors/
+        ├── envelope_v1_case1.bin
+        └── envelope_v1_case1.hex
+```
+
+---
+
+## 2. Core Domain Types
+
+```rust
+use std::sync::Arc;
+use uuid::Uuid;
+
+pub type CallId = Uuid;
+pub type CorrelationId = Uuid;
+pub type ActorId = String;
+pub type AuthorityScope = String;
+pub type Fee = u128;
+
+/// Deterministic CallId derivation — KHÔNG dùng random v4
+/// call_id = SHA256(actor_id || scope || intent_hash || client_nonce)[0..16]
+pub fn derive_call_id(
+    actor_id: &str,
+    scope: &str,
+    intent_hash: &[u8; 32],
+    nonce: &[u8],
+) -> CallId {
+    // Implementation: SHA256 of concatenated inputs → first 16 bytes → UUID
+    todo!()
+}
+```
+
+---
+
+## 3. Intent Model
+
+```rust
+pub enum RacIntent {
+    Fan { fan: String, payload: Vec<u8> },
+    Rc  { rc_id: String, payload: Vec<u8> },
+    Wfp { wfp_id: String, payload: Vec<u8> },
+    Event { event_type: String, payload: Vec<u8> },
+}
+
+fn extract_payload(intent: RacIntent) -> Vec<u8> {
+    match intent {
+        RacIntent::Fan   { payload, .. } => payload,
+        RacIntent::Rc    { payload, .. } => payload,
+        RacIntent::Wfp   { payload, .. } => payload,
+        RacIntent::Event { payload, .. } => payload,
+    }
+}
+```
+
+---
+
+## 4. RC-T (Transporting RC Type)
+
+```rust
+#[derive(Clone)]
+pub struct RcTransportProfile {
+    pub security_profile: SecurityProfile,
+    pub qos_class: QosClass,
+    pub priority_level: PriorityLevel,
+    pub retry_policy: RetryPolicy,
+    pub error_policy: ErrorPolicy,
+    pub fee_model: FeeModel,
+    pub timeout_ms: u64,
+    pub bandwidth_cap: Option<u64>,
+    pub encryption_mode: EncryptionMode,
+    pub signature_mode: SignatureMode,
+}
+
+pub enum SecurityProfile { Standard, Hardened, Confidential }
+pub enum QosClass { BestEffort, Guaranteed }
+pub enum PriorityLevel { Low, Normal, High, Critical }
+pub enum RetryPolicy { None, Fixed(u8), Exponential(u8) }
+pub enum ErrorPolicy { FailFast, Propagate }
+pub enum FeeModel { Flat, Metered }
+pub enum EncryptionMode { None, Tls, EndToEnd }
+pub enum SignatureMode { None, Ed25519 }
+```
+
+---
+
+## 5. RAC Server Engine Traits
+
+```rust
+pub struct ResolvedRc {
+    pub rc_hash: [u8; 32],
+    pub schema_hash: [u8; 32],
+}
+
+pub trait RcResolver: Send + Sync {
+    fn resolve(&self, intent: &RacIntent) -> Result<ResolvedRc, ResolveError>;
+}
+
+pub struct AuthorityBundle {
+    pub actor_id: ActorId,
+    pub scope: AuthorityScope,
+    pub token: Vec<u8>,
+    pub expires_at: u64,
+}
+
+pub trait AuthorityBinder: Send + Sync {
+    fn bind(&self, actor_id: &ActorId, scope: &AuthorityScope) -> Result<AuthorityBundle, AuthError>;
+}
+
+pub trait RcTransportBinder: Send + Sync {
+    fn bind_profile(&self) -> Arc<RcTransportProfile>;
+}
+
+pub trait SealedFederationPath: Send + Sync {
+    fn merkle_root(&self) -> [u8; 32];
+    fn total_hops(&self) -> usize;
+}
+
+pub trait FederationPlanner: Send + Sync {
+    fn plan(&self, profile: &RcTransportProfile) -> Option<Arc<dyn SealedFederationPath>>;
+}
+
+pub trait RacEnvelope: Send + Sync {
+    fn call_id(&self) -> CallId;
+    fn correlation_id(&self) -> CorrelationId;
+    fn serialize(&self) -> Vec<u8>;  // canonical encoding
+}
+
+pub trait RacEnvelopeBuilder: Send + Sync {
+    fn build(
+        &self,
+        call_id: CallId,
+        correlation_id: CorrelationId,
+        rc: ResolvedRc,
+        authority: AuthorityBundle,
+        profile: Arc<RcTransportProfile>,
+        federation: Option<Arc<dyn SealedFederationPath>>,
+        payload: Vec<u8>,
+    ) -> Result<Arc<dyn RacEnvelope>, BuildError>;
+}
+
+pub trait EnvelopeSigner: Send + Sync {
+    fn sign(&self, bytes: &[u8]) -> Vec<u8>;
+}
+
+#[async_trait::async_trait]
+pub trait RacDispatcher: Send + Sync {
+    async fn dispatch(&self, envelope_bytes: Vec<u8>) -> Result<Vec<u8>, DispatchError>;
+}
+
+pub struct RacReturn {
+    pub call_id: CallId,
+    pub cumulative_fee: Fee,
+    pub result_payload: Vec<u8>,
+}
+
+pub trait RacReturnVerifier: Send + Sync {
+    fn verify(&self, response_bytes: &[u8], original_call_id: CallId) -> Result<RacReturn, VerifyError>;
+}
+
+pub trait OutboundLedger: Send + Sync {
+    fn record_call(&self, call_id: CallId);
+    fn has_sent(&self, call_id: &CallId) -> bool;
+}
+
+#[async_trait::async_trait]
+pub trait RacServerEngine: Send + Sync {
+    async fn execute(
+        &self,
+        actor_id: ActorId,
+        scope: AuthorityScope,
+        intent: RacIntent,
+        client_nonce: Vec<u8>,
+    ) -> Result<RacReturn, RacServerError>;
+}
+```
+
+---
+
+## 6. RACE Gateway Engine Traits
+
+```rust
+pub trait RacFrame: Send + Sync {
+    fn rc_t_hash(&self) -> [u8; 32];
+    fn authority_scope(&self) -> &str;
+    fn payload_hash(&self) -> [u8; 32];
+}
+
+pub trait GatewayPortPolicy: Send + Sync {
+    fn allow_surface(&self, surface: &str) -> bool;
+    fn allow_entry_mode(&self, mode: &str) -> bool;
+    fn allow_authority(&self, scope: &str) -> bool;
+    fn allow_rc_hash(&self, rc_hash: [u8; 32]) -> bool;
+}
+
+pub trait SignatureVerifier: Send + Sync {
+    fn verify_actor_signature(&self, envelope: &dyn RacEnvelope) -> bool;
+    fn verify_rc_t_signature(&self, frame: &dyn RacFrame) -> bool;
+}
+
+pub trait ReplayProtector: Send + Sync {
+    fn is_replay(&self, correlation_id: &CorrelationId) -> bool;
+    fn mark_seen(&self, correlation_id: CorrelationId);
+}
+
+pub trait FederationVerifierGateway: Send + Sync {
+    fn verify_merkle(
+        &self,
+        path: &dyn SealedFederationPath,
+        hop_hash: [u8; 32],
+    ) -> Result<(), GatewayError>;
+
+    fn verify_authority_narrowing(
+        &self,
+        previous_scope: &str,
+        current_scope: &str,
+    ) -> Result<(), GatewayError>;
+}
+
+pub struct DeterministicMetrics {
+    pub bandwidth_used: u64,
+    pub priority_level: u8,
+}
+
+pub trait FeeEngine: Send + Sync {
+    fn compute_hop_fee(&self, rc_t_hash: [u8; 32], metrics: &DeterministicMetrics) -> Fee;
+    fn verify_fee(&self, expected: Fee, provided: Fee) -> Result<(), GatewayError>;
+}
+
+pub trait BridgeReceiptEmitter: Send + Sync {
+    fn emit_receipt(
+        &self,
+        call_id: CallId,
+        hop_index: usize,
+        cumulative_fee: Fee,
+        merkle_root: [u8; 32],
+    );
+}
+
+#[async_trait::async_trait]
+pub trait GatewayTransport: Send + Sync {
+    async fn forward(&self, envelope: Arc<dyn RacEnvelope>) -> Result<(), GatewayError>;
+}
+
+pub trait GatewayLedger: Send + Sync {
+    fn record_forward(&self, call_id: CallId);
+    fn record_reject(&self, call_id: CallId);
+    fn has_processed(&self, call_id: &CallId) -> bool;
+}
+
+pub enum GatewayOutcome { Forwarded, DeliveredLocal, Rejected }
+
+#[async_trait::async_trait]
+pub trait RacGatewayEngine: Send + Sync {
+    async fn handle_received(
+        &self,
+        envelope: Arc<dyn RacEnvelope>,
+        frame: Arc<dyn RacFrame>,
+        path: Option<Arc<dyn SealedFederationPath>>,
+        fee_proof: Option<Arc<dyn FeeProof>>,
+    ) -> Result<GatewayOutcome, GatewayError>;
+}
+```
+
+---
+
+## 7. FFI C ABI (Rust → Dart)
+
+```rust
+#[repr(C)]
+pub struct RacBuffer {
+    pub ptr: *mut u8,
+    pub len: u64,
+}
+
+#[repr(C)]
+pub struct RacError {
+    pub code: i32,
+    pub message: RacBuffer,
+}
+
+fn to_buffer(mut bytes: Vec<u8>) -> RacBuffer {
+    let buf = RacBuffer {
+        ptr: bytes.as_mut_ptr(),
+        len: bytes.len() as u64,
+    };
+    std::mem::forget(bytes);
+    buf
+}
+
+#[no_mangle]
+pub extern "C" fn rac_execute(
+    intent_bytes: RacBuffer,
+    actor_id_bytes: RacBuffer,
+    scope_bytes: RacBuffer,
+    client_nonce_bytes: RacBuffer,
+) -> RacBuffer {
+    let result = std::panic::catch_unwind(|| {
+        // Core logic here — no panic across FFI
+        todo!()
+    });
+    match result {
+        Ok(bytes) => to_buffer(bytes),
+        Err(_) => RacBuffer { ptr: std::ptr::null_mut(), len: 0 },
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn rac_free_buffer(buf: RacBuffer) {
+    if !buf.ptr.is_null() {
+        unsafe {
+            Vec::from_raw_parts(buf.ptr, buf.len as usize, buf.len as usize);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn rac_abi_version() -> u32 {
+    1  // increment on breaking change only
+}
+```
+
+---
+
+## 8. Error Domains
+
+```rust
+#[derive(Debug)]
+pub enum RacServerError {
+    ResolveFailure,
+    AuthorityFailure,
+    BuildFailure,
+    DispatchFailure,
+    VerificationFailure,
+    ReplayDetected,
+}
+
+#[derive(Debug)]
+pub enum GatewayError {
+    MalformedEnvelope,
+    PortPolicyViolation,
+    AuthFailure,
+    RcValidationFailure,
+    FederationViolation,
+    FeeMismatch,
+    ReplayDetected,
+    TransportFailure,
+}
+
+#[derive(Debug)]
+pub enum AdapterError {
+    InvalidMessageType,
+    SerializationError,
+    TransportFailure,
+    ForwardFailure,
+    ReplayDetected,
+}
+
+#[derive(Debug)]
+pub enum ResolveError { NotFound, InvalidBinding }
+#[derive(Debug)]
+pub enum AuthError { Unauthorized, ScopeInvalid }
+#[derive(Debug)]
+pub enum BuildError { SerializationFailure }
+#[derive(Debug)]
+pub enum DispatchError { TransportFailure, Timeout }
+#[derive(Debug)]
+pub enum VerifyError {
+    SignatureInvalid,
+    CorrelationMismatch,
+    FeeMismatch,
+    FederationViolation,
+}
+```
+
+---
+
+## 9. MCP Carrier Adapter Traits
+
+```rust
+pub const MCP_RAC_TYPE: &str = "rac_frame";
+
+pub trait McpMessage: Send + Sync {
+    fn message_type(&self) -> &str;
+    fn payload(&self) -> &[u8];
+}
+
+#[async_trait::async_trait]
+pub trait McpTransport: Send + Sync {
+    async fn send(&self, message: Arc<dyn McpMessage>) -> Result<(), AdapterError>;
+    async fn receive(&self) -> Result<Arc<dyn McpMessage>, AdapterError>;
+}
+
+#[async_trait::async_trait]
+pub trait RacGatewayForwarder: Send + Sync {
+    async fn forward(&self, envelope_bytes: Vec<u8>) -> Result<(), AdapterError>;
+}
+
+pub trait ReplayLedger: Send + Sync {
+    fn seen(&self, call_id: &CallId) -> bool;
+    fn record(&self, call_id: CallId);
+}
+
+#[async_trait::async_trait]
+pub trait RacOverMcpAdapter: Send + Sync {
+    async fn send_rac(&self, envelope: Arc<dyn RacEnvelope>) -> Result<(), AdapterError>;
+    async fn handle_incoming(&self) -> Result<(), AdapterError>;
+}
+```
+
+---
+
+## 10. Canonical Envelope Encoding v1 — Test Vector Requirement
+
+```yaml
+test_vector_requirement:
+  rule: "Mọi runtime (Rust/Go/Python) phải pass cùng test vectors"
+  path: "co:/e/ru/rac/server/spec/test_vectors/"
+  files:
+    - "envelope_v1_case1.bin  # Binary canonical bytes"
+    - "envelope_v1_case1.hex  # Hex representation"
+    - "expected_call_id.hex   # Deterministic CallId"
+    - "expected_signature.hex # Expected signature bytes"
+
+  cross_runtime_assert: |
+    assert_eq!(python_vector_bytes, rust_bytes)
+    assert_eq!(go_vector_bytes, rust_bytes)
+    # Rust là canonical reference
+
+  build_targets:
+    native:   "cargo build --release"
+    wasm:     "cargo build --target wasm32-unknown-unknown"
+    wasm_abi: "expose: execute(intent_bytes, actor_id, scope) -> return_bytes"
+```
+
+---
+
+*Runtime Spec v1.0.0 by CSA | 2026-03-14*
+*Target: co:/e/ru/rac/server (Rust production)*
+*Promote: ha:/e/io/race after CTO build*

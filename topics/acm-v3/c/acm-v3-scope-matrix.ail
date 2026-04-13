@@ -1,0 +1,416 @@
+---
+header:
+  id: ACM://v3.scope-matrix.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 3.0.0
+  date: 2026-03-26
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  cross_ref:
+    - ACM://v3.core-definition.canon.v1
+    - ACM://v3.hook-registry.canon.v1
+    - RC://hace.engine.right.canon.v1
+---
+
+# ACM v3.0 — Scope Matrix Canon
+## 6 Branches | Private ↔ Community | PA/PD/PL/CA/CD/CL
+
+> **Ý chí CSA:** Scope Matrix là "Bản đồ địa giới" của ACM.
+> Mọi operation phải được phân loại vào 1 trong 6 nhánh —
+> không có vùng xám. Ranh giới Private ↔ Community là
+> bất khả xâm phạm: không Actor nào được tự mình vượt
+> ranh giới đó mà không có RC contract.
+
+---
+
+## I. Scope Matrix Architecture
+
+```
+                  ┌─────────────────────────────────────┐
+                  │         ACM SCOPE MATRIX             │
+                  ├───────────────┬─────────────────────┤
+                  │   PRIVATE     │     COMMUNITY        │
+                  │   (1 AO)      │     (N AO)           │
+  ┌───────────────┼───────────────┼─────────────────────┤
+  │  AUTHORITY    │      PA       │        CA            │
+  │  (sovereign)  │               │                     │
+  ├───────────────┼───────────────┼─────────────────────┤
+  │  DOMAIN       │      PD       │        CD            │
+  │  (functional) │               │                     │
+  ├───────────────┼───────────────┼─────────────────────┤
+  │  LOCAL        │      PL       │        CL            │
+  │  (instance)   │               │                     │
+  └───────────────┴───────────────┴─────────────────────┘
+
+  Vertical:   Authority / Domain / Local (3 rows)
+  Horizontal: Private (1 AO) / Community (N AO) (2 columns)
+  Branches:   6 total (PA, PD, PL, CA, CD, CL)
+  AO = Alliance Organization
+```
+
+---
+
+## II. Định nghĩa 6 Scope Branches
+
+### PA — Private Authority
+
+```yaml
+PA:
+  name: "Private Authority"
+  code: PA
+  vertical: AUTHORITY
+  horizontal: PRIVATE
+
+  who: "Single AO với sovereign authority level"
+  examples:
+    - "HI (Sodina) thực hiện policy write"
+    - "CSA AR_SEAL trên artifact"
+    - "L4_Royal multi-sig action"
+    - "System governance operation (NKC internal)"
+
+  authority_min: L3_hi
+  actor_scope: "1 AO only — không cross-actor"
+
+  constraints:
+    - "Operation chỉ ảnh hưởng actor's own domain"
+    - "Evidence không cần cross-realm binding"
+    - "ACME không required"
+
+  hooks_active: [J-01, J-02, K-01, K-02, K-03, A-01, A-02]
+
+  boundary_rule:
+    PA_to_CA: "Cần explicit RC contract để expose Private Authority ra Community"
+    PA_to_PD: "Allowed — trong cùng Private scope"
+    PA_to_PL: "Allowed — delegation down"
+```
+
+### PD — Private Domain
+
+```yaml
+PD:
+  name: "Private Domain"
+  code: PD
+  vertical: DOMAIN
+  horizontal: PRIVATE
+
+  who: "Single AO trong functional domain của mình"
+  examples:
+    - "Actor read/write trong workspace riêng"
+    - "Engine process data trong lane riêng"
+    - "Partner operation trong partner lane"
+    - "T3C code trong x/ zone của engine"
+
+  authority_min: L1_node
+  actor_scope: "1 AO, domain-scoped"
+
+  constraints:
+    - "Cannot read/write domains của actors khác"
+    - "Cross-domain access cần lease với domain scope"
+    - "Partner chỉ operate trong ha:/e/<partner>/* lane"
+
+  hooks_active: [J-01, J-02, K-01, K-06, A-01, A-02, A-04, A-05]
+
+  boundary_rule:
+    PD_to_CD: "Cần Community lease — không tự-promote"
+    PD_to_PA: "Không thể — domain không thể escalate lên authority"
+    PD_to_PL: "Allowed — delegate xuống local instance"
+```
+
+### PL — Private Local
+
+```yaml
+PL:
+  name: "Private Local"
+  code: PL
+  vertical: LOCAL
+  horizontal: PRIVATE
+
+  who: "Single AO tại instance/session level"
+  examples:
+    - "ATOM thực hiện ephemeral computation"
+    - "Widget render với local state"
+    - "CLI command trong session context"
+    - "NAP execution trong /x zone"
+
+  authority_min: L0_none  # Minimal auth required
+  actor_scope: "1 AO, single instance, short-lived"
+
+  constraints:
+    - "No persistent state (ephemeral by default)"
+    - "Cannot cross session boundary"
+    - "Resource quota rất nhỏ"
+
+  hooks_active: [K-07, A-01, A-04]
+
+  boundary_rule:
+    PL_to_PD: "Cần session upgrade — explicit intent"
+    PL_to_CL: "Forbidden — local không vào community trực tiếp"
+```
+
+### CA — Community Authority
+
+```yaml
+CA:
+  name: "Community Authority"
+  code: CA
+  vertical: AUTHORITY
+  horizontal: COMMUNITY
+
+  who: "N AO với collective sovereign authority"
+  examples:
+    - "ACME consensus decision"
+    - "Alliance-wide policy update"
+    - "Mada/Feda collective governance action"
+    - "Cross-realm RC contract ratification"
+
+  authority_min: "ACME quorum (N AO majority)"
+  actor_scope: "N AO — requires consensus mechanism"
+
+  constraints:
+    - "Cần ACME consensus trước khi execute"
+    - "Evidence binding mandatory cho cả N AO"
+    - "Cross-realm evidence → META-SPINE"
+    - "A-tax applies cho mọi CA operation"
+
+  hooks_active: [J-01, J-02, J-03, J-06, K-01, K-02, F-01, F-02, A-01, A-03, F-04]
+
+  acme_requirement: MANDATORY
+
+  boundary_rule:
+    CA_to_PA: "Không thể — Community không downgrade sovereignty"
+    CA_to_CD: "Allowed — execute trong community domain"
+    CA_to_CL: "Allowed — deploy to local instances"
+```
+
+### CD — Community Domain
+
+```yaml
+CD:
+  name: "Community Domain"
+  code: CD
+  vertical: DOMAIN
+  horizontal: COMMUNITY
+
+  who: "N AO sharing a functional domain"
+  examples:
+    - "Alliance-shared knowledge base"
+    - "Shared engine module (mo/ zone — partner hookpoints)"
+    - "Community marketplace operations"
+    - "Cross-partner collaboration in shared domain"
+
+  authority_min: L2_policy
+  actor_scope: "N AO trong shared domain"
+
+  constraints:
+    - "Shared resource lock required cho mutation"
+    - "Domain lease must cover all participating AOs"
+    - "Governance log shared với domain participants"
+
+  hooks_active: [J-01, J-03, J-04, K-01, K-06, F-02, F-03, A-01, A-03, A-04, A-07]
+
+  acme_requirement: OPTIONAL  # Cần nếu mutation affects > 50% participants
+
+  boundary_rule:
+    CD_to_CA: "Cần CA quorum — escalation không tự động"
+    CD_to_PD: "Operation in shared domain affects private — explicit opt-in"
+    CD_to_CL: "Allowed — domain level → local level deployment"
+```
+
+### CL — Community Local
+
+```yaml
+CL:
+  name: "Community Local"
+  code: CL
+  vertical: LOCAL
+  horizontal: COMMUNITY
+
+  who: "N AO với shared local instances"
+  examples:
+    - "Shared widget rendered trên multiple nodes"
+    - "Community notification broadcast"
+    - "Shared session state (N actors, 1 session)"
+    - "Comet broadcast message"
+
+  authority_min: L1_node
+  actor_scope: "N AO, short-lived shared instances"
+
+  constraints:
+    - "Read-mostly (write cần CD-level authority)"
+    - "Ephemeral state chỉ"
+    - "Rate limiting stricter cho broadcast operations"
+
+  hooks_active: [J-01, J-05, K-07, A-01, A-04, F-05, A-07]
+
+  acme_requirement: NO
+
+  boundary_rule:
+    CL_to_CD: "Cần explicit upgrade intent"
+    CL_to_PL: "Impossible — shared không downgrade sang private"
+```
+
+---
+
+## III. Scope Resolution Algorithm
+
+```yaml
+scope_resolution:
+  algorithm: "Deterministic 3-step classification"
+
+  step_1_horizontal:
+    question: "Bao nhiêu AO liên quan?"
+    if_1_AO:  "→ Private branch (P*)"
+    if_N_AO:  "→ Community branch (C*)"
+    detection: "From lease.actor_scope + operation.participants"
+
+  step_2_vertical:
+    question: "Level of authority/function/instance?"
+    check_authority: |
+      if actor.authority_level >= L3_hi
+        AND operation = governance/policy/seal:
+        → Authority row (PA or CA)
+    check_domain: |
+      if operation scoped to domain/lane
+        AND NOT governance:
+        → Domain row (PD or CD)
+    check_local: |
+      if operation is ephemeral/session-scoped
+        AND NOT persistent:
+        → Local row (PL or CL)
+
+  step_3_resolve:
+    matrix_lookup: "Combine horizontal × vertical → 1 of 6 branches"
+    default: "PD (most common — private domain operation)"
+    ambiguous: "CSA rule: upgrade to more restrictive branch"
+
+  examples:
+    alice_reads_own_file:
+      horizontal: "1 AO (alice)" → PRIVATE
+      vertical: "domain operation" → DOMAIN
+      result: PD
+
+    cseal_policy_update:
+      horizontal: "1 AO (CSA)" → PRIVATE
+      vertical: "governance/seal" → AUTHORITY
+      result: PA
+
+    alliance_vote:
+      horizontal: "N AO (Alliance)" → COMMUNITY
+      vertical: "governance" → AUTHORITY
+      result: CA
+
+    shared_dashboard:
+      horizontal: "N AO (viewing)" → COMMUNITY
+      vertical: "local/ephemeral" → LOCAL
+      result: CL
+```
+
+---
+
+## IV. Boundary Invariants
+
+```yaml
+boundary_invariants:
+
+  BOUND-01:
+    rule: "Actor không tự promote từ Private → Community"
+    enforce: "Cần RC contract với N AO consent"
+    violation: "deny + DAGE surface.security BOUNDARY_VIOLATION"
+
+  BOUND-02:
+    rule: "Community branch không downgrade về Private (authority)"
+    enforce: "CA/CD/CL không thể become PA/PD/PL sau khi community scope đã set"
+    note: "Prevents scope laundering"
+
+  BOUND-03:
+    rule: "Local operations (PL/CL) KHÔNG persist state beyond session"
+    enforce: "ACM output_policy_filter (A-06) strip persistent state"
+    violation: "modify_output — strip state tự động"
+
+  BOUND-04:
+    rule: "PA operations cần L3_hi minimum"
+    enforce: "J-03 authority_boundary_enforce trong Phase B"
+    violation: "deny"
+
+  BOUND-05:
+    rule: "CA operations cần ACME consensus"
+    enforce: "A-03 community_consensus_require trong Phase B"
+    violation: "require_acme signal → ACM wait for consensus"
+
+  BOUND-06:
+    rule: "Cross-branch operations cần explicit RC contract"
+    enforce: "F-02 federation_contract_verify"
+    example: "PD actor reading CD resource → RC_T contract required"
+```
+
+---
+
+## V. Scope Matrix × Hook Firing Summary (MTO)
+
+```yaml
+# MTO: Scope Branch × Hooks Fired (abbrevi)
+scope_hooks_mto:
+
+  branch:  critical_hooks              optional_hooks        acme_req
+  PA:      J01,J02,K01,K02,K03,A01    A02,J08,A08          NO
+  PD:      J01,J02,K01,K06,A01,A02    A04,A05,K07,J08      NO
+  PL:      K07,A01                    A04                  NO
+  CA:      J01-J03,K01,K02,F01,F02    F04,A03,A08,F08      MANDATORY
+  CD:      J01,J03,K01,K06,F02,F03    A03,A04,A07,F08      OPTIONAL
+  CL:      J01,K07,A01                A04,F05,A07          NO
+```
+
+---
+
+## VI. A-Tax trong Scope Matrix
+
+```yaml
+a_tax_by_scope:
+  PA:
+    infra_fee:    "base rate"
+    resource_fee: "base rate"
+    trade_fee:    "exempt (sovereign)"
+
+  PD:
+    infra_fee:    "base rate"
+    resource_fee: "base rate"
+    trade_fee:    "standard"
+
+  PL:
+    infra_fee:    "micro (ephemeral discount)"
+    resource_fee: "micro"
+    trade_fee:    "none"
+
+  CA:
+    infra_fee:    "shared / N AO split"
+    resource_fee: "shared"
+    trade_fee:    "standard × N AO"
+
+  CD:
+    infra_fee:    "shared"
+    resource_fee: "shared"
+    trade_fee:    "per-actor"
+
+  CL:
+    infra_fee:    "broadcast rate (flat)"
+    resource_fee: "micro"
+    trade_fee:    "none"
+
+  collection: "F-04 a_tax_cross_realm hook + EC layer"
+```
+
+---
+
+```yaml
+footer:
+  id: ACM://v3.scope-matrix.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-26
+  sources:
+    - "T:/hace/.know/topics/acm-v3/d/04-acm-scope-matrix.md"
+    - "T:/hace/.know/topics/acm-v3/d/01-acm-ecosystem-core-overview.md"
+```

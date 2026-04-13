@@ -1,0 +1,153 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.aeb.canon.v1
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (AEB+DIM+ASTC spec)
+```
+
+# AEB + DIM + ASTC — ASSET EXECUTION BINDING (Canon v1)
+
+## Reframe
+
+```
+Asset  != resource (file to render)
+Asset   = Executable Node in DAGE graph
+UI      = Execution Graph
+AEB     = The binding layer that makes asset -> trigger
+
+AEB + DIM + ASTC = "Asset-governed spatiotemporal execution"
+```
+
+## Entity: AEB (Asset Execution Binding)
+
+```yaml
+entity:
+  name: AssetExecutionBinding
+  role: "Bind ASP (asset) to AXE (engine) with DIM + ASTC guards"
+
+  pipeline:
+    - "Asset Event (click / stream / load / play)"
+    - "AEB Resolver"
+    - "DIM Resolver (core / overlay / snapshot)"
+    - "ASTC Validator (authority + space + time + context)"
+    - "AXE Dispatch"
+    - "Result -> Surface render + SDM snapshot"
+```
+
+## DIM (Dimension Layer)
+
+```yaml
+dim:
+  layers:
+    core:
+      desc: "Invariant — tied to kernel/identity. Cannot mutate."
+      examples: [identity_node, authority_root, immutable_config]
+
+    overlay:
+      desc: "Runtime dynamic — UI/session/theme. Lives during session."
+      examples: [active_theme, running_pipeline, focus_state]
+
+    snapshot:
+      desc: "Frozen state for log/replay/audit. Immutable once written."
+      examples: [execution_log, audit_trail, replay_point]
+
+  binding_spec:
+    layer:        "Which DIM layer this asset lives in"
+    fallback:     "If primary layer unavailable, use this"
+    snapshotable: "Whether execution result is written to snapshot layer"
+```
+
+## ASTC (Authority Space-Time Context)
+
+```yaml
+astc:
+  authority:
+    min_weight: float      # 0.0-1.0 ASC weight required
+    roles:      list       # [HI, policy, node, system]
+
+  space:
+    allowed:    list       # [local, ha:/workspace, ho:/gpu]
+    denied:     list       # [public_web, untrusted_peer]
+
+  time:
+    window:     [HH:MM, HH:MM]   # execution allowed window
+    ttl:        int (ms)          # max execution duration
+
+  context:
+    required_tags: list    # surface must have these tags active
+    denied_tags:   list    # execution blocked if any present
+```
+
+## ASP Manifest (AEB fields added)
+
+```yaml
+asp_with_aeb:
+  id: "media.video.analyze.v1"
+  type: video
+  authority: 0.6
+
+  dim_binding:
+    layer: overlay
+    fallback: core
+    snapshotable: true
+
+  astc:
+    authority:
+      min_weight: 0.6
+      roles: [HI, policy]
+    space:
+      allowed: [local, "ha:/workspace"]
+      denied: [public_web]
+    time:
+      window: ["08:00", "22:00"]
+      ttl: 3000
+    context:
+      required_tags: [analysis_mode]
+      denied_tags: [safe_mode]
+
+  binding:
+    axe_id: "axe.cv.face_detect"
+    trigger: "on_play"
+```
+
+## AEB Execution Scenario
+
+```yaml
+scenario_face_detect:
+  name: "Video -> AI Face Detection"
+  steps:
+    - "User plays video asset"
+    - "AEB trigger fires: on_play"
+    - "DIM resolve: layer=overlay (runtime)"
+    - "ASTC validate: auth 0.6 OK, space=local OK, context=ai_mode OK"
+    - "AXE dispatch: axe.cv.face_detect (Rust)"
+    - "Result: bounding boxes"
+    - "Surface overlay render"
+    - "SDM snapshot: evidence committed"
+```
+
+## NKC Rules (AEB)
+
+```yaml
+nkc_rules:
+  AEB-001: "No AXE dispatch without ASTC validation"
+  AEB-002: "DIM.core layer assets are read-only — no mutation allowed"
+  AEB-003: "DIM.snapshot layer is append-only — no deletion"
+  AEB-004: "ASTC.time.ttl exceeded -> execution killed, not suspended"
+  AEB-005: "AEB trigger must be declared in manifest — no implicit binding"
+  AEB-006: "Failed ASTC -> silent reject (no error UI unless HI authority)"
+```
+
+## DAGE Graph Position
+
+```
+ASO (UI widget)
+  -> ASP (asset particle)
+    -> AEB node (trigger + DIM + ASTC)
+      -> AXE node (compute engine)
+        -> SDM (state/log/snapshot)
+```

@@ -1,0 +1,355 @@
+# CSA Pseudo — Delegation Chain & Multi-hop Authority
+# Actor: csa (Chief System Architect)
+# Type: pseudo | Intent: delegation-chain
+# Ref: AR://authority.ara64.canon.v1
+
+---
+
+## Overview
+
+Models authority delegation across multi-hop chains:
+- Single-hop delegation (CRD → Engine)
+- Multi-hop delegation (CRD → Engine A → Engine B → Actor)
+- Cross-domain delegation
+- Delegation path verification
+- Revocation propagation down chain
+
+---
+
+## Data Model
+
+```python
+@dataclass
+class DelegationNode:
+    """One hop in a delegation chain."""
+    delegator_raid:   str         # who delegated
+    delegatee_raid:   str         # who received delegation
+    mask_at_hop:      int         # mask AFTER applying AND at this hop
+    delegated_at_hlc: int
+    hop_nonce:        bytes
+    hop_signature:    bytes       # delegator signs this hop
+
+@dataclass
+class DelegationChain:
+    """
+    Full delegation path from root issuer to final token holder.
+    Immutable once built — each hop appended by delegator.
+    """
+    root_issuer:  str                   # always CRD or domain lead
+    nodes:        List[DelegationNode]  # ordered list of hops
+    final_mask:   int                   # mask at leaf (== last node's mask_at_hop)
+    chain_hash:   bytes                 # hash of entire chain (for integrity)
+```
+
+---
+
+## Building a Delegation Chain
+
+```python
+class DelegationChainBuilder:
+
+    def __init__(self, root_issuer_raid: str, root_mask: int, root_sign_key: SignKey):
+        """
+        Start a new delegation chain from root issuer.
+        root_mask: maximum mask the root issuer can grant.
+        """
+        self.chain = DelegationChain(
+            root_issuer = root_issuer_raid,
+            nodes       = [],
+            final_mask  = root_mask,
+            chain_hash  = b""
+        )
+        self._root_sign_key = root_sign_key
+
+    def delegate_to(
+        self,
+        delegatee_raid: str,
+        grant_mask:     int,         # what delegator wants to grant
+        sign_key:       SignKey,     # delegator's signing key for this hop
+    ) -> "DelegationChainBuilder":
+        """
+        Add one delegation hop.
+        Returns self for chaining.
+        """
+        current_mask = self.chain.final_mask
+
+        # Core algebra: delegated = parent ∧ grant (AND = meet)
+        hop_mask = current_mask & grant_mask
+
+        if hop_mask == 0:
+            raise ValueError(
+                f"Delegation produces zero-mask: "
+                f"parent={hex(current_mask)}, grant={hex(grant_mask)}"
+            )
+
+        delegator_raid = (
+            self.chain.root_issuer if not self.chain.nodes
+            else self.chain.nodes[-1].delegatee_raid
+        )
+
+        node = DelegationNode(
+            delegator_raid   = delegator_raid,
+            delegatee_raid   = delegatee_raid,
+            mask_at_hop      = hop_mask,
+            delegated_at_hlc = hlc_now(),
+            hop_nonce        = generate_nonce(16),
+            hop_signature    = b""
+        )
+        node.hop_signature = sign_delegation_hop(node, sign_key)
+
+        self.chain.nodes.append(node)
+        self.chain.final_mask = hop_mask
+        self.chain.chain_hash = self._compute_chain_hash()
+
+        return self
+
+    def build(self) -> DelegationChain:
+        if not self.chain.nodes:
+            raise ValueError("Empty delegation chain")
+        return self.chain
+
+    def _compute_chain_hash(self) -> bytes:
+        """
+        Chain hash = SHA-256 of all hop signatures concatenated.
+        Each hop signature covers previous chain state → tamper-evident.
+        """
+        return sha256(b"".join(n.hop_signature for n in self.chain.nodes))
+```
+
+---
+
+## Delegation Chain Verification
+
+```python
+class DelegationChainVerifier:
+
+    def verify(self, chain: DelegationChain, expected_root: str) -> VerifyResult:
+        """
+        Full verification of delegation chain integrity.
+
+        Checks:
+        1. Root issuer matches expected
+        2. Each hop signature valid
+        3. Each hop mask is subset of previous (anti-escalation)
+        4. No circular delegation
+        5. Chain hash valid
+        6. Final mask matches chain.final_mask
+        """
+
+        # ── 1. Root check ───────────────────────────────────────────────────────
+        if chain.root_issuer != expected_root:
+            return VerifyResult.fail(f"ROOT_MISMATCH: got={chain.root_issuer}")
+
+        # ── 2 & 3. Hop-by-hop verification ─────────────────────────────────────
+        seen_raids = {chain.root_issuer}
+        prev_mask  = None  # We'd need root mask; obtained from registry
+
+        for i, node in enumerate(chain.nodes):
+            # Signature check
+            if not verify_delegation_hop_signature(node):
+                return VerifyResult.fail(f"INVALID_HOP_SIGNATURE:hop={i}")
+
+            # Circular delegation check
+            if node.delegatee_raid in seen_raids:
+                return VerifyResult.fail(f"CIRCULAR_DELEGATION:raid={node.delegatee_raid}")
+            seen_raids.add(node.delegatee_raid)
+
+            # Anti-escalation: hop_mask must be subset of prev_mask
+            if prev_mask is not None:
+                if (node.mask_at_hop & prev_mask) != node.mask_at_hop:
+                    return VerifyResult.fail(
+                        f"ESCALATION_DETECTED:hop={i}:"
+                        f"hop_mask={hex(node.mask_at_hop)},"
+                        f"prev_mask={hex(prev_mask)}"
+                    )
+
+            prev_mask = node.mask_at_hop
+
+        # ── 4. Chain hash ───────────────────────────────────────────────────────
+        expected_hash = sha256(
+            b"".join(n.hop_signature for n in chain.nodes)
+        )
+        if expected_hash != chain.chain_hash:
+            return VerifyResult.fail("CHAIN_HASH_MISMATCH")
+
+        # ── 5. Final mask consistency ───────────────────────────────────────────
+        if chain.nodes[-1].mask_at_hop != chain.final_mask:
+            return VerifyResult.fail("FINAL_MASK_INCONSISTENT")
+
+        return VerifyResult.ok()
+```
+
+---
+
+## Multi-hop Example: CRD → Economy Engine → Trader → Sub-agent
+
+```python
+def example_multihop_delegation():
+    """
+    Scenario:
+    CRD (D3|transfer|settle, require_hsm) →
+    EconomyEngine (D3|transfer, require_hsm) →    # settles removed
+    TraderActor (D3|transfer) →                   # hsm removed (within engine)
+    SubAgent (D3|transfer, temporal_limit)         # time-bound sub-delegation
+    """
+
+    # CRD root mask: full economy authority
+    CRD_ROOT_MASK = (
+        DOMAIN_E |                              # D3 Economy
+        ACTION_TRANSFER | ACTION_SETTLE |
+        CTRL_REQUIRE_HSM | CTRL_AUDIT_MANDATORY
+    )
+
+    chain = (
+        DelegationChainBuilder(
+            root_issuer_raid = "raid:CRD",
+            root_mask        = CRD_ROOT_MASK,
+            root_sign_key    = crd_sign_key
+        )
+        .delegate_to(
+            delegatee_raid = "raid:ECONOMY-ENGINE-01",
+            grant_mask     = DOMAIN_E | ACTION_TRANSFER | CTRL_REQUIRE_HSM,
+            sign_key       = crd_sign_key  # CRD signs first hop
+        )
+        .delegate_to(
+            delegatee_raid = "raid:TRADER-ACTOR-007",
+            grant_mask     = DOMAIN_E | ACTION_TRANSFER,
+            sign_key       = economy_engine_sign_key  # Economy Engine signs second hop
+        )
+        .delegate_to(
+            delegatee_raid = "raid:SUB-AGENT-099",
+            grant_mask     = DOMAIN_E | ACTION_TRANSFER | CTRL_TEMPORAL_LIMIT,
+            sign_key       = trader_actor_sign_key  # Trader signs third hop
+        )
+        .build()
+    )
+
+    # Final mask trace:
+    # Hop 1: CRD_ROOT_MASK & (D3|transfer|hsm)    = D3|transfer|hsm
+    # Hop 2: D3|transfer|hsm & (D3|transfer)      = D3|transfer
+    # Hop 3: D3|transfer & (D3|transfer|temporal) = D3|transfer|temporal
+    # ✓ No escalation at any hop
+
+    print(f"Final mask: {hex(chain.final_mask)}")
+    print(f"Chain depth: {len(chain.nodes)}")
+    return chain
+```
+
+---
+
+## Cross-domain Delegation
+
+```python
+def issue_cross_domain_token(
+    economy_token: CapabilityToken,    # caller holds D3 (Economy)
+    governance_grant: int,             # wants D10 (Governance) bits
+    crd_co_sign_key: SignKey           # CRD must co-sign cross-domain grants
+) -> CapabilityToken:
+    """
+    Cross-domain delegation requires co-signature from both domain authorities.
+    Single domain lead cannot issue tokens for another domain.
+    """
+
+    caller_domain = (economy_token.ara_mask >> 48) & 0xFFFF
+    target_domain = (governance_grant >> 48) & 0xFFFF
+
+    # Check: caller does not have target domain
+    if caller_domain & target_domain:
+        # Caller already has target domain — no cross-domain issue needed
+        return economy_token
+
+    # Cross-domain: requires CRD (or both domain leads) co-signature
+    # In ARA-64, this is modeled as: CRD issues the combined token
+    combined_mask = economy_token.ara_mask | governance_grant
+
+    # CRD validates:
+    # 1. Caller actually holds economy token (verified via signature)
+    # 2. governance_grant ⊑ governance_ceiling for this requester
+    # 3. Combined mask ⊑ CRD max_mask
+
+    if not (combined_mask & crd_max_mask == combined_mask):
+        raise ValueError("Cross-domain grant exceeds CRD ceiling")
+
+    cross_domain_token = CapabilityToken(
+        issuer_raid      = "raid:CRD",
+        subject_raid     = economy_token.subject_raid,
+        acting_as_raid   = economy_token.acting_as_raid,
+        ara_mask         = combined_mask,
+        expiry_hlc       = economy_token.expiry_hlc,  # inherits parent expiry
+        issued_at_hlc    = hlc_now(),
+        nonce            = generate_nonce(16),
+        delegation_chain = ["raid:CRD"],  # CRD as root for cross-domain
+        signature        = b""
+    )
+    cross_domain_token.signature = sign_token(cross_domain_token, crd_co_sign_key)
+
+    audit_stream.emit({
+        "event":           "CROSS_DOMAIN_TOKEN_ISSUED",
+        "source_domain":   hex(caller_domain),
+        "target_domain":   hex(target_domain),
+        "combined_mask":   hex(combined_mask),
+        "subject":         economy_token.subject_raid,
+    })
+
+    return cross_domain_token
+```
+
+---
+
+## Revocation Propagation Down Chain
+
+```python
+def propagate_revocation(
+    chain:          DelegationChain,
+    revoked_node:   int,              # index of node to revoke from
+    revocation_mgr: RevocationManager
+) -> List[str]:
+    """
+    When a delegation hop is revoked, all downstream delegatees must also
+    have their tokens invalidated.
+
+    Returns list of RAIDs whose tokens were revoked.
+    """
+
+    revoked_raids = []
+
+    for i in range(revoked_node, len(chain.nodes)):
+        node = chain.nodes[i]
+        revocation_mgr.revoke(RevocationEvent(
+            revoked_subject_raid = node.delegatee_raid,
+            revoked_mask         = 0,      # 0 = revoke all tokens for this RAID
+            reason               = f"DOWNSTREAM_REVOCATION:chain_hop={i}",
+            revoked_at_hlc       = hlc_now(),
+            revoker_raid         = chain.nodes[revoked_node].delegator_raid,
+            signature            = b""     # revocation event signed by revoker
+        ))
+        revoked_raids.append(node.delegatee_raid)
+
+    return revoked_raids
+```
+
+---
+
+## Chain Depth Limits per Domain
+
+```python
+CHAIN_DEPTH_POLICY = {
+    "D5_rc_constitution":  1,   # CRD → Engine only, no further delegation
+    "D3_e_economy":        3,   # CRD → Engine → Actor → SubAgent
+    "D10_g_governance":    2,   # CRD → Engine → Actor
+    "D4_k_kernel":         2,   # CRD → Engine → Actor
+    "DEFAULT":             3,
+}
+
+def max_delegation_depth(mask: int) -> int:
+    domain_bits = (mask >> 48) & 0xFFFF
+    if domain_bits & 0x0020:  # D5 Constitution
+        return CHAIN_DEPTH_POLICY["D5_rc_constitution"]
+    if domain_bits & 0x0008:  # D3 Economy
+        return CHAIN_DEPTH_POLICY["D3_e_economy"]
+    if domain_bits & 0x0400:  # D10 Governance
+        return CHAIN_DEPTH_POLICY["D10_g_governance"]
+    if domain_bits & 0x0010:  # D4 Kernel
+        return CHAIN_DEPTH_POLICY["D4_k_kernel"]
+    return CHAIN_DEPTH_POLICY["DEFAULT"]
+```

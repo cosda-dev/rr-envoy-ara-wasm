@@ -1,0 +1,195 @@
+# ARA — RAC / RAIC INTEGRATION
+## Tích hợp ARA-64 với Request Authority Chain và RAIC
+
+```yaml
+header:
+  id: RC://ara.rac-raic-integration.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.rac.raic.integration"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  source: "infra/core/ara/c/04-rac-raic-integration.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/03-ara64-spec.ail"
+    - "v2/rac/01-bicat-foundation.ail"
+```
+
+---
+
+## 1. Nguyên tắc Kiến trúc
+
+> Transport không bao giờ là trust boundary.
+> Trust được enforce tại: Registry + RAID + ARA + Capability Token.
+
+RAC (Request Authority Chain) và RAIC (Request Authority & Integrity Chain) là các execution mechanism canonical mang ARA tokens. Không có HTTP verbs, gRPC service names, hay FFI symbols nào truyền authority — chỉ có ARA mask trong capability token mới có.
+
+---
+
+## 2. Port Registration với ARA Mask
+
+Mỗi engine port PHẢI được registered với explicit ARA-64 mask:
+
+```yaml
+port_registration:
+  raid: "raid:K3F91A:7GH2LM9Q"
+  feature_code: "FRZ"
+  endpoint: "request"
+  mode: "command"
+  required_ara_mask: 0x0020_0002_0000_040C   # constitutional freeze
+  idempotent: true
+  transport_bindings:
+    - type: internal_rac
+    - type: rpc
+      protocol: grpc
+      method: "FreezeService/Freeze"
+    - type: http
+      method: POST
+      path: /api/v1/freeze
+    - type: ffi
+      symbol: freeze_entry
+      wrapper: rac_adapter
+```
+
+**Rule:** `required_ara_mask` là single authoritative source của port access control. Transport-level binding metadata (HTTP path, gRPC method) là routing information chỉ — không mang authority semantics.
+
+---
+
+## 3. Canonical RAC Envelope
+
+Mọi transport adapter PHẢI produce canonical RAC envelope trước khi registry evaluation:
+
+```yaml
+rac_envelope:
+  version: "1"
+  source_raid: "raid:CALLER:INSTANCEID"
+  target_afc: "raid:K3F91A:7GH2LM9Q#FRZ@request"
+  hlc: 1735689600000000001
+  nonce: "a3f8c2d1e7b94f05"
+  capability_token:
+    issuer: "CRD"
+    subject_raid: "raid:CALLER:INSTANCEID"
+    ara_mask: 0x0020_0002_0000_040C
+    expiry_hlc: 1735693200000000000
+    signature: "ed25519:base64sig..."
+  payload_hash: "sha256:hexdigest..."
+```
+
+---
+
+## 4. Gate Enforcement Algorithm
+
+```python
+def enforce_gate(rac: RACEnvelope, port: PortRegistration) -> GateResult:
+    # Step 1: Token integrity
+    if not verify_ed25519(rac.capability_token):
+        return GateResult(False, "INVALID_SIGNATURE")
+
+    # Step 2: Token expiry
+    if not hlc_within_window(rac.capability_token.expiry_hlc, rac.hlc):
+        return GateResult(False, "TOKEN_EXPIRED")
+
+    # Step 3: ARA-64 subset comparison (core algebraic check)
+    caller_mask   = rac.capability_token.ara_mask
+    required_mask = port.required_ara_mask
+    if (caller_mask & required_mask) != required_mask:
+        return GateResult(False, "ARA_INSUFFICIENT")
+
+    # Step 4: Control flag post-checks
+    if required_mask & CONTROL_HUMAN_VALIDATION:
+        if not human_approval_present(rac):
+            return GateResult(False, "HUMAN_APPROVAL_MISSING")
+    if required_mask & CONTROL_TEMPORAL_LIMIT:
+        if not temporal_window_valid(rac.capability_token):
+            return GateResult(False, "TEMPORAL_WINDOW_INVALID")
+    if required_mask & CONTROL_REQUIRE_BARRIER:
+        if not barrier_crossed(rac):
+            return GateResult(False, "BARRIER_NOT_CROSSED")
+
+    # Step 5: Freeze window check
+    if freeze_mode_active():
+        action_bits = (caller_mask >> 16) & 0xFFFFFFFF
+        mutating_actions = 0x00FFFFFC
+        if action_bits & mutating_actions:
+            if not (action_bits & (FREEZE | UNFREEZE)):
+                if not raic_commit_token_present(rac):
+                    return GateResult(False, "FREEZE_WINDOW_VIOLATION")
+
+    # Step 6: Audit
+    if required_mask & CONTROL_AUDIT_MANDATORY:
+        audit_log(rac, port, "ALLOW")
+
+    return GateResult(True, "OK")
+```
+
+---
+
+## 5. RAIC Routing Constraint
+
+RAIC thêm integrity proofs vào RAC envelope. ARA evaluation giống hệt — RAIC thêm:
+1. **Chain hash:** Mỗi hop trong multi-engine call chain append một signed hash.
+2. **Commit token:** Required khi `CONTROL_REQUIRE_BARRIER` được set.
+3. **RAIC depth limit:** Maximum hop depth enforced per cluster policy.
+
+```python
+def enforce_raic_routing(raic: RAICEnvelope, port: PortRegistration) -> bool:
+    if not enforce_gate(raic.rac, port).allowed:
+        return False
+    if not verify_chain_hash(raic.chain):
+        return False
+    if raic.depth > cluster_policy.max_raic_depth:
+        return False
+    return True
+```
+
+---
+
+## 6. Delegation Flow
+
+```
+CRD issues:    τ_parent = 0x0008_8000_00C0_000A  (full economy transfer)
+Delegate to:   τ_grant  = 0x0008_0000_0040_0000  (transfer only, no settle)
+
+Delegated:     τ_child  = τ_parent ∧ τ_grant
+             = (0x0008_8000_00C0_000A) & (0x0008_0000_0040_0000)
+             = 0x0008_0000_0040_0000
+```
+
+Delegated token là strictly ⊑ parent. Delegation dùng bitwise AND — algebraic meet.
+
+```python
+def issue_delegated_token(parent: int, grant_request: int) -> int:
+    delegated = parent & grant_request
+    assert (delegated & parent) == delegated, "Anti-escalation violation"
+    return delegated
+```
+
+---
+
+## 7. Transport Adapter Contract
+
+```yaml
+transport_adapter_contract:
+  produce_canonical_rac: mandatory
+  authority_in_transport_layer: forbidden
+  capability_token_in_envelope: mandatory
+  direct_port_invocation_bypass: forbidden
+  ffi_direct_symbol_invoke: forbidden_without_rac_wrapper
+  error_on_missing_token: mandatory
+```
+
+Transport adapters vi phạm contract này gây ra authority drift và không phù hợp với `AR://authority.ara64.canon.v1`.
+
+---
+
+**END: v2/ara/04-rac-raic-integration.ail v1.0.0**
+*Source: infra/core/ara/c/04-rac-raic-integration.ail*

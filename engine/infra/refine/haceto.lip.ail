@@ -1,0 +1,24 @@
+schema: ros.lip/v1
+id: haceto_refine_lip
+mod: haceto
+refine_to: tokio_refined_runtime
+role: event_state_orchestrator
+inputs:
+  - state_events
+  - cancel_signal
+process:
+  - watch_state_channel
+  - spawn_blocking_pool
+  - cancel_atomic_flag
+  - structured_task_tree
+outputs:
+  - state_broadcast
+  - task_lifecycle_events
+constraints:
+  - watch_single_producer_state
+  - dedicated_blocking_pool
+  - cancellation_atomic
+  - structured_task_tree
+guards:
+  - deny_orphan_tasks
+  - deny_direct_logic_execution

@@ -1,0 +1,102 @@
+aid: quick-start-rr-ext
+name: Quick-Start RR Extension
+version: v1.0.0
+translate:
+  vi: "Tiện ích khởi động nhanh Reality Reactor"
+  zh: "Reality Reactor 快速启动扩展"
+  ar: "امتداد الانطلاق السريع لـ Reality Reactor"
+ui:
+  panels:
+    - "Overview"
+    - "Providers Status"
+    - "Canonical Path Runner"
+    - "Consent & Evidence"
+    - "Comms Quick Actions"
+    - "Calendar Integration"
+    - "Env & RRP Check"
+actions:
+  - id: "rr.load_index"
+    intent: "Nạp go:/.olym/providers/index.ail và build lộ trình canonical"
+  - id: "rr.run_readonly"
+    intent: "Thực thi chuỗi readonly theo canonical (preview/analyze)"
+  - id: "rr.request_write"
+    intent: "Yêu cầu Human confirm và bundle evidence trước khi write"
+  - id: "rr.attach_evidence"
+    intent: "Gắn ledger_id/ref_to cho mọi hành động write"
+  - id: "rr.comms_notify"
+    intent: "Gửi thông điệp theo template; enforce allowlist/rate-limit"
+  - id: "rr.calendar_book"
+    intent: "Tạo/sửa event với consent gate; attach evidence"
+dependencies:
+  index_path: "go:/.olym/providers/index.ail"
+  providers_required:
+    - "auth-iam"
+    - "calendar-sync"
+    - "consent-ledger"
+    - "comms-gateway"
+schemes:
+  ha: "Local on device (runtime/binaries)"
+  ho: "Cloud in future (Alliance roots)"
+  co: "Network/teleport bridges"
+  go: "Government/policy/charter/rule/protocol"
+  pl: "Poly Ledger (immutable evidence)"
+  hc: "Helio C/F-block (staging thực địa)"
+policy:
+  defaults:
+    readonly_by_default: true
+    write_requires:
+      - "human_confirm"
+      - "evidence_ledger"
+  template_enforce:
+    comms:
+      required_fields:
+        - "title"
+        - "body"
+        - "ref_to"
+        - "ledger_id"
+  allowlist:
+    comms_channels:
+      - "ops-alerts"
+      - "engineering-ci"
+      - "alliance-hi"
+  rate_limit:
+    comms_per_minute: 6
+env:
+  variables:
+    - "HA_ROOT"
+    - "HO_ROOT"
+    - "GO_ROOT"
+    - "PI_ROOT"
+    - "TI_ROOT"
+    - "AO_ROOT"
+    - "EG_ROOT"
+    - "CO_ROOT"
+    - "HC_ROOT"
+    - "PL_ROOT"
+---
+
+# Quick-Start RR – Hybrid AIL
+
+## Mục tiêu
+- Khởi động nhanh Reality Reactor (RR) với lộ trình Canonical Order dựa trên `index.ail`.
+- Kiểm tra tình trạng providers và môi trường (RRP/env), hướng dẫn hành động tiếp theo cho HI/AIA/HIE.
+
+## Quy trình
+- RR đọc `go:/.olym/providers/index.ail`; dựng `canonical_order`.
+- Áp dụng `defaults`: `readonly_by_default=true`.
+- Khi cần write: dùng `rr.request_write` để xin phê duyệt người-thật (HIE) và `rr.attach_evidence` để đính `ledger_id` từ `pl:/`.
+- Thực thi `rr.comms_notify` theo template, enforce allowlist + rate-limit.
+- Lịch: `rr.calendar_book` dùng consent gate, đính evidence.
+
+## RRP & Schemes
+- ha:/ – local device; binary và runtime.
+- ho:/ – liên minh/cloud; roots tương lai.
+- co:/ – cầu mạng/teleport; dùng khi cần bridge.
+- go:/ – Olympus; policy/charter/provider index.
+- pl:/ – sổ cái bất biến; mọi write phải ghi vào đây.
+- hc:/ – staging thực địa; payload tham chiếu bằng uri + hash.
+
+## An toàn
+- Luôn readonly nếu không có `human_confirm + evidence_ledger`.
+- Redaction PII trước khi gửi qua Comms; template enforce.
+- Không dùng path vật lý; chỉ địa chỉ ảo ha:/ ho:/ go:/ pl:/ hc:/.

@@ -1,0 +1,70 @@
+aid: soul-provider
+name: HACE Soul MCP Provider
+version: v1.0.0
+translate:
+  vi: "Nhà cung cấp MCP Soul (Hồn) cho HACE"
+  zh: "HACE 灵魂 MCP 提供者"
+  ar: "موفّر الروح MCP لـ HACE"
+mcp:
+  transport: stdio
+  command: ha:/bin/mcp-soul
+  tools:
+    - id: soul.load
+      mode: readonly
+      intent: "Nạp Canon/Glossary/Policy (go:/, ho:/gh) vào context AIA"
+    - id: soul.t
+      mode: readonly
+      intent: "Tra từ vựng/term AIL qua cú pháp t('...')"
+    - id: soul.bundle.evidence
+      mode: write
+      enabled: false
+      intent: "Đóng gói Evidence cho Enforce/Seal (immutable bundle)"
+security:
+  readonly_default: true
+  parameterized_required: true
+  allowlist:
+    enabled: true
+    path: go:/.olym/soul/allowlist.yml
+env:
+  SOUL_CANON_PATH: "go:/.olym/aia/master-rules.md"
+reference:
+  canon_master: go:/.olym/aia/master-rules.md
+  online_docs:
+    - ho:/gh/hugaalfatech/ros-uepa-v1/refs/heads/main/docs/uepa-ros-glossary.ail
+    - ho:/gh/hugaalfatech/ros-uepa-v1/refs/heads/main/docs/ros-folder-structure.ail
+usage:
+  examples:
+    - tool: soul.load
+      src: "go:/.olym/aia/master-rules.md"
+    - tool: soul.t
+      token: "NEP"
+    - tool: soul.bundle.evidence
+      enabled: false
+      change_ref_to: "go:/.olym/aia/master-rules.md"
+policy:
+  enforce_roles:
+    - "HI"
+    - "CEO"
+  write_requires:
+    - "Enforce context hợp lệ + allowlist"
+    - "Bundle evidence trước khi Seal"
+---
+
+# HACE Soul MCP – Hybrid AIL
+
+Mục tiêu: Chuẩn hóa kênh “Hồn” (Soul) cho AIA: preload Canon/Glossary/Policy, chuẩn hóa thuật ngữ, kiểm soát Seal/Enforce, giữ Sovereignty.
+
+Tỷ lệ ngôn ngữ: 80% Việt – 20% English terms.
+
+## Thành phần
+- soul.load: tải luật thống nhất từ `go:/` hoặc `ho:/gh`.
+- soul.t: tra cứu thuật ngữ AIL qua `t('...')`.
+- soul.bundle.evidence: chuẩn bị package bằng chứng (immutable) trước khi Seal.
+
+## Quy tắc
+- Readonly mặc định; mọi ghi cần Enforce Role (HI/CEO) và allowlist.
+- Không chỉnh sửa Canon trực tiếp; chỉ patch qua bundle và review.
+
+## Tuân thủ
+- Địa chỉ ảo ha:/ ho:/ go:/; cấm path vật lý.
+- Slug-styled; EFC -> EFA -> FEH.

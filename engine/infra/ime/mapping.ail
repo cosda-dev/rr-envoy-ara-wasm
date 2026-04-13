@@ -1,0 +1,196 @@
+---
+header:
+  id: INFRA://ime.mapping.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  owner: rr
+  layer: infra-ime
+  date: 2026-03-22
+---
+
+# IME Mapping Contracts
+
+## Narrative
+
+```yaml
+narrative: |
+  Mapping contracts định nghĩa chính xác cách IME bind các identity
+  với runtime resources. Đây là "sổ địa chỉ" của thực tại thực thi.
+```
+
+---
+
+## I. ACTOR ENDPOINT MAPPING
+
+```yaml
+actor_endpoint:
+  type: "ActorEndpointMap"
+
+  entry:
+    actor_id:
+      type: ActorId    # UUIDv7
+    endpoint:
+      rac_address:     string    # "rac://<host>/<actor_path>"
+      abi_version:     semver
+      transport:       enum[tcp, quic, wasm_hostcall, ffi, rpc]
+      trust_level:     enum[hi, hw, sw, os, session]
+    registered_at:     Moment
+    status:            enum[ACTIVE, SUSPENDED, DEREGISTERED]
+    evidence_hash:     SHA256
+
+  operations:
+    register:
+      actor: "L1_hace or above"
+      evidence: required
+    deregister:
+      actor: "owner or hace authority"
+      evidence: required
+    lookup:
+      actor: "any (read-only)"
+      evidence: false
+```
+
+---
+
+## II. ARTIFACT RUNTIME SLOT MAPPING
+
+```yaml
+artifact_slot:
+  type: "ArtifactSlotMap"
+
+  entry:
+    artifact_id:
+      type: ArtifactId    # FAP-derived hash
+    slot:
+      slot_id:            RuntimeSlotId
+      are_id:             AreId
+      node_id:            CaemNodeId
+      profile:            enum[core, governed, edge, audit]
+      capacity:
+        max_cpu_units:    u64
+        max_memory_mb:    u64
+        max_energy_apa:   u64
+      current_load:
+        cpu_pct:          float
+        memory_mb:        u64
+        energy_rate:      u64
+    deployed_at:          Moment
+    status:               enum[DEPLOYED, SUSPENDED, TERMINATED]
+    feh:                  SHA256   # Feature Execution Hash
+
+  load_balancing:
+    strategy: "least_loaded"
+    fallback: "queue_defer"
+    max_queue_depth: 100
+```
+
+---
+
+## III. RFN → FAP → RRP RESOLUTION
+
+```yaml
+rfn_resolution:
+  type: "RfnResolutionMap"
+
+  entry:
+    rfn:
+      format: "FeatureName (snake_case)"
+      example: "payment_process_v1"
+    fap:
+      format: "ha:/e/<partner>/<domain>/<subdomain>/<engine>"
+      example: "ha:/e/hace/finance/payment/processor"
+      rules:
+        - no_relative_paths
+        - no_wildcard
+        - must_match_dna_identity
+        - must_match_partner_treaty
+    rrp:
+      format: "absolute reality resource path"
+      example: "t:/hace/engine/hace/me/finance/payment/processor/"
+    feh:
+      format: SHA256
+      input: "f(rfn, fap, rrp, version)"
+      purpose: "cache key + deterministic lookup"
+
+  resolution_rules:
+    - rfn_globally_unique:    true
+    - fap_must_exist_in_dna:  true
+    - rrp_must_be_deployed:   true
+    - feh_must_match:         true
+```
+
+---
+
+## IV. LEVEL → AUTHORITY TIER BINDING
+
+```yaml
+level_authority_binding:
+  type: "LevelAuthorityMap"
+
+  mappings:
+    L0_rr:
+      tier:           hi
+      token_issuable: true
+      resource_cap:   unlimited
+
+    L1_hace:
+      tier:           hw
+      token_issuable: true
+      resource_cap:   governed
+
+    L2_bigtech:
+      tier:           sw
+      token_issuable: false   # token issued by L1
+      resource_cap:   system_bounded
+
+    L3_partner:
+      tier:           sw
+      token_issuable: false
+      resource_cap:   module_bounded
+
+    L4_ext:
+      tier:           os
+      token_issuable: false
+      resource_cap:   plugin_bounded
+
+    L5_viber:
+      tier:           session
+      token_issuable: false
+      resource_cap:   session_bounded
+
+  enforcement:
+    mechanism: "ARM.verify_token() checks tier field"
+    on_escalation_attempt: "AuthorityError::TierMismatch + evidence emit"
+```
+
+---
+
+## V. DIM POSITION BINDING
+
+```yaml
+dim_position_binding:
+  description: |
+    DIM (Data ID Matrix) position là tọa độ của artifact/actor trong
+    không gian thực tại. IME bind execution intent với DIM position
+    để đảm bảo mọi execution đều có "địa chỉ" trong reality graph.
+
+  type: "DimPositionMap"
+
+  entry:
+    entity_id:        string    # ActorId or ArtifactId
+    dim_position:
+      core:           string    # core layer position
+      overlay:        string    # runtime overlay
+      snapshot:       string    # last known state hash
+    caem_node_id:     CaemNodeId
+    last_observed:    Moment
+```
+
+---
+
+**END OF IME MAPPING v1.0**
+*Sổ địa chỉ của thực tại thực thi*
+*owner: rr | authority: CSA | status: ACTIVE*

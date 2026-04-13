@@ -1,0 +1,295 @@
+# ROSA: Actor Model & Aligned Particle Execution
+# SMF://csa.rosa-actors.v1.0
+# LOCALE: vi-85
+
+---
+
+## Actor Types (Allia Model)
+
+ROSA defines three actor classes:
+
+```rust
+enum Actor {
+    /// Human (Allia Human Actor)
+    AH(HumanActor),
+    
+    /// AI Agent (Allia Agent Actor)
+    AG(AgentActor),
+    
+    /// Technical Service (Allia Technical Actor)
+    AT(TechnicalActor),
+}
+
+struct HumanActor {
+    /// Human identity (FID)
+    id: ActorID,  // "alice@alliance.ai"
+    
+    /// Authentication
+    auth: AuthenticationMethod,
+    
+    /// Assigned roles
+    roles: Vec<Role>,
+    
+    /// Capability tokens
+    capabilities: Vec<CapabilityToken>,
+    
+    /// Reputation score
+    reputation: f32,
+}
+
+struct AgentActor {
+    /// AI agent identity
+    id: ActorID,  // "agent-classifier@service.ai"
+    
+    /// Model identity
+    model: ModelID,
+    
+    /// Authority delegation from operator
+    delegated_from: ActorID,
+    
+    /// Bound capabilities
+    capabilities: Vec<CapabilityToken>,
+}
+
+struct TechnicalActor {
+    /// Service identity
+    id: ActorID,  // "transfer-service@ledger"
+    
+    /// Service description
+    service_type: ServiceType,
+    
+    /// Bound to resource
+    resource_id: ObjectID,
+    
+    /// Built-in capabilities
+    capabilities: Vec<CapabilityToken>,
+}
+```
+
+---
+
+## APE (Aligned Particle Execution)
+
+APE is a **composite execution model** combining automation with human oversight.
+
+### APE Structure
+
+```rust
+struct APE {
+    /// Human component
+    human_actor: Option<ActorID>,
+    
+    /// AI/Technical component
+    executor_actor: ActorID,
+    
+    /// Execution phases
+    phases: Vec<APEPhase>,
+    
+    /// Governance checkpoint
+    governance_required: bool,
+}
+
+enum APEPhase {
+    Decision {
+        actor: ActorID,
+        decision_type: DecisionType,
+        required: bool,
+    },
+    Execution {
+        actor: ActorID,
+        action: Action,
+        rollback_capability: bool,
+    },
+    Verification {
+        actor: ActorID,
+        check_type: VerificationType,
+    },
+}
+```
+
+### APE Execution Pattern
+
+```
+┌─────────────────────────────────────┐
+│  Phase 1: Human Decision            │
+│  (AH makes governance choice)        │
+└────────────┬────────────────────────┘
+             │
+             ↓
+┌─────────────────────────────────────┐
+│  Phase 2: Authorization             │
+│  (System checks ACE/HKCS/ARM)       │
+└────────────┬────────────────────────┘
+             │
+             ↓
+┌─────────────────────────────────────┐
+│  Phase 3: AI/Service Execution      │
+│  (AG or AT performs action)         │
+└────────────┬────────────────────────┘
+             │
+             ↓
+┌─────────────────────────────────────┐
+│  Phase 4: Verification              │
+│  (AH can verify/audit results)      │
+└─────────────────────────────────────┘
+```
+
+---
+
+## Actor-Specific Authority
+
+### Human Actor (AH)
+
+```yaml
+authority_model:
+  source: "Constitutional rights (FID)"
+  credentials: ["password", "2FA", "biometric"]
+  capabilities:
+    - Read: unlimited within scope
+    - Write: limited, requires approval
+    - Execute: service-dependent
+    - Delegate: can sub-delegate
+    - Govern: only with consensus
+  
+  responsibility:
+    - Make informed decisions
+    - Accept liability for actions
+    - Maintain credential security
+```
+
+### Agent Actor (AG)
+
+```yaml
+authority_model:
+  source: "Delegated from human operator"
+  credentials: ["model_signature", "api_key"]
+  capabilities:
+    - Read: scoped to assigned data
+    - Write: limited to own operations
+    - Execute: bounded actions only
+    - Delegate: NOT allowed
+    - Govern: NOT allowed
+  
+  responsibility:
+    - Operator is liable (not agent)
+    - Must log all operations
+    - Cannot exceed scope unilaterally
+```
+
+### Technical Actor (AT)
+
+```yaml
+authority_model:
+  source: "Built-in service capability"
+  credentials: ["tee_attestation", "service_id"]
+  capabilities:
+    - Read: infrastructure operations
+    - Write: state management
+    - Execute: automated workflows
+    - Delegate: NOT allowed
+    - Govern: NOT allowed
+  
+  responsibility:
+    - Service operator is liable
+    - Must follow protocol strictly
+    - Deterministic behavior required
+```
+
+---
+
+## Consensus Model (Allia)
+
+For multi-actor decisions:
+
+```yaml
+consensus_model:
+  
+  voting_weights:
+    AH: 0.4        # Human votes weight 40%
+    AG: 0.3        # Agent votes weight 30%
+    AT: 0.3        # Technical weight 30%
+  
+  quorum:
+    minimum_participants: 3
+    minimum_approval_rate: 0.66  # 66%
+  
+  tie_breaking:
+    rule: "AH (human) gets tie-breaker"
+    
+  veto_right:
+    who: "AH can unilaterally veto (to prevent harm)"
+```
+
+---
+
+## Actor Lifecycle
+
+```yaml
+lifecycle:
+  
+  creation:
+    - Actor credentials issued
+    - Initial capabilities granted
+    - Governance record created
+  
+  operation:
+    - All actions logged
+    - Violations detected
+    - Reputation updated
+  
+  suspension:
+    - Credentials revoked
+    - Capabilities revoked
+    - In-flight operations wound down
+  
+  termination:
+    - Actor disabled permanently
+    - Assets transferred
+    - Evidence preserved
+```
+
+---
+
+## Examples
+
+### Example 1: Human-Triggered Transfer
+
+```yaml
+actor: "alice@alliance.ai" (AH)
+action: "Transfer 100 APA to bob"
+
+steps:
+  1_human_decision: "Alice decides to transfer"
+  2_authorization:
+    - ACE: "Transfer allowed by constitution" ✓
+    - HKCS: "Alice has transfer capability" ✓
+    - ARM: "Alice owns the APA" ✓
+  3_execution: "Transfer service executes (AT)"
+  4_verification: "Alice reviews transaction log"
+```
+
+### Example 2: AI Agent with Human Oversight
+
+```yaml
+actor: "agent-classifier@ml.service" (AG)
+operator: "charlie@alliance.ai" (AH)
+action: "Classify documents"
+
+steps:
+  1_setup: "Charlie delegates classification to agent"
+  2_authorization:
+    - ACE: "Classification allowed" ✓
+    - HKCS: "Agent has classification scope" ✓
+    - ARM: "Agent can access documents" ✓
+  3_execution: "Agent processes 1000 documents"
+  4_verification: "Charlie samples results for accuracy"
+  5_governance: "Results logged with agent attribution"
+```
+
+---
+
+## Cross-References
+
+- [Authority System](../c/csa-authority-system.ail)
+- [Actor Envelope](../d/csa-datatypes.ail)
+- [Governance Layer](../g/csa-governance-decision.ail)

@@ -1,0 +1,87 @@
+---
+id: "AIL://ha.know.topics.rac.x.cvid-handshake-vectors.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+authority: "CTO"
+zone: x
+topic: "rac"
+promote_to: c
+contributor: "CTO"
+---
+
+# RAC CVID Handshake — Test Vectors (Extends)
+
+> Vectors v1.0 | CTO | 2026-03-17
+
+---
+
+## 1. Positive Path
+
+```yaml
+vector_allow:
+  id: "RAC-ALLOW-01"
+  caller_role: "Governance"
+  target_rna: "rna://v1-RL:SDN-RY:12-ATP:098-HID:X789"
+  policy:
+    min_trust: 70
+    accepted_versions: ["RY:12"]
+  expect:
+    verdict: "Allow"
+    visible_segments: ["RL", "RY", "ATP"]
+    hidden_segments: ["HID"]
+    hooks: ["onCVIDScan", "onRevealSegment", "onValidateATP"]
+```
+
+---
+
+## 2. Low-Trust Circuit Break
+
+```yaml
+vector_deny_trust:
+  id: "RAC-DENY-ATP-01"
+  caller_role: "Governance"
+  target_rna: "rna://v1-RL:SDN-RY:12-ATP:030-HID:X789"
+  policy:
+    min_trust: 70
+  expect:
+    verdict: "Deny"
+    reason: "RAC_GATE_LOW_TRUST"
+    hooks: ["onCVIDScan", "onValidateATP"]
+```
+
+---
+
+## 3. Version Mismatch
+
+```yaml
+vector_deny_version:
+  id: "RAC-DENY-RY-01"
+  caller_role: "PublicRouter"
+  target_rna: "rna://v1-RL:SDN-RY:09-ATP:098-HID:X789"
+  policy:
+    accepted_versions: ["RY:12", "RY:13"]
+  expect:
+    verdict: "Deny"
+    reason: "RAC_GATE_RY_MISMATCH"
+    hooks: ["onCVIDScan"]
+```
+
+---
+
+## 4. Owner Reveal
+
+```yaml
+vector_owner_reveal:
+  id: "RAC-OWNER-01"
+  caller_role: "Owner"
+  target_rna: "rna://v1-RL:SDN-RY:12-ATP:098-HID:X789"
+  policy:
+    min_trust: 70
+  expect:
+    verdict: "Allow"
+    visible_segments: ["RL", "RY", "ATP", "HID"]
+    hooks: ["onCVIDScan", "onRevealSegment"]
+```

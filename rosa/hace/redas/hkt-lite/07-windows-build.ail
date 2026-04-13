@@ -1,0 +1,345 @@
+---
+header:
+  id: SMF://rda.hkt-lite.windows-build.v1.0
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA→CRD
+  domain: knowledge.platform.windows.build
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design-v1.2.html"
+  location: "ha:/.know/rda/hkt-lite/07-windows-build.ail"
+  created: "2026-02-27"
+  sealed: false
+  tags: [hkt-lite, windows, wix, msi, powershell, ci, build, packaging]
+---
+
+# HKT Lite Windows Build & Packaging Blueprint
+
+Blueprint đầy đủ để **T3C Cogen** build HKT lite trên Windows:
+WiX v4 MSI file + PowerShell CI script (cargo + flutter + wix + sign + portable zip).
+
+## I. Project Structure (Required)
+
+```
+root/
+├── rust-core/
+│   └── Cargo.toml
+├── flutter-ui/
+│   └── pubspec.yaml
+├── installer/
+│   └── HktLite.wxs          ← WiX v4 MSI spec
+├── config/
+│   └── config.toml          ← default runtime config
+├── assets/
+└── build-hkt-lite.ps1       ← CI build script
+```
+
+**Build output staging:**
+
+```
+staging/
+├── hkt_lite.exe
+├── rust_core.dll
+├── flutter_windows.dll
+├── assets/
+└── config.toml
+```
+
+## II. WiX v4 MSI Spec — `HktLite.wxs`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="HKT Lite"
+    Manufacturer="T3G"
+    Version="1.0.0.0"
+    UpgradeCode="PUT-GUID-HERE-UPGRADE-CODE"
+    Language="1033"
+    InstallerVersion="500"
+    Scope="perMachine">
+
+    <SummaryInformation
+      Description="HKT Lite (Embedded ARE-lite)"
+      Manufacturer="T3G" />
+
+    <!-- Safe major upgrade: removes old, installs new -->
+    <MajorUpgrade
+      DowngradeErrorMessage="A newer version of HKT Lite is already installed."
+      Schedule="afterInstallInitialize" />
+
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- ── Directory Structure ── -->
+    <StandardDirectory Id="ProgramFilesFolder">
+      <Directory Id="INSTALLFOLDER" Name="T3G">
+        <Directory Id="HKTLITEDIR" Name="HKT Lite" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- User data: %LocalAppData%\T3G\HKT Lite -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="T3GDATA" Name="T3G">
+        <Directory Id="HKTLITEDATA" Name="HKT Lite" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- ── Core Components ── -->
+    <ComponentGroup Id="HktLiteComponents" Directory="HKTLITEDIR">
+      <Component Id="MainExecutable" Guid="*">
+        <File Id="HktLiteExe" Source="staging\hkt_lite.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="RustCoreDll" Guid="*">
+        <File Source="staging\rust_core.dll" />
+      </Component>
+      <Component Id="FlutterDll" Guid="*">
+        <File Source="staging\flutter_windows.dll" />
+      </Component>
+      <Component Id="ConfigFile" Guid="*">
+        <File Source="staging\config.toml" />
+      </Component>
+      <Component Id="AssetsFiles" Guid="*">
+        <File Source="staging\assets\*" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Create user data directory on install -->
+    <ComponentGroup Id="UserDataComponents" Directory="HKTLITEDATA">
+      <Component Id="CreateUserDataFolder" Guid="*">
+        <CreateFolder />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Registry: HKLM\Software\T3G\HKT Lite -->
+    <Component Id="RegistryEntries" Guid="*" Directory="HKTLITEDIR">
+      <RegistryKey Root="HKLM" Key="Software\T3G\HKT Lite">
+        <RegistryValue Name="InstallDir" Type="string"
+                       Value="[HKTLITEDIR]" KeyPath="yes"/>
+        <RegistryValue Name="Version"    Type="string" Value="1.0.0.0"/>
+      </RegistryKey>
+    </Component>
+
+    <!-- Optional: Desktop shortcut -->
+    <Component Id="DesktopShortcut" Guid="*" Directory="HKTLITEDIR">
+      <Shortcut Id="DesktopShortcutLink"
+                Directory="DesktopFolder"
+                Name="HKT Lite"
+                WorkingDirectory="HKTLITEDIR"
+                Target="[HKTLITEDIR]hkt_lite.exe"/>
+      <RemoveFolder Id="RemoveDesktopShortcut" On="uninstall"/>
+      <RegistryValue Root="HKCU" Key="Software\T3G\HKT Lite"
+                     Name="Installed" Type="integer" Value="1" KeyPath="yes"/>
+    </Component>
+
+    <!-- ── Feature: Core (required) ── -->
+    <Feature Id="MainFeature" Title="HKT Lite" Level="1">
+      <ComponentGroupRef Id="HktLiteComponents"/>
+      <ComponentGroupRef Id="UserDataComponents"/>
+      <ComponentRef Id="RegistryEntries"/>
+      <ComponentRef Id="DesktopShortcut"/>
+    </Feature>
+
+    <!-- Optional Feature: DevTools -->
+    <Feature Id="DevToolsFeature" Title="Developer Tools" Level="10">
+      <!-- Add debug CLI components here -->
+    </Feature>
+
+  </Package>
+</Wix>
+```
+
+**Build MSI từ CLI:**
+
+```powershell
+# Install WiX v4 (one-time)
+dotnet tool install --global wix
+
+# Build
+wix build HktLite.wxs -define Version=1.0.0.0 -o hkt_lite.msi
+```
+
+## III. PowerShell CI Build Script — `build-hkt-lite.ps1`
+
+Script hoàn chỉnh: cargo build → flutter build → staging → WiX MSI →
+portable ZIP → code signing.
+
+```powershell
+param(
+    [string]$Version        = "1.0.0.0",
+    [string]$Configuration  = "release",
+    [string]$CertThumbprint = "",
+    [string]$TimestampUrl   = "http://timestamp.digicert.com"
+)
+
+$ErrorActionPreference = "Stop"
+
+Write-Host "=== HKT Lite Windows CI Build ==="
+Write-Host "Version:       $Version"
+Write-Host "Configuration: $Configuration"
+
+# ─── 1. Clean ───────────────────────────────────────────────────────
+if (Test-Path "dist")    { Remove-Item "dist"    -Recurse -Force }
+if (Test-Path "staging") { Remove-Item "staging" -Recurse -Force }
+New-Item -ItemType Directory -Path "dist"    | Out-Null
+New-Item -ItemType Directory -Path "staging" | Out-Null
+
+# ─── 2. Build Rust Core ─────────────────────────────────────────────
+Write-Host "Building Rust core..."
+Push-Location .\rust-core
+    cargo build --$Configuration
+    $rustOut = "target\$Configuration\rust_core.dll"
+    if (!(Test-Path $rustOut)) { throw "Rust build failed: rust_core.dll not found" }
+    Copy-Item $rustOut ..\staging\
+Pop-Location
+
+# ─── 3. Build Flutter Windows ───────────────────────────────────────
+Write-Host "Building Flutter Windows..."
+Push-Location .\flutter-ui
+    flutter clean
+    flutter pub get
+    flutter build windows --$Configuration
+    $flutterOut = "build\windows\x64\runner\$Configuration"
+    if (!(Test-Path $flutterOut)) { throw "Flutter build output not found" }
+    Copy-Item "$flutterOut\*" ..\staging\ -Recurse
+Pop-Location
+
+# ─── 4. Copy Config + Assets ────────────────────────────────────────
+Write-Host "Copying config and assets..."
+Copy-Item ".\config\config.toml" ".\staging\"
+Copy-Item ".\assets"             ".\staging\" -Recurse -ErrorAction SilentlyContinue
+
+# ─── 5. Build MSI (WiX v4) ──────────────────────────────────────────
+Write-Host "Building MSI..."
+$msiOutput = "dist\hkt_lite_$Version.msi"
+wix build .\installer\HktLite.wxs `
+    -define Version=$Version `
+    -o $msiOutput
+if (!(Test-Path $msiOutput)) { throw "MSI build failed" }
+
+# ─── 6. Portable ZIP Package ────────────────────────────────────────
+Write-Host "Creating portable package..."
+$portableDir = "dist\HKT_Lite_Portable_$Version"
+New-Item -ItemType Directory -Path $portableDir | Out-Null
+Copy-Item ".\staging\*" $portableDir -Recurse
+Compress-Archive `
+    -Path "$portableDir\*" `
+    -DestinationPath "dist\HKT_Lite_Portable_$Version.zip"
+
+# ─── 7. Code Signing (optional) ─────────────────────────────────────
+if ($CertThumbprint -ne "") {
+    Write-Host "Signing binaries..."
+    $filesToSign = @(
+        "staging\hkt_lite.exe",
+        $msiOutput
+    )
+    foreach ($file in $filesToSign) {
+        if (Test-Path $file) {
+            signtool sign `
+                /sha1 $CertThumbprint `
+                /fd   sha256          `
+                /tr   $TimestampUrl   `
+                /td   sha256          `
+                $file
+        }
+    }
+    Write-Host "Signing complete."
+} else {
+    Write-Host "Skipping signing (no CertThumbprint provided)."
+}
+
+# ─── 8. Summary ─────────────────────────────────────────────────────
+Write-Host ""
+Write-Host "=== BUILD COMPLETE ==="
+Write-Host "MSI:          $msiOutput"
+Write-Host "Portable ZIP: dist\HKT_Lite_Portable_$Version.zip"
+```
+
+**Usage:**
+
+```powershell
+# Local build (no signing)
+.\build-hkt-lite.ps1 -Version "1.0.0.0"
+
+# Build with code signing
+.\build-hkt-lite.ps1 -Version "1.0.1.0" -CertThumbprint "ABC123YOURCERTTHUMBPRINT"
+```
+
+## IV. GitHub Actions CI Example
+
+```yaml
+name: Build HKT Lite Windows
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install WiX v4
+        run: dotnet tool install --global wix
+
+      - name: Build HKT Lite
+        run: .\build-hkt-lite.ps1 -Version "${{ github.ref_name }}"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v3
+        with:
+          name: hkt-lite-windows
+          path: dist/
+```
+
+## V. Production Hardening Checklist
+
+```yaml
+checklist:
+  versioning:
+    - Enforce semantic versioning (MAJOR.MINOR.PATCH.BUILD)
+    - Auto-inject version into Cargo.toml, pubspec.yaml, WiX define
+    - Keep UpgradeCode constant across all releases
+  signing:
+    - Store cert thumbprint in CI secure vault (GitHub Secrets / Azure KV)
+    - Sign EXE + MSI with timestamp
+    - Target: SmartScreen-friendly (EV cert preferred)
+  build_integrity:
+    - cargo build --locked (reproducible Rust builds)
+    - Publish SHA256 hash manifest with each release
+    - Never store user data in Program Files
+  migration:
+    - Schema migration handled by Rust on first run post-upgrade
+    - Test migration path before each major release
+```
+
+## VI. Dependency Versions (Phase-0)
+
+```yaml
+toolchain:
+  rust:    "stable (1.75+)"
+  flutter: "stable (3.x, Windows desktop enabled)"
+  wix:     "v4 (dotnet tool)"
+  signtool: "Windows SDK (shipped with VS)"
+  cargo_flags: ["--release", "--locked"]
+  flutter_flags: ["--release"]
+```
+
+## VII. MTO Table
+
+| VI | EN | Context |
+|---|---|---|
+| Đóng gói | Packaging / Bundle | Build |
+| Kịch bản build | Build script | CI/CD |
+| Ký số | Code signing | Security |
+| Phân phối | Distribution | Release |
+| Môi trường nhúng | Embedded runtime | Architecture |
+| Chứng chỉ | Certificate / cert | Signing |

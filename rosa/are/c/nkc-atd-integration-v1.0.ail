@@ -1,0 +1,372 @@
+# 🧠 NKC–ATD Integration Blueprint v1.0
+
+**Document ID**: `RC://nkc.atd.integration.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: ARE Kernel deterministic core integration
+**Applies to**: `ros/infra/core/*`, `ros/infra/refine/*`
+**Authority**: OLYM Charter v2.0
+
+---
+
+# I. Kiến trúc tổng thể
+
+```text
+                  ┌────────────────────┐
+                  │      NKC           │
+                  │ Policy + Orchestr. │
+                  └─────────┬──────────┘
+                            │
+                  ┌─────────▼──────────┐
+                  │       ATD          │
+                  │ Lifecycle Algebra  │
+                  └─────────┬──────────┘
+                            │
+        ┌───────────────────┼───────────────────┐
+        ▼                   ▼                   ▼
+    hacetime            hacedle             haceto
+    (det exec)        (tensor forge)     (async shell)
+                            │
+                            ▼
+                         hasi
+                            │
+                            ▼
+                         hacetral
+```
+
+Nguyên tắc:
+
+* ATD định nghĩa **legal state**
+* NKC quyết định **poll order**
+* Refine modules chỉ thực thi
+* Authority nằm ở ACM (ngoài blueprint này)
+
+---
+
+# II. Phân vai rõ ràng
+
+| Layer    | Vai trò                   |
+| -------- | ------------------------- |
+| ATD      | Algebra của lifecycle     |
+| NKC      | Scheduler + policy engine |
+| hacetime | Deterministic sandbox     |
+| hacedle  | Tensor execution          |
+| haceto   | Async wrapper             |
+| hasi     | Syscall bridge            |
+| hacetral | Neural weight container   |
+
+---
+
+# III. ATD là nền móng
+
+ATD cung cấp:
+
+```rust
+ExecState
+ExecEvent
+transition()
+ExecNode
+```
+
+NKC không được sửa `transition()`.
+
+NKC chỉ được:
+
+```rust
+node.apply(event)
+```
+
+---
+
+# IV. NKC Scheduler Model
+
+NKC chịu trách nhiệm:
+
+1. Duy trì danh sách ExecNode
+2. Chọn node để poll
+3. Inject event hợp lệ
+4. Không bao giờ bypass ATD
+
+---
+
+## 4.1 NKC Core Struct
+
+```rust
+pub struct NkcKernel<'a> {
+    pub nodes: &'a mut [ExecNode],
+}
+```
+
+No heap.
+Fixed slice.
+Deterministic iteration.
+
+---
+
+## 4.2 Deterministic Poll Loop
+
+```rust
+pub fn tick(kernel: &mut NkcKernel) {
+    for node in kernel.nodes.iter_mut() {
+        match node.state {
+            ExecState::Ready |
+            ExecState::Running |
+            ExecState::Pending => {
+                node.apply(ExecEvent::PollPending);
+            }
+            _ => {}
+        }
+    }
+}
+```
+
+Round-robin.
+Không random.
+Không priority entropy.
+
+---
+
+# V. ATD–NKC Contract
+
+### NKC được phép:
+
+* Activate
+* Cancel
+* PollReady
+* PollPending
+* Error injection
+
+### NKC không được:
+
+* Force state assignment
+* Bỏ qua forbidden transitions
+* Reset state
+* Skip Ready phase
+
+---
+
+# VI. Refine Module Hook Model
+
+NKC không gọi trực tiếp hacetime/hacedle.
+
+Thay vào đó:
+
+```rust
+pub trait RefineExecutor {
+    fn step(&mut self) -> StepResult;
+}
+```
+
+`StepResult`:
+
+```rust
+pub enum StepResult {
+    Ready,
+    Pending,
+    Failed,
+}
+```
+
+Mapping:
+
+| StepResult | ATD Event   |
+| ---------- | ----------- |
+| Ready      | PollReady   |
+| Pending    | PollPending |
+| Failed     | Error       |
+
+---
+
+# VII. hacetime Integration
+
+* Mỗi capsule = 1 ExecNode
+* Fuel exhaustion → Error
+* Yield → Pending
+
+No direct state mutation.
+
+---
+
+# VIII. hacedle Integration
+
+* Token generation = inner progress
+* Notifies NKC via StepResult
+* NKC triggers PollReady only when inference done
+
+Important:
+
+Token emission không ảnh hưởng ATD state.
+
+ATD chỉ quan tâm completion.
+
+---
+
+# IX. haceto Integration
+
+haceto chỉ là outer async shell.
+
+Flow:
+
+```
+haceto task wake
+       ↓
+NKC tick()
+       ↓
+ATD transition
+```
+
+haceto không được:
+
+* Thay đổi ExecState
+* Bỏ qua Cancelled
+* Resurrect Completed
+
+---
+
+# X. hasi Boundary
+
+hasi không được chạm ATD.
+
+Syscall → NKC inject Error nếu vi phạm policy.
+
+---
+
+# XI. hacetral Relationship
+
+hacetral không có state machine riêng.
+
+Nó bị bao bởi:
+
+```
+hacedle → ATD node
+```
+
+Neural state ≠ Execution state.
+
+---
+
+# XII. Authority Revocation Flow
+
+ACM inject:
+
+```
+Cancel
+```
+
+NKC:
+
+```rust
+node.apply(ExecEvent::Cancel);
+```
+
+Sau đó:
+
+Node không được poll nữa.
+
+---
+
+# XIII. Deterministic Guarantees
+
+Vì:
+
+* NKC iteration order cố định
+* ATD transition pure
+* Refine step deterministic (đã refine)
+
+→ Entire kernel deterministic.
+
+Không phụ thuộc async runtime.
+
+---
+
+# XIV. Memory Model
+
+ATD:
+
+* 1 byte state
+* No alloc
+
+NKC:
+
+* Fixed array slice
+
+Refine:
+
+* May allocate internally
+* Nhưng không ảnh hưởng ATD
+
+---
+
+# XV. Fractal Integration
+
+Work = Phase = Task
+
+NKC có thể chứa:
+
+```rust
+struct Work {
+    node: ExecNode,
+    phases: [Phase; N],
+}
+```
+
+Tất cả Phase cũng có ExecNode.
+
+Nested deterministic scheduling.
+
+---
+
+# XVI. Failure Containment
+
+If refine panic:
+
+* NKC inject Error
+* ATD → Failed
+* No resurrection
+
+If haceto panic:
+
+* Outer shell restart
+* ATD state preserved
+
+---
+
+# XVII. Compile-Time Enforcement
+
+1. ATD module không pub transition mutability ngoài apply()
+2. NKC không expose state setter
+3. Refine trait không cho mutate ExecNode
+4. ATD không import refine
+
+---
+
+# XVIII. Strategic Assessment
+
+Sau integration:
+
+ATD = algebra
+NKC = micro-scheduler
+Refine = execution backend
+
+Tách biệt rõ ràng.
+
+Entropy bị cô lập ở refine.
+Determinism nằm ở core.
+
+---
+
+# XIX. Hướng phát triển tiếp
+
+Tiếp theo có thể formal hóa:
+
+1. 📐 NKC Scheduling Policy Algebra
+2. 🔐 Authority Injection Model (ACM–NKC)
+3. 📊 Fuel Budget Enforcement inside NKC
+4. 🧮 Multi-core deterministic scheduling (future PI heavy)
+
+---
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms
+**Environment**: Deterministic kernel core

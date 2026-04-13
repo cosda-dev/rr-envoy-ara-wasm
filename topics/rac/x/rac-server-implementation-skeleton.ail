@@ -1,0 +1,405 @@
+---
+id: AIL://hace.k.topics.rac.rac-server-implementation-skeleton.v1
+intent: PROVIDE_IMPLEMENTATION_SKELETON
+status: EXTENSION
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "RAC Server Implementation Skeleton"
+  vi: "Khung triển khai RAC Server"
+canon:
+  level: x
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+---
+
+# RAC Server Implementation Skeleton
+
+## Overview
+
+This artifact provides a reference implementation template showing how a RAC Server should be structured. It demonstrates the key components, their interactions, and the data flow through the system.
+
+## Server Architecture
+
+```
+┌───────────────────────────────────────────────────────┐
+│ RAC Server                                            │
+├───────────────────────────────────────────────────────┤
+│                                                       │
+│  1. RC Resolver                                       │
+│     ├─ Load RC specification                          │
+│     ├─ Validate schema                               │
+│     └─ Compute rc_hash, schema_hash                  │
+│                                                       │
+│  2. Authority Binder                                  │
+│     ├─ Load authority keys                            │
+│     ├─ Bind authority to actor                        │
+│     └─ Serialize authority_bytes                      │
+│                                                       │
+│  3. Transport Binder (RC-T)                           │
+│     ├─ Determine transport profile                    │
+│     ├─ Validate RC-T compatibility                    │
+│     └─ Compute profile_hash                           │
+│                                                       │
+│  4. Federation Planner                                │
+│     ├─ Plan routing path (if federation)              │
+│     ├─ Compute merkle tree of path                    │
+│     └─ Compute federation_merkle root                 │
+│                                                       │
+│  5. Envelope Builder                                  │
+│     ├─ Construct canonical envelope                   │
+│     ├─ Set all 13 fields                              │
+│     └─ Produce canonical bytes                        │
+│                                                       │
+│  6. Signer                                            │
+│     ├─ Sign canonical bytes                           │
+│     ├─ Attach signature                               │
+│     └─ Produce complete envelope                      │
+│                                                       │
+│  7. Dispatcher                                        │
+│     ├─ Log outbound call                              │
+│     ├─ Check for duplicates in ledger                 │
+│     └─ Send to carrier                                │
+│                                                       │
+│  8. Return Verifier                                   │
+│     ├─ Receive response from gateway                  │
+│     ├─ Verify client signature                        │
+│     ├─ Validate fee field                             │
+│     └─ Return to caller                               │
+│                                                       │
+└───────────────────────────────────────────────────────┘
+```
+
+## Core Components
+
+### 1. RC Resolver
+
+**Responsibility**: Load and validate Reality Contract specifications
+
+```
+Input:  rc_id (identifier of RC)
+Output: (rc_spec, rc_schema, rc_hash, schema_hash)
+
+Steps:
+1. Load RC specification from database/file
+2. Parse and validate schema
+3. Compute SHA256(rc_spec) → rc_hash
+4. Compute SHA256(schema) → schema_hash
+5. Verify RC is authorized for actor
+```
+
+**Properties**:
+- Idempotent (same rc_id always produces same hashes)
+- Deterministic (hash is canonical)
+- Validating (rejects malformed RC)
+
+### 2. Authority Binder
+
+**Responsibility**: Bind authority to the calling actor
+
+```
+Input:  actor_id, intent_data
+Output: authority_bytes
+
+Steps:
+1. Load private key for actor_id
+2. Determine authority format (key + proof, delegation chain, etc.)
+3. Serialize authority credentials deterministically
+4. Store size in authority_length field
+```
+
+**Critical Properties**:
+- Authority NEVER leaves server
+- Authority bytes are deterministic
+- Signature proves authority is authentic
+- Carrier never sees unencrypted authority
+
+### 3. Transport Binder (RC-T)
+
+**Responsibility**: Select and validate transport profile
+
+```
+Input:  rc_spec, target_gateway
+Output: (rc_t_profile, profile_hash)
+
+Steps:
+1. Determine transport requirements from RC
+2. Select compatible profile (MCP, HTTP, etc.)
+3. Compute SHA256(profile) → profile_hash
+4. Validate compatibility with destination
+```
+
+**Properties**:
+- Profile selection is deterministic
+- Hash ensures profile immutability
+- Gateway receives hash, not raw profile
+
+### 4. Federation Planner
+
+**Responsibility**: Plan routing path for multi-hop federation
+
+```
+Input:  destination, federation_flag
+Output: (federation_merkle, path_hops)
+
+Only runs if federation_flag == true
+
+Steps:
+1. If federation_flag == false:
+   - Skip federation planning
+   - Set federation_merkle = empty
+2. If federation_flag == true:
+   - Determine routing path to destination
+   - Hash each hop: H(hop_i) = SHA256(hop_address || route_params)
+   - Build merkle tree: merkle_tree(H(hop_0), ..., H(hop_n))
+   - Compute merkle_root = root of tree
+   - SEAL path (cannot be modified after this point)
+```
+
+**Critical Properties**:
+- Merkle root is immutable after computation
+- Any hop change = different merkle root
+- Root goes into signed envelope
+- Carrier cannot see individual hops
+
+### 5. Envelope Builder
+
+**Responsibility**: Construct canonical envelope with all fields
+
+```
+Input:  (call_id, correlation_id, rc_hash, schema_hash, profile_hash,
+         federation_flag, federation_merkle, authority_bytes, payload_bytes)
+Output: canonical_envelope_bytes
+
+Steps:
+1. Verify inputs match spec
+2. Encode call_id (16 bytes)
+3. Encode correlation_id (16 bytes)
+4. Encode rc_hash (32 bytes)
+5. Encode schema_hash (32 bytes)
+6. Encode profile_hash (32 bytes)
+7. Encode federation_flag (1 byte)
+8. If federation_flag == 0x01:
+   Encode federation_merkle (32 bytes)
+9. Encode authority_length as little-endian u64 (8 bytes)
+10. Encode authority_bytes (length from field #9)
+11. Encode payload_length as little-endian u64 (8 bytes)
+12. Encode payload_bytes (length from field #11)
+// Signature not included yet - added by Signer
+```
+
+**Properties**:
+- Endianness consistent
+- Field order immutable
+- No modification after building
+- Bytes are deterministic
+
+### 6. Signer
+
+**Responsibility**: Cryptographically sign the envelope
+
+```
+Input:  canonical_envelope_bytes, private_key
+Output: complete_envelope (with signature)
+
+Steps:
+1. Verify canonical_envelope_bytes length > 0
+2. Compute: signature = Ed25519_Sign(envelope_bytes, private_key)
+3. Append signature (64 bytes) to envelope
+4. Return complete envelope
+```
+
+**Critical Properties**:
+- Signature algorithm is deterministic
+- Signature covers all fields except itself
+- Cannot modify envelope after signing
+- Signature verifiable by gateway
+
+### 7. Dispatcher
+
+**Responsibility**: Log and send envelope to carrier
+
+```
+Input:  complete_envelope, call_id
+Output: dispatch_status (success/duplicate/error)
+
+Steps:
+1. Query outbound ledger for call_id
+2. If call_id exists:
+   - Return DUPLICATE error
+   - Do NOT send again
+3. If call_id not found:
+   - Log entry in outbound ledger: (call_id, timestamp)
+   - Send to carrier immediately
+   - Persist ledger (not in-memory)
+```
+
+**Ledger Properties**:
+- Persistent (survives service restarts)
+- Indexed by call_id
+- Prevents accidental duplicate dispatch
+- Used by gateway for inbound idempotency
+
+### 8. Return Verifier
+
+**Responsibility**: Verify and process return envelope from gateway
+
+```
+Input:  return_envelope (signed by client)
+Output: (result_payload, fee, status)
+
+Steps:
+1. Receive envelope from gateway
+2. Extract client_signature from envelope
+3. Compute expected_signature = Ed25519_Sign(envelope_without_sig)
+4. Verify: client_signature == expected_signature
+5. If verification fails:
+   - Log error
+   - Return verification_failed status
+6. If verification succeeds:
+   - Extract result_payload
+   - Extract cumulative_fee
+   - Return to caller
+```
+
+**Properties**:
+- Verifies client authenticity
+- Prevents gateway from injecting false results
+- Fee is validated but not modified
+- Caller receives certified result
+
+## Call Flow Example
+
+```
+1. Caller requests: execute(rc_id, payload, actor_id)
+
+2. Server.RC_Resolver:
+   rc_spec, schema = resolve(rc_id)
+   rc_hash = SHA256(rc_spec)
+   schema_hash = SHA256(schema)
+
+3. Server.AuthorityBinder:
+   authority_bytes = bind_authority(actor_id)
+
+4. Server.TransportBinder:
+   rc_t_profile = select_profile(rc_spec)
+   profile_hash = SHA256(rc_t_profile)
+
+5. Server.FederationPlanner (if federation):
+   federation_merkle = plan_federation(destination)
+
+6. Server.EnvelopeBuilder:
+   call_id = SHA256(actor_id || scope || intent || nonce)[0..16]
+   correlation_id = [client-supplied]
+   envelope_bytes = build_envelope(
+       call_id, correlation_id, rc_hash, schema_hash, profile_hash,
+       federation_flag, federation_merkle, authority_bytes, payload
+   )
+
+7. Server.Signer:
+   signature = Ed25519_Sign(envelope_bytes)
+   complete_envelope = envelope_bytes || signature
+
+8. Server.Dispatcher:
+   if not ledger.contains(call_id):
+       carrier.send(complete_envelope)
+       ledger.add(call_id)
+   else:
+       return DUPLICATE_ERROR
+
+9. Gateway receives complete_envelope
+   - Verifies signature with server's public key
+   - Validates RC and policies
+   - Forwards to client
+
+10. Client executes RC
+    - Produces result
+    - Signs return envelope
+    - Sends back through gateway
+
+11. Server.ReturnVerifier:
+    - Verifies client signature
+    - Extracts result and fee
+    - Returns to caller
+```
+
+## Pseudocode Template
+
+```rust
+impl RacServer {
+    pub fn dispatch_call(
+        &self,
+        rc_id: &str,
+        actor_id: &str,
+        payload: &[u8],
+        correlation_id: [u8; 16],
+    ) -> Result<CallResponse> {
+        // 1. Resolve RC
+        let (rc_spec, rc_schema) = self.resolver.resolve(rc_id)?;
+        let rc_hash = sha256(&rc_spec);
+        let schema_hash = sha256(&rc_schema);
+
+        // 2. Bind Authority
+        let authority_bytes = self.authority_binder.bind(actor_id)?;
+
+        // 3. Bind Transport
+        let rc_t = self.transport_binder.select_profile(&rc_spec)?;
+        let profile_hash = sha256(&rc_t);
+
+        // 4. Plan Federation (if needed)
+        let (federation_flag, federation_merkle) = if needs_federation(&rc_spec) {
+            let merkle = self.federation_planner.plan(&rc_spec)?;
+            (0x01u8, merkle.root)
+        } else {
+            (0x00u8, [0u8; 32])
+        };
+
+        // 5. Compute CallId
+        let call_id = sha256_to_16bytes(
+            &[actor_id.as_bytes(), scope, intent_hash, nonce].concat()
+        );
+
+        // 6. Build Envelope
+        let envelope_bytes = self.builder.build(
+            call_id, correlation_id, rc_hash, schema_hash, profile_hash,
+            federation_flag, federation_merkle, &authority_bytes, payload,
+        )?;
+
+        // 7. Sign Envelope
+        let signature = ed25519_sign(&envelope_bytes, &self.private_key)?;
+        let complete_envelope = [&envelope_bytes[..], &signature[..]].concat();
+
+        // 8. Check for Duplicates
+        if self.ledger.contains(&call_id) {
+            return Err(DuplicateCallError);
+        }
+
+        // 9. Dispatch
+        self.carrier.send(&complete_envelope)?;
+        self.ledger.add(&call_id)?;
+
+        // 10. Wait for Return (timeout)
+        let return_envelope = self.wait_for_response(correlation_id, timeout)?;
+
+        // 11. Verify Return
+        let result = self.return_verifier.verify(&return_envelope)?;
+
+        Ok(result)
+    }
+}
+```
+
+## Critical Implementation Rules
+
+1. **Never Modify After Signing**: Once envelope is signed, cannot change any field
+2. **Deterministic CallId**: Use formula, not random UUIDs
+3. **Authority Never Leaks**: Keep private keys server-side only
+4. **Verify Returns**: Always verify client signature on return
+5. **Persist Ledger**: Use disk, not in-memory, for duplicate detection
+6. **Federation Seeding**: Compute merkle before signing, not after
+7. **Test Vectors**: Validate all test vectors before deployment
+8. **Runtime Consistency**: Match canonical runtime output exactly

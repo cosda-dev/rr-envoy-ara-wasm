@@ -1,0 +1,134 @@
+﻿# c/surface-core.ail
+# COSDA SURFACE FACTORY — Canon Core Schema
+# Source: t:/docs/rosa/rosa/Uni-fractal Surface Specification.html
+# Extracted: 2026-03-21 by CSA
+
+header:
+  id: COSDA://surface.factory.core.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  source: docs/rosa/rosa/Uni-fractal Surface Specification.html
+
+# =============================================================================
+# I. REFRAME: Surface != UI
+# =============================================================================
+#
+# Surface = Authority-aware Runtime Contract duoc render thanh giao dien.
+# Moi component hien thi deu phai pass qua SurfaceRuntime truoc khi render.
+# Khong co exception — ke ca HI.
+#
+# "Day khong chi la UI, ma la mot Surface Runtime Contract dong nhat
+#  tren moi thiet bi (Local, VPS, Web)."
+# — Source: Uni-fractal Surface Specification.html
+
+# =============================================================================
+# II. ENTITY DEFINITION
+# =============================================================================
+
+entity:
+  name: UniSurface
+  aka: "Cosda Surface Factory"
+  version: "1.0.0"
+  era: 5
+
+  # ── INVARIANTS (Fractal Lock) ──────────────────────────────────────────────
+  invariants:
+    region_count:
+      type: number
+      value: 5
+      note: "Fractal lock — khong thay doi du bat ky platform nao"
+
+    authority_binding:
+      type: boolean
+      value: true
+      note: "Moi render event deu bi gate boi AuthorityContext"
+
+    runtime_contract:
+      type: string
+      value: SurfaceRuntime
+      note: "Diem truy cap duy nhat tu UI vao authority chain"
+
+    fractal_consistency:
+      type: boolean
+      value: true
+      note: "Local = Cloud = Mobile — cung layout, cung semantic"
+
+    surface_is_stateless:
+      type: boolean
+      value: true
+      note: "Surface chi la View Layer, khong thuc thi logic"
+
+    authority_is_visualized_not_executed:
+      type: boolean
+      value: true
+      note: "UI chi hien thi ket qua cua NKC verdict, khong chay logic"
+
+    adapters_are_mandatory:
+      type: boolean
+      value: true
+      note: "Moi call xuong APE/AMO phai qua Adapter Layer"
+
+  # ── 5 FRACTAL REGIONS ──────────────────────────────────────────────────────
+  regions:
+    leftbar:
+      id: "region.leftbar"
+      role: structure
+      aka: "The Structure"
+      maps_to: "workspace / SKB directory tree"
+      authority_required: node
+      components: [CosdaActivityBar, CosdaLeftbar]
+      binds_to: "SDB/SKB local filesystem"
+      core_paths: ["/.know (DNA)", "/engine (Execution)", "/rosa (Identity)"]
+
+    header:
+      id: "region.header"
+      role: authority
+      aka: "The Authority / Navbar"
+      maps_to: "QID display + Helio Zeus status + tab navigation"
+      authority_required: system
+      components: [CosdaNavbar, CosdaHeader]
+      displays: [qid, connection_status, helio_zeus_cloud, plb_status, sdme_search]
+
+    stage:
+      id: "region.stage"
+      role: execution
+      aka: "The Reality Forge"
+      maps_to: "QPVM output / AIL editor / Allia Talks"
+      authority_required: node
+      modes:
+        codex: "Soan thao AIL/YAML cho cac kich ban thuc tai"
+        preview: "Hien thi iData hoac ket qua thuc thi tu QPVM"
+        allia_talks: "Cua so hoi thoai truc tiep voi HIA (Hace, Trae, Sodina)"
+      components: [CosdaTimeline, CosdaNodeMap, CosdaReceptor, CosdaConsole, CosdaAlliaTalks, CosdaContentCard]
+
+    bottom:
+      id: "region.bottom"
+      role: metrics
+      aka: "The Foundation"
+      maps_to: "A-QPI latency / RTC binding / ar-teleport state"
+      authority_required: system
+      metrics:
+        aqpi_latency:   { target: "< 1ms", unit: ms }
+        rtc_binding:    { states: [secure, unsecure] }
+        ar_teleport:    { states: [syncing, fossilized] }
+      components: [CosdaBottomBar]
+
+    overlay:
+      id: "region.overlay"
+      role: dynamic
+      aka: "The Dynamic / Floating"
+      maps_to: "Enforce button / Aura Soul / HI alerts"
+      authority_required: hi
+      components: [EnforceButton, AuraWidget, AlertOverlay, KnowledgeDropZone]
+      actions: ["Enforce (Cuong che thuc thi)", "HI approval gate"]
+
+  # ── INVARIANT RULES ─────────────────────────────────────────────────────────
+  the_invariants:
+    uniform_navigation:
+      rule: "Menu ben trai tren Web phai khop 100% voi cau truc thu muc tren Zeus Laptop/Phone"
+    universal_identity:
+      rule: "Thanh Header luon hien thi cung mot QID du nguoi dung dang o VPS hay Local App"
+    cross_platform_rendering:
+      rule: "Su dung Dart/Flutter de dam bao hieu suat render dong nhat tren moi nen tang"

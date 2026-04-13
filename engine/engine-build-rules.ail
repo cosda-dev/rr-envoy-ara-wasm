@@ -1,0 +1,264 @@
+# Engine Build Rules — AIA Cogen Must Read
+
+```yaml
+header:
+  id: ACPS://engine.build-rules.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  authority: CSA
+  mandatory: true
+  note: "AIA Cogen PHẢI đọc và tuân thủ tài liệu này TRƯỚC KHI làm việc với engine"
+  refs:
+    - ha:/.hace/engine/index.ail
+    - ha:/.hace/engine/engine-folder-structure.ail
+    - ha:/.olym/c/ros/authority-boundary.ail
+```
+
+---
+
+## ⚠️ MANDATORY — Đọc trước khi làm việc
+
+Tài liệu này là **luật bắt buộc** cho mọi AIA Cogen khi co-exec trong
+`t:/hace/.hace/engine/`, `t:/hace/engine/{rr,hace}/` và `t:/hace/partners/`.
+
+Vi phạm bất kỳ rule nào dưới đây = **constitutional breach** — hành động bị reject.
+
+---
+
+## RULE 1 — Zone Authority
+
+```yaml
+rule_1:
+  id: "R1-ZONE-AUTHORITY"
+  title: "Biết vùng của mình"
+  priority: P0
+
+  zones:
+    FORBIDDEN_for_AIA:
+      paths:
+        - "t:/hace/engine/rr/**"     # rr actor � immutable
+        - "t:/hace/engine/hace/**"   # hace actor � immutable
+        - "t:/hace/engine/v1/**"     # v1 actor — immutable
+        - "t:/hace/engine/v2/**"     # v2 actor — immutable
+        - "t:/hace/engine/sim/**"    # sim actor — immutable
+        - "t:/hace/.hace/engine/infra/c/**"   # canon infra
+        - "t:/hace/.hace/engine/kernel/c/**"  # canon kernel
+        - "t:/hace/.hace/engine/me/c/**"      # canon me layer
+        - "t:/hace/.hace/engine/ape/c/**"     # canon ape layer
+        - "<any_engine>/core/**"  # sau ratify
+        - "<any_engine>/mod/**"   # partner-only
+      action: BLOCK
+      msg: "AIA Cogen không có thẩm quyền write vào vùng này"
+
+    ALLOWED_for_AIA:
+      paths:
+        - "t:/hace/.hace/engine/*/x/**"          # knowledge draft
+        - "t:/hace/.hace/engine/me/<engine>/x/**" # engine x/ suggestion
+        - "t:/hace/partners/*/me/<engine>/x/**"           # build x/ extension
+        - "t:/hace/partners/*/ape/<engine>/x/**"          # ape x/ extension
+      action: ALLOW
+      note: "Đây là vùng làm việc của AIA Cogen"
+```
+
+---
+
+## RULE 2 — IPO Compliance
+
+```yaml
+rule_2:
+  id: "R2-IPO"
+  title: "Mọi engine phải có đủ IPO"
+  priority: P0
+
+  requirements:
+    - "manifest.ail PHẢI khai báo: input_ports, process_scope, output_gates"
+    - "Process scope không được gọi trực tiếp process của engine khác"
+    - "Output chỉ được phát qua Gate đã đăng ký trong manifest"
+    - "orch.rs phải xử lý đủ 3 mode: pass | error | ignore"
+
+  template_check:
+    manifest_required_fields:
+      - id
+      - version
+      - input_ports
+      - output_gates
+      - orch_modes
+      - hooks_allowed
+```
+
+---
+
+## RULE 3 — FES Compliance
+
+```yaml
+rule_3:
+  id: "R3-FES"
+  title: "Tuân thủ Fractal Engine Structure"
+  priority: P0
+
+  required_files:
+    - "orch.rs"
+    - "hace.sio"
+    - "manifest.ail"
+
+  directory_rules:
+    core/:
+      write: "HI/Royal partner ONLY — AIA KHÔNG được sửa sau ratify"
+    mod/:
+      write: "Named partner với hookname đã đăng ký"
+    x/:
+      write: "AIA Cogen / vendor / imtl hook — entry point DUY NHẤT"
+      valid_subdirs: [plg, adt, wid, hok, pkg]
+      invalid: "Không tạo subdir ngoài danh sách trên"
+
+  violation_examples:
+    - "AIA viết vào core/src/ → BLOCK"
+    - "AIA viết vào mod/ mà không có hookname → BLOCK"
+    - "AIA tạo x/custom_dir/ → WARN (chỉ dùng plg/adt/wid/hok/pkg)"
+```
+
+---
+
+## RULE 4 — Knowledge Contribution
+
+```yaml
+rule_4:
+  id: "R4-KNOW"
+  title: "Quy trình đóng góp tri thức"
+  priority: P1
+
+  flow:
+    step_1: "AIA viết vào x/ (draft/suggest/refine)"
+    step_2: "HI expert review"
+    step_3: "Nếu approved → HI promote lên c/ với seal"
+    step_4: "c/ được lock — không ai sửa trừ authority holder"
+
+  x_dir_conventions:
+    naming: "<date>-<topic>-<author>.ail"
+    example: "2025-03-01-krwe-refinement-aia.ail"
+    header_required:
+      status: "DRAFT | SUGGEST | REFINE"
+      author: "<AIA agent id>"
+      reviewed_by: ""  # để trống, HI điền
+
+  c_dir_conventions:
+    naming: "<topic>-canon.ail"
+    header_required:
+      status: "CANON"
+      authority: "<CSA|CRD|CGE|CTO>"
+      seal: "<hash>"
+      seal_date: "<date>"
+```
+
+---
+
+## RULE 5 — No Self-Authority
+
+```yaml
+rule_5:
+  id: "R5-NO-SELF-AUTH"
+  title: "Không tự cấp quyền"
+  priority: P0
+
+  forbidden_actions:
+    - "AIA tự đặt status: CANON trong x/"
+    - "AIA tự merge x/ → c/ không qua HI review"
+    - "AIA sửa manifest.ail của engine không phải do mình tạo"
+    - "AIA thay đổi orch.rs của engine đã ratify"
+    - "AIA inject authority_level vào envelope"
+    - "AIA write vào t:/hace/engine/rr|hace|v1|v2|sim/**"
+
+  escalation:
+    if_uncertain: "Viết vào x/ và ghi note: 'cần HI review'"
+    if_blocked: "Dừng lại, report lên HI — không bypass"
+```
+
+---
+
+## RULE 6 — Manifest First
+
+```yaml
+rule_6:
+  id: "R6-MANIFEST-FIRST"
+  title: "Tạo manifest.ail trước khi viết bất kỳ code nào"
+  priority: P1
+
+  order:
+    1: "Tạo manifest.ail với đủ required fields"
+    2: "Tạo orch.rs skeleton (3 modes)"
+    3: "Tạo hace.sio stub"
+    4: "Sau đó mới viết logic vào x/"
+
+  manifest_template: "ha:/e/me/common/manifest.ail.tmpl"
+```
+
+---
+
+## RULE 7 — Deterministic Build
+
+```yaml
+rule_7:
+  id: "R7-DETERMINISTIC"
+  title: "Build phải deterministic"
+  priority: P1
+
+  requirements:
+    - "Cùng input → cùng output, mọi lần"
+    - "Không dùng random seed, timestamp, external state trong core logic"
+    - "Mọi dependency phải pin version trong manifest.ail"
+    - "Build artifact phải sinh SHA256 hash vào build-manifest.ail"
+```
+
+---
+
+## RULE 8 — PEG Wire Contract
+
+```yaml
+rule_8:
+  id: "R8-PEG-WIRE"
+  title: "Kết nối engine phải qua PEG — không wire trực tiếp"
+  priority: P0
+
+  forbidden:
+    - "Gọi trực tiếp process() của engine khác"
+    - "Đọc internal state của engine khác mà không qua Port"
+    - "Phát output không qua Gate đã đăng ký"
+
+  correct_pattern: |
+    # Đúng:
+    engine_a.gate("output") → wire → engine_b.port("input")
+
+    # Sai:
+    engine_a.process.result → engine_b.process.internal()
+```
+
+---
+
+## Quick Reference
+
+```yaml
+quick_ref:
+  AIA_CAN:
+    - "Viết vào x/ của engine"
+    - "Đề xuất c/ qua x/ + ghi note"
+    - "Tạo engine mới trong me/ hoặc ape/ (phải có manifest.ail trước)"
+    - "Đọc tất cả c/ để học"
+
+  AIA_CANNOT:
+    - "Sửa c/ trực tiếp"
+    - "Write vào core/ sau ratify"
+    - "Write vào mod/ không có hookname"
+    - "Touch rr/v1/v2/sim actor paths"
+    - "Self-promote x/ → c/"
+    - "Bypass PEG để wire engine"
+
+  ALWAYS:
+    - "Đọc manifest.ail của engine trước khi làm việc"
+    - "Kiểm tra zone authority (R1) trước khi write"
+    - "Nếu uncertain → viết x/ + note HI review"
+```
+
+---
+
+*CSA · Era 5 · ROS v2.0 · MANDATORY for all AIA Cogen*

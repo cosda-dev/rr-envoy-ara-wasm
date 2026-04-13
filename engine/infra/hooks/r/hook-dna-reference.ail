@@ -1,0 +1,586 @@
+# HOOK DNA — REFERENCE CONTRACTS
+## Type Contracts · Rust Trait Full · Enum Definitions · Constants
+
+```yaml
+header:
+  id: RC://hace.engine.infra.hooks.hook-dna-reference.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  parent:
+    - "ha:/k/engine/infra/hooks/c/hook-dna-spec.ail"
+    - "ha:/k/engine/infra/hooks/c/rosa-hooks-system.ail"
+```
+
+---
+
+## 📦 SHARED ENVELOPE TYPES
+
+```yaml
+shared_types:
+  hook_prefix_enum:
+    code: |
+      // [CANON] Verified by Sodina - Era 5.
+      #[repr(u8)]
+      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+      pub enum HookPrefix {
+          SHook  = 0x01,  // Surface Hook   — AVS/Dart
+          Hook   = 0x02,  // Execute Hook   — Core Runtime
+          AHook  = 0x03,  // Authority Hook — ARA/Rust/HSM
+          KHook  = 0x04,  // Knowledge Hook — AIA/Python
+          GHook  = 0x05,  // Government Hook — PI Zeus PDAC
+      }
+
+  hook_result_enum:
+    code: |
+      #[repr(i32)]
+      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+      pub enum HookResult {
+          Pass         = 0,  // No intervention
+          Modify       = 1,  // Modified input, continue
+          Cancel       = 2,  // Cancel forward chain (ME/shook only)
+          Reject       = 3,  // Authority reject (ahook/Rada)
+          Violation    = 4,  // Circuit Break trigger (ghook/Royda)
+          CircuitBreak = 5,  // Propagated break signal
+      }
+      // Invariant: GHook → only Pass | Violation
+      // Invariant: AHook → only Pass | Reject
+      // Invariant: KHook → only Pass | Modify (advise) | Violation (stop)
+      // Invariant: SHook → only Pass | Modify | Cancel
+
+  hook_trace_struct:
+    code: |
+      #[derive(Debug, Clone)]
+      pub struct HookTrace {
+          pub trace_id:     Uuid,
+          pub hook_prefix:  HookPrefix,
+          pub hook_address: &'static str,    // CHG-v1 address
+          pub actor_id:     ActorDid,
+          pub session_id:   Uuid,
+          pub timestamp_in: u64,             // epoch ms
+          pub timestamp_out: u64,
+          pub latency_ms:   u64,
+          pub input_hash:   [u8; 32],        // SHA256
+          pub output_hash:  [u8; 32],
+          pub result:       HookResult,
+          pub error_code:   Option<&'static str>,
+          pub pl_ref:       Option<LedgerRef>,
+          pub trace_hash:   [u8; 32],        // integrity seal
+      }
+
+  circuit_break_signal:
+    code: |
+      #[derive(Debug, Clone)]
+      pub struct CircuitBreakSignal {
+          pub violation_type: ViolationType,
+          pub severity:       ViolationSeverity,
+          pub actor_flag:     bool,
+          pub ledger_required: bool,
+          pub originating_hook: HookPrefix,
+          pub memo_hash:       [u8; 32],
+      }
+
+      #[repr(u8)]
+      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+      pub enum ViolationType {
+          AuthorityEscalation  = 0x01,
+          CanonBreach          = 0x02,
+          Sb3rViolation        = 0x03,
+          ReplayDetected       = 0x04,
+          FraudPattern         = 0x05,
+          SoulConflict         = 0x06,   // khook Stop
+          DnaMismatch          = 0x07,   // Royda
+      }
+
+      #[repr(u8)]
+      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+      pub enum ViolationSeverity {
+          Warning  = 1,
+          Critical = 2,
+          Fatal    = 3,
+      }
+```
+
+---
+
+## 🎨 SHOOK — Full Dart Interface
+
+```yaml
+shook_dart_interface:
+  code: |
+    // lib/hooks/shook/shook_types.dart
+    // [CANON] Verified by Sodina - Era 5.
+
+    enum TriggerType { gesture, intentEmit, timer, stateChange, networkEvent }
+    enum ColorTheme { defaultTheme, loading, success, error, warning }
+    enum VibrationPattern { none, light, medium, heavy, custom }
+    enum AudioFeedback { none, tap, success, error, alert }
+    enum ShookResultType { render, loading, block, pass }
+
+    class ShookInput {
+      final TriggerType triggerType;
+      final VisualContext visualContext;
+      final ActorContext? actorContext;
+      final Envelope? surfacePayload; // opaque
+
+      const ShookInput({
+        required this.triggerType,
+        required this.visualContext,
+        this.actorContext,
+        this.surfacePayload,
+      });
+    }
+
+    class VisualContext {
+      final bool blurState;
+      final double opacity;       // 0.0..1.0
+      final ColorTheme colorTheme;
+      final String? loadingHint;
+      const VisualContext({
+        required this.blurState,
+        required this.opacity,
+        required this.colorTheme,
+        this.loadingHint,
+      });
+    }
+
+    class ShookOutput {
+      final UiMutation uiMutation;
+      final HapticSignal? hapticSignal;
+      final ShookResultType hookResult;
+      const ShookOutput({
+        required this.uiMutation,
+        this.hapticSignal,
+        required this.hookResult,
+      });
+    }
+
+    abstract class SHook {
+      ShookOutput onRender(ShookInput input);
+      ShookOutput onLoading(ShookInput input);
+      void onSuccessReceive(ExecutionResult result);
+      void onCircuitBreakReceive(CircuitBreakSignal signal);
+    }
+```
+
+---
+
+## ⚙️ HOOK — Full Rust Execute Interface
+
+```yaml
+execute_hook_rust_full:
+  code: |
+    // engine/rr/infra/core/<engine>/src/dna/execute_hook.rs
+    // [CANON] Verified by Sodina - Era 5.
+    #![no_std]
+
+    pub struct ExecuteHookInput {
+        pub raw_payload:      RawPayload,       // sealed bytes
+        pub execution_base:   ExecutionBase,
+        pub permit_token:     PermitToken,      // from ahook — required
+        pub execution_context: ExecutionContext,
+        pub khook_advice:     Option<KhookAdvice>,
+    }
+
+    pub struct ExecuteHookOutput {
+        pub processed_data:   ArtifactObject,
+        pub state_change:     StateChange,
+        pub state_commitment: Option<StateCommitment>,
+        pub trace:            HookTrace,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ExecutionBase {
+        Native,
+        Wasm,
+        DartIsolate,
+        RustNoStd,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum StateChange {
+        Success,
+        Failure,
+        Pending,
+        CircuitBreak,
+    }
+
+    pub trait ExecuteHook: Send + Sync {
+        fn before_execute(
+            &self,
+            input: &mut ExecuteHookInput,
+        ) -> Result<(), ExecuteHookError>;
+
+        fn on_execute(
+            &self,
+            input: ExecuteHookInput,
+            state: &mut ReactorState,
+        ) -> Result<ExecuteHookOutput, ExecuteHookError>;
+
+        fn after_execute(&self, output: &ExecuteHookOutput);
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum ExecuteHookError {
+        PermitExpired,
+        PermitMissing,
+        RealmDenied,
+        ExecutionFailed,
+        StateMismatch,
+    }
+```
+
+---
+
+## 🔐 AHOOK — Full Rust Authority Interface
+
+```yaml
+ahook_rust_full:
+  code: |
+    // engine/rr/infra/core/<engine>/src/abi/authority_hooks.rs
+    // [CANON] Verified by Sodina - Era 5.
+    // MUST run in TEE/HSM context.
+    #![no_std]
+
+    pub struct AhookInput {
+        pub intent_envelope:  SignedPayload,
+        pub evidence_bundle:  EvidenceBundle,
+        pub authority_context: AuthorityContext,
+    }
+
+    pub struct AhookOutput {
+        pub atk_kernel:         AuthorityToken,
+        pub authority_weight:   u16,    // fixed-point: weight * 1000 (e.g. 920 = 0.92)
+        pub rejection_evidence: Option<RejectionEvidence>,
+    }
+
+    /// Authority Token — core credential
+    pub struct AuthorityToken {
+        pub token_hash:    [u8; 32],
+        pub actor_id:      ActorDid,
+        pub ara_granted:   u64,         // bitmask
+        pub ttl_ms:        u64,
+        pub issued_at:     u64,         // epoch ms
+        pub platform_seal: [u8; 64],    // platform signature
+    }
+
+    pub enum EvidenceBundle {
+        WindowsHello(WindowsHelloResult),
+        AndroidBiometric(AndroidBiometricResult),
+        IosSecureEnclave(IosSeResult),
+        GenericPsk(PskChallengeResponse),
+    }
+
+    pub struct RejectionEvidence {
+        pub rejection_code: AhookError,
+        pub evidence_hash:  [u8; 32],
+        pub actor_id:       ActorDid,
+        pub timestamp_ms:   u64,
+        pub pl_ref:         Option<LedgerRef>,
+    }
+
+    pub trait AHook: Send + Sync {
+        fn on_verify(
+            &self,
+            input: AhookInput,
+        ) -> Result<AhookOutput, AhookError>;
+
+        fn on_reject(
+            &self,
+            err: &AhookError,
+            input: &AhookInput,
+        ) -> RejectionEvidence;
+
+        /// FFI: platform-specific seal (Windows DPAPI / Android Keystore / iOS SE)
+        fn on_ffi_seal(
+            &self,
+            atk: &mut AuthorityToken,
+        ) -> Result<(), AhookError>;
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum AhookError {
+        BiometricFail,
+        AtkExpired,
+        AraInsufficient,
+        DelegationInvalid,
+        RcNotFound,
+        EscalationAttempt,   // CRITICAL — HI_ALERT
+        ReplayDetected,
+        EvidenceTampered,
+    }
+```
+
+---
+
+## 🧠 KHOOK — Full Python Knowledge Interface
+
+```yaml
+khook_python_full:
+  code: |
+    # ha:/k/engine/infra/hooks/x/khook_full_interface.py
+    # [CANON] Verified by Sodina - Era 5.
+
+    from dataclasses import dataclass, field
+    from enum import Enum
+    from typing import Optional, List
+    from uuid import UUID
+
+    class SoulId(Enum):
+        AURA = "Aura"
+        ZEUS = "Zeus"
+        CGE  = "CGE"
+        CUSTOM = "AIA_custom"
+
+    class ConsultationVerdict(Enum):
+        PROCEED = "Proceed"   # No anomaly
+        ADVISE  = "Advise"    # Advisory notes present
+        STOP    = "Stop"      # Circuit Break — anomaly detected
+
+    class NoteType(Enum):
+        ROUTE_OPTIMIZATION = "route_optimization"
+        FEE_WARNING        = "fee_warning"
+        RISK_FLAG          = "risk_flag"
+        IDENTITY_ANOMALY   = "identity_anomaly"
+
+    class AnomalyType(Enum):
+        INTENT_DRIFT       = "intent_drift"
+        AUTHORITY_MISMATCH = "authority_mismatch"
+        REPLAY_PATTERN     = "replay_pattern"
+        SOUL_CONFLICT      = "soul_conflict"
+
+    @dataclass
+    class EmbeddedIntent:
+        raw_intent:    str
+        embedding:     List[float]     # dense vector
+        domain:        str
+        urgency_score: float = 0.5     # 0.0..1.0
+
+    @dataclass
+    class KhookInput:
+        soul_id:           SoulId
+        query_vector:      EmbeddedIntent
+        knowledge_context: Optional[dict] = None
+        execution_plan:    Optional[dict] = None
+
+    @dataclass
+    class AdvisoryNote:
+        note_type:   NoteType
+        message:     str
+        confidence:  float
+        evidence:    Optional[str] = None
+
+    @dataclass
+    class RouteRecommendation:
+        transport_hint: str            # e.g. "ant_tube_4"
+        fee_estimate:   str            # Decimal as string
+        latency_ms:     int
+        reason:         str
+
+    @dataclass
+    class AnomalySignal:
+        anomaly_type:    AnomalyType
+        confidence:      float
+        recommendation:  str
+        circuit_break:   bool = True   # always True when verdict=Stop
+
+    @dataclass
+    class KhookOutput:
+        consultation_verdict: ConsultationVerdict
+        advisory_notes:       Optional[List[AdvisoryNote]] = None
+        context_payload:      Optional[dict] = None
+        route_recommendation: Optional[RouteRecommendation] = None
+        anomaly_signal:       Optional[AnomalySignal] = None
+
+    class KHook:
+        """
+        Knowledge Hook — Advisory layer.
+        Non-blocking by default: timeout/error → Proceed (safe default).
+        Only verdict=Stop triggers Circuit Break.
+        """
+        def __init__(self, soul_id: SoulId, model_config: dict):
+            self.soul_id = soul_id
+            self._soul = self._load_soul(soul_id, model_config)
+
+        def on_consult(self, input: KhookInput) -> KhookOutput:
+            """Main advisory method — MUST be called async with 500ms timeout."""
+            raise NotImplementedError
+
+        def on_timeout_default(self) -> KhookOutput:
+            """Safe default when khook times out."""
+            return KhookOutput(consultation_verdict=ConsultationVerdict.PROCEED)
+
+        def _load_soul(self, soul_id: SoulId, config: dict):
+            raise NotImplementedError
+```
+
+---
+
+## ⚖️ GHOOK — PDAC Prolog-Style Rules Reference
+
+```yaml
+ghook_pdac_rules:
+  description: "PI Zeus PDAC — Prolog-style deterministic rule evaluation"
+  code: |
+    % GHOOK PDAC Rules — Era 5 Canon
+    % [CANON] Verified by Sodina - Era 5.
+    % File: pi_zeus/pdac/rules/era5_financial.pl
+
+    %% ── DEPOSIT_APA ─────────────────────────────────────────────
+    permitted(Actor, deposit_apa, Amount, Zone) :-
+        actor_has_valid_atk(Actor),
+        actor_class_allows(Actor, deposit_apa),
+        amount_within_limit(Amount, Zone),
+        sb3r_budget_ok(Actor, Amount),
+        not(fraud_flagged(Actor)),
+        not(actor_suspended(Actor)).
+
+    %% Transaction limits per zone
+    transaction_limit('zone-apac-01', 10_000_000).
+    transaction_limit('zone-euro-03', 5_000).      % EUR equivalent
+    transaction_limit('zone-amer-02', 5_000).      % USD equivalent
+
+    amount_within_limit(Amount, Zone) :-
+        transaction_limit(Zone, Limit),
+        Amount =< Limit.
+
+    %% Actor class permissions
+    actor_class_allows(Actor, deposit_apa) :-
+        actor_class(Actor, ah).      % Only human actors for APA
+
+    actor_class_allows(Actor, deposit_apa) :-
+        actor_class(Actor, ag),
+        has_delegation(Actor, deposit_apa).  % Agents need delegation
+
+    %% ── AUTHORITY ESCALATION ────────────────────────────────────
+    violation(Actor, escalation_attempt) :-
+        actor_requested_ara(Actor, RequestedAra),
+        actor_permitted_ara(Actor, PermittedAra),
+        not(subset(RequestedAra, PermittedAra)).
+
+    %% ── CIRCUIT BREAK TRIGGERS ───────────────────────────────────
+    circuit_break(Actor, canon_breach, critical) :-
+        violation(Actor, _).
+
+    circuit_break(Actor, authority_escalation, fatal) :-
+        violation(Actor, escalation_attempt).
+
+  rust_ghook_wrapper:
+    code: |
+      // engine/rr/infra/core/<engine>/src/dna/gov_hooks.rs
+      // [CANON] Verified by Sodina - Era 5.
+      // Wraps PI Zeus PDAC in Rust FFI boundary.
+      #![no_std]
+
+      pub struct GhookInput {
+          pub canon_id:       &'static str,
+          pub proposed_action: ProposedAction,
+          pub authority_proof: AuthorityProof,
+          pub legal_context:   Option<LegalContext>,
+      }
+
+      pub struct GhookOutput {
+          pub compliance_score:      bool,
+          pub legal_memo:            LegalMemo,
+          pub circuit_break_signal:  Option<CircuitBreakSignal>,
+          pub s_b3r_evaluation:      Option<Sb3rEvaluation>,
+          pub trace:                 HookTrace,
+      }
+
+      pub struct LegalMemo {
+          pub verdict:    GhookVerdict,
+          pub canon_ref:  &'static str,
+          pub reasoning:  &'static str,
+          pub memo_hash:  [u8; 32],
+      }
+
+      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+      pub enum GhookVerdict {
+          Permit,
+          Deny,
+          Conditional,
+          EscalateHi,
+      }
+
+      pub trait GHook: Send + Sync {
+          /// Evaluate against PDAC rules — MUST be deterministic
+          fn on_evaluate(
+              &self,
+              input: GhookInput,
+          ) -> Result<GhookOutput, GhookError>;
+
+          /// Emit circuit break (always logs to PL)
+          fn on_circuit_break(
+              &self,
+              violation: ViolationType,
+              actor: &ActorDid,
+          ) -> CircuitBreakSignal;
+      }
+
+      #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+      pub enum GhookError {
+          CanonNotFound,
+          ProofInvalid,
+          ZoneMismatch,
+          PdacTimeout,
+          LedgerWriteFail,
+      }
+```
+
+---
+
+## 🔢 PRIORITY CONSTANTS
+
+```yaml
+priority_constants:
+  code: |
+    // [CANON] Verified by Sodina - Era 5.
+    pub mod hook_priority {
+        /// shook — Surface layer (lowest)
+        pub const SHOOK_MIN: u16 = 100;
+        pub const SHOOK_MAX: u16 = 399;
+        pub const SHOOK_DEFAULT: u16 = 200;
+
+        /// hook — Execute layer
+        pub const HOOK_MIN: u16 = 400;
+        pub const HOOK_MAX: u16 = 699;
+        pub const HOOK_DEFAULT: u16 = 500;
+
+        /// khook — Knowledge layer (advisory, runs parallel with hook)
+        pub const KHOOK_MIN: u16 = 400;
+        pub const KHOOK_MAX: u16 = 599;
+        pub const KHOOK_DEFAULT: u16 = 450;
+
+        /// ahook — Authority layer
+        pub const AHOOK_MIN: u16 = 700;
+        pub const AHOOK_MAX: u16 = 899;
+        pub const AHOOK_DEFAULT: u16 = 800;
+
+        /// ghook — Government layer (highest, SOVEREIGN)
+        pub const GHOOK_MIN: u16 = 900;
+        pub const GHOOK_MAX: u16 = 999;
+        pub const GHOOK_DEFAULT: u16 = 950;
+        pub const GHOOK_SOVEREIGN: u16 = u16::MAX; // override all
+    }
+
+    /// Timeout constants (milliseconds)
+    pub mod hook_timeout_ms {
+        pub const SHOOK: u64  = 50;
+        pub const HOOK: u64   = 500;    // execution varies
+        pub const AHOOK: u64  = 200;    // ATK inject
+        pub const AHOOK_INIT: u64 = 5_000; // platform init
+        pub const KHOOK: u64  = 500;    // advisory non-blocking
+        pub const GHOOK: u64  = 2_000;  // PDAC evaluation
+    }
+```
+
+---
+
+**END OF HOOK DNA REFERENCE v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

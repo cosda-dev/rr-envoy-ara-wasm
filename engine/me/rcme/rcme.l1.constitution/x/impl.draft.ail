@@ -1,0 +1,141 @@
+# rcme.l1.constitution — Implementation Draft
+# Dành cho Alliance Cogen — CHƯA REVIEWED bởi CSA
+
+```yaml
+status: DRAFT
+owner: "Allia Cogen (pending assignment)"
+submit_to: "CSA review queue"
+criticality: "MAXIMUM — review kỹ trước khi approve"
+```
+
+---
+
+## DRAFT: L1 Lineage Validator (Rust no_std skeleton)
+
+```rust
+// x/impl.draft — rcme.l1.constitution
+// DRAFT — chưa được CSA approve
+// CRITICAL: no_std bắt buộc. Không recursive. Max depth 32.
+
+#![no_std]
+
+use rcme_core::{
+    LoadedRc, AuthorityContext, ExecutionContext,
+    AuthorityClearance, SealRecord, AbortReason,
+    AoPScope, DomainHash,
+};
+
+const MAX_LINEAGE_DEPTH: u8 = 32;
+const RC_L1_DOMAIN: &str = "RC://did:era5:sovereign/gov/l1/v2.4.0";
+
+pub struct L1Constitution;
+
+impl L1Constitution {
+    /// Main entry: validate RC và issue AuthorityClearance
+    /// TODO (Cogen): implement đầy đủ theo blueprint.ail
+    pub fn validate(
+        rc: &LoadedRc,
+        auth_ctx: &AuthorityContext,
+        exec_ctx: &ExecutionContext,
+    ) -> AuthorityClearance {
+        
+        // Step A+B: Lineage traverse + seal chain verify
+        // TODO: BFS từ rc.parent_rc → RC-L1 (iterative, max 32 hops)
+        let lineage_valid = Self::traverse_lineage(rc);
+        
+        // Step C: AoP Scope validate
+        // TODO: projected_scopes ∩ authority_mask.scopes
+        let scope_valid = Self::validate_aop_scopes(auth_ctx);
+        
+        // Step D: 6 Constitutional Laws
+        // TODO: Check tất cả 6 laws — không skip dù law trước fail
+        let laws_result = Self::check_constitutional_laws(rc, exec_ctx);
+        
+        // Step E: RCO Binding
+        // TODO: Micro RC phải wrapped in RCO
+        let rco_valid = Self::check_rco_binding(rc);
+        
+        // Step F: Spawn Ceiling
+        // TODO: child.authority_mask ⊆ parent.authority_mask
+        let spawn_valid = Self::check_spawn_ceiling(rc, auth_ctx);
+        
+        // Step G: TTL Check (ngoại trừ GOV.L1)
+        // TODO: hard_expiry check với GOV.L1 exception
+        let ttl_valid = Self::check_ttl(rc);
+        
+        // Aggregate và issue clearance
+        // TODO: Seal AuthorityClearance với RCME authority key
+        AuthorityClearance::placeholder(lineage_valid && scope_valid && rco_valid && spawn_valid && ttl_valid)
+    }
+    
+    /// BFS lineage traversal — iterative, bounded
+    fn traverse_lineage(rc: &LoadedRc) -> bool {
+        // TODO: implement BFS
+        // Tại mỗi hop: verify seal.status = VALID
+        // Terminate: tìm thấy RC-L1 domain → success
+        // Terminate: null parent trước RC-L1 → FAIL
+        // Terminate: depth > 32 → FAIL
+        false // placeholder
+    }
+    
+    /// Check 6 constitutional laws
+    fn check_constitutional_laws(rc: &LoadedRc, ctx: &ExecutionContext) -> [bool; 6] {
+        // TODO: L1 authority_supremacy
+        // TODO: L2 authority_lineage
+        // TODO: L3 rco_binding
+        // TODO: L4 determinism
+        // TODO: L5 evidence
+        // TODO: L6 separation (no circular)
+        [false; 6] // placeholder
+    }
+    
+    fn validate_aop_scopes(_ctx: &AuthorityContext) -> bool {
+        // TODO
+        false
+    }
+    
+    fn check_rco_binding(_rc: &LoadedRc) -> bool {
+        // TODO
+        false
+    }
+    
+    fn check_spawn_ceiling(_rc: &LoadedRc, _ctx: &AuthorityContext) -> bool {
+        // TODO
+        false
+    }
+    
+    fn check_ttl(_rc: &LoadedRc) -> bool {
+        // TODO: exception cho GOV.L1 domain
+        false
+    }
+}
+```
+
+---
+
+## TODO List cho Cogen
+
+```yaml
+todo:
+  p0_critical:
+    - "Implement traverse_lineage() — iterative BFS, max 32 hops"
+    - "Implement tất cả 6 constitutional law checks"
+    - "Implement seal verification cho mỗi lineage hop"
+    - "Implement AuthorityClearance sealing"
+    - "GOV.L1 TTL exception handling"
+  
+  p1_important:
+    - "Implement AoP scope projection"
+    - "Implement spawn ceiling check"
+    - "Collect ALL law failures (không early-exit)"
+  
+  p2_testing:
+    - "Test với lineage depth 1, 16, 32 hops"
+    - "Test broken seal tại hop N"
+    - "Test circular reference detection"
+
+references:
+  - "c/blueprint.ail §II Process"
+  - "ha:/.hace/rc/240/RC-ROOT-ABSTRACT-SPEC-v1.1.md §II A1-A7"
+  - "ha:/.hace/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail §III"
+```

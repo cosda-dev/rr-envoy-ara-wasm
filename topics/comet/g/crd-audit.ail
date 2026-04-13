@@ -1,0 +1,178 @@
+---
+header:
+  id: RC://cosda.comet.government.crd-audit.v1
+  intent: EXECUTE_LOGIC
+  status: MANDATORY
+  authority: CRD
+---
+
+# CRD Audit Requirements
+
+## Audit Authority
+**CRD (Chief Reality Designer)** là authority cuối cùng cho logic execution.
+
+## 3 Critical Findings (v1.1 → v1.2)
+
+### GAP 1: Transport chưa bind RC Instance
+
+**Hiện tại (v1.1)**:
+```
+RAC → HARIA → Stream → Target
+```
+
+**Vấn đề**:
+- Execution không đi qua Ruleset
+- Không có DIM capture
+- Bypass RC legal binding
+
+**Yêu cầu (v1.2)**:
+```
+RAC → RC Entry → RC Instance → ALR → Transport
+```
+
+**Enforcement**:
+- Mọi execution PHẢI qua RC Entry
+- Không được execute trực tiếp từ transport
+- RC Instance là legal binding point
+
+### GAP 2: QIDE thiếu Authority Context
+
+**Hiện tại (v1.1)**:
+```
+QIDE = path identity
+```
+
+**Vấn đề**:
+- Không verify authority
+- Không có context
+- Spoof/drift risk
+
+**Yêu cầu (v1.2)**:
+```
+QIDE + ASTC + DIM = Authority Context
+```
+
+**Enforcement**:
+- ASTC alignment mandatory
+- DIM snapshot captured
+- Full context before execution
+
+### GAP 3: Stream thiếu Causality/Proof
+
+**Hiện tại (v1.1)**:
+```
+Quick Stream = data flow
+```
+
+**Vấn đề**:
+- Không audit được
+- Không replay được
+- Không legal enforce được
+
+**Yêu cầu (v1.2)**:
+```
+Stream = CausalityLock + ZE Proof + ALR
+```
+
+**Enforcement**:
+- CausalityLock binds execution sequence
+- ZE Proof provides cryptographic evidence
+- ALR anchors to ledger (Helio)
+
+## Audit Checklist
+
+```yaml
+comet_v12_audit:
+  
+  rc_binding:
+    - [ ] RC Entry created before transport
+    - [ ] RC Instance validates execution
+    - [ ] ALR generated and anchored
+  
+  authority_context:
+    - [ ] QIDE resolved
+    - [ ] ASTC alignment verified
+    - [ ] DIM snapshot captured
+  
+  causality_proof:
+    - [ ] CausalityLock established
+    - [ ] ZE Proof generated
+    - [ ] Ledger anchor confirmed
+  
+  pipeline_compliance:
+    - [ ] All 7 stages executed in order
+    - [ ] No stage skipped
+    - [ ] Output verified at each stage
+```
+
+## Compliance Standards
+
+### CAEM Grade
+**Comet Authority Execution Model**
+
+Requirements:
+1. Legal execution binding (RC Instance)
+2. Complete authority context (QIDE+ASTC+DIM)
+3. Ledger-grade output (ALR+Proof)
+
+### Audit Trail
+```
+Every execution must produce:
+- RC Entry (legal record)
+- DIM Snapshot (context)
+- ALR Entry (ledger)
+- ZE Proof (cryptographic evidence)
+```
+
+### Replay Capability
+```
+Given: RC Entry ID
+Process:
+  1. Load DIM snapshot → restore context
+  2. Load Ruleset → recompile
+  3. Execute RC Instance → replay
+  4. Verify ALR → match original
+```
+
+## Enforcement Mechanisms
+
+### Pre-execution
+- ASTC check blocks unauthorized
+- DIM capture blocks context-less
+- RC Entry creation blocks unbound
+
+### During execution
+- CausalityLock prevents race conditions
+- Ruleset enforces policies
+- RC Instance validates state
+
+### Post-execution
+- ALR anchoring ensures audit
+- ZE Proof enables verification
+- Ledger write enables legal enforcement
+
+## Audit Report Template
+
+```yaml
+audit_report:
+  comet_version: "v1.2"
+  audit_date: "YYYY-MM-DD"
+  auditor: "CRD"
+  
+  findings:
+    gap_1_rc_binding: "CLOSED"
+    gap_2_authority: "CLOSED"
+    gap_3_causality: "CLOSED"
+  
+  compliance_level: "CAEM_GRADE"
+  
+  recommendations:
+    - "Implement all 7 pipeline stages"
+    - "Enforce ASTC alignment checks"
+    - "Deploy ALR ledger anchoring"
+```
+
+## Status
+- **Audit**: COMPLETE (CRD findings documented)
+- **Remediation**: IN PROGRESS (v1.2 implementation)
+- **Verification**: PENDING (post-implementation audit)

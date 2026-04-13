@@ -1,0 +1,370 @@
+# 📜 ARE State Machine Formal Rust Model v1.0
+
+**Document ID**: `RC://are.state.machine.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: Zeus MDA / RR Kernel
+**Applies to**: `ros/infra/core/*`, `ros/infra/refine/*`
+**Authority**: OLYM Charter v2.0
+**Enforced by**: OLYM Constitutional Court
+
+---
+
+# I. Design Goals
+
+1. Compile-time prevent illegal transitions
+2. Core owns state authority
+3. Refine only reports events
+4. DNA only engaged via explicit transition
+5. No fallback execution without PermitToken
+
+---
+
+# II. Canonical States
+
+```rust
+pub mod state {
+
+    pub struct Idle;
+    pub struct IntentReceived;
+    pub struct AuthorityEvaluating;
+    pub struct Permitted;
+    pub struct Executing;
+    pub struct Gating;
+    pub struct Completed;
+    pub struct Rejected;
+    pub struct Cancelled;
+    pub struct Fault;
+}
+```
+
+Each state is a zero-sized type (ZST).
+State transitions are enforced via type-level generics.
+
+---
+
+# III. Core State Machine Struct
+
+```rust
+use std::marker::PhantomData;
+
+pub struct AreMachine<S> {
+    context: ExecutionContext,
+    _state: PhantomData<S>,
+}
+```
+
+`ExecutionContext` contains:
+
+```rust
+pub struct ExecutionContext {
+    pub intent: ExecutionIntent,
+    pub permit: Option<PermitToken>,
+    pub fuel_used: u64,
+}
+```
+
+PermitToken is opaque and only constructible inside `core/acm`.
+
+---
+
+# IV. Legal Transitions
+
+## 1️⃣ Idle → IntentReceived
+
+```rust
+impl AreMachine<state::Idle> {
+    pub fn receive_intent(
+        self,
+        intent: ExecutionIntent,
+    ) -> AreMachine<state::IntentReceived> {
+        AreMachine {
+            context: ExecutionContext {
+                intent,
+                permit: None,
+                fuel_used: 0,
+            },
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+Refine cannot call this.
+Only Core entrypoint may instantiate machine.
+
+---
+
+## 2️⃣ IntentReceived → AuthorityEvaluating
+
+```rust
+impl AreMachine<state::IntentReceived> {
+    pub fn evaluate(self) -> AreMachine<state::AuthorityEvaluating> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+---
+
+## 3️⃣ AuthorityEvaluating → Permitted / Rejected
+
+Only `core/acm` can produce PermitToken.
+
+```rust
+impl AreMachine<state::AuthorityEvaluating> {
+    pub fn permit(
+        mut self,
+        token: PermitToken,
+    ) -> AreMachine<state::Permitted> {
+        self.context.permit = Some(token);
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+
+    pub fn reject(self) -> AreMachine<state::Rejected> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+Compile-time guarantee:
+No `Executing` state possible without PermitToken.
+
+---
+
+## 4️⃣ Permitted → Executing
+
+Only Core may dispatch to Refine.
+
+```rust
+impl AreMachine<state::Permitted> {
+    pub fn dispatch(self) -> AreMachine<state::Executing> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+Refine receives ExecutionHandle, not machine.
+
+---
+
+## 5️⃣ Executing → Gating
+
+When refine emits TokenEvent or ExecutionEvent:
+
+```rust
+impl AreMachine<state::Executing> {
+    pub fn enter_gate(self) -> AreMachine<state::Gating> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+---
+
+## 6️⃣ Gating → Completed / Rejected
+
+```rust
+impl AreMachine<state::Gating> {
+    pub fn complete(self) -> AreMachine<state::Completed> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+
+    pub fn reject(self) -> AreMachine<state::Rejected> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+---
+
+## 7️⃣ Cancellation (HI Enforcement)
+
+Cancellation allowed only from Executing.
+
+```rust
+impl AreMachine<state::Executing> {
+    pub fn cancel(self) -> AreMachine<state::Cancelled> {
+        AreMachine {
+            context: self.context,
+            _state: PhantomData,
+        }
+    }
+}
+```
+
+---
+
+## 8️⃣ Fault Transition
+
+Fault allowed from any state via trait bound:
+
+```rust
+pub trait Faultable {
+    fn fault(self) -> AreMachine<state::Fault>;
+}
+```
+
+Implemented selectively for allowed states.
+
+---
+
+# V. Compile-Time Invariants
+
+This model guarantees:
+
+* No dispatch without PermitToken
+* No execution from Idle
+* No direct transition from Evaluating → Executing
+* No emission bypassing Gating
+* No re-entry into Executing from Completed
+
+---
+
+# VI. Refine Interaction Model
+
+Refine never sees `AreMachine<S>`.
+
+Instead Core exposes:
+
+```rust
+pub struct ExecutionHandle {
+    pub permit: PermitToken,
+}
+```
+
+Refine returns:
+
+```rust
+pub enum ExecutionEvent {
+    Token(String),
+    Fuel(u64),
+    Completed,
+    Fault(String),
+}
+```
+
+Core drives state transitions based on these events.
+
+---
+
+# VII. DNA Mutation Hook
+
+If execution triggers mutation:
+
+```rust
+impl AreMachine<state::Completed> {
+    pub fn engage_dna(self) -> DnaMutationFlow {
+        // transition to dna layer
+    }
+}
+```
+
+Refine cannot initiate mutation.
+
+---
+
+# VIII. Deterministic Guarantees
+
+Because state is encoded in type parameter `S`:
+
+Illegal flow like:
+
+```rust
+machine.dispatch().permit(token)
+```
+
+Will not compile.
+
+State machine is enforced by Rust type system.
+
+---
+
+# IX. Async Integration (Haceto)
+
+Runtime: Tokio
+
+Core wraps machine in async task:
+
+```rust
+async fn run_execution(machine: AreMachine<state::Permitted>) {
+    let machine = machine.dispatch();
+    // spawn refine execution
+}
+```
+
+Async does not alter state legality.
+
+---
+
+# X. Security Properties
+
+1. Authority is compile-time guarded.
+2. Refine is runtime sandboxed.
+3. DNA mutation is explicit transition.
+4. Cancellation cannot skip Gating.
+5. PermitToken cannot be forged.
+
+---
+
+# XI. Formal State Graph
+
+```text
+Idle
+  ↓
+IntentReceived
+  ↓
+AuthorityEvaluating
+  ├── Rejected
+  └── Permitted
+         ↓
+      Executing
+         ↓
+       Gating
+         ├── Completed
+         └── Rejected
+```
+
+Cancellation from Executing → Cancelled
+Fault from allowed states → Fault
+
+No backward transitions.
+
+---
+
+# XII. CRD Seal Condition
+
+This spec is considered enforced when:
+
+* PermitToken constructor is private to core
+* AreMachine is not public outside core
+* Refine receives only ExecutionHandle
+* DNA invoked only via Completed transition
+
+---
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms
+**Rust Version**: Requires Rust 2021 edition or later

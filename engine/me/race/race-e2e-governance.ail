@@ -1,0 +1,242 @@
+# RACE — E2E GOVERNANCE
+## RAC Engine — Quản trị đầu-cuối xử lý RAC
+
+```yaml
+header:
+  id: RC://race.e2e-governance.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.e2e.governance"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+  knowledge:
+    - "v2/rac/01-bicat-foundation.ail"
+    - "v2/rac/05-sb3r-governance-invariant.ail"
+    - "me/arme/mod/air/air-verification-bridge.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**RACE (RAC Engine)** là engine thực thi toàn bộ vòng đời RAC — từ khi nhận request đến khi commit Ledger. RACE không chỉ là message router; RACE là **governance-aware RAC processor** tích hợp ABC, ATS, AIR, và ARME.
+
+RACE chịu trách nhiệm:
+1. Nhận và parse RAC request
+2. Giao cho ARME compile + verify
+3. Điều phối AIR execution qua ARE
+4. Đảm bảo S-B3R throughout
+5. Commit kết quả vào Poly-Ledger
+
+---
+
+## 📐 RACE ARCHITECTURE
+
+```yaml
+race_architecture:
+  components:
+    rac_receiver:
+      name: "RAC Receiver"
+      responsibility: "Nhận RAC request từ Actor"
+      input: "RAC request payload (AIL/binary)"
+      output: "Parsed RAC intent"
+      validation:
+        - "Request well-formed"
+        - "Source actor identity verified"
+        - "Target actor exists"
+
+    governance_router:
+      name: "Governance Router"
+      responsibility: "Phân loại RAC và route đến pipeline phù hợp"
+      routing_table:
+        RAC_A1_A3: "OwnerPipeline"
+        RAC_A2_A3: "OperatorPipeline"
+        RAC_A1_A1: "FederationPipeline"
+        RAC_AO_AC:  "OrgClusterPipeline"
+
+    arme_bridge:
+      name: "ARME Bridge"
+      responsibility: "Giao compile + verify cho ARME"
+      input: "RAC intent + Actor context"
+      output: "AIR bytecode (verified) OR compile error"
+
+    execution_coordinator:
+      name: "Execution Coordinator"
+      responsibility: "Coordinate AIR execution qua ARE"
+      uses: "AIR VerificationBridge"
+
+    ledger_committer:
+      name: "Ledger Committer"
+      responsibility: "Commit tất cả RAC events vào Poly-Ledger"
+      mandatory: true
+      retry_policy: "3 retries, then HI_ALERT"
+```
+
+---
+
+## 📐 E2E GOVERNANCE PIPELINE
+
+```yaml
+e2e_pipeline:
+  step_1_receive:
+    name: "RAC Receive"
+    actor: "RAC Receiver"
+    input: "RAC(caller, action, target, params, sb3r_proof)"
+    checks:
+      - "Request signature valid"
+      - "Caller identity authenticated (AS layer)"
+      - "Target actor registered"
+    output: "Parsed RAC Intent"
+    error: "INVALID_RAC_REQUEST"
+
+  step_2_sb3r_gate:
+    name: "S-B3R Pre-Gate"
+    actor: "Governance Router"
+    check: "SB3R_VERIFY(sb3r_proof)"
+    on_fail: "REJECT immediately — SB3R_INVARIANT_VIOLATION"
+    on_pass: "Continue to routing"
+    note: "S-B3R là cổng đầu tiên — không pass thì không xử lý"
+
+  step_3_route:
+    name: "Governance Route"
+    actor: "Governance Router"
+    decision: "Match RAC type to pipeline"
+    output: "Selected pipeline + context"
+
+  step_4_arme_compile:
+    name: "ARME Compile & Verify"
+    actor: "ARME Bridge"
+    input: "RAC intent + Γ (authority context)"
+    pipeline:
+      - "ABC Proof Search"
+      - "ATS Type Check"
+      - "Theorem Verification (T1-T6)"
+      - "AIR Emit"
+    output: "Verified AIR bytecode"
+    on_fail: "REJECT with compile error"
+
+  step_5_air_verify:
+    name: "AIR Verification Bridge"
+    actor: "Execution Coordinator"
+    check: "VerificationBridge.verify_air(air)"
+    on_fail: "REJECT + HI_ALERT"
+    on_pass: "Proceed to execution"
+
+  step_6_execute:
+    name: "ARE Execution"
+    actor: "Execution Coordinator"
+    actions:
+      - "Bind AIR to ARE primitives"
+      - "Execute with runtime monitors"
+      - "Handle NFP/CFP invocations"
+    output: "Execution result (Ok | Err)"
+
+  step_7_ledger:
+    name: "Poly-Ledger Commit"
+    actor: "Ledger Committer"
+    mandatory: "ALWAYS — even on failure"
+    record:
+      - "RAC request"
+      - "Execution outcome"
+      - "Actor state changes"
+      - "Timestamp + reputation signal"
+    output: "LedgerRef"
+
+  step_8_respond:
+    name: "Response to Caller"
+    output: "RACResponse(result, ledger_ref, timestamp)"
+```
+
+---
+
+## 📐 PIPELINE VARIANTS
+
+```yaml
+pipeline_variants:
+  owner_pipeline:
+    name: "OwnerPipeline (RAC A1→A3)"
+    special: "Full OWN authority — fewer checks needed"
+    skips: ["BORROW checks (owner has direct access)"]
+    requires: ["OWN_CHECK", "SB3R_VERIFY", "LEDGER_COMMIT"]
+
+  operator_pipeline:
+    name: "OperatorPipeline (RAC A2→A3)"
+    special: "Delegation-scoped"
+    requires: ["BORROW_READ/MUT", "TTL_VERIFY", "SB3R_VERIFY", "LEDGER_COMMIT"]
+    additional: "Delegation chain depth check"
+
+  federation_pipeline:
+    name: "FederationPipeline (RAC A1↔A1)"
+    special: "Peer agreement — mutual consent required"
+    requires: ["OWN_CHECK (both)", "REALM_MASK_VERIFY", "SB3R_VERIFY", "HI oversight", "LEDGER_COMMIT"]
+    note: "HI oversight mandatory"
+
+  org_cluster_pipeline:
+    name: "OrgClusterPipeline (RAC AO→AC)"
+    special: "Hierarchical org + cluster consensus"
+    requires: ["OWN_CHECK", "REALM_MASK_VERIFY", "SB3R_VERIFY", "consensus_check", "LEDGER_COMMIT"]
+```
+
+---
+
+## 📊 ERROR HANDLING
+
+```yaml
+error_handling:
+  INVALID_RAC_REQUEST:
+    action: "Reject + log"
+    ledger: false
+
+  SB3R_INVARIANT_VIOLATION:
+    action: "Reject + HI_ALERT"
+    ledger: true
+    severity: CRITICAL
+
+  ESCALATION_ATTEMPT:
+    action: "Reject + HI_ALERT + flag actor"
+    ledger: true
+    severity: CRITICAL
+
+  COMPILE_ERROR:
+    action: "Reject + return error to caller"
+    ledger: false
+
+  TTL_EXPIRED:
+    action: "Reject + suggest delegation renewal"
+    ledger: true
+
+  REALM_NOT_ALLOWED:
+    action: "Reject + log"
+    ledger: true
+
+  EXECUTION_FAILED:
+    action: "Rollback + LEDGER_COMMIT failure + notify caller"
+    ledger: true
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  race_authority: "RACE is owned by PI (Physical Infrastructure)"
+  arme_authority: "ARME is owned by TI (Tech Infrastructure)"
+  hi_oversight: "HI monitors RACE for anomalous patterns"
+  principle: "RACE xử lý RAC — ARME kiểm chứng — HI giám sát"
+```
+
+---
+
+**END: race/race-e2e-governance.ail v1.0.0**

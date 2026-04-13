@@ -1,0 +1,733 @@
+---
+header:
+  id: OMINA://know.hole-fill.v1
+  intent: FILL_PLAN
+  status: ACTIVE
+  author: CSA
+  locale: vi-85
+  version: 1.1.0
+  updated: 2026-03-28
+  scope: hace-omina workspace (t:/hace/engine/hace/omina/*)
+---
+
+# hole-omina-fill — FAN IPO Fill Plan
+## CSA | 2026-03-28
+
+> Mục tiêu: Lấp 5 lỗ hổng kiến trúc trong hace-omina,
+> nâng completeness từ 55% → 82%, xoá toàn bộ CRITICAL violations.
+
+---
+
+## Nguyên lý IPO áp dụng
+
+```
+IPO = Input → Process (or Pass/Ignore) → Output
+PEG = Port → Execute → Gate
+
+Mọi FAN trong fill plan đều tuân thủ:
+  - Input:   rõ type, source
+  - Process: rõ transformation, authority check, cache hit/miss path
+  - Output:  rõ type, destination, error path
+  - Gate:    điều kiện để output được chấp nhận (authority, seal, invariant)
+```
+
+---
+
+## FAN-01 — OminaStateStore (omina/render refactor)
+
+```yaml
+fan:
+  id: FAN-OMINA-01
+  name: OminaStateStore
+  target: t:/hace/engine/hace/omina/render/src/lib.rs
+  violation_fix: OMINA-VIOL-001
+  priority: CRITICAL
+  effort: 2h
+
+  ipo:
+    input:
+      - type: OminaNode
+        source: GPU pick event → on_node_picked(node)
+        fields: [id: u32, label: String, weight: f32, position: [f32;3]]
+
+    process:
+      store: Arc<RwLock<OminaState>>  # replace static mut
+      dirty_flag: AtomicBool           # replace static mut DIRTY
+      steps:
+        1: Acquire write lock on RwLock
+        2: Update OminaState.active_node = Some(node)
+        3: Set dirty_flag.store(true, Ordering::Release)
+        4: Release lock
+
+      pass_through:
+        condition: node == current active_node (id match)
+        action: skip write, skip dirty set
+
+      cache_integration:
+        on_set: invalidate CacheKey derived from node.id
+        hot_cache: BinaryCache.remove(state_key)
+
+    output:
+      - fn: encode_state() -> Vec<u8>
+        via: bincode::serialize(&OminaState)
+        consumer: tauri_stubs::omina_pull()
+
+      - fn: encode_delta() -> Option<Vec<u8>>
+        via: >
+          if dirty_flag.swap(false, Ordering::AcqRel) {
+            Some(bincode::serialize(&OminaStateDelta))
+          } else { None }
+        consumer:
+          - web/runtime.ts (fetch /omina/delta)
+          - tauri_stubs::omina_pull_delta()
+          - LiveOminaDispatcher (FAN-02)
+
+    gate:
+      - OminaState must never be read while write lock held by another thread
+      - encode_delta() MUST clear dirty atomically (no race)
+      - encode_state() returns full snapshot regardless of dirty flag
+      - All public fns are Send + Sync
+
+  rust_signature:
+    struct: |
+      pub struct OminaStateStore {
+          state: Arc<RwLock<OminaState>>,
+          dirty: Arc<AtomicBool>,
+      }
+    impl:
+      - fn set_active_node(&self, node: OminaNode)
+      - fn get_state(&self) -> OminaState
+      - fn encode_state(&self) -> Vec<u8>
+      - fn encode_delta(&self) -> Option<Vec<u8>>
+      - fn mark_dirty(&self)
+```
+
+---
+
+## FAN-02 — LiveOminaDispatcher (avs/omina bridge)
+
+```yaml
+fan:
+  id: FAN-OMINA-02
+  name: LiveOminaDispatcher
+  target: t:/hace/engine/hace/avs/omina/dispatcher.rs
+  violation_fix: OMINA-VIOL-002
+  priority: CRITICAL
+  effort: 4h
+
+  context:
+    current_state: PassthroughDispatcher chỉ echo payload (bypass hoàn toàn)
+    goal: >
+      LiveOminaDispatcher gọi AVSEEngine qua FFI/RAC,
+      nhận kết quả, map sang OminaStateStore.
+
+  ipo:
+    input:
+      - type: OminaRequest
+        fields:
+          runtime: RuntimeKind  # Wasm | Rust | Python | Php
+          payload: Vec<u8>      # bincode serialized intent
+          cache_key: [u8; 32]   # blake3 hash
+
+    process:
+      steps:
+        1_cache_check:
+          check: avs_cache.get(CacheKey::from_hash(request.cache_key))
+          hit:  PASS → return cached Vec<u8> directly (skip AVSE call)
+          miss: continue to step 2
+
+        2_decode_intent:
+          from: bincode::deserialize::<SurfaceIntent>(payload)
+          error_gate: if decode fails → Output::Error{code: "DECODE_FAIL"}
+
+        3_avse_call:
+          via: AVSEEngine.handle(AVSEInput::SurfaceIntent(srfn), ctx)
+          ctx_build:
+            actor: derived from request.cache_key auth prefix
+            authority_weight: from AVSEContext::authority_weight_for(actor)
+          async: yes (tokio::Runtime or block_on)
+
+        4_map_output:
+          on_success:
+            AVSEOutput::Success{data, ..} → bincode::serialize(data) → Vec<u8>
+            write → avs_cache.set(cache_key, result)
+          on_policy_denied:
+            → Output::PolicyDenied bytes (fixed sentinel: [0xFF, 0x00])
+          on_error:
+            → Output::Error bytes
+
+        5_state_sync:
+          if payload contains node_pick intent:
+            → call OminaStateStore.set_active_node(decoded_node)
+
+      pass_through:
+        condition: RuntimeKind::Wasm AND cache hit
+        action: return cache bytes immediately, skip AVSE
+
+    output:
+      - type: Vec<u8>
+        encoding: bincode
+        consumer: Omina<LiveOminaDispatcher>.execute() caller
+        path:
+          success: serialized AVSE result
+          cached:  hit from avs_cache
+          denied:  sentinel bytes [0xFF, 0x00]
+          error:   bincode::serialize(ErrorPayload)
+
+    gate:
+      - LiveOminaDispatcher MUST implement OminaDispatcher trait
+      - MUST be Send + Sync (for Omina<D> thread safety)
+      - cache_key MUST derive from (runtime, payload_hash) not just payload
+      - authority_weight < 0.5 → DENY PluginHotLoad (AVSE-006)
+      - AVSE call MUST emit DAGE event (mandatory AVSE-004)
+
+  rust_signature:
+    struct: |
+      pub struct LiveOminaDispatcher {
+          engine: Arc<AVSEEngine>,
+          cache:  Arc<HaceAvsCache>,
+          store:  Arc<OminaStateStore>,
+      }
+    impl: OminaDispatcher for LiveOminaDispatcher
+    fn: fn dispatch(&self, request: OminaRequest) -> Vec<u8>
+```
+
+---
+
+## FAN-03 — InspectorDeltaRenderer (omina/inspector upgrade)
+
+```yaml
+fan:
+  id: FAN-OMINA-03
+  name: InspectorDeltaRenderer
+  target: t:/hace/engine/hace/omina/inspector/src/lib.rs
+  violation_fix: OMINA-VIOL-003
+  priority: MEDIUM
+  effort: 2h
+
+  context:
+    current: render_template = hardcoded format!("<h2>{}") string
+    goal: >
+      Structured renderer kết nối encode_delta() stream từ OminaStateStore,
+      output là Vec<OminaFragment> qua shook/HookRegistry.
+
+  ipo:
+    input:
+      - type: OminaNode
+        source: OminaStateStore.get_state().active_node
+        fields: [id, label, weight, position, tags, vector]
+
+      - type: NodeContext
+        source: derived from OminaNode
+        fields: [node_type: Option<String>]  # tags[0] || None
+
+      - type: HookRegistry (optional, injected)
+        source: caller provides or use default registry
+
+    process:
+      steps:
+        1_context_build:
+          NodeContext { node_type: node.tags.first().cloned() }
+
+        2_hook_resolve:
+          fragments = registry.resolve("inspector.panel", &ctx)
+          # Default fragments if no hooks registered:
+          default:
+            - OminaFragment::Text { value: node.label.clone() }
+            - OminaFragment::Text { value: format!("w:{:.2}", node.weight) }
+            - OminaFragment::Button { label: "Teleport", action: "teleport_node" }
+
+        3_fragment_serialize:
+          bincode::serialize(&fragments) → Vec<u8>
+
+        4_delta_check:
+          if OminaStateStore.encode_delta().is_none():
+            PASS (no change, skip re-render)
+          else:
+            run steps 1-3 → emit new render bytes
+
+      pass_through:
+        condition: !dirty (encode_delta returns None)
+        action: return last cached render bytes
+
+    output:
+      - fn: render_node(node, registry) -> Vec<u8>
+        encoding: bincode Vec<OminaFragment>
+        consumer:
+          - tauri command: inspect_node
+          - web: POST to /omina/inspect → decode fragments → inject into DOM
+
+      - fn: render_node_html(node, registry) -> String
+        encoding: HTML string (for debug/web fallback)
+        rule: MUST use OminaFragment variants only, no raw format!()
+
+    gate:
+      - MUST NOT contain any raw format!("<html>") in production path
+      - fragments MUST come from HookRegistry.resolve() or default set
+      - render_node_html is allowed only behind #[cfg(feature = "html_debug")]
+      - InspectorDeltaRenderer MUST be stateless (takes store ref, not owns)
+
+  rust_signature:
+    struct: |
+      pub struct InspectorDeltaRenderer<'a> {
+          store: &'a OminaStateStore,
+          registry: &'a HookRegistry,
+      }
+    fns:
+      - fn render(&self) -> Option<Vec<u8>>  # None = no change
+      - fn render_force(&self) -> Vec<u8>     # always render
+      - fn render_html(&self) -> String       # cfg(html_debug) only
+```
+
+---
+
+## FAN-04 — LocalExplorerImpl (omina/explorer implementation)
+
+```yaml
+fan:
+  id: FAN-OMINA-04
+  name: LocalExplorerImpl
+  target: t:/hace/engine/hace/omina/explorer/src/lib.rs (new impl file)
+  violation_fix: OMINA-VIOL-005
+  priority: MEDIUM
+  effort: 3h
+
+  context:
+    current: OminaExplorer trait only, no struct implementing it
+    existing_infra:
+      - hot-cache: StoreDisk (disk persistence)
+      - hot-cache: CacheManager (multi-layer)
+      - OminaExplorer trait: scan_root, rescan, get_graph, get_delta_stream,
+                             sync_snapshot, resolve_sync, find_by_path,
+                             children_of, search
+
+  ipo:
+    input:
+      - fn: scan_root(root: PathBuf)
+        type: PathBuf
+        source: caller (CLI, Tauri command, AVSEInput::SurfaceIntent)
+
+      - fn: rescan()
+        type: ()  # uses self.root
+        trigger: file watcher event OR manual call
+
+      - fn: search(q: &str)
+        type: String query
+        source: Inspector panel, QIDE query
+
+    process:
+      scan_root:
+        steps:
+          1: tokio::fs::read_dir(root) recursive walk
+          2: per entry → build Node { kind, meta(path,size,modified), sync: LocalOnly }
+          3: build edges (parent→child dir structure)
+          4: FileGraph { nodes, edges, root_id }
+          5: serialize graph → CacheManager.render(graph_key, …)
+          6: spawn tokio delta stream channel (mpsc::channel(256))
+
+      rescan:
+        steps:
+          1: re-walk root
+          2: diff new vs cached graph → Vec<DeltaOp>
+          3: send delta to mpsc::Sender<GraphDelta>
+          4: update cache
+
+      resolve_sync:
+        PASS (LocalOnly only in phase 1 — remote sync is FAN-05+)
+
+      search:
+        input: q string
+        process:
+          case prefix "tag:":  filter nodes by tags
+          case prefix "ext:":  filter nodes by FileMeta.ext
+          default:             case-insensitive name.contains(q)
+        output: Vec<NodeId>
+
+      pass_through:
+        condition: scan_root already called AND no file changes
+        action: return cached FileGraph from CacheManager (disk hit)
+
+    output:
+      - fn: get_graph() -> FileGraph
+        source: CacheManager or in-memory graph
+        consumer: omina render (graph visualization), Inspector
+
+      - fn: get_delta_stream() -> Receiver<GraphDelta>
+        encoding: tokio mpsc channel
+        consumer: omina/render delta loop, AVS stream bridge
+
+      - fn: sync_snapshot() -> SyncSnapshot
+        phase1: counts from LocalOnly graph (no remote)
+
+    gate:
+      - MUST implement async_trait::OminaExplorer fully
+      - scan_root MUST persist graph via hot-cache StoreDisk
+      - delta stream channel MUST be bounded (256) to avoid memory leak
+      - search MUST be O(n) max, no regex in phase 1
+      - resolve_sync in phase 1 → always returns SyncState::LocalOnly
+
+  rust_signature:
+    struct: |
+      pub struct LocalExplorer {
+          root:    Option<PathBuf>,
+          graph:   Arc<RwLock<FileGraph>>,
+          cache:   CacheManager<FileGraph, Vec<DeltaOp>>,
+          tx:      mpsc::Sender<GraphDelta>,
+          rx:      Option<mpsc::Receiver<GraphDelta>>,
+      }
+    impl: |
+      #[async_trait]
+      impl OminaExplorer for LocalExplorer { ... }
+```
+
+---
+
+## FAN-05 — GpuLayoutBridge (hot/layout GPU wire-up)
+
+```yaml
+fan:
+  id: FAN-OMINA-05
+  name: GpuLayoutBridge
+  target: t:/hace/engine/hace/omina/hot/layout/src/pipeline.rs (extend)
+  violation_fix: OMINA-VIOL-004
+  priority: MEDIUM
+  effort: 3h
+
+  context:
+    current:
+      - LayoutPipeline.ordered_passes() → [LayoutPass; 6] array (CPU only)
+      - 6 shaders exist: reset, morton, build, mass, force, integrate
+      - GpuNode, QuadNode, LayoutUniform types defined
+    missing:
+      - wgpu::Device/Queue binding
+      - Buffer creation (node_buf, quad_buf, uniform_buf)
+      - ComputePass dispatch per LayoutPass
+      - Read-back mechanism (GPU → CPU Vec<GpuNode>)
+
+  ipo:
+    input:
+      - type: Vec<GpuNode>
+        source: LocalExplorer.get_graph() → map Node → GpuNode{pos,vel,mass}
+        encoding: bytemuck::cast_slice → wgpu::Buffer
+
+      - type: LayoutParams
+        source: caller config {theta: 0.5, dt: 0.016}
+
+      - type: wgpu::Device + wgpu::Queue
+        source: avs/wgpu-core renderer context (injected)
+
+    process:
+      steps:
+        1_buffer_alloc:
+          node_buf:    wgpu::Buffer (STORAGE | COPY_SRC, GpuNode * n)
+          quad_buf:    wgpu::Buffer (STORAGE, QuadNode * quad_capacity)
+          uniform_buf: wgpu::Buffer (UNIFORM, LayoutUniform)
+          staging_buf: wgpu::Buffer (MAP_READ | COPY_DST, GpuNode * n)
+
+        2_pipeline_create:
+          per LayoutPass in ordered_passes():
+            shader_src = load_wgsl(pass)  # from shaders/ directory
+            compute_pipeline = device.create_compute_pipeline(shader_src)
+
+        3_dispatch_loop:
+          per tick (16ms / 60fps):
+            for pass in ordered_passes():
+              encoder.begin_compute_pass()
+              set_pipeline(compute_pipeline[pass])
+              set_bind_group(node_buf, quad_buf, uniform_buf)
+              dispatch_workgroups(ceil(n/256), 1, 1)
+
+        4_readback:
+          encoder.copy_buffer_to_buffer(node_buf → staging_buf)
+          queue.submit(encoder)
+          staging_buf.map_async(READ) → await
+          result: Vec<GpuNode> with updated positions
+
+        pass_through:
+          condition: n == 0 (empty graph)
+          action: skip all GPU work, return empty Vec
+
+    output:
+      - type: Vec<GpuNode>
+        encoding: bytemuck read from staging buffer
+        consumer:
+          - omina/render: update node positions in OminaState
+          - wgpu-core: node_buffer sync for visual render
+          - omina/core/camera: world_to_screen for panel overlay
+
+      - type: LayoutUniform (per tick)
+        encoding: wgpu::Buffer write
+        consumer: all 6 compute shaders via uniform binding
+
+    gate:
+      - GpuLayoutBridge MUST NOT hold wgpu::Device directly (inject via Arc)
+      - ordered_passes() sequence is INVARIANT (reset→morton→build→mass→force→integrate)
+      - staging readback MUST be async (no blocking on main thread)
+      - If wgpu unavailable (no GPU): fallback to CPU QuadTree (layout_cpu.rs)
+      - Buffer sizes MUST be validated before dispatch (node_count <= quad_capacity)
+
+  rust_signature:
+    struct: |
+      pub struct GpuLayoutBridge {
+          device:    Arc<wgpu::Device>,
+          queue:     Arc<wgpu::Queue>,
+          pipeline:  LayoutPipeline,
+          pipelines: HashMap<LayoutPassKey, wgpu::ComputePipeline>,
+          node_buf:  wgpu::Buffer,
+          quad_buf:  wgpu::Buffer,
+          uniform_buf: wgpu::Buffer,
+          staging_buf: wgpu::Buffer,
+      }
+    fns:
+      - fn new(device, queue, params, initial_nodes) -> Self
+      - async fn tick(&mut self, nodes: &[GpuNode]) -> Vec<GpuNode>
+      - fn uniform(&self, n: u32, q: u32) -> LayoutUniform
+```
+
+---
+
+## FAN-06 — ShookRegistryLoader (AIL/Hot → HookRegistry)
+
+```yaml
+fan:
+  id: FAN-OMINA-06
+  name: ShookRegistryLoader
+  target: t:/hace/engine/hace/omina/shook/src (new module)
+  violation_fix: OMINA-VIOL-007
+  priority: MEDIUM
+  effort: 2h
+
+  context:
+    current:
+      - compile_ail_to_shook exists but no filesystem loader
+      - HookRegistry built ad-hoc (no cache, no i18n context binding)
+    goal:
+      - deterministic load of .ail/.hot into HookRegistry
+      - integrate i18n context + hot-cache
+
+  ipo:
+    input:
+      - type: PathBuf
+        source: caller (config, CLI, runtime)
+        fields: [root_dir, include_globs]
+
+      - type: I18nContext
+        source: avs/sdk or omina runtime context
+
+    process:
+      steps:
+        1_scan:
+          read_dir recursive; collect *.ail + *.hot
+        2_compile_ail:
+          AIL → Shook via compile_ail_to_shook_with_i18n
+        3_register:
+          HookRegistry.register(shook)
+        4_hot_cache:
+          render_hot_cached for .hot templates (CacheKey + StoreDisk)
+
+      pass_through:
+        condition: no changes + cache hit
+        action: return cached HookRegistry snapshot
+
+    output:
+      - type: HookRegistry
+        consumer:
+          - InspectorDeltaRenderer
+          - AVS SDK runtime_bridge render path
+
+    gate:
+      - MUST be deterministic (no runtime eval)
+      - load errors MUST return Result, no panic
+      - cache key MUST include i18n context hash + template_key
+
+  rust_signature:
+    struct: |
+      pub struct ShookRegistryLoader { ... }
+    fns:
+      - async fn load_from(root: PathBuf, ctx: &I18nContext) -> Result<HookRegistry>
+      - fn load_cached(...) -> HookRegistry
+```
+
+---
+
+## FAN-07 — OminaDeltaEndpoint (web/tauri delta bridge)
+
+```yaml
+fan:
+  id: FAN-OMINA-07
+  name: OminaDeltaEndpoint
+  target: t:/hace/engine/hace/omina/render/web + shell bridge
+  violation_fix: OMINA-VIOL-006
+  priority: MEDIUM
+  effort: 2h
+
+  context:
+    current:
+      - web/runtime.ts polls GET /omina/delta every 50ms
+      - no endpoint implementation found in workspace
+    goal:
+      - provide HTTP/Tauri endpoint that serves encode_delta()
+
+  ipo:
+    input:
+      - type: HTTP GET /omina/delta
+        source: web/runtime.ts
+      - type: OminaStateStore
+        source: omina/render (refactored)
+
+    process:
+      steps:
+        1_pull:
+          delta = store.encode_delta()
+        2_respond:
+          if delta is None → 204 No Content
+          else → 200 + bytes (application/octet-stream)
+
+      pass_through:
+        condition: delta is None
+        action: return 204 (no body)
+
+    output:
+      - type: HTTP response bytes
+        consumer: web/runtime.ts hydrateDelta()
+
+    gate:
+      - MUST cap polling rate (20Hz) or use server-side throttling
+      - MUST set cache-control: no-store
+      - MUST be thread-safe (store shared via Arc)
+
+  rust_signature:
+    fns:
+      - fn http_omina_delta(req) -> Response
+      - fn tauri_omina_delta() -> Option<Vec<u8>>
+```
+
+---
+
+## FAN-08 — InspectorHotAdapter (OminaFragment → HotFragment)
+
+```yaml
+fan:
+  id: FAN-OMINA-08
+  name: InspectorHotAdapter
+  target: t:/hace/engine/hace/omina/inspector (new module)
+  violation_fix: OMINA-VIOL-008
+  priority: LOW
+  effort: 2h
+
+  context:
+    current:
+      - Inspector outputs OminaFragment (bincode)
+      - AVS stream expects HotFragment
+    goal:
+      - adapter to reuse AVS render stack for inspector UI
+
+  ipo:
+    input:
+      - type: Vec<OminaFragment>
+        source: InspectorDeltaRenderer
+
+    process:
+      map:
+        OminaFragment::Text   → HotFragment::Text
+        OminaFragment::Button → HotFragment::Widget { name: "omina.button", props }
+      unknown:
+        → HotFragment::Text("[unsupported]")
+
+    output:
+      - type: Vec<HotFragment>
+        consumer:
+          - avs/stream/render
+          - web surface renderer
+
+    gate:
+      - MUST preserve ordering
+      - MUST not allocate large props (cap size)
+
+  rust_signature:
+    fns:
+      - fn omina_to_hot(frags: Vec<OminaFragment>) -> Vec<HotFragment>
+```
+
+---
+
+## Execution Order & Dependencies
+
+```yaml
+execution_plan:
+  phase_1_unblock:
+    - FAN-01: OminaStateStore
+      why: unblocks FAN-02, FAN-03 (both need safe state access)
+      duration: 2h
+
+  phase_2_bridge:
+    - FAN-02: LiveOminaDispatcher
+      depends: FAN-01
+      why: closes AVS→Omina gap, AVSE pipeline flows into render
+      duration: 4h
+
+  phase_3_render:
+    - FAN-03: InspectorDeltaRenderer
+      depends: FAN-01, (optional) FAN-02
+      duration: 2h
+
+  phase_4_data:
+    - FAN-04: LocalExplorerImpl
+      independent: yes (only needs hot-cache which is complete)
+      duration: 3h
+
+  phase_5_gpu:
+    - FAN-05: GpuLayoutBridge
+      depends: FAN-04 (needs graph nodes as input)
+      duration: 3h
+
+  phase_6_hooks:
+    - FAN-06: ShookRegistryLoader
+      depends: FAN-01 (store for context) optional
+      duration: 2h
+
+  phase_7_endpoint:
+    - FAN-07: OminaDeltaEndpoint
+      depends: FAN-01
+      duration: 2h
+
+  phase_8_adapter:
+    - FAN-08: InspectorHotAdapter
+      depends: FAN-03
+      duration: 2h
+
+  total_effort: 20h
+  projected_completeness: 84%
+```
+
+---
+
+## Invariants After Fill (Non-Negotiable)
+
+```yaml
+post_fill_invariants:
+  memory_safety:
+    - Zero static mut in omina workspace
+    - All shared state via Arc<RwLock<>> or Arc<AtomicBool>
+    - All public structs are Send + Sync
+
+  ipo_compliance:
+    - Every dispatch path has documented Input→Process→Output
+    - No bypass allowed: PassthroughDispatcher removed from production path
+    - Gate conditions enforced at compile-time via type system where possible
+
+  cache_correctness:
+    - CacheKey must be deterministic: f(feh, i18n_ctx, version)
+    - Dirty flag cleared atomically with encode_delta
+    - Invalidation on state change always flows through CacheManager
+
+  avse_contract:
+    - LiveOminaDispatcher MUST issue DAGE event per dispatch (AVSE-004)
+    - authority_weight enforced before PluginHotLoad (AVSE-006)
+    - ACM stamp on every SurfaceIntent execution
+
+  gpu_safety:
+    - GpuLayoutBridge inject Arc<Device> not own Device
+    - CPU fallback path required (no_gpu feature flag)
+    - Readback async only, never block
+```

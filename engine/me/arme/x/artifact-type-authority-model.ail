@@ -1,0 +1,61 @@
+# ARME Artifact Type Authority Model
+
+```yaml
+header:
+  id: AIL://engine.arme.type-authority.v1
+  entity: ARME Type Authority Model
+  layer: authority_type_runtime
+  parent_engine: ARME
+  status: DRAFT-STABLE
+  location: ha:/ha/engine/me/arme/x/artifact-type-authority-model
+```
+
+ARME dong vai tro borrow checker + type checker cho artifact layer.
+Nested subsystem thuc thi type logic la `me/arme/aat/{core,mod,x}`.
+
+```yaml
+artifact_types:
+  CAP:
+    description: executable_artifact
+    subtype: [wasm, plugin, engine_module]
+  MAP:
+    description: media_artifact
+    subtype: [video, audio, image, 3d]
+  AVS:
+    description: visual_surface_artifact
+    subtype: [ui_surface, scene, layout]
+  DOC:
+    description: document_artifact
+```
+
+```yaml
+generic_model:
+  artifact: Artifact<T>
+  examples:
+    - CAP<WASM>
+    - MAP<VIDEO>
+    - AVS<UI>
+```
+
+```yaml
+authority_binding:
+  CAP:
+    required_right: [execute]
+  MAP:
+    required_right: [read]
+  AVS:
+    required_right: [render]
+  DOC:
+    required_right: [read]
+```
+
+```yaml
+validation_pipeline:
+  - qre_resolve_qca
+  - har_fetch_metadata
+  - check_type_declaration
+  - check_owner_and_origin
+  - check_authority_seal
+  - check_capability_rights
+  - emit_allow_or_deny
+```

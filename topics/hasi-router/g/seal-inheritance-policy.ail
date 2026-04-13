@@ -1,0 +1,211 @@
+---
+id: "AIL://ha.know.topics.hasi-router.g.seal-inheritance-policy.v1"
+intent: DECLARE_POLICY
+type: governance
+status: DRAFT
+topic: "hasi-router"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-27"
+authority: "CGE"
+---
+
+# Seal Inheritance Policy — HASI Router RFN Layer
+
+## Overview
+
+Chính sách này định nghĩa cách **seal levels** được kế thừa từ Canon Mother Engines
+xuống RFN features trong HASI Router layer.
+
+---
+
+## Seal Level Hierarchy
+
+```yaml
+seal_levels:  # From highest to lowest authority
+  - Core    # Highest — system-critical authority
+  - Mod     # Module-level authority  
+  - User    # User-facing features
+  - Ext     # External/extension features (lowest)
+```
+
+---
+
+## Inheritance Rules
+
+### Rule SI-001: Ceiling Invariance
+
+```yaml
+rule: "feature_seal_level <= me_seal_ceiling"
+
+explanation: |
+  Mỗi Canon ME có một seal ceiling.
+  Mọi RFN feature bên trong ME đó KHÔNG ĐƯỢC có seal level
+  cao hơn ceiling của ME.
+  
+  Đây là fractal invariance: authority không được escalate
+  khi đi sâu vào hierarchy.
+
+enforcement: compile_time
+```
+
+### Rule SI-002: Default Inheritance
+
+```yaml
+rule: "If feature seal not specified → inherit ME seal level"
+
+explanation: |
+  Nếu một RFN feature không specify seal level,
+  nó TỰ ĐỘNG kế thừa seal level của ME.
+  
+  Đây là safe default — không bao giờ escalate.
+
+example:
+  me: "c (connectivity, seal=Core)"
+  feature_no_seal: "tcp → defaults to Core (inherited)"
+```
+
+### Rule SI-003: Downward Override Allowed
+
+```yaml
+rule: "feature_seal < ME_seal is always permitted"
+
+explanation: |
+  Feature có thể có seal level THẤP HƠN ME.
+  Đây là downward restriction và luôn được phép.
+  
+  Ví dụ: Core ME có thể chứa Mod-level features.
+
+examples:
+  - me_seal: Core
+    feature_seal: Core   # ✓ equal to ceiling
+  - me_seal: Core
+    feature_seal: Mod    # ✓ below ceiling
+  - me_seal: Core
+    feature_seal: User   # ✓ below ceiling
+```
+
+### Rule SI-004: Upward Override Forbidden
+
+```yaml
+rule: "feature_seal > ME_seal is ALWAYS forbidden"
+
+explanation: |
+  Feature KHÔNG BAO GIỜ được có seal level cao hơn ME.
+  Đây là hard constitutional constraint.
+
+examples:
+  - me_seal: Mod
+    feature_seal: Core   # ✗ FORBIDDEN — SealEscalation
+  - me_seal: User
+    feature_seal: Mod    # ✗ FORBIDDEN — SealEscalation
+  - me_seal: User
+    feature_seal: Core   # ✗ FORBIDDEN — SealEscalation
+```
+
+---
+
+## Seal Ceiling per Canon ME
+
+```yaml
+# Default seal ceilings by Canon ME
+# (Can be adjusted by constitutional amendment)
+me_seal_ceilings:
+  a:  Core    # alliance — cross-domain federation (highest)
+  c:  Core    # connectivity — network authority
+  d:  Core    # data — data management
+  e:  Core    # execution — runtime
+  f:  Core    # federation — multi-system
+  g:  Core    # governance — policy enforcement
+  h:  Core    # hardware — physical resources
+  i:  Mod     # intelligence — AI/ML systems
+  j:  Core    # justice — legal framework
+  k:  Mod     # knowledge — information systems
+  l:  Mod     # lifecycle — system management
+  m:  Mod     # monitoring — observability
+  n:  Mod     # negotiation — resource allocation
+  o:  Mod     # operations — day-to-day management
+  p:  Core    # protection — security/safety
+  q:  Mod     # quality — assurance/validation
+  r:  Core    # reality — ground truth
+```
+
+---
+
+## Validation Matrix
+
+```yaml
+# Feature seal (rows) vs ME seal ceiling (cols)
+# ✓ = Allowed, ✗ = Forbidden
+
+validation_matrix:
+  #              ME: Core  ME: Mod  ME: User  ME: Ext
+  feature_Core:  [  ✓,      ✗,       ✗,        ✗   ]
+  feature_Mod:   [  ✓,      ✓,       ✗,        ✗   ]
+  feature_User:  [  ✓,      ✓,       ✓,        ✗   ]
+  feature_Ext:   [  ✓,      ✓,       ✓,        ✓   ]
+```
+
+---
+
+## Implementation: AgmeEngine Seal Check
+
+```rust
+// Compile-time seal validation in AgmeEngine derive macro
+impl SealValidator for RFNFeature {
+    fn validate_seal(&self) -> Result<(), SealError> {
+        let me_ceiling = self.get_canon_me_seal_ceiling();
+        let feature_seal = self.declared_seal_level();
+        
+        if feature_seal > me_ceiling {
+            return Err(SealError::Escalation {
+                feature: self.path(),
+                feature_seal,
+                me_ceiling,
+                me_path: self.mother_engine_path(),
+            });
+        }
+        
+        Ok(())
+    }
+}
+
+// Example error message:
+// SealEscalation: Feature ha:/e/rr/infra/rfn/m/mod/metrics 
+//   declared seal=Core but ME 'm' ceiling=Mod
+//   Downgrade feature seal to Mod or User, or move to a Core-ceiling ME.
+```
+
+---
+
+## Special Cases
+
+### Sub-module Seal Propagation
+
+```yaml
+case: "Module partition inherits ME seal ceiling"
+rule: |
+  infra/rfn/c/mod/ inherits seal ceiling from ME c (=Core)
+  Features within can be Core or lower
+  
+  infra/rfn/m/mod/ inherits seal ceiling from ME m (=Mod)
+  Features within CANNOT be Core
+```
+
+### Cross-ME Feature Dependencies
+
+```yaml
+case: "Feature A (ME: c, Core) depends on Feature B (ME: m, Mod)"
+rule: |
+  Cross-ME dependencies are allowed IF:
+  - Dependency direction flows from higher seal to lower seal
+  - Or from same seal level
+  - Never from lower seal ME to higher seal ME for authority calls
+  
+  Core ME feature CAN CALL Mod ME feature ✓
+  Mod ME feature CANNOT ESCALATE via Core ME feature ✗
+```
+
+---
+
+*Draft: 2026-03-27 | For CGE review*

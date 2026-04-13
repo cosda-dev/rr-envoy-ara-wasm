@@ -1,0 +1,298 @@
+# 📜 ARE Refine Interaction Specification v1.0
+
+**Document ID**: `RC://are.refine.interaction.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: Interaction model between Core and Refine layers
+**Applies to**: `ros/infra/core/*`, `ros/infra/refine/*`
+**Authority**: OLYM Charter v2.0
+
+---
+
+# I. Design Principle
+
+Refine executes under Core authority:
+
+> Refine sees only what Core permits,
+> reports only what Core requests,
+> and knows only what Core reveals.
+
+---
+
+# II. Core → Refine Interface
+
+## 2.1 ExecutionHandle
+
+```rust
+pub struct ExecutionHandle {
+    pub permit: PermitToken,
+    pub execution_id: Uuid,
+    pub target: ExecutionTarget,
+    pub input_data: ExecutionInput,
+    pub callback_channel: CallbackChannel,
+    pub cancellation_signal: Arc<AtomicBool>,
+}
+
+pub enum ExecutionTarget {
+    Hacetime(HacetimeTarget),
+    Hacedle(HacedleTarget),
+}
+
+pub struct HacetimeTarget {
+    pub capsule_hash: [u8; 32],
+    pub entry_point: String,
+    pub memory_limit: usize,
+    pub fuel_limit: u64,
+}
+
+pub struct HacedleTarget {
+    pub model_id: Uuid,
+    pub inference_parameters: InferenceParams,
+    pub context_window: usize,
+    pub token_limit: u32,
+}
+```
+
+## 2.2 ExecutionInput
+
+```rust
+pub struct ExecutionInput {
+    pub prompt: Option<String>,
+    pub parameters: Vec<Parameter>,
+    pub context: Option<ContextData>,
+    pub state: Option<ExecutionState>,
+}
+
+// All input is validated and sanitized by Core
+```
+
+## 2.3 CallbackChannel
+
+```rust
+pub struct CallbackChannel {
+    pub token_sender: mpsc::Sender<TokenEvent>,
+    pub fuel_sender: mpsc::Sender<FuelEvent>,
+    pub completion_sender: mpsc::Sender<CompletionEvent>,
+    pub error_sender: mpsc::Sender<ErrorEvent>,
+}
+```
+
+---
+
+# III. Refine → Core Interface
+
+## 3.1 Execution Events
+
+```rust
+pub enum TokenEvent {
+    TokenGenerated(String),
+    TokenBatch(Vec<String>),
+    TokenStream(Vec<String>),
+}
+
+pub struct FuelEvent {
+    pub fuel_consumed: u64,
+    pub operation_type: OperationType,
+    pub resource_usage: ResourceUsage,
+}
+
+pub enum CompletionEvent {
+    Success(ExecutionResult),
+    Partial(PartialResult),
+    Cancelled,
+}
+
+pub struct ErrorEvent {
+    pub error_type: ErrorType,
+    pub error_message: String,
+    pub recovery_possible: bool,
+}
+```
+
+## 3.2 Execution Results
+
+```rust
+pub struct ExecutionResult {
+    pub output: ExecutionOutput,
+    pub metrics: ExecutionMetrics,
+    pub final_state: Option<ExecutionState>,
+}
+
+pub struct PartialResult {
+    pub intermediate_output: ExecutionOutput,
+    pub progress: f32,
+    pub checkpoint: Option<Checkpoint>,
+}
+
+pub enum ExecutionOutput {
+    Text(String),
+    Data(Vec<u8>),
+    Structured(Value),
+    Composite(CompositeOutput),
+}
+```
+
+---
+
+# IV. Sandboxing Rules
+
+## 4.1 Refine Capabilities
+
+Refine can:
+- Execute permitted computations
+- Consume allocated resources
+- Emit events via callback channels
+- Report progress and results
+
+## 4.2 Refine Restrictions
+
+Refine cannot:
+- Access filesystem directly
+- Make network calls
+- Spawn subprocesses
+- Modify global state
+- Bypass authority gates
+- Create PermitTokens
+- Initiate DNA mutations
+
+## 4.3 Resource Containment
+
+```rust
+// All resource access mediated through Core
+impl RefineExecutor {
+    fn execute(&self, handle: ExecutionHandle) -> Result<()> {
+        // Resource limits enforced by:
+        // - Fuel metering (Hacetime)
+        // - Token counting (Hacedle) 
+        // - Memory bounds
+        // - Time limits
+    }
+}
+```
+
+---
+
+# V. Async Execution Model
+
+## 5.1 Tokio Runtime Integration
+
+```rust
+async fn execute_refine(handle: ExecutionHandle) -> Result<ExecutionResult> {
+    let executor = match handle.target {
+        ExecutionTarget::Hacetime(target) => HacetimeExecutor::new(target),
+        ExecutionTarget::Hacedle(target) => HacedleExecutor::new(target),
+    };
+    
+    executor.execute(handle).await
+}
+```
+
+## 5.2 Cancellation Support
+
+```rust
+// Core monitors cancellation signal
+if handle.cancellation_signal.load(Ordering::SeqCst) {
+    executor.cancel().await;
+    return Ok(ExecutionResult::Cancelled);
+}
+```
+
+## 5.3 Progress Reporting
+
+```rust
+// Refine reports progress via callbacks
+handle.callback_channel.fuel_sender.send(
+    FuelEvent::new(fuel_used, operation)
+).await?;
+```
+
+---
+
+# VI. Security Invariants
+
+## 6.1 Information Flow
+
+- **No direct state access**: Refine receives only what Core provides
+- **Output validation**: All emissions go through Core gate
+- **No ambient authority**: Refine has no inherent permissions
+- **Complete mediation**: All operations authorized by Core
+
+## 6.2 Compartmentalization
+
+```rust
+// Strict separation between Core and Refine
+mod refine {
+    // Only public interface is ExecutionHandle
+    pub fn execute(handle: ExecutionHandle) -> impl Future<Output = Result<()>> {
+        // Internal implementation hidden
+    }
+}
+```
+
+## 6.3 Auditability
+
+- All refine operations logged
+- Resource usage precisely tracked
+- Event streams recorded for audit
+- Compliance with authority decisions
+
+---
+
+# VII. Error Handling
+
+## 7.1 Fault Containment
+
+```rust
+// Refine errors don't affect Core authority
+impl RefineExecutor {
+    fn execute(&self) -> Result<()> {
+        // Errors are contained within execution
+        // Core authority remains intact
+        // DNA layer unaffected
+    }
+}
+```
+
+## 7.2 Recovery Scenarios
+
+- **Transient errors**: Retry with same token
+- **Resource exhaustion**: Fail with detailed metrics
+- **Invalid input**: Reject with specific error
+- **System faults**: Emergency shutdown protocol
+
+---
+
+# VIII. Performance Considerations
+
+## 8.1 Low-Latency Design
+
+- Async/await for non-blocking operations
+- Zero-copy data passing where possible
+- Batched event processing
+- Efficient channel communication
+
+## 8.2 Resource Efficiency
+
+- Minimal memory footprint
+- Efficient fuel accounting
+- Optimized token processing
+- Smart batching of operations
+
+---
+
+# IX. Compliance Verification
+
+This interaction model ensures:
+
+1. **Authority preservation**: Core maintains control
+2. **Security containment**: Refine operates in sandbox
+3. **Resource governance**: Strict accounting and limits
+4. **Audit completeness**: Full execution traceability
+5. **Error resilience**: Faults don't compromise system
+
+---
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms
+**Async Runtime**: Requires Tokio async runtime

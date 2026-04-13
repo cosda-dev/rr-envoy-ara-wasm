@@ -1,0 +1,160 @@
+# rcme.sdm.hot_cache — Implementation Draft
+# Dành cho Alliance Cogen — CHƯA REVIEWED bởi CSA
+
+```yaml
+status: DRAFT
+owner: "Allia Cogen (pending assignment)"
+submit_to: "CSA review queue"
+```
+
+---
+
+## DRAFT: Hot Cache Skeleton (Rust no_std + alloc)
+
+```rust
+// x/impl.draft — rcme.sdm.hot_cache
+// DRAFT — chưa được CSA approve
+// Cogen: implement logic tại đây
+
+#![no_std]
+extern crate alloc;
+
+use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
+use rcme_core::{
+    LoadedRc, ExecutionFrame, StateMutation,
+    AuthorityClearance, Hash256, CacheResult, CacheStatus,
+};
+
+/// Layer 1: RC Artifact Cache
+pub struct RcArtifactCache {
+    // TODO: implement LRU + TTL
+    // HashMap<Hash256, (LoadedRc, AuthorityClearance, epoch_verified)>
+    entries: BTreeMap<[u8; 32], RcCacheEntry>,
+    max_entries: usize,
+}
+
+pub struct RcCacheEntry {
+    pub loaded_rc: LoadedRc,
+    pub clearance: AuthorityClearance,
+    pub verified_at_epoch: u64,
+    pub ttl_epochs: u64,
+}
+
+impl RcArtifactCache {
+    pub fn new(max_entries: usize) -> Self {
+        Self {
+            entries: BTreeMap::new(),
+            max_entries,
+        }
+    }
+    
+    /// Get với TTL check + seal consistency
+    /// TODO (Cogen): implement đầy đủ
+    pub fn get(&self, rc_id: &[u8; 32], current_epoch: u64) -> CacheResult {
+        // TODO: lookup key
+        // TODO: check TTL (verified_at_epoch + ttl_epochs > current_epoch)
+        // TODO: check seal consistency với Poly Ledger snapshot
+        // TODO: return HIT hoặc MISS
+        CacheResult { status: CacheStatus::Miss, entry: None }
+    }
+    
+    /// Set với capacity check + LRU eviction
+    /// TODO (Cogen): implement đầy đủ
+    pub fn set(&mut self, rc_id: [u8; 32], entry: RcCacheEntry) -> bool {
+        // TODO: check capacity
+        // TODO: evict LRU nếu full
+        // TODO: insert
+        false // placeholder
+    }
+    
+    /// Invalidate by rc_id (cascade)
+    pub fn invalidate(&mut self, rc_id: &[u8; 32]) {
+        // TODO: mark invalid + cascade to frame cache
+        self.entries.remove(rc_id);
+    }
+    
+    /// Invalidate all (epoch boundary)
+    pub fn invalidate_all(&mut self) {
+        // TODO
+        self.entries.clear();
+    }
+}
+
+/// Layer 2: ExecutionFrame Cache
+pub struct FrameCache {
+    // Key = Hash(rc_id || tpo_input_hash || authority_context_hash)
+    entries: BTreeMap<[u8; 32], FrameCacheEntry>,
+    max_entries: usize,
+}
+
+pub struct FrameCacheEntry {
+    pub frame: ExecutionFrame,
+    pub built_at_epoch: u64,
+    pub parent_rc_id: [u8; 32],
+}
+
+/// Layer 3: In-flight Delta Buffer
+pub struct DeltaBuffer {
+    // Key = execution_instance_id
+    buffers: BTreeMap<[u8; 16], InstanceDelta>,
+}
+
+pub struct InstanceDelta {
+    pub mutations: Vec<StateMutation>,
+    pub rc_id: [u8; 32],
+    pub started_at_epoch: u64,
+}
+
+impl DeltaBuffer {
+    /// Create isolated delta buffer for new execution instance
+    pub fn create_instance(&mut self, instance_id: [u8; 16], rc_id: [u8; 32], epoch: u64) {
+        // TODO
+    }
+    
+    /// Stage mutation — gọi từ RCVM DELTA_SET opcode
+    pub fn stage(&mut self, instance_id: &[u8; 16], mutation: StateMutation) {
+        // TODO
+    }
+    
+    /// Commit và purge — gọi khi RCME.Completed
+    pub fn commit_and_purge(&mut self, instance_id: &[u8; 16]) -> Vec<StateMutation> {
+        // TODO: extract mutations, remove entry
+        Vec::new()
+    }
+    
+    /// Abort purge — gọi khi RCME.Aborted
+    pub fn abort_and_purge(&mut self, instance_id: &[u8; 16]) {
+        // TODO: discard mutations, remove entry
+        // CRITICAL: không commit gì cả
+    }
+}
+```
+
+---
+
+## TODO List cho Cogen
+
+```yaml
+todo:
+  p0_critical:
+    - "Implement RcArtifactCache.get() với TTL + seal check"
+    - "Implement LRU eviction cho cả 2 cache layers"
+    - "Implement DeltaBuffer isolation per instance"
+    - "Implement commit_and_purge() + abort_and_purge()"
+    - "Implement cascade invalidation (L1 → L2)"
+  
+  p1_important:
+    - "Thread-safe wrappers (nếu parallel branch execution)"
+    - "Memory usage tracking"
+    - "Epoch boundary invalidation"
+  
+  p2_optimization:
+    - "LFU eviction variant cho frame cache"
+    - "Prefetch hint mechanism"
+
+references:
+  - "c/blueprint.ail §II Cache Architecture"
+  - "ha:/.hace/rc/240/RCME-V2-SPEC.md §III.3 Branch State Isolation"
+  - "ha:/.hace/rc/240/RCME-V2-SPEC.md §III.6 Composite Energy"
+```

@@ -1,0 +1,294 @@
+---
+id: AIL://ha.engine.ape.rfre.canon.v1
+intent: DECLARE_CANON
+status: CANON
+entity: RFRE Canon
+language: en-core_vi-85
+version: "1.0.0"
+---
+
+# RFRE Canon
+
+RFRE means Route Feature Resolution Engine.  
+RFRE co nghia la Route Feature Resolution Engine.
+
+Canon nay dinh nghia RFRE la engine chiu trach nhiem resolve `RFN -> capability -> artifact -> execution path` trong ecosystem APE.
+
+RFRE la bo nao dinh tuyen capability cho:
+- APE runtime
+- Hace CLI
+- Intent-to-Assembly pipeline
+- Capability Registry
+
+## I. Core Principle
+
+RFN is capability identity, not implementation identity.  
+RFN la dinh danh capability, khong phai dinh danh implementation.
+
+RFRE must:
+- resolve capability correctly
+- select suitable artifact
+- enforce compatibility
+- enforce trust policy
+- generate deterministic execution plan
+
+## II. RFN Model
+
+```yaml
+rfn_shape:
+  rfn: rfn:<domain>.<category>.<feature>
+
+examples:
+  - rfn:u.str.slug
+  - rfn:doc.html.extract
+  - rfn:ai.summary.short
+```
+
+RFN must not contain:
+- provider
+- implementation
+- engine
+
+RFN defines feature intent only.
+
+## III. RFRE Architecture
+
+```yaml
+rfre_components:
+  - rfn_parser
+  - capability_resolver
+  - artifact_selector
+  - compatibility_checker
+  - trust_filter
+  - execution_planner
+```
+
+## IV. Resolution Pipeline
+
+```yaml
+resolution_flow:
+  - parse_rfn
+  - lookup_capability_registry
+  - collect_candidate_artifacts
+  - compatibility_filter
+  - trust_filter
+  - capability_match
+  - select_best_artifact
+  - generate_execution_plan
+```
+
+## V. RFN Parsing
+
+```yaml
+rfn_parser:
+  input: rfn
+  output:
+    - domain
+    - category
+    - feature
+
+example:
+  rfn: rfn:u.str.slug
+  parsed:
+    domain: u
+    category: str
+    feature: slug
+```
+
+## VI. Capability Lookup
+
+RFRE queries Capability Registry.
+
+```yaml
+lookup:
+  rfn: rfn:u.str.slug
+
+capability_candidates:
+  - cap.str.slug.generate
+```
+
+## VII. Artifact Candidate Discovery
+
+From capability, RFRE discovers executable artifacts.
+
+```yaml
+artifact_candidates:
+  - Slugengine
+  - T3C.slug-lite
+  - community.slug-rust
+```
+
+## VIII. Compatibility Filter
+
+```yaml
+compatibility_checks:
+  - ABI
+  - capability_requirements
+  - dependency_completeness
+  - version_compatibility
+```
+
+Artifacts that fail compatibility must be rejected.
+
+## IX. Trust Filter
+
+```yaml
+trust_checks:
+  - provider_trust_grade
+  - artifact_signature
+  - provenance
+
+minimum_trust:
+  - alliance
+```
+
+## X. Selection Strategy
+
+```yaml
+selection_policy:
+  priority_order:
+    - compatibility
+    - trust_grade
+    - performance
+    - locality
+
+selected_artifact:
+  - Slugengine
+```
+
+## XI. Execution Plan Generation
+
+```yaml
+execution_plan:
+  engine:
+  plugins:
+  adapters:
+  runtime_ports:
+  authority_requirements:
+
+example:
+  engine: Slugengine
+  plugins:
+    - T3C.fix:utf8.v1-RefineX
+  adapters:
+    - file_input_adapter
+  runtime_ports:
+    input: text
+    output: slug
+```
+
+This plan is forwarded to the APE execution layer.
+
+## XII. Hace CLI Integration
+
+```yaml
+cli_usage:
+  - hace rfn:resolve
+  - hace ape:assemble
+  - hace ape:verify
+```
+
+Example:
+
+```text
+hace rfn:resolve rfn:u.str.slug
+```
+
+Output:
+
+```yaml
+resolved_capability: cap.str.slug.generate
+selected_engine: Slugengine
+```
+
+## XIII. Intent Integration
+
+RFRE is an intermediate stage in the Intent Assembly Pipeline.
+
+```yaml
+intent_pipeline:
+  - intent_parse
+  - assembly_spec
+  - rfn_resolve
+  - artifact_select
+  - execution_plan
+
+rfre_role:
+  - rfn_resolve
+  - artifact_select
+```
+
+## XIV. Failure Modes
+
+```yaml
+failures:
+  - rfn_not_found
+  - capability_missing
+  - no_compatible_artifact
+  - trust_policy_violation
+
+resolution_result:
+  status: failed
+  reason:
+  suggested_actions:
+```
+
+Responses must be deterministic.
+
+## XV. Evidence
+
+```yaml
+resolution_evidence:
+  - rfn
+  - selected_capability
+  - artifact
+  - resolver_version
+  - timestamp
+```
+
+Evidence may be committed to Poly Ledger.
+
+## XVI. Storage
+
+```yaml
+data_sources:
+  - capability_registry
+  - artifact_registry
+  - provider_registry
+  - compatibility_matrix
+```
+
+## XVII. Final Principle
+
+RFN is the capability address.  
+RFN la dia chi capability.
+
+RFRE is the router of the capability ecosystem.  
+RFRE la router cua capability ecosystem.
+
+Without RFRE:
+- capability resolution becomes heuristic
+- artifact selection becomes uncontrolled
+- runtime becomes fragile
+
+RFRE guarantees:
+- deterministic resolution
+- compatibility compliance
+- trust-aware execution
+
+## Stack Canon
+
+```text
+IPO
+PEG
+ABI
+CAP
+COM
+SEAL
+HOOK
+VERIFY
+Capability Registry
+RFRE
+```
+
+Stack nay tao thanh interoperable capability runtime cho APE / Engine ecosystem.

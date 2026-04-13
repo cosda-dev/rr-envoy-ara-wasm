@@ -1,0 +1,515 @@
+---
+version: v1.5.1
+type: CANONICAL_CORE
+title: AAGA State Machine - Atomic Authorization Gate Automaton
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# AAGA State Machine v1.5.1
+
+## Overview
+
+**AAGA** = **Atomic Authorization Gate Automaton**
+
+The formal state machine at the heart of NKC that enforces authority gates.
+
+```
+Received
+  ↓
+MatrixChecked
+  ↓
+LeaseBound
+  ↓
+ExecGuarded
+  ↓
+Mutating
+  ↓
+Completed
+```
+
+---
+
+## State Definitions
+
+### S0: Received
+
+**Condition:** Event arrives at NKC event loop
+
+**Action:**
+- Extract ActorEnvelope
+- Verify signature
+- Validate intent_hash
+- Get actor_id
+
+**Transition:**
+- If valid → MatrixChecked
+- If invalid → Rejected
+
+**Invariant:** `intent_hash = hash(envelope_payload)`
+
+---
+
+### S1: MatrixChecked
+
+**Condition:** Right matrix evaluation phase
+
+**Action:**
+```
+matrix_entry = right_matrix.get(
+  entity_kind,
+  actor_kind,
+  right_class,
+  system_flag
+)
+
+verdict = if matrix_entry.allowed {
+  APPROVED
+} else {
+  DENIED
+}
+```
+
+**Right Matrix Structure:**
+
+```
+RightMatrix [entity_kind][actor_kind][right_class]:
+  AH (Human) + Entity[0]  + Right[READ]   → allowed
+  AH (Human) + Entity[0]  + Right[WRITE]  → allowed (with delegation)
+  AG (Agent) + Entity[0]  + Right[EXEC]   → allowed (with lease)
+  AT (System)+ Entity[15] + Right[PRIV]   → allowed (system_flag=true)
+```
+
+**Transition:**
+- If approved → LeaseBound
+- If denied → Rejected
+
+---
+
+### S2: LeaseBound
+
+**Condition:** Lease binding and scope validation phase
+
+**Action:**
+```
+lease = lease_table.get(lease_id)
+
+checks = {
+  lease_valid: lease.exists(),
+  actor_owns: lease.actor_id == actor_id,
+  not_expired: lease.expiry > now,
+  scope_match: lease.scope.covers(operation),
+}
+
+if all(checks) {
+  state = ExecGuarded
+} else {
+  state = Rejected or Frozen
+}
+```
+
+**Lease Structure:**
+
+```rust
+struct Lease {
+  lease_id: LeaseID,
+  actor_id: ActorID,
+  scope: Scope,           // [resource, field, time]
+  expiry: Timestamp,
+  right_class: u8,        // [READ, WRITE, EXEC, ...]
+  delegated_from: Option<ActorID>,
+  parent_lease: Option<LeaseID>,
+}
+```
+
+**Scope Structure:**
+
+```rust
+struct Scope {
+  objects: Vec<ObjectFilter>,      // What data
+  fields: Vec<FieldFilter>,        // Which fields
+  time_window: Option<TimeWindow>, // When
+  frequency_limit: Option<u32>,    // How often
+}
+```
+
+**Transition:**
+- If all checks pass → ExecGuarded
+- If any fails → Rejected
+- If critical fail → Frozen
+
+---
+
+### S3: ExecGuarded
+
+**Condition:** Execution guard injection phase
+
+**Action:**
+```
+guards = {
+  timeout_ms: 30000,
+  max_memory_mb: 512,
+  max_io_ops: 10000,
+  network_allowed: lease.scope.network,
+}
+
+// Inject guards into runtime context
+execution_context.set_guards(guards)
+
+state = Mutating
+```
+
+**Guards Enforce:**
+- Max execution time
+- Max memory consumption
+- IO operation limit
+- Network access control
+
+**Transition:** → Mutating (always, if guards injected successfully)
+
+---
+
+### S4: Mutating
+
+**Condition:** Actual mutation execution phase
+
+**Action:**
+```
+reactor_id = spawn_reactor()
+
+result = reactor.execute(
+  action_id,
+  context,
+  guards
+)
+
+if result.success {
+  state = Completed
+} else if result.timeout {
+  state = Completed (with error)
+} else if result.guard_violation {
+  state = Frozen
+}
+```
+
+**Note:** This state represents the external execution happening in Reality Reactor.
+
+NKC doesn't directly execute—it orchestrates the reactor.
+
+**Transition:**
+- Reactor completes successfully → Completed
+- Reactor completes with error → Completed (state recorded)
+- Reactor violates guard → Frozen (emergency stop)
+
+---
+
+### S5: Completed
+
+**Condition:** Execution finished, results ready
+
+**Action:**
+```
+authorized_action.state = Completed
+authorized_action.outcome = result
+authorized_action.reactor_id = reactor_id
+authorized_action.timestamp = now
+
+emit AuthorizedAction → downstream (Authority Layer)
+```
+
+**Output:**
+
+```rust
+struct AuthorizedAction {
+  action_id: ActionID,
+  actor_id: ActorID,
+  intent_hash: Hash256,
+  lease_id: LeaseID,
+  authority_level: f32,
+  aaga_state: Completed,
+  reactor_id: ReactorID,
+  outcome: ExecutionOutcome,
+  guards_applied: GuardSet,
+}
+```
+
+**Transition:** End state (output to downstream)
+
+---
+
+## Error States
+
+### Rejected
+
+**Condition:** Authorization check failed
+
+**Transition Points:**
+- Received → Rejected (invalid signature)
+- MatrixChecked → Rejected (right denied)
+- LeaseBound → Rejected (lease invalid/expired/scope mismatch)
+
+**Action:**
+```
+event.discard()
+evidence_bundle.record(reason)
+no_execution_occurs
+no_state_mutation
+```
+
+### Frozen
+
+**Condition:** Guard violation occurred (critical safety)
+
+**Transition Points:**
+- LeaseBound → Frozen (critical lease check fail)
+- Mutating → Frozen (execution guard violated)
+
+**Action:**
+```
+reactor.stop_immediately()
+emergency_cleanup()
+evidence_bundle.record(violation)
+escalate_to_HUMAN_OVERSIGHT
+```
+
+---
+
+## State Transition Table
+
+```
+|  From            | Event                      | To              |
+|------------------|----------------------------|-----------------|
+| Received         | signature valid            | MatrixChecked   |
+| Received         | signature invalid          | Rejected        |
+|                  |                            |                 |
+| MatrixChecked    | matrix allows              | LeaseBound      |
+| MatrixChecked    | matrix denies              | Rejected        |
+|                  |                            |                 |
+| LeaseBound       | lease valid & scope ok     | ExecGuarded     |
+| LeaseBound       | lease invalid              | Rejected        |
+| LeaseBound       | critical check fail        | Frozen          |
+|                  |                            |                 |
+| ExecGuarded      | guards injected            | Mutating        |
+| ExecGuarded      | guard injection fail       | Frozen          |
+|                  |                            |                 |
+| Mutating         | execution completes        | Completed       |
+| Mutating         | timeout                    | Completed       |
+| Mutating         | guard violation            | Frozen          |
+|                  |                            |                 |
+| Completed        | (terminal state)           | —               |
+| Rejected         | (terminal state)           | —               |
+| Frozen           | (terminal state)           | —               |
+```
+
+---
+
+## Invariants Enforced
+
+### INV-AAGA-01: No Partial Transitions
+
+```
+state_change must be:
+  1. Atomic (all-or-nothing)
+  2. Logged (evidence recorded)
+  3. Deterministic (no race conditions)
+```
+
+### INV-AAGA-02: No Bypass Paths
+
+```
+All paths to Completed go through:
+  1. MatrixChecked (right matrix)
+  2. LeaseBound (lease binding)
+  3. ExecGuarded (guard injection)
+  4. Mutating (execution)
+```
+
+No shortcut paths exist.
+
+### INV-AAGA-03: No Implicit Authority
+
+```
+Authority must be:
+  1. Explicit (lease_id present)
+  2. Bound (lease.actor_id == actor_id)
+  3. Scoped (lease.scope covered operation)
+  4. Valid (lease.expiry > now)
+```
+
+Nothing implicit.
+
+### INV-AAGA-04: Deterministic Outcomes
+
+```
+same input_event ∧ same_lease_table ∧ same_matrix
+  → same_state_sequence
+  → same_authorized_action
+```
+
+---
+
+## Data Structures
+
+### ArAction (Input to AAGA)
+
+```rust
+pub struct ArAction {
+  /// Entity being acted upon (0=file, 1=network, ...)
+  pub entity_kind: u8,
+  
+  /// Actor type (AH=0, AG=1, AT=2)
+  pub actor_kind: u8,
+  
+  /// Operation class (READ=1, WRITE=2, EXEC=4, ...)
+  pub right_class: u8,
+  
+  /// Bound lease
+  pub lease_id: LeaseID,
+  
+  /// System privilege flag
+  pub system_flag: bool,
+}
+```
+
+### AuthorizedAction (Output from AAGA)
+
+```rust
+pub struct AuthorizedAction {
+  /// Unique action ID
+  pub action_id: ActionID,
+  
+  /// Actor who initiated
+  pub actor_id: ActorID,
+  
+  /// Original intent hash
+  pub intent_hash: Hash256,
+  
+  /// Bound lease ID
+  pub lease_id: LeaseID,
+  
+  /// Authority level (0.0-1.0)
+  pub authority_level: f32,
+  
+  /// Final AAGA state
+  pub aaga_state: AAGAState,
+  
+  /// Assigned reactor
+  pub reactor_id: ReactorID,
+  
+  /// Execution outcome
+  pub outcome: ExecutionOutcome,
+  
+  /// Applied guards
+  pub guards: GuardSet,
+}
+
+pub enum AAGAState {
+  Received,
+  MatrixChecked,
+  LeaseBound,
+  ExecGuarded,
+  Mutating,
+  Completed,
+  Rejected,
+  Frozen,
+}
+```
+
+---
+
+## Formal Semantics
+
+### State Space
+
+```
+Σ = {Received, MatrixChecked, LeaseBound, ExecGuarded, Mutating, Completed, Rejected, Frozen}
+```
+
+### Transition Function
+
+```
+δ: Σ × Input → Σ × Output
+
+δ(Received, valid_envelope) = (MatrixChecked, none)
+δ(Received, invalid_envelope) = (Rejected, error)
+δ(MatrixChecked, approved) = (LeaseBound, none)
+δ(MatrixChecked, denied) = (Rejected, error)
+... (etc)
+```
+
+### Acceptance Condition
+
+```
+Completed state → Event accepted
+Rejected state → Event denied
+Frozen state → Emergency abort
+```
+
+---
+
+## Implementation Notes
+
+### Atomic Transitions
+
+```rust
+impl AAGA {
+  fn transition(&mut self, event: &Event) {
+    let old_state = self.state.clone();
+    let new_state = self.compute_next(event);
+    
+    // Atomic swap
+    atomic_compare_and_swap(&mut self.state, old_state, new_state);
+    
+    // Log before releasing
+    log_transition(old_state, new_state);
+  }
+}
+```
+
+### Determinism Guarantee
+
+```rust
+// Replay same inputs → same state sequence
+let inputs = load_from_ledger(action_id);
+let mut aaga = AAGA::new();
+
+for input in inputs {
+  aaga.step(input);
+}
+
+assert_eq!(aaga.final_state, original_aaga.final_state);
+```
+
+---
+
+## Performance
+
+```
+Per-action FSM cost:
+  Signature verify:   ~0.2 ms
+  Matrix lookup:      ~0.3 ms
+  Lease validation:   ~0.5 ms
+  Guard injection:    ~0.2 ms
+  State transitions:  ~0.1 ms
+  ———————————— TOTAL: ~1.3 ms
+```
+
+---
+
+## Conclusion
+
+**AAGA is the executable formal gate.**
+
+It transforms the theoretical authority principles into concrete state transitions.
+
+Key properties:
+- ✅ **Atomic** — All-or-nothing transitions
+- ✅ **Deterministic** — No randomness or race conditions
+- ✅ **Auditable** — Every state change logged
+- ✅ **Formal** — Mathematically specifiable
+- ✅ **Fast** — ~1-2 ms per action
+
+**Position:** Center of NKC kernel layer
+
+**Downstream impact:** AuthorizedAction output drives all downstream authority and governance layers.

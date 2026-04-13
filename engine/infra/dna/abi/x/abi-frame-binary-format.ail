@@ -1,0 +1,327 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.dna.abi.frame-binary.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: ABI-FRAME-BINARY-FORMAT-1.0
+  authority: CRD / DNA
+  seal_state: CANON_SEALED
+  created_by: CSA
+  extraction_source: "t:/aa/.know/c/infra/dna/abi/ABI FRAME BINARY FORMAT v1.0.ini"
+  canon_type: PRIMARY
+  era: "5"
+
+---
+
+# 🧬 ABI FRAME BINARY FORMAT v1.0
+
+## 📋 Document Metadata
+
+```yaml
+status: "🔒 CANON-SEALED (Era 5)"
+authority: "CRD (Chief of R&D Advisor)"
+scope: "dna/abi — The Language of DNA"
+```
+
+---
+
+## I. MỆNH ĐỀ CỐT LÕI (CORE MANDATE)
+
+> **ABI Frame không phải API.**
+> **ABI Frame là "ngữ pháp sinh học" cho phép DNA giao tiếp với Core mà không làm ô nhiễm Quyền lực.**
+
+```yaml
+abi_frame_role:
+  boundary: "Ranh giới sống còn giữa DNA (Gene/Rule/Soul) và CORE (RR/NKC/ARE)"
+  enforcement: "Mọi tương tác BẮT BUỘC đi qua ABI Frame Binary"
+  
+consequences:
+  no_abi: "Không sự sống"
+  broken_abi: "Tự hủy (Apoptosis)"
+```
+
+---
+
+## II. VAI TRÒ CỦA ABI FRAME TRONG ERA 5
+
+| Thuộc tính | Giá trị Canon |
+|------------|---------------|
+| Bản chất | **Binary Contract** |
+| Trạng thái | **Immutable / Stateless** |
+| Quyền lực | **Authority-less** (chỉ dẫn truyền) |
+| Vị trí | `dna/abi/` |
+| Người thi hành | NKC Loader + Atrust |
+| Người phán quyết | NKC + ARE |
+
+**ABI không logic, không quyết định, không state.**
+**ABI chỉ định hình hình dạng giao tiếp.**
+
+---
+
+## III. CẤU TRÚC ABI FRAME BINARY (CANONICAL)
+
+### 1️⃣ Tổng thể
+
+```
+[ ABI_HEADER ]
+[ ABI_SCHEMA ]
+[ ABI_POLICY_HINT ]
+[ ABI_CHECKSUM ]
+```
+
+Không có section nào khác được phép tồn tại.
+
+---
+
+### 2️⃣ ABI_HEADER (CỐT LÕI)
+
+**Kích thước:** 0x30 bytes (48 bytes), Little-Endian
+
+| Offset | Field | Size | Kiểu | Giá trị / Quy tắc |
+|--------|-------|------|------|-------------------|
+| 0x00 | magic | 4B | [u8; 4] | Chuỗi ASCII `AAAB` |
+| 0x04 | abi_version | 2B | u16 (LE) | `0x0100` cho v1.0 |
+| 0x06 | endian | 1B | u8 | `0` = little-endian |
+| 0x07 | flags | 1B | u8 | Reserved, hiện tại phải = 0 |
+| 0x08 | mca_id | 32B | [u8; 32] | Mother.Macro.Atom ID (UTF-8, 0-padded) |
+| 0x28 | abi_type | 1B | u8 | 0 = call, 1 = event |
+| 0x29 | reserved | 7B | [u8; 7] | Zeroed |
+
+**Quy tắc:**
+```yaml
+loader_must_check:
+  - "magic == b'AAAB'"
+  - "abi_version == 0x0100"
+  - "endian == 0"
+  - "flags == 0"
+  - "reserved == [0; 7]"
+  
+failure: "Sai bất kỳ trường nào → frame bị reject ngay lập tức"
+
+mca_id_rules:
+  format: "UTF-8 string like 'k.ck.hooks.lifecycle'"
+  padding: "Zero-padded if < 32 bytes"
+  max_length: "32 bytes"
+  failure: "Nếu dài hơn 32 byte → không hợp lệ"
+```
+
+---
+
+### 3️⃣ ABI_SCHEMA — CBOR Canonical Schema
+
+**Ngay sau ABI_HEADER là phần ABI_SCHEMA được encode bằng CBOR (Canonical Form).**
+
+#### Cấu trúc logic
+```yaml
+schema_structure:
+  top_level: "CBOR map với 2 key bắt buộc: 'input', 'output'"
+  
+  input:
+    fields:
+      - name: "<string>"
+        type: "<primitive | composite>"
+        required: "true|false"
+  
+  output:
+    fields:
+      - name: "<string>"
+        type: "<primitive | composite>"
+```
+
+#### Encoding trên wire
+```
+[ schema_len (u32 LE) ]
+[ schema_bytes (CBOR) ]
+```
+
+**Quy tắc:**
+```yaml
+rules:
+  - "schema_len là số byte của schema_bytes"
+  - "schema_bytes là encoding CBOR canonical"
+  
+forbidden:
+  - "Dynamic schema (schema tham chiếu ra ngoài frame)"
+  - "External reference, pointer, address"
+  - "Execution hint (gợi ý thực thi)"
+  
+failure: "schema_len == 0 hoặc length không khớp → reject"
+```
+
+---
+
+### 4️⃣ ABI_POLICY_HINT — Optional CBOR
+
+```
+[ policy_len (u32 LE) ]
+[ policy_bytes (CBOR) ]
+```
+
+```yaml
+policy_hint:
+  policy_len:
+    can_be_zero: true
+    meaning: "Nếu 0 → không có policy_bytes"
+  
+  policy_bytes:
+    format: "CBOR canonical"
+    example:
+      suggested_mode: "observe | strict | relaxed"
+      evidence_required: "true|false"
+  
+  note: "Chỉ mang tính gợi ý, không có hiệu lực pháp lý"
+  enforcement: "NKC loader và ARE có thể bỏ qua hoàn toàn"
+```
+
+---
+
+### 5️⃣ ABI_CHECKSUM — Judicial Checksum
+
+| Field | Size | Algo | Scope |
+|-------|------|------|-------|
+| hash | 32B | SHA3-256 | Toàn bộ nội dung trước checksum |
+
+**Thuật toán:**
+```yaml
+algorithm:
+  step_1: "Xác định frame_without_checksum (từ ABI_HEADER.magic đến trước hash)"
+  step_2: "hash = SHA3_256(frame_without_checksum)"
+  step_3: "Ghi hash (32 byte) nối tiếp vào cuối frame"
+
+enforcement:
+  loader_must:
+    - "Tự tính lại SHA3-256 trên frame_without_checksum"
+    - "So sánh với hash trong frame"
+  mismatch:
+    meaning: "Mutation"
+    action: "Frame bị reject tức thì"
+
+judicial_role:
+  purpose: "Bằng chứng để Helio/NKC/Poly-Ledger khẳng định ABI Frame không bị sửa đổi"
+  combination:
+    - "Gene hash (từ dna module)"
+    - "PGR binding"
+    - "Evidence Bundle trong hasi_v1/hacetime"
+```
+
+---
+
+## IV. QUY TẮC ENFORCEMENT (ABSOLUTE)
+
+### 🔒 Rule 1 — ABI Is the Only Gate
+```yaml
+dna_forbidden:
+  - "Gọi trực tiếp core memory"
+  - "Gọi syscall"
+  - "Import symbol ngoài ABI"
+```
+
+### 🔒 Rule 2 — ABI Is Stateless
+```yaml
+abi_forbidden:
+  - "Giữ cache"
+  - "Giữ handle"
+  - "Giữ session"
+```
+
+### 🔒 Rule 3 — ABI Is Binary-Only
+```yaml
+forbidden_formats:
+  - ".rs"
+  - ".c"
+  - ".py"
+  - ".js"
+  
+allowed_format: ".abi.bin"
+```
+
+### 🔒 Rule 4 — ABI Bound to MCA
+```yaml
+binding_rule:
+  each_abi: "Gắn DUY NHẤT 1 MCA ID"
+  forbidden:
+    - "Alias"
+    - "Wildcard"
+```
+
+---
+
+## V. LUỒNG THỰC THI CHUẨN
+
+```
+DNA Module
+   ↓ (emit intent)
+ABI Frame Binary
+   ↓ (validate)
+NKC ABI Loader
+   ↓ (marshal)
+ARE Runtime
+   ↓ (execute proposal)
+Evidence → Helio
+```
+
+**ABI không bao giờ vượt qua NKC.**
+
+---
+
+## VI. VỊ TRÍ & QUY ƯỚC THƯ MỤC
+
+```yaml
+directory_structure:
+  dna/abi/
+    k.ck.hooks.lifecycle.abi.bin
+    s.ds.blk.read.abi.bin
+    u.ai.llm.query.abi.bin
+    as.ui.frm.render.abi.bin
+
+naming_convention: "Tên file = M.C.A đầy đủ"
+```
+
+---
+
+## VII. TÓM TẮT INVARIANTS LAYOUT v1.0
+
+Một ABI Frame v1.0 hợp lệ phải thỏa:
+
+```yaml
+invariants:
+  header:
+    - "Magic 'AAAB', version '0x0100', endian '0'"
+    - "flags và reserved = 0"
+    - "mca_id là UTF-8, ≤ 32 byte, zero-padded, non-empty"
+  
+  schema:
+    - "Có schema_len > 0"
+    - "CBOR canonical, top-level map {input, output} với fields"
+  
+  policy_hint:
+    - "policy_len >= 0"
+    - "Nếu > 0 thì phải là CBOR canonical"
+  
+  checksum:
+    - "SHA3-256 trên toàn bộ nội dung trước checksum"
+    - "Mismatch → reject"
+```
+
+---
+
+## VIII. CANON SEAL
+
+```yaml
+canon_seal:
+  document: "ABI Frame Binary Format v1.0"
+  status: "🔒 CANON-SEALED"
+  era: "5"
+  authority: "CRD"
+  note: "Mọi phiên bản sau (v1.1, v2.0, ...) phải sử dụng Document ID khác"
+```
+
+> **ABI Frame là tiếng nói duy nhất mà DNA được phép dùng để thì thầm với Quyền lực.**
+> **Không ABI — không sinh mệnh.**
+> **ABI bị phá — tự sát sinh học.**
+
+---
+
+**END OF ABI FRAME BINARY FORMAT v1.0**
+*🔒 CRD-SEALED — ERA 5 CANON*

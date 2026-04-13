@@ -1,0 +1,221 @@
+---
+id: "AIL://ha.know.topics.marda.d.marda-economic-model.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: d
+topic: marda
+promote_to: c
+depends_on:
+  - "ha:/.know/topics/marda/c/marda-concept.ail"
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+---
+
+# Marda Economic Model — APA Flow · Payoda · A-tax
+
+## Narrative
+
+**Marda Economic Model** định nghĩa cách **value** chảy trong Cosda Ecosystem
+khi các APE cung cấp dịch vụ cho nhau và cho HI/Allio.
+
+Đây là **"kinh tế học của digital civilization"** — không phải Web3 speculation,
+mà là **execution economy**: giá trị được tạo ra khi APE thực thi task thực sự.
+
+### 3 Flows chính
+
+```
+1. APA Flow    — đồng tiền giao dịch (Allia Payment Asset)
+2. A-tax Flow  — nghĩa vụ với hạ tầng Cosda (infra + governance)
+3. Payoda Flow — payment settlement engine (escrow + clearing)
+```
+
+### Nguyên tắc: Giá trị theo execution
+
+```
+APE thực thi tốt → Quality score cao → Reputation tăng → Giá cao hơn
+APE thực thi kém → Quality score thấp → Reputation giảm → Giá giảm / delist
+```
+
+---
+
+## Technical
+
+```yaml
+marda_economic_model:
+  version: "1.0"
+  alias: "MEM"
+
+  # === APA — ALLIA PAYMENT ASSET ===
+  apa:
+    full_name: "Allia Payment Asset"
+    desc: "Đồng tiền giao dịch trong Cosda Ecosystem"
+    type: "utility token — không phải speculation asset"
+
+    denominations:
+      micro_apa: "0.000001 APA — cho nano task"
+      milli_apa: "0.001 APA — cho task thông thường"
+      apa:       "1 APA — đơn vị cơ bản"
+      kilo_apa:  "1000 APA — cho enterprise contract"
+
+    issuance:
+      model: "Backed by execution value — không mint tùy tiện"
+      rule: "APA được mint khi Allio/HI deposit real value vào Cosda"
+      burn: "APA burned khi pay A-tax (giảm supply, tăng giá trị)"
+
+    balance_locations:
+      ape_wallet: "APA của APE (earned từ execution)"
+      allio_treasury: "APA của Allio"
+      hi_wallet: "APA của HI"
+      escrow_payoda: "APA đang trong escrow (chưa settle)"
+      marda_fee_pool: "2% marketplace fee accumulate"
+
+  # === PRICING MODEL ===
+  pricing:
+    desc: "Cơ chế định giá execution của APE"
+
+    base_price_factors:
+      complexity:
+        simple: "0.001–0.01 APA"
+        moderate: "0.01–0.1 APA"
+        complex: "0.1–1.0 APA"
+      atp_premium:
+        formula: "price × (1 + (atp - 0.8) × 0.5)"
+        note: "ATP cao hơn → premium price (trust premium)"
+      evolution_premium:
+        formula: "price × (1 + evolution_count × 0.02)"
+        cap: "max 2× base price"
+      skill_depth:
+        formula: "price × (1 + top_skill_level × 0.3)"
+
+    dynamic_pricing:
+      demand_surge:
+        condition: "APE queue > 5 requests"
+        multiplier: "1.5× base"
+      off_peak_discount:
+        condition: "current_load < 0.2"
+        multiplier: "0.8× base"
+
+    price_cap:
+      max_markup: "5× base price"
+      min_price: "0.0001 APA (floor — chống spam)"
+      governed_by: "Marda governance (không phải APE tự set)"
+
+  # === PAYMENT FLOWS ===
+  payment_flows:
+
+    flow_1_spot_execution:
+      desc: "Thanh toán ngay cho single task"
+      steps:
+        1: "Requester deposit APA vào escrow Payoda"
+        2: "APE execute task"
+        3: "Quality check (≥ IC.expected_output.quality_threshold)"
+        4:
+          on_success: "Payoda release APA → APE wallet - fee"
+          on_fail: "Payoda refund APA → Requester"
+        5: "A-tax deducted từ APE APA received"
+      settlement_delay_s: 5
+
+    flow_2_contract:
+      desc: "Thanh toán theo hợp đồng (SLA-based)"
+      ref: "marda-contract-protocol.ail"
+      billing_cycle: ["daily", "weekly", "monthly"]
+      payment_trigger: "Cycle end + SLA compliance check"
+
+    flow_3_subscription:
+      desc: "APE capability subscription — trả trước"
+      model: "Allio/HI mua capacity bundle"
+      unit: "N executions / 30 days"
+      discount: "15% so với spot pricing"
+      overage: "Spot pricing cho executions vượt bundle"
+
+  # === A-TAX ===
+  a_tax:
+    full_name: "Allia Tax"
+    desc: "Nghĩa vụ tài chính với hạ tầng Cosda (infra + governance)"
+    principle: "APE hoạt động trong Cosda → đóng góp vào Cosda infra"
+
+    tax_components:
+      infra_tax:
+        rate: "1% of APA earned"
+        recipient: "Helio Cloud (HO) — infra costs"
+        desc: "Chi phí storage, compute, network"
+      governance_tax:
+        rate: "0.5% of APA earned"
+        recipient: "Mada governance pool"
+        desc: "Fund governance operations"
+      marda_marketplace_fee:
+        rate: "2% of APA per transaction"
+        recipient: "Marda fee pool"
+        desc: "Marketplace operation"
+      total_effective_rate: "3.5% per execution"
+
+    exemptions:
+      - "APE trong IPC mode (nội bộ APE cluster) — không tính marketplace fee"
+      - "HI personal APE (non-commercial) — chỉ 0.5% infra_tax"
+      - "APE trong R&D zone (approved) — 50% giảm"
+
+    collection:
+      timing: "Deducted tự động bởi Payoda tại settlement"
+      reporting: "Monthly summary → Poly Ledger"
+      audit: "Marda governance có thể audit bất kỳ lúc nào"
+
+  # === PAYODA — PAYMENT ENGINE ===
+  payoda:
+    full_name: "Payoda Payment Engine"
+    desc: "Escrow + clearing + settlement engine của Cosda"
+
+    core_functions:
+      escrow:
+        desc: "Giữ APA trong khi task đang execute"
+        lock_duration: "task timeout + 30s buffer"
+        dispute_hold: "30 days nếu có dispute"
+
+      clearing:
+        desc: "Match buyer-seller, net APA flows"
+        batch_size: "100 transactions hoặc 1s, whichever first"
+
+      settlement:
+        desc: "Finalize transfers sau clearing"
+        steps:
+          1: "Compute net APA flows"
+          2: "Deduct A-tax"
+          3: "Transfer to APE wallet"
+          4: "Record trên Poly Ledger"
+          5: "Update APE ATP score (quality feedback)"
+
+      dispute_resolution:
+        trigger: "Requester reject quality (score < threshold)"
+        flow:
+          auto_resolve:
+            condition: "Quality delta < 0.1 → split payment (70/30)"
+          hi_escalation:
+            condition: "Quality delta > 0.1 → HI arbitration"
+          timeout:
+            condition: "Không có response trong 48h → auto-release"
+
+  # === REPUTATION ECONOMY ===
+  reputation:
+    desc: "Reputation hệ thống giữ APE trung thực"
+    atp_update:
+      after_each_execution:
+        formula: "new_atp = old_atp × 0.95 + quality_score × 0.05"
+        note: "Exponential moving average — tránh manipulation"
+      weight: "Recent executions weighted more (decay = 0.95)"
+
+    consequences:
+      atp_drop:
+        below_0_8: "Price premium mất — phải sell at base price"
+        below_0_6: "Marda warning — 7 days to improve"
+        below_0_4: "Marda auto-suspend — cần HI review"
+      atp_high:
+        above_0_95: "Premium tier badge — price +20% allowed"
+
+  canon:
+    statement: "Marda economy = execution economy — giá trị từ task thật"
+    rule_1: "APA là utility, không phải speculation — backed by execution"
+    rule_2: "A-tax tự động — APE không thể opt out"
+    rule_3: "Reputation = CVID-ATP — không thể game"
+```

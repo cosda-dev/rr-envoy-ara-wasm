@@ -1,0 +1,128 @@
+# INFRA/IO/TARGET: CLI Target Parser
+
+```yaml
+header:
+  id: OLYM://infra.io.target.v2.0.0
+  intent: DEFINE_TARGET_PARSING
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.io.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+TARGET là entry point của Resolver Pipeline v2.0, chịu trách nhiệm parse CLI target string thành AST.
+
+---
+
+## II. Position in Pipeline
+
+```
+CLI Input → [TARGET] → target_ast → refine
+```
+
+Entry point: `infra/io/target`
+
+---
+
+## III. Grammar
+
+```yaml
+parse:
+  input: string
+  output: target_ast
+  grammar:
+    pattern: "<arch>-are-<host>[-<profile>][-<variant>]"
+  rules:
+    - token[1] must_equal "are"
+    - max_tokens: 5
+    - default_profile: core
+```
+
+### Examples
+
+| Input | Parsed |
+|-------|--------|
+| `x86_64-are-linux` | arch=x86_64, host=linux, profile=core |
+| `aarch64-are-linux-governed` | arch=aarch64, host=linux, profile=governed |
+| `riscv64-are-baremetal-edge-minimal` | arch=riscv64, host=baremetal, profile=edge, variant=minimal |
+| `wasm-are-wasm-core-debug` | arch=wasm, host=wasm, profile=core, variant=debug |
+
+---
+
+## IV. Target AST Structure
+
+```yaml
+target_ast:
+  arch: string
+  host: string
+  profile: string
+  variant: string|null
+  raw_input: string
+  parse_metadata:
+    token_count: int
+    defaults_applied: [string]
+```
+
+---
+
+## V. Token Rules
+
+```yaml
+token_rules:
+  position:
+    0: arch
+    1: separator (must be "are")
+    2: host
+    3: profile (optional)
+    4: variant (optional)
+  
+  validation:
+    arch: non_empty_string
+    separator: exact_match("are")
+    host: non_empty_string
+    profile: if_missing → "core"
+    variant: if_missing → null
+```
+
+---
+
+## VI. Error Handling
+
+```yaml
+error_handling:
+  invalid_separator:
+    code: PARSE_001
+    message: "Token[1] must be 'are', got '{actual}'"
+  missing_arch:
+    code: PARSE_002
+    message: "Architecture token is required"
+  missing_host:
+    code: PARSE_003
+    message: "Host token is required"
+  too_many_tokens:
+    code: PARSE_004
+    message: "Max 5 tokens allowed, got {count}"
+```
+
+---
+
+## VII. Implementation Notes
+
+- Zero allocation: parse in-place when possible
+- No validation: chỉ parse, không validate semantic
+- Preserve raw: giữ nguyên input gốc trong AST
+- Fast path: optimized cho common cases
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.v2.0.0
+  enforced_by: Target Parser Engine
+```

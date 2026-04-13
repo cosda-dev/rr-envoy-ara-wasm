@@ -1,0 +1,180 @@
+---
+id: AIL://hace.k.topics.rac.comet-architecture-canon.v1
+intent: DECLARE_CANON
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "COMET Architecture Canon v1.0 (Actor Internet Layer)"
+  vi: "COMET Architecture Canon v1.0 (Actor Internet Layer)"
+canon:
+  sealed: true
+  level: c
+dependencies:
+  sources:
+    - "t:/docs/rosa/rosa/Comet -· ROSA Architecture Review.html"
+  related:
+    - "ha:/k/topics/rac/c/rac-core-architecture.ail"
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+---
+
+# COMET ARCHITECTURE CANON v1.0
+
+COMET is the **Actor Internet Layer** between **Actor runtime (APE)** and **Kernel I/O**.
+
+> vi: Chuẩn hoá “khối Comet” (RAC/RAB/RAM/RAX) thành *Actor Internet Layer* — hệ thống không truyền function call, mà truyền **Intent → Reality Event**.
+
+## 1) Runtime position (canon)
+
+```text
+Applications
+   │
+Actors (AH / AG / AR / AT / AO)
+   │
+APE / Agents / Robots
+   │
+┌─────────────────────────────────────────────┐
+│                 COMET LAYER                 │
+│           (Reality Actor Internet)          │
+│                                             │
+│  RAC  → Protocol Adapter (Intent framing)   │
+│  RAB  → Actor Binding (capability binding)  │
+│  RAM  → Address Resolution (actor routing)  │
+│  RAX  → Exchange Network (transport fabric) │
+└───────────────────────┬─────────────────────┘
+                        │
+                     Kernel IO
+                        │
+                Event Loop / Reactor
+                        │
+                RR / Engines / State
+```
+
+## 2) Layer meaning
+
+| Layer | Role |
+|---|---|
+| Actor | Produces Intent |
+| COMET | Transmits Intent as a Reality Event (deterministically, authority-aware) |
+| Kernel | Schedules + executes |
+| RR | Applies Intent → Reality mutation |
+
+**Canon constraint**: COMET MUST NOT execute business logic. It carries intent/events.
+
+## 3) COMET = Actor Internet (analogy)
+
+COMET is analogous to the Internet stack, but for **Actor → Actor**.
+
+| Internet | COMET |
+|---|---|
+| IP | RAM (addressing) |
+| DNS | RAM Resolver |
+| TCP | RAC (protocol framing, sessions) |
+| TLS | Authority seal / envelope signature (policy + crypto) |
+| HTTP | Actor protocol (intent/event semantics) |
+| Network | RAX (exchange fabric) |
+
+> vi: Đây là mapping tư duy để team dễ “định vị” — không phải wire-format.
+
+## 4) COMET internal stack (functional ordering)
+
+```text
+Actor A
+  │
+  ▼
+RAC Adapter
+  │
+  ▼
+RAB Binding
+  │
+  ▼
+RAM Resolver
+  │
+  ▼
+RAX Exchange
+  │
+  ▼
+Actor B
+```
+
+### RAC (Protocol Adapter)
+
+RAC is the protocol adapter that frames a call/event/stream as a **canonical envelope** for carrier bindings.
+
+Capabilities (conceptual):
+- `actor_call()` (request/response)
+- `actor_event()` (fire-and-forget)
+- `actor_stream()` (long-lived channel)
+
+### RAB (Actor Binding)
+
+RAB binds **Actor identity + capability + authority scope** into an executable binding usable by COMET and Kernel IO.
+
+Example binding (non-exhaustive):
+- `AH` → governance intent sources
+- `AG` → compute/agent execution sources
+- `AT` → transaction/contract execution sources
+- `AR` → resource/sensor/robot execution sources
+
+### RAM (Address Resolution)
+
+RAM resolves Actor addresses to routable targets:
+- `actor://...`
+- `node://...`
+- `zone://...`
+
+### RAX (Exchange Network)
+
+RAX provides transport fabric options:
+- local bus
+- p2p mesh
+- cluster
+- global exchange
+
+## 5) COMET vs Kernel responsibility
+
+COMET:
+- routing + addressing
+- protocol framing
+- security envelope carriage (authority-aware, deterministic)
+
+Kernel:
+- scheduling
+- execution
+- reactor orchestration
+- state mutation pipeline
+
+## 6) Deployment surfaces (canon)
+
+- **HACE (Device)**: local actor mesh
+- **Helio (Cloud)**: global actor network
+
+```text
+                ┌───────────────┐
+                │     HELIO     │
+                │ Actor Cloud   │
+                └──────┬────────┘
+                       │
+                   RAX Network
+                       │
+        ┌──────────────┴──────────────┐
+        │                             │
+   HACE Device                    HACE Device
+ Actor Computer                 Actor Computer
+```
+
+## 7) Canon definition
+
+**COMET = Actor Communication Subsystem**:
+
+```text
+COMET = RAC + RAB + RAM + RAX
+```
+
+Responsibilities:
+- discover actors
+- resolve addresses
+- bind protocols/capabilities
+- exchange intent/events
+

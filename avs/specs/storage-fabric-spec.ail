@@ -1,0 +1,61 @@
+---
+id: AIL://ha.specs.avs.storage-fabric.v1
+intent: DECLARE_SPEC
+status: DRAFT-STABLE
+entity: AVS Media Storage Fabric Specification
+language: en-core_vi-85
+---
+
+# AVS Media Storage Fabric Specification
+
+```yaml
+goal:
+  - keep heavy MAP assets out of AVS runtime package by default
+  - store metadata in registry and resolve payload through storage fabric
+  - use QCA as primary locator for large media and federated artifact payloads
+storage_namespaces:
+  primary: ho:/gala/
+  external: ho:/cloud/
+gala_structure:
+  path: ho:/gala/<partner>/map/
+  classes:
+    - image
+    - video
+    - audio
+    - model
+    - dataset
+    - avatar
+cloud_connectors:
+  - youtube
+  - gcs
+  - s3
+  - minio
+  - ftp
+  - http
+reference_model:
+  map_artifact:
+    stores:
+      - manifest
+      - schema
+      - asset_ref
+    asset_ref:
+      required:
+        - uri
+      optional:
+        - mode
+        - auth
+        - cache
+        - qca
+cache:
+  edge_path: ha:/e/<partner>/cache/map/*
+  modes: [memory, disk, edge, none]
+streaming:
+  modes: [stream, progressive, full]
+security:
+  auth_modes: [public, signed, token, iam]
+constraints:
+  - Large media should resolve by storage URI rather than inline package.
+  - Cache policy must be explicit for streaming or cross-partner media.
+  - Storage references must preserve origin, auth mode, and media type.
+  - When QCA is present, loader must preserve semantic fields alongside resolved payload metadata.
+```

@@ -1,0 +1,276 @@
+// ============================================================
+// ROYAL INTERFACE ADAPTER — WASM Interface Type (WIT) Standard
+// Location: ha:/k/engine/infra/rfn/c/wit/interface_adapter.wit
+// Authority: CRD / Royal Standard
+// Version: 1.0.0 — Era 5 CAFE
+// ============================================================
+//
+// WIT là "Ngôn ngữ của các Linh hồn":
+//   RFN nắm giữ Knowledge (Biết phải nói gì).
+//   HRH nắm giữ Authority (Biết khi nào được nói).
+//   WIT là Protocol (Cách thức nói).
+//
+// Dù Mother Engine chạy Rust, Partner Hook chạy Python hay Dart,
+// cùng WIT interface → có thể "hàn" (weld) vào nhau mà không vỡ dữ liệu.
+// ============================================================
+
+package royal:infra@1.0.0;
+
+// ────────────────────────────────────────────────────────────
+// SECTION 1: CORE PAYLOAD TYPES
+// ────────────────────────────────────────────────────────────
+
+interface types {
+
+    /// Standard payload — "hộp dữ liệu" vận chuyển linh hồn (data)
+    /// qua các thể xác (runtime: Rust / Python / Dart / WASM)
+    record payload {
+        /// Transaction hoặc task ID (deterministic, caller-assigned)
+        id: string,
+        /// Raw byte-stream — encoding-agnostic
+        content: list<u8>,
+        /// FEH hoặc struct URI (e.g. "RC://k/schema/struct/html_input")
+        schema-id: string,
+        /// Key-value context pairs — không thể mutate trong hook
+        metadata: list<tuple<string, string>>,
+    }
+
+    /// Canonical error envelope — mọi failure đều trả error, không panic
+    record error-envelope {
+        /// Stable error code (e.g. "IO_MISMATCH", "FEH_FAIL", "CAP_DENIED")
+        code: string,
+        /// Phân loại: TRANSPORT | CONTRACT | AUTHORITY | TIMEOUT | INTERNAL
+        kind: string,
+        /// Mô tả ngắn gọn (human-readable)
+        message: string,
+        /// Hook hoặc RFN context nơi lỗi phát sinh
+        rfn-context: option<string>,
+        /// ISO-8601 timestamp
+        timestamp: string,
+    }
+
+    /// Hook execution outcome — variant trả về từ apply-hook
+    variant outcome {
+        /// Chấp nhận payload, tiếp tục pipeline không đổi
+        pass(payload),
+        /// Đã biến đổi/tinh luyện payload — downstream nhận bản mới
+        transform(payload),
+        /// Hard drop toàn chain — kèm lý do
+        drop(error-envelope),
+        /// Chèn event vào CAEM nhưng không block pipeline
+        emit-and-pass(tuple<payload, string>),
+    }
+
+    /// Capability token — chứng minh hook đã được cấp quyền
+    record capability-token {
+        hook-id: string,
+        capabilities: list<string>,
+        authority-level: string,       // T0..T5
+        issued-at: string,
+        expires-at: string,
+        signature: list<u8>,           // Ed25519
+    }
+
+    /// Hook point identifier (sealed by Royal — không được thêm bởi vendor)
+    enum hook-point {
+        // Partner / ME layer
+        pre-inference,
+        post-inference,
+        on-refine,
+        on-ext-validate,
+        // HACE / Platform layer
+        pre-platform-init,
+        on-io-event,
+        on-inject-authority,
+        // RADA / ARE layer
+        pre-authority,
+        post-authority,
+        pre-governance,
+        post-governance,
+        // ROYDA / RR layer — deterministic pipeline
+        pre-execution,
+        post-execution,
+        pre-commit,
+        post-commit,
+        pre-seal,
+        post-seal,
+        // Lifecycle
+        on-init,
+        on-terminate,
+        on-success,
+        on-failure,
+        on-escalation,
+    }
+
+    /// Priority tier (CHG-v1 aligned)
+    enum priority-tier {
+        /// priority 0 — chỉ ACME authority assign, Royal hooks
+        critical,
+        /// priority 1 — default cho System/Partner hooks
+        standard,
+        /// priority 2 — chạy cuối, thường là logging/metrics
+        deferred,
+    }
+}
+
+// ────────────────────────────────────────────────────────────
+// SECTION 2: RFN SOCKET — WELD INTERFACE
+// ────────────────────────────────────────────────────────────
+
+interface rfn-socket {
+    use types.{payload, outcome, error-envelope, hook-point, capability-token};
+
+    /// apply-hook — Điểm hàn (Weld Point)
+    /// Mother Engine (Rust) gọi → WASM VM kích hoạt → Partner NEP xử lý
+    ///
+    /// point: Hook point trong pipeline (sealed enum)
+    /// input: Payload từ Mother Engine — immutable context
+    /// token: Capability token đã được HRH cấp
+    ///
+    /// Returns: outcome (pass | transform | drop | emit-and-pass)
+    apply-hook: func(
+        point: hook-point,
+        input: payload,
+        token: capability-token,
+    ) -> result<outcome, error-envelope>;
+
+    /// verify-interface — Kiểm tra NEP có implement đúng interface_id không
+    /// Loader gọi một lần khi load NEP vào WASM VM
+    verify-interface: func(
+        interface-id: string,   // e.g. "sys.v1.text_cleaner"
+        feh-claimed: string,    // SHA3_256 của schema_bytes
+    ) -> result<bool, error-envelope>;
+
+    /// health-check — HRHE polling để detect dead NEP
+    health-check: func() -> bool;
+}
+
+// ────────────────────────────────────────────────────────────
+// SECTION 3: NEP IDENTITY — Partner NEP khai báo danh tính
+// ────────────────────────────────────────────────────────────
+
+interface nep-identity {
+    use types.{priority-tier, hook-point};
+
+    /// NEP manifest — khai báo đầy đủ một Nano Engine Particle
+    record nep-manifest {
+        /// Globally unique NEP ID (e.g. "nep.csa.html-translate.v1")
+        nep-id: string,
+        /// RFN đang extends (e.g. "u.tool.html-clean")
+        extends-rfn: string,
+        /// Interface ID phải implement (e.g. "sys.v1.text_cleaner")
+        interface-id: string,
+        /// Hook points NEP đăng ký
+        hook-points: list<hook-point>,
+        /// Priority tier
+        priority: priority-tier,
+        /// FAH của NEP binary
+        fah: string,
+        /// Owner AFN
+        owner-afn: string,
+        /// Capability set cần thiết
+        capabilities: list<string>,
+        /// WASM sandbox resource limits
+        memory-limit-mb: u32,
+        cpu-limit-ms: u32,
+        timeout-ms: u32,
+        /// Pure function guarantee (no side effects)
+        is-pure: bool,
+        /// no_std compatible
+        no-std-compatible: bool,
+        /// failure mode
+        failure-mode: string,   // ABORT_PIPELINE | LOG_AND_CONTINUE | SILENT_SKIP
+    }
+
+    /// get-manifest — Loader query NEP trước khi register vào HRH
+    get-manifest: func() -> nep-manifest;
+
+    /// Verify NEP tự kiểm tra FEH compatibility với extends-rfn
+    verify-feh-compat: func(
+        mother-feh: string,
+    ) -> result<bool, string>;
+}
+
+// ────────────────────────────────────────────────────────────
+// SECTION 4: CRYSTALLIZATION — Python/Dart → WASM
+// ────────────────────────────────────────────────────────────
+
+interface crystallizer {
+    use types.{error-envelope};
+
+    /// crystallize — u.tool.seal-weld converts Partner script → .wasm CEP
+    /// Python BaseIO → WIT-compliant WASM
+    /// Dart hook → WIT-compliant WASM
+    ///
+    /// source-lang: "python3" | "dart" | "typescript" | "rust"
+    /// source-bytes: raw source code bytes
+    /// target-interface-id: WIT interface phải implement
+    ///
+    /// Returns: wasm-bytes (sealed .wasm CEP artifact)
+    crystallize: func(
+        source-lang: string,
+        source-bytes: list<u8>,
+        target-interface-id: string,
+    ) -> result<list<u8>, error-envelope>;
+
+    /// verify-crystallized — verify .wasm output implements interface
+    verify-crystallized: func(
+        wasm-bytes: list<u8>,
+        interface-id: string,
+        expected-fah: string,
+    ) -> result<bool, error-envelope>;
+}
+
+// ────────────────────────────────────────────────────────────
+// SECTION 5: WORLD DEFINITIONS — Mother Engine + Partner NEP
+// ────────────────────────────────────────────────────────────
+
+/// engine-assembly — world cho Mother Engine (Rust Royal)
+///   import rfn-socket: gọi Hook trên các NEP đã đăng ký
+///   import nep-identity: query NEP manifest khi discovery
+world engine-assembly {
+    import rfn-socket;
+    import nep-identity;
+    // Mother Engine expose interface của chính nó cho CAEM
+    export rfn-socket;
+}
+
+/// nep-particle — world cho Partner NEP (Python/Dart/WASM)
+///   export rfn-socket: implement apply-hook theo WIT contract
+///   export nep-identity: expose manifest để Loader/HRH verify
+world nep-particle {
+    export rfn-socket;
+    export nep-identity;
+}
+
+/// crystallization-tool — world cho u.tool.seal-weld
+///   export crystallizer: convert script → WASM
+world crystallization-tool {
+    export crystallizer;
+}
+
+// ────────────────────────────────────────────────────────────
+// COMPATIBILITY NOTES
+// ────────────────────────────────────────────────────────────
+//
+// Runtime mapping:
+//   Rust     → implements world engine-assembly natively
+//   Python   → BaseIO class → crystallize → world nep-particle (.wasm)
+//   Dart     → FlutterHook class → crystallize → world nep-particle (.wasm)
+//   WASM     → direct world nep-particle (pre-compiled)
+//
+// Data flow:
+//   Mother Engine (Rust)
+//     → import rfn-socket.apply-hook(point, payload, token)
+//     → WASM VM lookup registered NEP for this hook-point
+//     → NEP exports rfn-socket → process(payload) → outcome
+//     → Mother Engine receives outcome → continue pipeline
+//
+// Error guarantee:
+//   Mọi failure → error-envelope (không bao giờ panic/crash host)
+//   drop(error-envelope) → ABORT_PIPELINE nếu critical hook
+//   LOG_AND_CONTINUE → pipeline tiếp tục, alert HI
+//
+// ============================================================
+// END: interface_adapter.wit — Royal Welding Standard v1.0.0
+// ============================================================

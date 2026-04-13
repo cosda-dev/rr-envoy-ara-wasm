@@ -1,0 +1,47 @@
+---
+id: AIL://hace.k.engine.infra.core.rac.envelope-core-contract.v1
+intent: SPECIFY_CONTRACT
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RAC Envelope Core Contract (v1)"
+  vi: "Hợp đồng lõi RAC Envelope (v1)"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# RAC Envelope Core Contract (v1)
+
+This reference defines what `infra/core/rac` MUST implement for envelope v1.
+
+## Authoritative spec
+
+Canonical layout and encoding rules are authoritative in:
+- `ha:/k/topics/rac/r/canonical-envelope-spec.ail`
+
+## Core requirements (implementation)
+
+1. **Strict encoder**:
+   - byte-level, field-by-field encoding
+   - fixed ordering
+   - little-endian for integer length fields
+   - conditional federation merkle presence based on `federation_flag`
+
+2. **Strict decoder**:
+   - reject malformed lengths
+   - reject trailing garbage in signed region
+   - never “guess” optional fields (use the flag)
+
+3. **Signing region helper**:
+   - signature MUST cover all fields preceding signature
+   - transport framing MUST NOT enter signing region
+
+4. **No JSON/serde canonicalization**:
+   - canonical fields MUST NOT be encoded via `json.dumps(dict)` or auto-derived ordering
+

@@ -1,0 +1,341 @@
+# NEW TARGETS PROPOSAL: Strategic Additions v0.1.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.x.new-targets.v0.1.0
+  intent: PROPOSE_NEW_TARGETS
+  status: DRAFT
+  scope: local
+  version: 0.1.0
+  parent: OLYM://infra.io.target.x.v1.0.0
+```
+
+---
+
+## I. Draft Status
+
+```yaml
+draft_status:
+  type: PROPOSAL
+  author: AIA_Cogen
+  review_status: PENDING
+  target_canon: OLYM://infra.io.target.c.matrix.v1.0.0
+```
+
+---
+
+## II. Required Targets (Priority: HIGH)
+
+### 2.1 x86_64-are-linux-net
+
+```yaml
+target_proposal:
+  triple: x86_64-are-linux-net
+  profile: net
+  space: CO
+  purpose: network_enforcement_node
+  
+  capabilities:
+    hasi:
+      tube: federated
+      rac: policy_stack
+    haceto:
+      scheduler: network_aware
+    atd:
+      memory: bounded
+    
+  features:
+    - dpdk_integration
+    - ebpf_integration
+    - tube_throttle
+    - rac_policy_stack
+    
+  nkc_tests:
+    - test_tube_throttle
+    - test_rac_policy_stack
+    
+  priority: HIGH
+  rationale: CO should not depend on generic gnu target
+```
+
+### 2.2 x86_64-are-linux-sgx
+
+```yaml
+target_proposal:
+  triple: x86_64-are-linux-sgx
+  profile: gov
+  space: GO
+  purpose: intel_sgx_enclave
+  
+  capabilities:
+    hasi:
+      rb: sealed
+      rac: attested
+      secure: hardware
+    atd:
+      memory: enclave
+    hacetime:
+      verification: enhanced
+    
+  features:
+    - intel_sgx_enclave
+    - remote_attestation
+    - seal_sig_binding
+    
+  nkc_tests:
+    - test_alr_seal_integrity
+    - test_poly_ledger_anchor
+    
+  priority: HIGH
+  rationale: TEE must be silicon-specific for remote attestation
+```
+
+### 2.3 x86_64-are-linux-sev
+
+```yaml
+target_proposal:
+  triple: x86_64-are-linux-sev
+  profile: gov
+  space: GO
+  purpose: amd_sev_enclave
+  
+  capabilities:
+    hasi:
+      rb: sealed
+      rac: attested
+      secure: hardware
+    atd:
+      memory: enclave
+    hacetime:
+      verification: enhanced
+    
+  features:
+    - amd_sev_enclave
+    - secure_encrypted_virtualization
+    - memory_encryption
+    
+  nkc_tests:
+    - test_alr_seal_integrity
+    - test_poly_ledger_anchor
+    
+  priority: HIGH
+  rationale: AMD SEV is distinct from Intel SGX
+```
+
+### 2.4 aarch64-are-linux-trustzone
+
+```yaml
+target_proposal:
+  triple: aarch64-are-linux-trustzone
+  profile: gov
+  space: GO
+  purpose: arm_trustzone
+  
+  capabilities:
+    hasi:
+      rb: sealed
+      rac: attested
+      secure: hardware
+    atd:
+      memory: enclave
+    hacetime:
+      verification: enhanced
+    
+  features:
+    - arm_trustzone
+    - trusted_execution_environment
+    - secure_world_isolation
+    
+  nkc_tests:
+    - test_alr_seal_integrity
+    - test_poly_ledger_anchor
+    
+  priority: HIGH
+  rationale: ARM TrustZone is distinct from x86 TEEs
+```
+
+### 2.5 wasm32-are-audit
+
+```yaml
+target_proposal:
+  triple: wasm32-are-audit
+  profile: audit
+  space: AU
+  purpose: audit_only_runtime
+  
+  capabilities:
+    hasi:
+      rb: sealed
+      rac: disabled
+      secure: software
+    hacetime:
+      verification: mandatory
+    
+  restrictions:
+    - rac_disabled: true
+    - rb_read_only: true
+    - hacetime_mandatory: true
+    - no_network_egress: true
+    
+  use_cases:
+    - alr_verification
+    - canon_replay
+    - evidence_court_submission
+    
+  nkc_tests:
+    - test_authority_boundary
+    - test_deterministic_exec
+    
+  priority: HIGH
+  rationale: Audit space is missing entirely
+```
+
+---
+
+## III. Proposed Targets (Priority: MEDIUM)
+
+### 3.1 x86_64-are-alliance
+
+```yaml
+target_proposal:
+  triple: x86_64-are-alliance
+  profile: core
+  space: AL
+  purpose: alliance_consensus_node
+  
+  capabilities:
+    hasi:
+      tube: federated
+      rac: federation_mode
+    haceto:
+      scheduler: multi_asc_weighted
+    
+  features:
+    - acme_consensus_enabled
+    - multi_asc_weighted_scheduler
+    - rac_federation_mode
+    
+  priority: MEDIUM
+  rationale: Federation support for multi-ASC
+```
+
+### 3.2 wasm32-are-hace
+
+```yaml
+target_proposal:
+  triple: wasm32-are-hace
+  profile: core
+  space: HO
+  purpose: cloud_sovereign_replay_node
+  
+  capabilities:
+    hasi:
+      rb: sealed
+      rac: attested
+    atd:
+      memory: bounded
+    
+  features:
+    - deterministic_audit
+    - cloud_mirror
+    - sovereignty_preserved
+    
+  priority: MEDIUM
+  rationale: Cloud sovereign replay for HO
+```
+
+### 3.3 aarch64-are-linux-edge
+
+```yaml
+target_proposal:
+  triple: aarch64-are-linux-edge
+  profile: edge
+  space: HA
+  purpose: industrial_arm_gateway
+  
+  capabilities:
+    hasi:
+      rb: minimal
+      rac: local
+    atd:
+      memory: bounded
+    haceto:
+      scheduler: none
+    
+  features:
+    - industrial_gateway
+    - arm_optimized
+    - constrained_memory
+    
+  priority: MEDIUM
+  rationale: Industrial ARM gateways need explicit target
+```
+
+---
+
+## IV. Future Roadmap (Priority: LOW)
+
+### 4.1 x86_64-are-linux-hpc
+
+```yaml
+target_proposal:
+  triple: x86_64-are-linux-hpc
+  profile: hpc
+  space: HO
+  purpose: high_performance_compute
+  
+  capabilities:
+    atd:
+      memory: numa_aware
+      simd: required
+    haceto:
+      scheduler: deterministic_parallel
+    
+  features:
+    - numa_aware
+    - simd_required
+    - deterministic_parallel_scheduling
+    
+  priority: LOW
+  rationale: Scientific/industrial domain expansion
+```
+
+---
+
+## V. Implementation Priority
+
+```yaml
+implementation_order:
+  - phase: 1
+    targets:
+      - x86_64-are-linux-net
+      - x86_64-are-linux-sgx
+      - x86_64-are-linux-sev
+      - aarch64-are-linux-trustzone
+      - wasm32-are-audit
+    reason: Required for ROS coverage
+    
+  - phase: 2
+    targets:
+      - x86_64-are-alliance
+      - wasm32-are-hace
+      - aarch64-are-linux-edge
+    reason: Strategic additions
+    
+  - phase: 3
+    targets:
+      - x86_64-are-linux-hpc
+    reason: Future expansion
+```
+
+---
+
+## VI. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.x.v1.0.0
+  enforced_by: Target Proposal Board
+  canon_status: DRAFT
+  promotion_path: OLYM://infra.io.target.c.matrix.v1.0.0
+```

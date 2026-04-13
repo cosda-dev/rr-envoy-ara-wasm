@@ -1,0 +1,444 @@
+# QPID DESIGN INSIGHTS v1.0
+## Các quan sát thiết kế trọng yếu — QPID Framework
+
+```yaml
+header:
+  id: SMF://hk.qpid.sug.csa.insight-design.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  author: "CSA"
+  date: "2026-02-28"
+  artifact_type: "insight"
+  actor: "CSA"
+  location: "t:/hace/.know/v2/qpid/sug/csa/insight-qpid-design.ail"
+  depends_on:
+    - "qipe-greenpager.ail v1.0"
+    - "qide-greenpager.ail v1.0"
+    - "01-qpid-overview.ail v1.2"
+    - "qpid.id-canon.ail v1.0"
+  tags: [qpid, qipe, qide, insight, design-pattern, architecture]
+```
+
+---
+
+## 🔍 INSIGHT 1 — Position-as-Semantic (Ngữ nghĩa qua vị trí)
+
+Insight căn bản nhất của QPID: **vị trí segment = ngữ nghĩa bất biến**.
+
+```yaml
+insight_1:
+  title: "Position-as-Semantic — ID như một ngôn ngữ vị trí"
+  category: "Core Design"
+  priority: "P0"
+
+  observation: |
+    UUID/ULID/random-id là opaque: chỉ là giá trị duy nhất, không mang ngữ nghĩa.
+    QPID đảo ngược triết lý: mỗi vị trí (position) mang một ngữ nghĩa xác định bởi schema.
+    Đọc ID → hiểu entity, không cần DB lookup.
+
+  implications:
+    positive:
+      - "Decode offline hoàn toàn (edge, embedded, air-gap)"
+      - "Schema IS the documentation — tự mô tả"
+      - "Cross-system interop không cần metadata exchange"
+      - "Type safety at parse time thay vì runtime"
+    negative:
+      - "Schema phải stable — thay đổi breaking"
+      - "Cần placeholder '~' để giữ vị trí khi optional absent"
+      - "Collision risk khi 2 schemas có structural fingerprint tương tự"
+
+  design_rule:
+    rule: "NEVER shift positions — optional absent = '~', KHÔNG compact"
+    rationale: "Shift làm sai toàn bộ decode downstream"
+    enforcement: "S4 QIPE reject nếu segment_count != schema.fixed_seg_count"
+
+  analogy: |
+    QPID segment = địa chỉ nhà (số nhà, đường, quận, tỉnh).
+    Bỏ số nhà không có nghĩa là đường thành số nhà.
+    Phải viết rõ: '~, Đường X, Quận Y, Tỉnh Z'.
+```
+
+---
+
+## 🔍 INSIGHT 2 — Separator Duality (Canonical vs Display)
+
+```yaml
+insight_2:
+  title: "Separator Duality — Tách biệt canonical và display"
+  category: "Cryptographic Correctness"
+  priority: "P0"
+
+  observation: |
+    Signature phải deterministic: cùng entity → cùng signature.
+    Nếu dùng '-' làm separator thì platform khác nhau có thể encode khác.
+    QPID giải quyết bằng cách tách hoàn toàn:
+    - Canonical form: dùng '.' (luôn luôn, sig input)
+    - Display form: dùng '-' (platform preference, không ảnh hưởng sig)
+
+  critical_rule:
+    sig_input: "SHA-256( canonical_string_WITHOUT_sig_segment )"
+    canonical: "Luôn dùng '.' — lowercase — '~' explicit"
+    display:   "Có thể dùng '-' nhưng PHẢI canonicalize trước khi verify"
+
+  failure_scenario: |
+    Nếu verify sig trên display form thay vì canonical:
+    → Same entity nhưng sig fail (false negative)
+    → Attacker có thể forge bằng cách swap '-'↔'.' (false positive với naive impl)
+
+  implementation_note:
+    s5_canonicalize: "QIPE S5 bắt buộc normalize trước S6"
+    display_only: "'-' chỉ dùng cho human-readable output sau decode"
+    url_safe: "Slug-safe bởi vì '.' là URL-safe, '-' cũng vậy"
+```
+
+---
+
+## 🔍 INSIGHT 3 — SDM vs Runtime Lookup (Không có DB call)
+
+```yaml
+insight_3:
+  title: "Schema-in-Memory vs Runtime DB — Zero network dependency"
+  category: "Architecture"
+  priority: "P0"
+
+  observation: |
+    Traditional ID systems: decode cần gọi DB/API để lấy schema.
+    Latency, availability, security dependency.
+    QPID giải quyết bằng SDM (Schema Decode Memory) — preloaded tiered cache.
+
+  sdm_tier_insight:
+    L1_core:
+      size: "< 5 MB"
+      content: "18 HACE native schemas — baked vào binary"
+      access:  "O(1) hashmap — zero latency"
+      rationale: "Never fail — core operation không thể phụ thuộc network"
+
+    L2_publish:
+      size: "< 50 MB"
+      content: "512+ global schemas (GTIN, IBAN, BIC, UUID, ...)"
+      access:  "O(1) hashmap từ sealed .sio bundle"
+      rationale: "Vẫn offline — pull định kỳ không phải per-request"
+
+    L3_edge:
+      size: "< 2 MB"
+      content: "Domain-optimized subset (AIA-selected)"
+      rationale: "IoT/mobile với storage hạn chế — chọn lọc thông minh"
+
+    L4_cache:
+      size: "< 512 KB"
+      content: "LRU session cache — warm từ L2"
+      rationale: "Hot path optimization"
+
+  critical_property:
+    no_network_at_runtime: true
+    reason: "Network failure = identity failure → unacceptable cho critical path"
+    allowed: "SDM sync/update vẫn qua network NHƯNG scheduled, không per-request"
+
+  comparison:
+    uuid_lookup: "O(1) — nhưng cần DB để biết entity type, fields"
+    qpid_decode: "O(1) — schema preloaded, tự mô tả từ prefix"
+```
+
+---
+
+## 🔍 INSIGHT 4 — 5-Layer Detection Pyramid
+
+```yaml
+insight_4:
+  title: "5-Layer Detection — Từ deterministic đến probabilistic"
+  category: "Pattern Recognition"
+  priority: "P1"
+
+  observation: |
+    Nhận diện ID từ raw string là vấn đề phức tạp:
+    Không phải lúc nào cũng có explicit scheme prefix (qid://).
+    Embedded trong text, OCR output, legacy data cần detect bằng heuristic.
+    QIDE giải quyết bằng 5 lớp, từ cứng đến mềm.
+
+  layer_philosophy:
+    L1_structural:
+      nature: "Deterministic — toán học thuần"
+      inputs: "length_vector, char_class_profile, entropy, separator_profile"
+      decision: "Hard pass/fail"
+      speed:   "O(n) — không cần lookup"
+
+    L2_identification_features:
+      nature: "Deterministic — schema-driven field semantics"
+      inputs: "SchemaObject từ SDM"
+      decision: "Hard validation (required fields, types)"
+
+    L3_identification_template:
+      nature: "Deterministic — canonical form matching"
+      inputs: "Template string từ schema"
+      decision: "Pattern match + validation order"
+
+    L4_cognitive_pattern:
+      nature: "Probabilistic — AIA-fed"
+      inputs: "Historical parse statistics, confidence scores"
+      decision: "HINT only — KHÔNG bao giờ block pipeline"
+      warning: "L4 là analytical tool, KHÔNG phải gatekeeper"
+
+    L5_conflict_resolution:
+      nature: "Deterministic — weighted scoring"
+      inputs: "Multi-schema candidates từ L1-L4"
+      decision: "Hard — theo cascade tiebreak"
+
+  critical_insight:
+    L4_never_blocks: |
+      AIA (Cognitive L4) là passive observer, học từ parse history.
+      Nếu L4 được phép block: AIA có thể bị poison attack
+      (inject fake high-confidence patterns → từ chối valid IDs).
+      Rule: L4 → hint → L5 decision.
+
+    L5_deterministic: |
+      Khi ambiguous: L5 tiebreak cascade là deterministic, reproducible.
+      KHÔNG có "AI decides" — chỉ có "weighted score + cascade".
+      Nếu vẫn tie → emit QPID_AMBIGUOUS, require human context.
+```
+
+---
+
+## 🔍 INSIGHT 5 — Entropy Injection Contract
+
+```yaml
+insight_5:
+  title: "Entropy Contract — Engine KHÔNG sinh ngẫu nhiên"
+  category: "Security Design"
+  priority: "P0"
+
+  observation: |
+    Engine sinh entropy bên trong là anti-pattern nghiêm trọng:
+    - Unit test không reproducible (different random each run)
+    - Cross-platform entropy source khác nhau → non-deterministic
+    - Attacker có thể predict nếu entropy source yếu
+
+  qide_contract:
+    rule: "QIDE KHÔNG BAO GIỜ gọi OS RNG, system clock, hoặc any randomness source"
+    enforcement: |
+      - Tất cả entropy inject từ caller tại encode()
+      - Tất cả timestamp inject từ caller tại encode()
+      - Compiler/linter enforce: không có `rand::` calls trong qide_core
+    minimum_entropy: "8 bytes"
+    recommended: "12 bytes"
+    forbidden_sources:
+      - "sequential_counter (predictable)"
+      - "timestamp_only (low entropy)"
+      - "pseudo_random without seeding (deterministic with known seed)"
+
+  test_implication: |
+    Với entropy injection:
+    encode(entity, entropy=FIXED_TEST_ENTROPY, ts=FIXED_TEST_TS)
+    → cùng output mỗi lần → unit test hoàn toàn reproducible.
+    Đây là lý do QIDE có thể đảm bảo deterministic guarantee.
+
+  caller_responsibility:
+    hi: "Người dùng cung cấp qua UI form"
+    aia: "AIA generate và inject, không lưu"
+    system: "Secure random từ OS tại application layer, inject vào QIDE"
+```
+
+---
+
+## 🔍 INSIGHT 6 — Three Scheme Semantics
+
+```yaml
+insight_6:
+  title: "qid / qia / qed — Ba scheme cho ba use case"
+  category: "Grammar Design"
+  priority: "P1"
+
+  qid_insight:
+    semantic: "1:1 — một ID, một entity, static binding"
+    signature: "Mandatory — identity claim phải verifiable"
+    use_when: "Danh tính bất biến: người, tổ chức, tài sản"
+    not_use_when: "Group query, dynamic data, offline payload"
+
+  qia_insight:
+    semantic: "1:N — một query, nhiều matching entities"
+    signature: "Optional — query intent, không phải identity claim"
+    two_modes:
+      static:  "qia://path?key=val — pre-resolved, cacheable"
+      dynamic: "qia://path?key>=val — evaluates at resolution time"
+    canonical_key_order: "Lexicographic sort bắt buộc — reproducible hash"
+    hook_variant: "qia://entity#on_event=action — QIA-H declarative events"
+
+  qed_insight:
+    semantic: "Embedded payload — offline, no network needed"
+    four_modes:
+      data:  "Raw content (base58/base64u, max 256 chars)"
+      proof: "Cryptographic digest/ZK (max 128 chars)"
+      ref:   "Pointer đến qid hoặc URI (max 512 chars)"
+      pack:  "Multi-segment bundle (max 512 chars)"
+    signature: "Optional — context-dependent"
+    key_use: "QR code payload, NFC tag, BLE beacon, offline certificate"
+
+  design_observation: |
+    Ba scheme này phủ hết mọi identity use case:
+    - "Ai là X?"       → qid:// (static identity)
+    - "Tìm tất cả X?"  → qia:// (dynamic query)
+    - "Dữ liệu của X?" → qed:// (embedded payload)
+    Không cần scheme thứ tư nếu ba cái này đúng semantics.
+```
+
+---
+
+## 🔍 INSIGHT 7 — ZK Extension Points
+
+```yaml
+insight_7:
+  title: "Zero-Knowledge — Privacy-preserving identity claims"
+  category: "Privacy Architecture"
+  priority: "P2"
+
+  core_insight: |
+    Truyền thống: verify identity = reveal identity data.
+    ZK extension: verify CLAIM về identity mà KHÔNG reveal data.
+
+  zk_use_cases:
+    trust_threshold:
+      claim:   "trust_score >= 80"
+      reveals: "boolean chỉ — không tiết lộ trust thực"
+      why: "Bên thứ ba cần biết 'đủ trust không?' chứ không cần biết score cụ thể"
+
+    ownership:
+      claim:   "Tôi sở hữu QID này"
+      reveals: "hash(QID) — không tiết lộ private key"
+      why: "Chống replay attack mà không expose secret"
+
+    membership:
+      claim:   "Thuộc nhóm validated entities"
+      reveals: "boolean — không tiết lộ ID cụ thể"
+      why: "GDPR/privacy compliance — biết status không cần biết danh tính"
+
+  qide_integration:
+    hook_point: "S6 QIPE sig verify"
+    mechanism:  "ZkPlugin trait — inject tại startup"
+    trigger:    "schema.sig_algorithm = 'zk'"
+    note:       "ZK là extension, không phải default — opt-in per schema"
+
+  pqc_readiness: |
+    Signature algorithms hỗ trợ:
+    e7 → ed25519 (hiện tại)
+    k7 → FALCON-512 (PQC ready — quantum-resistant)
+    e5 → ECDSA-P256 (compatibility)
+    Migration path: e7 → k7 không breaking nếu dùng alg prefix trong sig.
+```
+
+---
+
+## 🔍 INSIGHT 8 — Router Zero-Query Principle
+
+```yaml
+insight_8:
+  title: "Zero-Query Routing — Route từ ID pattern không inspect payload"
+  category: "Architecture"
+  priority: "P1"
+
+  problem: |
+    Traditional routing: đọc payload để biết route → security risk, latency.
+    Content-based routing: "đọc nội dung gói" → privacy violation.
+
+  qide_solution: |
+    Router chỉ nhìn vào ID pattern (prefix + scheme + structure).
+    Không bao giờ inspect nội dung (payload) của QTX/QCA/QED.
+
+  routing_insight:
+    pattern_match: "Wildcard-dot-notation: QTX:*.AABC→AAFC.*"
+    no_payload: "Router KHÔNG biết gì về business logic bên trong"
+    trust_gate: "Trust level từ AID prefix, không từ payload"
+
+  security_implication: |
+    Nếu router inspect payload → phải decrypt → route không thể dùng E2E encryption.
+    Zero-query routing → E2E encryption vẫn hoạt động.
+    Router chỉ cần cleartext ID (prefix), không cần plaintext content.
+
+  analogy: |
+    Router QIDE = bưu tá nhìn địa chỉ trên phong bì.
+    Không mở thư, không biết nội dung.
+    Địa chỉ (QID pattern) đủ để deliver đúng nơi.
+```
+
+---
+
+## 🔍 INSIGHT 9 — Schema Auto-Evolution Safety
+
+```yaml
+insight_9:
+  title: "Controlled Evolution — Schema không tự thay đổi"
+  category: "Governance"
+  priority: "P1"
+
+  tension: |
+    Trade-off: Flexibility (add new ID types quickly) vs Stability (don't break existing decoders).
+    QPID chọn Stability-first với controlled evolution path.
+
+  evolution_safety_rules:
+    never_modify_existing_core:
+      rule: "Schema published → IMMUTABLE"
+      why:  "Decoder trên edge device không sync real-time — phải decode cũ được"
+
+    new_version_not_new_schema:
+      rule: "Breaking change → new schema_id, không patch cũ"
+      example: "gov.vn.citizen.v1 vs gov.vn.citizen.v2 — co-exist"
+
+    entropy_floor_never_reduce:
+      rule: "Minimum entropy threshold chỉ tăng, không giảm"
+      why:  "Giảm entropy → security downgrade → legacy IDs bị affected"
+
+    auto_proposal_not_auto_apply:
+      rule: "AIA suggest → CGE vote → approved → distribute"
+      why:  "Fully automated schema evolution = single point of failure"
+
+  governance_insight: |
+    Schema Registry Board = central governance với distributed enforcement.
+    Không có "any node can add schema" — phải qua approval pipeline.
+    Nhưng proposal có thể từ bất kỳ edge node nào (threshold-triggered).
+    Decentralized proposal + centralized governance.
+```
+
+---
+
+## 📋 INSIGHT SUMMARY TABLE
+
+```yaml
+summary:
+  insights:
+    I1: { title: "Position-as-Semantic",      priority: P0, domain: "Core Design" }
+    I2: { title: "Separator Duality",          priority: P0, domain: "Crypto" }
+    I3: { title: "SDM vs Runtime Lookup",      priority: P0, domain: "Architecture" }
+    I4: { title: "5-Layer Detection Pyramid",  priority: P1, domain: "Pattern Recognition" }
+    I5: { title: "Entropy Injection Contract", priority: P0, domain: "Security" }
+    I6: { title: "Three Scheme Semantics",     priority: P1, domain: "Grammar" }
+    I7: { title: "ZK Extension Points",        priority: P2, domain: "Privacy" }
+    I8: { title: "Router Zero-Query",          priority: P1, domain: "Architecture" }
+    I9: { title: "Schema Auto-Evolution",      priority: P1, domain: "Governance" }
+
+  critical_invariants:
+    - "Positions NEVER shift — '~' mandatory for absent optional"
+    - "Sig input ALWAYS canonical form with '.' separator"
+    - "SDM NEVER does network call at runtime"
+    - "L4 AIA NEVER blocks pipeline — hint only"
+    - "Engine NEVER generates entropy internally"
+    - "Router NEVER inspects payload content"
+    - "Published schema NEVER modified — version instead"
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  status:   "SUG v1.0 — ACTIVE"
+  actor:    "CSA"
+  approver: "CGE / Core Four"
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END OF QPID DESIGN INSIGHTS v1.0**
+*CSA — 2026-02-28*
+*Hash: {{to_be_sealed}}*

@@ -1,0 +1,310 @@
+# 🏗️ MAR FAP Invocation Spec v1.0
+
+```yaml
+header:
+  id: RC://ros.fractal.mar.fap.invoke.v1.0
+  intent: DECLARE_SCHEMA
+  locale: vi-85
+  status: ACTIVE
+  scope: infra/core/mar
+  compliance: [FAPE, IPO, MCT, OBS, FDAL]
+  fractal_type: "macro.runtime"
+```
+
+---
+
+**Context:**  
+Chuẩn hóa tầng **infra/core/mar/** (Macro Rust Core) cho ROS Fractal Reality Mapping v3.0.  
+MAR (Macro Authority Runtime) là lớp compile-time orchestration, cho phép gọi FAP Engine theo cú pháp:
+
+```rust
+#e!(ha:/e/me/<engine>) -> mod() -> parts(x parts)
+```
+
+MAR không bypass FAPE.  
+MAR chỉ sinh lời gọi chuẩn hóa, còn phân giải FAP → RRP vẫn do FAPE xử lý runtime.
+
+---
+
+## I. Infra Topology Extension
+
+```yaml
+infra:
+  core:
+    mar:
+      lib.rs
+      context.rs
+      abi.rs
+      e/
+        mod.rs
+        invoke.rs
+        dispatch.rs
+        validate.rs
+```
+
+| Path              | Vai trò                       |
+| ----------------- | ----------------------------- |
+| mar/              | Macro Rust Core               |
+| mar/e/            | Engine Invocation Layer       |
+| mar/e/invoke.rs   | define #e! macro              |
+| mar/e/dispatch.rs | FAP call builder              |
+| mar/e/validate.rs | compile-time FAP syntax check |
+
+---
+
+## II. MAR Design Principle
+
+| Thuộc tính      | Giá trị                      |
+| --------------- | ---------------------------- |
+| Execution Layer | compile-time macro expansion |
+| Runtime Binding | FAPE                         |
+| Authority Check | MCT enforced                 |
+| Deterministic   | yes                          |
+| Fractal Safe    | yes                          |
+
+---
+
+## III. Invocation Grammar
+
+### 1️⃣ Canon Call Pattern
+
+```rust
+#e!("ha:/e/me/fap")
+    .mod("core")
+    .parts(["arg_gate", "cmv"])
+    .invoke(ctx)
+```
+
+### Equivalent Internal Structure
+
+```yaml
+mar_call:
+  engine_fap: ha:/e/me/fap
+  module: core
+  parts:
+    - arg_gate
+    - cmv
+  context: RuntimeCtx
+```
+
+---
+
+## IV. Macro Definition Model
+
+### 1️⃣ Entry Macro
+
+```rust
+#[macro_export]
+macro_rules! e {
+    ($fap:literal) => {{
+        $crate::mar::e::EngineCall::new($fap)
+    }};
+}
+```
+
+Usage:
+
+```rust
+let result = e!("ha:/e/me/fap")
+    .mod("core")
+    .parts(["arg_gate"])
+    .invoke(ctx);
+```
+
+---
+
+### 2️⃣ EngineCall Struct
+
+```rust
+pub struct EngineCall<'a> {
+    fap: &'a str,
+    module: Option<&'a str>,
+    parts: Vec<&'a str>,
+}
+```
+
+---
+
+### 3️⃣ Builder Implementation
+
+```rust
+impl<'a> EngineCall<'a> {
+
+    pub fn new(fap: &'a str) -> Self {
+        validate_fap(fap);
+        Self {
+            fap,
+            module: None,
+            parts: vec![],
+        }
+    }
+
+    pub fn mod(mut self, m: &'a str) -> Self {
+        self.module = Some(m);
+        self
+    }
+
+    pub fn parts<I>(mut self, p: I) -> Self
+    where
+        I: IntoIterator<Item = &'a str>
+    {
+        self.parts.extend(p);
+        self
+    }
+
+    pub fn invoke(self, ctx: RuntimeCtx) -> EngineResult {
+        dispatch_to_fape(self, ctx)
+    }
+}
+```
+
+---
+
+## V. Compile-Time FAP Validation
+
+```rust
+pub const fn validate_fap(path: &str) {
+    if !path.starts_with("ha:/") {
+        panic!("Invalid FAP prefix");
+    }
+}
+```
+
+Optional advanced validation:
+
+* prefix length check
+* no `t:/`
+* no hash-like pattern
+
+Compile fail nếu:
+
+* dùng RRP
+* sai tier
+* gọi engine ngoài domain
+
+---
+
+## VI. Dispatch Layer (Runtime Bridge)
+
+```rust
+fn dispatch_to_fape(call: EngineCall, ctx: RuntimeCtx) -> EngineResult {
+    FapeRuntime::resolve(
+        call.fap,
+        call.module,
+        call.parts,
+        ctx
+    )
+}
+```
+
+MAR không resolve trực tiếp.
+MAR chỉ build instruction frame.
+
+---
+
+## VII. Fractal Compatibility
+
+MAR tương thích hoàn toàn với:
+
+| Engine | Path          |
+| ------ | ------------- |
+| FAPE   | ha:/e/me/fap  |
+| QIDE   | ha:/e/me/qid  |
+| UGE    | ha:/e/me/uge  |
+| RIPE   | ha:/e/me/ripe |
+| IACB   | ha:/e/me/iacb |
+
+Ví dụ gọi QIDE:
+
+```rust
+e!("ha:/e/me/qid")
+  .mod("core")
+  .parts(["decode"])
+  .invoke(ctx);
+```
+
+---
+
+## VIII. Authority Enforcement Model
+
+Compile-time:
+
+* Chỉ cho phép FAP literal
+* Không cho dynamic string RRP
+
+Runtime:
+
+* FAPE kiểm tra MCT
+* OBS chống RRP leak
+* FDAL ghi proof
+
+---
+
+## IX. IPO Conformance
+
+MAR tuân thủ IPO:
+
+```yaml
+IPO:
+  Input:
+    - FAP literal
+    - mod
+    - parts
+    - ctx
+  Process:
+    - validate
+    - build call frame
+    - dispatch
+  Output:
+    - EngineResult
+```
+
+---
+
+## X. Extended Syntax (Future v1.1)
+
+Cho phép nested invocation:
+
+```rust
+#e!("ha:/e/me/fap")
+    .mod("core")
+    .pipe(
+        #e!("ha:/e/me/qid")
+            .mod("core")
+            .parts(["decode"])
+    )
+```
+
+---
+
+## XI. Security Guarantees
+
+| Layer    | Guarantee         |
+| -------- | ----------------- |
+| Macro    | No RRP allowed    |
+| Builder  | No raw pointer    |
+| Dispatch | Only FAPE runtime |
+| OBS      | Zero leakage      |
+| FDAL     | Audit proof       |
+
+---
+
+## XII. Canon Statement
+
+infra/core/mar/* là:
+
+* Macro Authority Runtime
+* Compile-time Engine Invocation Layer
+* FAP-only gateway
+* Deterministic
+* Fractal-compliant
+* Authority-safe
+
+`#e!` không gọi engine.
+Nó chỉ tạo một lệnh chuẩn hóa.
+FAPE vẫn là bộ não phân giải thực tại.
+
+---
+
+*MAR FAP Invocation Spec v1.0*
+*Compile-time FAP Orchestration + Runtime FAPE Integration*

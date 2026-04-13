@@ -1,0 +1,271 @@
+# ARS VALIDATION — Test Vectors + Integration Tests
+
+```yaml
+header:
+  id: AVS://ars.validation.v1
+  intent: TEST_SUITE
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.system.ars.v1
+```
+
+## Test Vectors (test_vectors.ail)
+
+```yaml
+# Canonical test cases — run these to verify ARS correctness
+
+test_suite:
+  id: avs.ars.test-vectors.v1
+  runner: "cargo test --package avs_runtime"
+
+  # ── SRFN Resolution ───────────────────────────────────────────────────────
+  srfn:
+    - id: TV-SRFN-001
+      name: "Direct SRFN mount"
+      input:
+        intent:   "avs.hace.surface.editor.reg.main.dual_mode"
+        modality: DirectSrfn
+        actor:    "system://hace"
+      expected:
+        component: "DualModeEditor"
+        error:     null
+
+    - id: TV-SRFN-002
+      name: "Intent grounding to SRFN"
+      input:
+        intent:   "open editor"
+        modality: Text
+        actor:    "partner://trae"
+      expected:
+        srfn_contains: "editor"
+        error:         null
+
+    - id: TV-SRFN-003
+      name: "Invalid SRFN rejected"
+      input:
+        intent:   "not.an.avs.srfn"
+        modality: DirectSrfn
+        actor:    "system://hace"
+      expected:
+        error.code: "INVALID_SRFN"
+
+    - id: TV-SRFN-004
+      name: "Collision: system wins over partner"
+      input:
+        srfn_a: { srfn: "avs.hace.surface.x.reg.nav.item", authority: "system://hace" }
+        srfn_b: { srfn: "avs.trae.ui.x.reg.nav.item",     authority: "partner://trae" }
+      expected:
+        winner: "avs.hace.surface.x.reg.nav.item"
+        reason: "authority_weight 80 > 50"
+
+  # ── Authority ─────────────────────────────────────────────────────────────
+  authority:
+    - id: TV-AUTH-001
+      name: "Partner cannot access reg.overlay"
+      input:
+        srfn:  "avs.core.authority.overlay.reg.overlay.enforce"
+        actor: "partner://trae"
+      expected:
+        error.code: "AUTHORITY_DENIED"
+
+    - id: TV-AUTH-002
+      name: "Royal authority accesses overlay"
+      input:
+        srfn:  "avs.core.authority.overlay.reg.overlay.enforce"
+        actor: "core://authority"
+      expected:
+        component: "EnforceButton"
+        error:     null
+
+    - id: TV-AUTH-003
+      name: "System authority accesses reg.nav"
+      input:
+        srfn:  "avs.hace.surface.navbar.reg.nav.qid"
+        actor: "system://hace"
+      expected:
+        component: "StudioNavbar"
+        error:     null
+
+  # ── i18n FEH ─────────────────────────────────────────────────────────────
+  i18n:
+    - id: TV-I18N-001
+      name: "FEH match passes"
+      input:
+        rfn:    "ho.cmd.enforce"
+        locale: "vi-85"
+        text:   "Thực thi (Enforce) Intent"
+      expected:
+        feh_valid: true
+
+    - id: TV-I18N-002
+      name: "FEH mismatch rejected"
+      input:
+        rfn:    "ho.cmd.enforce"
+        locale: "vi-85"
+        text:   "TAMPERED TEXT"
+        feh:    "wrong_hash"
+      expected:
+        verdict: REJECT
+        reason:  "FEH_MISMATCH"
+
+    - id: TV-I18N-003
+      name: "Fallback chain: vi-85 -> en-US"
+      input:
+        rfn:         "ho.cmd.seal"
+        user_locale: "zh-CN"   # not available yet
+      expected:
+        locale_used: "en-US"
+        text_not_null: true
+
+  # ── FFI Bridge ────────────────────────────────────────────────────────────
+  ffi:
+    - id: TV-FFI-001
+      name: "ABI version check"
+      call:     "avs_version()"
+      expected: "avs-ars-v1"
+
+    - id: TV-FFI-002
+      name: "Valid request round-trip"
+      input:
+        modality: DirectSrfn
+        intent:   "avs.hace.surface.editor.reg.main.dual_mode"
+        actor:    "system://hace"
+        locale:   "vi-85"
+      expected:
+        error_code: 0
+        component_not_empty: true
+
+    - id: TV-FFI-003
+      name: "Invalid payload returns error code"
+      input:    "not-bincode-bytes"
+      expected:
+        error_code: 1   # ArsErrorCode::InvalidPayload
+
+    - id: TV-FFI-004
+      name: "Memory freed after call"
+      steps:
+        - "call avs_call() -> ptr"
+        - "read response from ptr"
+        - "call avs_free(ptr)"
+        - "verify no memory leak (valgrind / ASAN)"
+      expected: "no_leak"
+
+  # ── State Graph ───────────────────────────────────────────────────────────
+  state:
+    - id: TV-STATE-001
+      name: "State version increments on transition"
+      steps:
+        - "transition(srfn, actor) -> state_v1"
+        - "transition(srfn, actor) -> state_v2"
+      expected:
+        state_v2.version: 2
+
+    - id: TV-STATE-002
+      name: "Locked node blocks transition"
+      setup:
+        state: { locked: "true" }
+      input:
+        action: "edit"
+      expected:
+        error.code: "STATE_CONSTRAINT"
+
+  # ── Adapter ───────────────────────────────────────────────────────────────
+  adapter:
+    - id: TV-ADP-001
+      name: "RosaAdapter mock returns workspace entries"
+      adapter: MockRosaAdapter
+      call:    "list_workspace('ha:/')"
+      expected:
+        count_gt: 0
+        contains: ".know"
+
+    - id: TV-ADP-002
+      name: "QpiAdapter mock returns success"
+      adapter: MockQpiAdapter
+      call:    "execute_command('test')"
+      expected:
+        success: true
+        latency_ms_lt: 1.0
+
+    - id: TV-ADP-003
+      name: "SdmeAdapter mock snapshot"
+      adapter: MockSdmeAdapter
+      call:    "snapshot('node-1', b'data')"
+      expected:
+        ok: true
+```
+
+## validator.rs (Rust integration test)
+
+```rust
+// avs/runtime/validation/validator.rs
+#[cfg(test)]
+mod ars_integration_tests {
+    use super::super::{
+        core::surface_runtime::SurfaceRuntime,
+        bridge::abi_types::{ArsRequest, ArsModality},
+        adapter::adapter_registry::AdapterRegistry,
+    };
+
+    fn test_runtime() -> SurfaceRuntime {
+        SurfaceRuntime::new_with_adapters(AdapterRegistry::mock())
+    }
+
+    #[tokio::test]
+    async fn tv_srfn_001_direct_mount() {
+        let rt  = test_runtime();
+        let req = ArsRequest {
+            intent:       "avs.hace.surface.editor.reg.main.dual_mode".into(),
+            actor:        "system://hace".into(),
+            locale:       "vi-85".into(),
+            modality:     ArsModality::DirectSrfn,
+            context_srfn: None,
+        };
+        let resp = rt.handle(req).await.expect("mount failed");
+        assert_eq!(resp.component, "DualMode");
+        assert!(resp.error.is_none());
+    }
+
+    #[tokio::test]
+    async fn tv_auth_001_partner_overlay_denied() {
+        let rt  = test_runtime();
+        let req = ArsRequest {
+            intent:       "avs.core.authority.overlay.reg.overlay.enforce".into(),
+            actor:        "partner://trae".into(),
+            locale:       "vi-85".into(),
+            modality:     ArsModality::DirectSrfn,
+            context_srfn: None,
+        };
+        let err = rt.handle(req).await.unwrap_err();
+        assert_eq!(err.code, "AUTHORITY_DENIED");
+    }
+
+    #[tokio::test]
+    async fn tv_ffi_001_version_check() {
+        use std::ffi::CStr;
+        let ver_ptr = unsafe { super::super::bridge::ffi_contract::avs_version() };
+        let version = unsafe { CStr::from_ptr(ver_ptr) }.to_str().unwrap();
+        assert_eq!(version, "avs-ars-v1");
+    }
+
+    #[tokio::test]
+    async fn tv_state_001_version_increments() {
+        let mut graph = super::super::core::state_graph::StateGraph::new();
+        let s1 = graph.transition("avs.test.node", "system://hace").unwrap();
+        let s2 = graph.transition("avs.test.node", "system://hace").unwrap();
+        assert_eq!(s2.version, s1.version + 1);
+    }
+
+    #[test]
+    fn tv_adp_001_rosa_mock_workspace() {
+        use super::super::adapter::rosa_adapter::MockRosaAdapter;
+        use super::super::adapter::rosa_adapter::RosaAdapterTrait;
+        let adapter = MockRosaAdapter;
+        let entries = adapter.list_workspace("ha:/").unwrap();
+        assert!(!entries.is_empty());
+        assert!(entries.iter().any(|e| e.name == ".know"));
+    }
+}
+```

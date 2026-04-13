@@ -1,0 +1,677 @@
+---
+# 🧭 Navigation Trinity — core/orch + core/route + core/map
+# + Core Expansion Spec v2.1: core/time + core/state + core/event + core/trust
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-nav-trinity-expansion"
+  version: "2.1.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-NAV-2026-0220"
+  sources:
+    - "T:/aa/.know/d/infra/contributing/orch.ail"
+    - "T:/aa/.know/d/infra/core/dage/nkc-dage.ail"
+    - "T:/aa/.know/d/infra/nep-core-clock.ail"
+    - "CRD Audit Document (Doc 4 in session)"
+  
+  crd_verdict:
+    current_completeness: "~82% Core completeness"
+    mandatory_additions: ["core/time", "core/state"]
+    recommended_additions: ["core/event", "core/trust"]
+
+---
+
+## I. Tổng quan — Navigation Trinity + Core Expansion
+
+Sau CRD Audit, `ros/infra/core/*` đầy đủ trụ cột pháp lý nhưng thiếu
+**"luồng sống" (Flow)** và **"cơ sở hạ tầng thực thi"**.
+
+```
+Đã có (Bộ pháp lý + Execution Governance):
+  nkc / acm / rc / dage / sdm / aid / srm / hrh / space
+
+Navigation Trinity (mới bổ sung):
+  core/orch    → Ý chí điều hành (Orchestration)
+  core/route   → Huyết mạch dẫn truyền (Routing)
+  core/map     → Bản đồ định vị (Reference & Mapping)
+
+Core Expansion v2.1 (cần bổ sung):
+  core/time  ❗ MANDATORY — Temporal Authority Engine
+  core/state ❗ MANDATORY — State Discipline Boundary
+  core/event ⚠ RECOMMENDED — Canonical Event Bus
+  core/trust ⚠ RECOMMENDED — Trust Vector Engine
+```
+
+---
+
+## II. core/orch — Orchestration (Ý chí Điều hành)
+
+### Định nghĩa
+
+Nếu `haceto` là người **thực thi** async,
+thì **Orch** là **chỉ huy dàn nhạc** — quyết định ai chạy gì, khi nào.
+
+Orch không execute. Orch **chỉ định topology**.
+
+```yaml
+module_orch:
+  ail_name: "Royal Orchestrator"
+  role: "Điều phối thứ tự thực thi của mọi Royal Container (RCN)"
+  
+  responsibilities:
+    task_scheduling: "Điều phối thứ tự execution của RCN theo DAG topology"
+    cross_layer_coordination: "Đảm bảo ti (Soul) → pi (Brain) → refine (Muscle) flow"
+    authority_aware: "Schedule dựa trên ASC Weight + Energy (eg), không chỉ CPU/RAM"
+    nkc_flow_builder: "Build Flow DAG và delegate execution substrate cho dage-core"
+  
+  authority_constraints:
+    orch_cannot: "Tự tạo quyền, tự grant authority, merge AID"
+    orch_must: "Dùng quyền từ ACM — chỉ orchestrate, không authorize"
+    violation: "Nếu orch cố tạo quyền → HARD DROP: ORCH_AUTHORITY_VIOLATION"
+  
+  orch_nkc_interface:
+    description: "Orch là bridge giữa NKC Judicial và DAGE Execution"
+    
+    flow_build_pattern:
+      note: "Từ nkc-dage.ail — canonical NKC × DAGE integration"
+      code: |
+        // Trong orch.rs — NKC build Flow topology
+        let mut builder = FlowBuilder::new(flow_id);
+        let work = builder.add_work(work_hash);
+        let phase_a = builder.add_phase(work, PHASE_A_HASH);
+        let phase_b = builder.add_phase(work, PHASE_B_HASH);
+        let task_1 = builder.add_task(phase_a, task_hash_1, ExecutionEngine::Ai);
+        let task_2 = builder.add_task(phase_b, task_hash_2, ExecutionEngine::Hi);
+        let dag = builder.build()?;
+        // Orch KHÔNG execute — chỉ build topology và delegate sang dage-core
+    
+    after_build:
+      - "Canonicalizer.snapshot(flow_id, &dag) → FlowHash"
+      - "AAGA + RBC check trên FlowHash"
+      - "Nếu pass → delegate sang DagScheduler"
+  
+  eg_integration:
+    description: "Orch sử dụng Energy để quyết định schedule priority"
+    logic: >
+      Priority = f(ASC_Weight, eg_remaining, trust_score)
+      Actor với eg_remaining cao hơn → được schedule trước.
+      Actor với ASC_Weight cao hơn → preempt nếu cần.
+      eg_check phải xảy ra TRƯỚC khi task được add vào ready-set.
+    
+    eg_check_point: "Trước bước 'add_task' trong FlowBuilder"
+  
+  hrh_oversight:
+    hookpoints_orch_must_trigger:
+      - "PreRun → HRH hook trước mỗi task execution"
+      - "OnSuccess → state update + evidence"
+      - "OnFail → verdict = reject + DAGE event"
+    
+    boundary: "Orch không implement HRH — chỉ emit events cho HRH"
+  
+  file_structure:
+    proposed:
+      - "ros/infra/core/orch/mod.rs"
+      - "ros/infra/core/orch/flow_builder.rs"
+      - "ros/infra/core/orch/scheduler.rs"
+      - "ros/infra/core/orch/coordinator.rs"
+```
+
+---
+
+## III. core/route — Routing (Huyết mạch Dẫn truyền)
+
+### Định nghĩa
+
+**Route** quyết định **hạt dữ liệu đi đâu** trong mê cung Comet Network.
+Không phải IP routing. Đây là **Authority-guided routing**.
+
+```yaml
+module_route:
+  ail_name: "Authority Route Engine"
+  role: "Định tuyến Particle giữa các Realm qua Comet Network"
+  
+  routing_dimensions:
+    realm_routing:
+      description: "Định tuyến giữa ha (Local) và ho (Cloud) qua CBEC"
+      default_preference: "TEE-to-TEE path (highest security)"
+    
+    ant_tube_selection:
+      description: "Chọn Ant Tube tối ưu dựa trên latency + security"
+      algorithm: "Trust-Score-Weighted Path Selection"
+      security_priority: "TEE-to-TEE > TLS > plaintext (KHÔNG dùng plaintext)"
+    
+    dynamic_rerouting:
+      trigger: "Node TEE bị treo hoặc không response"
+      behavior: "Tìm đường vòng hợp lệ KHÔNG làm mất Seal"
+      constraint: "Reroute KHÔNG được bypass authority check"
+      fail_behavior: "Nếu không có đường hợp lệ → HOLD + alert actor via infra/as"
+  
+  route_decision_factors:
+    trust_score: "Từ core/trust (khi có) — hiện tại placeholder"
+    eg_budget: "Route ưu tiên path tiết kiệm eg nhất nếu trust bằng nhau"
+    seal_integrity: "Seal không được break trong transit"
+    realm_match: "ha→ha: direct | ha→ho: CBEC | ho→ho: direct cloud"
+  
+  route_rules:
+    - "Route LUÔN ưu tiên đường bảo mật cao nhất (TEE-to-TEE)"
+    - "Route KHÔNG được thực hiện nếu eg_budget = 0"
+    - "Route KHÔNG bypass authority gate của destination realm"
+    - "Dynamic reroute KHÔNG được tạo backdoor path"
+    - "Reroute log phải được emit qua DAGE"
+  
+  cbec_interface:
+    description: "Cross-Body Entity Continuity bridge"
+    use_case: "Teleport APA (Authority Persona Archive) từ ha → ho"
+    requirement: "CBEC path chỉ available nếu ho realm + TEE required"
+    dual_seal: "Bắt buộc — ha seal + ho seal cho mọi CBEC transfer"
+  
+  file_structure:
+    proposed:
+      - "ros/infra/core/route/mod.rs"
+      - "ros/infra/core/route/realm_router.rs"
+      - "ros/infra/core/route/ant_tube.rs"
+      - "ros/infra/core/route/reroute.rs"
+```
+
+---
+
+## IV. core/map — Reference & Mapping (Bản đồ Định vị)
+
+### Định nghĩa và CRD Verdict về Global Map
+
+CRD đã audit đề xuất "Global Map đồng bộ giữa ha và ho":
+
+```yaml
+crd_map_verdict:
+  sync_logic_map: "✅ NÊN — Global Logical Map là canonical index"
+  sync_physical_map: "❌ KHÔNG NÊN — vi phạm Fractal Invariance"
+  
+  reason: >
+    Fractal Invariance yêu cầu ha có khả năng tồn tại độc lập.
+    ho không được ép buộc override ha.
+    
+  approved_architecture:
+    global_logical_map: "Canon nằm ở ho — canonical index toàn bộ artifact"
+    realm_projection_map: "ha giữ projection subset — chỉ những gì ha cần"
+    cross_check: "Bằng Seal hash (FEH) khi sync"
+```
+
+```yaml
+module_map:
+  ail_name: "Spatial Reference Map"
+  role: "Ánh xạ giữa địa chỉ logic và vị trí vật lý — canonical index"
+  
+  map_types:
+    
+    ref_identity_map:
+      description: "QID → Physical address trong SDM"
+      input: "QID (Queryable ID)"
+      output: "FAP path trong SDM (ha://d/ hoặc ho://r/)"
+      immutable_when_sealed: true
+    
+    authority_map:
+      description: "Ánh xạ quyền hạn Actor từ Realm này sang Realm khác"
+      example: "HI trên ha (Smartphone) = HI trên ho (Cloud Node)"
+      rule: "Authority mapping phải KHÔNG tăng quyền khi crossing realm"
+      anti_privilege_escalation: true
+    
+    virtual_to_physical:
+      description: "Resource Specs trong RC → limits cứng trong hacetime/hacedle"
+      example: "RC: memory_budget = 512MB → hacetime: hard_limit = 524288000 bytes"
+      compile_time: true
+    
+    global_logical_map:
+      description: "Zeus nhìn thấy toàn bộ tài sản dù ở bất cứ đâu"
+      location: "ho://r/map/global-index"
+      sync_mechanism:
+        ha_projection: "Subset của global map relevant cho device"
+        sync_trigger: "Sau mỗi successful teleport hoặc seal"
+        sync_check: "FEH hash cross-check — không sync nếu FEH mismatch"
+      
+      offline_behavior: >
+        Khi ha offline: dùng local projection (stale-while-revalidate).
+        Khi ha online: sync với global map qua co:// Ant Tube.
+  
+  map_immutability:
+    sealed_mapping: "Mapping đã Sealed KHÔNG thể thay đổi"
+    new_version_rule: "Tạo new map entry thay vì sửa cũ"
+    audit_trail: "Mọi map change → DAGE event"
+  
+  qide_interface:
+    name: "QIDE (Query Identity Engine)"
+    uses: "core/map làm backend"
+    query_examples:
+      - "map.resolve_qid('intent.auth.grant') → ho://r/ars-r/..."
+      - "map.authority_project(ha_aid, ho_realm) → ho_authority"
+  
+  map_rules:
+    - "Mapping phải IMMUTABLE sau khi sealed"
+    - "Authority projection KHÔNG được tăng quyền"
+    - "Global map ở ho — ha chỉ giữ projection"
+    - "Sync bằng FEH hash — không bao giờ sync bằng nội dung raw"
+  
+  file_structure:
+    proposed:
+      - "ros/infra/core/map/mod.rs"
+      - "ros/infra/core/map/ref_map.rs"
+      - "ros/infra/core/map/authority_map.rs"
+      - "ros/infra/core/map/global_index.rs"
+      - "ros/infra/core/map/projection.rs"
+```
+
+---
+
+## V. core/time — Temporal Authority Engine ❗ MANDATORY
+
+### CRD Assessment: Thiếu module này vi phạm Fractal Invariance
+
+```yaml
+module_time:
+  ail_name: "Temporal Authority Engine"
+  crd_status: "MANDATORY — không thể thiếu cho v2.1"
+  
+  reason: >
+    Không có core/time → Re-seal, Re-route, Cross-realm reconciliation
+    đều phụ thuộc vào runtime clock → vi phạm Fractal Invariance.
+    Seal timestamp phải là Authority-certified, không phải OS clock.
+  
+  ahron_reference:
+    name: "Ahron (Authority Chron)"
+    description: "Sub-atom canon cho temporal authority"
+    san_particle: "Avaty (Authority Velocity) — SAN particle cần formalize"
+  
+  components:
+    chron_rs:
+      description: "Deterministic clock — không dùng system_time() trực tiếp"
+      requirement: "Monotonic, authority-certified, no rollback"
+    
+    monotonic_rs:
+      description: "Monotonic counter — đảm bảo time không đi ngược"
+      invariant: "time(t+1) >= time(t) — absolute"
+    
+    realm_sync_rs:
+      description: "Cross-realm time normalization"
+      problem: "ha và ho có thể có clock skew"
+      solution: "Canonical UTC epoch từ ho authority + delta correction cho ha"
+      skew_threshold: "Max 5 seconds — nếu vượt → alert + require sync"
+    
+    seal_time_rs:
+      description: "Seal timestamp authority — thời gian chính thức cho Royal Seal"
+      requirement: "Lấy từ chron.rs, không từ OS"
+      replay_protection: "Seal timestamp + nonce → không thể replay old seal"
+  
+  integration_with_rcn:
+    rcn_header_addition:
+      seal_timestamp: "u64 — Unix epoch (from chron.rs)"
+      time_authority: "AID của time authority node"
+      nonce: "[u8; 16] — anti-replay"
+    
+    validation_in_loader:
+      check: "seal_time > last_known_time — no rollback attack"
+      cross_realm: "Verify time_authority AID nằm trong trusted set"
+  
+  file_structure:
+    path: "ros/infra/core/time/"
+    files:
+      - "chron.rs"
+      - "monotonic.rs"
+      - "realm_sync.rs"
+      - "seal_time.rs"
+```
+
+---
+
+## VI. core/state — State Discipline Boundary ❗ MANDATORY
+
+### CRD Assessment: Orch cần biết state hợp lệ trước khi seal
+
+```yaml
+module_state:
+  ail_name: "State Transition Authority Model"
+  crd_status: "MANDATORY — Orch và RCN không thể seal state chưa validated"
+  
+  reason: >
+    Không có core/state → Orch có thể dispatch seal cho RCN
+    đang trong state không hợp lệ (dirty state).
+    State lifecycle model cần explicit transitions — không implicit.
+  
+  state_types:
+    Immutable:
+      description: "State đã sealed — không thể thay đổi"
+      examples: ["CEP seal", "REP evidence", "Royal Seal"]
+    Ephemeral:
+      description: "State tạm thời trong execution window"
+      examples: ["NKC Phase D Context", "haceto Task Buffer"]
+      auto_clear: "Cleared sau Phase E Settlement"
+    Persistent:
+      description: "State sống qua nhiều execution cycles"
+      examples: ["AID identity", "eg wallet", "actor registry"]
+    Transient:
+      description: "State trong transit (co:// tunnel)"
+      auto_clear: "Cleared sau 24h"
+  
+  state_lifecycle:
+    Created:    "State được tạo"
+    Active:     "State đang được used trong execution"
+    Committing: "State chuẩn bị seal (Pre-Seal checkpoint)"
+    Committed:  "State đã sealed — immutable"
+    Expired:    "State hết hạn (ephemeral/transient)"
+    
+    transition_rules:
+      - "Created → Active: ACM authorize"
+      - "Active → Committing: Pre-Seal hook pass"
+      - "Committing → Committed: Royal Seal applied"
+      - "Active → Expired: timeout hoặc explicit release"
+      - "Committed → (NEVER roll back)"
+  
+  commit_protocol:
+    pre_seal_checkpoint:
+      description: "Trước khi target/seal ký, state phải ở trạng thái Committing"
+      check_list:
+        - "Tất cả Active state đã được finalize"
+        - "Không có dirty write (uncommitted changes)"
+        - "Evidence bundle đã sẵn sàng"
+    
+    rollback_spec:
+      when: "Chỉ từ Committing → Active (nếu seal fail)"
+      never: "Committed state KHÔNG BAO GIỜ rollback"
+  
+  orch_integration:
+    description: "Orch query core/state trước khi dispatch RCN"
+    check: "state.is_ready_to_seal(rcn_id) == true"
+    on_not_ready: "Orch holds RCN trong pending queue"
+  
+  file_structure:
+    path: "ros/infra/core/state/"
+    files:
+      - "state_machine.rs"
+      - "commit_protocol.rs"
+      - "rollback.rs"
+      - "lifecycle.rs"
+```
+
+---
+
+## VII. core/event — Canonical Event Bus ⚠ RECOMMENDED
+
+### CRD Assessment: Hiện tại events rời rạc — fragmentation risk
+
+```yaml
+module_event:
+  ail_name: "Canonical Event Bus"
+  crd_status: "RECOMMENDED — evidence fragmentation nếu thiếu"
+  
+  reason: >
+    Events từ refine / route / hrh / orch hiện rời rạc.
+    Không có event ID deterministic.
+    Không có cross-module normalization.
+    → Evidence có thể fragmented → audit trail không complete.
+  
+  components:
+    event_id_rs:
+      description: "Deterministic Event ID"
+      formula: "event_id = H(emitter_aid + event_type + timestamp + payload_hash)"
+      guarantee: "Same inputs → same event_id — deterministic"
+    
+    canonical_rs:
+      description: "Event Canonicalization"
+      responsibility:
+        - "Normalize events từ các module khác nhau"
+        - "Enrich với metadata (realm, emitter AID, chron timestamp)"
+        - "Validate event schema trước khi emit"
+    
+    bus_rs:
+      description: "Event Bus — internal pub/sub"
+      subscribers: ["dage", "hrh", "core/state", "infra/as"]
+      guarantee: "At-least-once delivery trong same realm"
+      replay_protection: "Dùng event_id để dedup"
+  
+  event_types:
+    SystemEvents:
+      - "RCN.Loaded"
+      - "RCN.ExecutionStarted"
+      - "RCN.ExecutionCompleted"
+      - "RCN.Sealed"
+      - "RCN.HardDrop"
+    
+    OrchEvents:
+      - "Flow.Built"
+      - "Task.Dispatched"
+      - "Task.Completed"
+      - "Task.Failed"
+    
+    RouteEvents:
+      - "Packet.Dispatched"
+      - "Packet.Delivered"
+      - "Packet.Rerouted"
+      - "Packet.Dropped"
+    
+    EnergyEvents:
+      - "Energy.Charged"
+      - "Energy.Exhausted"
+      - "Energy.Refunded"
+  
+  dage_integration:
+    description: "core/event cung cấp normalized events cho DAGE anchoring"
+    flow: "module emit → canonical.rs normalize → bus.rs dispatch → dage anchor"
+  
+  file_structure:
+    path: "ros/infra/core/event/"
+    files:
+      - "event_id.rs"
+      - "canonical.rs"
+      - "bus.rs"
+      - "types.rs"
+```
+
+---
+
+## VIII. core/trust — Trust Vector Engine ⚠ RECOMMENDED
+
+### CRD Assessment: Orch cần trust metric, không chỉ energy
+
+```yaml
+module_trust:
+  ail_name: "Trust Vector Engine"
+  crd_status: "RECOMMENDED — Orchestration intelligence nếu thiếu sẽ crude"
+  
+  reason: >
+    Orch hiện tại chỉ dùng ASC Weight + eg để schedule.
+    Thiếu trust metric → Orch không thể phân biệt
+    actor "có eg cao nhưng trust thấp" với actor "có eg vừa nhưng trust cao".
+    → Schedule decisions không optimal.
+  
+  trust_components:
+    trust_score_rs:
+      description: "Tính Trust Score cho Actor"
+      inputs:
+        asc_weight: "Weight từ actor registry (0.05 ~ 0.40)"
+        evidence_history: "Lịch sử REP của actor — tỉ lệ success/fail"
+        eg_behavior: "Behavioral pattern: rational vs erratic spending"
+        time_decay: "Trust giảm theo thời gian nếu không có evidence mới"
+      formula: >
+        TrustScore(actor) = f(
+          asc_weight * W_asc +
+          evidence_ratio * W_evidence +
+          eg_behavior_score * W_behavior
+        ) * decay_factor(last_activity)
+    
+    asc_projection_rs:
+      description: "Cross-realm Trust Projection"
+      problem: "Actor có trust score trên ha — score này có giá trị trên ho không?"
+      solution: >
+        Trust score có thể project cross-realm nếu:
+        - Dual-Seal present (artifact cross-realm verified)
+        - AID chain unbroken
+        - Aheri particle (heritage) xác nhận continuity
+      projection_discount: "Trust score bị discount khi project (safety margin)"
+    
+    decay_rs:
+      description: "Trust Decay — inactive actors lose trust"
+      algorithm: "Exponential decay: trust(t) = trust(0) * e^(-λt)"
+      recovery: "Trust phục hồi qua successful evidence emission"
+  
+  orch_integration:
+    description: "Orch dùng TrustScore để enhance scheduling"
+    enhanced_priority: >
+      Priority = f(ASC_Weight, eg_remaining, TrustScore)
+      Actor với TrustScore thấp → yêu cầu eg_budget cao hơn để compensate
+    edge_case: "TrustScore = 0 → BLOCK dù eg_budget còn nhiều"
+  
+  route_integration:
+    description: "Route dùng TrustScore của path nodes khi select Ant Tube"
+    algorithm: "Trust-Score-Weighted Path Selection (mentioned trong core/route)"
+  
+  energy_trust_coupling:
+    description: "eg và Trust là dual metrics"
+    insight: >
+      eg là tài nguyên hiện tại (how much fuel do you have).
+      Trust là lịch sử hành vi (how reliable are you).
+      Cả hai cần nhau để đưa ra quyết định scheduling tốt.
+  
+  file_structure:
+    path: "ros/infra/core/trust/"
+    files:
+      - "trust_score.rs"
+      - "asc_projection.rs"
+      - "decay.rs"
+      - "coupling.rs"
+```
+
+---
+
+## IX. Enforce Flow — Full Pipeline qua Navigation Trinity
+
+```yaml
+enforce_flow:
+  description: "Luồng chuẩn khi HI trigger Enforce trên infra/as"
+  
+  pipeline:
+    
+    step_1_surface:
+      module: "infra/as"
+      action: "HI tap Enforce button"
+      outputs:
+        - "Intent created"
+        - "eg charged (Atron: cost_enforce aep)"
+        - "Alue binding: HI AID → session"
+    
+    step_2_orch:
+      module: "core/orch"
+      action: "Orch nhận Intent, query trust + eg"
+      sub_steps:
+        trust_eval: "core/trust → TrustScore(actor) ≥ threshold?"
+        energy_check: "eg_remaining ≥ cost_estimate?"
+        flow_build: "FlowBuilder.add_work/phase/task"
+      output: "Flow DAG topology"
+      on_fail: "HOLD + emit Energy/Trust violation event"
+    
+    step_3_route:
+      module: "core/route"
+      action: "Route quyết định path"
+      sub_steps:
+        realm_check: "ha → ho? → CBEC required"
+        tube_select: "Chọn Ant Tube (TEE-to-TEE preferred)"
+        seal_check: "Dual-Seal required nếu cross-realm"
+      output: "Validated route path"
+    
+    step_4_map:
+      module: "core/map"
+      action: "Map resolve destination"
+      sub_steps:
+        qid_resolve: "QID → Physical FAP path"
+        authority_project: "ha AID authority → ho projection"
+        vtp: "Virtual resource spec → hard limits"
+      output: "Physical address + authority projection"
+    
+    step_5_time:
+      module: "core/time"
+      action: "Gắn seal timestamp"
+      output: "Certified timestamp + nonce (anti-replay)"
+    
+    step_6_state:
+      module: "core/state"
+      action: "State commit protocol"
+      sub_steps:
+        pre_seal_checkpoint: "Verify tất cả state trong Committing"
+        finalize: "State transition: Committing → Committed"
+      output: "State ready for seal"
+    
+    step_7_hrh_post:
+      module: "core/hrh"
+      action: "post_execute hooks"
+      outcomes: ["Continue", "Modify", "Deny"]
+    
+    step_8_dage:
+      module: "core/dage"
+      action: "DAG anchor — E4 EvidenceDispatch"
+      output: "REP immutable ghi vào ho://airoz/"
+    
+  canonical_flow_string: >
+    Enforce →
+      Orch (Trust + Energy + Flow DAG) →
+        Route (Ant Tube selection) →
+          Map (QID resolve + Authority project) →
+            Time (Seal timestamp) →
+              State (Commit protocol) →
+                HRH (post_execute) →
+                  DAG Anchor
+```
+
+---
+
+## X. core Completeness Matrix v2.1
+
+```yaml
+core_completeness_v2_1:
+  
+  constitutional_layer:
+    rc:     { status: "OK", role: "Constitutional" }
+    acm:    { status: "OK", role: "Authority" }
+    aid:    { status: "OK", role: "Identity" }
+    space:  { status: "OK", role: "Spatial" }
+  
+  evidence_layer:
+    dage:   { status: "OK", role: "DAG Evidence" }
+    sdm:    { status: "OK", role: "Storage Discipline" }
+  
+  execution_governance:
+    nkc:    { status: "OK", role: "Kernel Constraint" }
+    hrh:    { status: "OK", role: "Intervention" }
+    srm:    { status: "OK", role: "Resource Mgmt" }
+  
+  navigation_trinity:
+    orch:   { status: "OK",   role: "Flow Orchestration" }
+    route:  { status: "OK",   role: "Particle Routing" }
+    map:    { status: "OK*",  role: "Ref/Mapping", note: "Tách logical vs projection" }
+  
+  core_expansion_v2_1:
+    time:   { status: "MISSING ❗",  priority: "MANDATORY",    role: "Temporal Authority" }
+    state:  { status: "MISSING ❗",  priority: "MANDATORY",    role: "State Discipline" }
+    event:  { status: "MISSING ⚠",  priority: "RECOMMENDED",  role: "Canonical Event Bus" }
+    trust:  { status: "MISSING ⚠",  priority: "RECOMMENDED",  role: "Trust Vector" }
+  
+  particle_feature_layer:
+    san:    { status: "DEFINED (file 13)", role: "Sub Atom Names" }
+    rfn:    { status: "DEFINED (file 13)", role: "Reality Feature Names" }
+    fap:    { status: "DEFINED (file 13)", role: "Feature Artifact Particles" }
+    feh:    { status: "DEFINED (file 13)", role: "Feature Entity Hash" }
+  
+  target_completeness:
+    current: "~82% (sau khi bổ sung orch/route/map)"
+    after_time_state: "~92%"
+    after_event_trust: "~98% (Sovereign-grade v2.1)"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/nav-trinity-expansion`
+**Covers:** core/orch + core/route + core/map + core/time + core/state + core/event + core/trust
+**CRD Verdict:** ~82% → target 98% sau v2.1 expansion
+**Status:** CANONICAL DRAFT
+

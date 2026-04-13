@@ -1,0 +1,359 @@
+# RFN: rcme.sdm.hot_cache — Bộ Nhớ Thực Thi Siêu Tốc
+# Blueprint Canon — CSA Sealed
+
+```yaml
+header:
+  id: "RFN://rcme.sdm.hot_cache.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  layer: "RCME — State Data Management Layer"
+  authority: "RC-L1 → CSA → CGE"
+  locale: vi-85
+  seal_required: true
+  cxr_zone: c/
+```
+
+---
+
+## I. Identity & Intent
+
+```yaml
+rfn_identity:
+  name: "rcme.sdm.hot_cache"
+  type: rfn
+  codename: "Bộ Nhớ Thực Thi Siêu Tốc"
+  
+  fundamental_intention: >
+    Quản lý in-memory hot layer cho RCME execution context —
+    lưu trữ tạm thời delta_buffer, frame_context, authority_context,
+    và execution state trong suốt vòng đời một RC execution.
+    Đảm bảo isolation tuyệt đối giữa các execution instance.
+    Zeroize hoàn toàn sau khi execution kết thúc.
+  
+  role_in_rcme:
+    - "delta_buffer management — staged mutations chưa commit"
+    - "frame_context cache — RC Frame read-only snapshot"
+    - "authority_context lock — immutable sau khi resolve"
+    - "execution_state tracking — RCVM current state snapshot"
+    - "branch isolation — separate memory space per branch"
+    - "post-execution zeroization — secure memory wipe"
+    - "energy_counter mirror — real-time AEP tracking"
+  
+  position_in_fes: "RCME / core / state_machine (delta_buffer)"
+  position_in_pipeline: "Step 6-11 của orch.boot — EnergyAllocated → Sealing"
+  
+  criticality: P0
+  special_note: >
+    SDM Hot Cache là ephemeral — không persist sau execution.
+    Mọi data đều sống trong TEE secure memory.
+    Lifetime = execution instance lifetime, không dài hơn.
+```
+
+---
+
+## II. IPO / PEG Spec
+
+```yaml
+ipo:
+  input:
+    port: "rcme.in.sdm_alloc"
+    schema:
+      allocation_request:
+        composite_rc_id:    "Hash256 — execution instance identity"
+        branch_count:       "uint8 — số branches cần isolate"
+        energy_budget:      "uint64 — tổng AEP budget"
+        frame_refs:         "List<Hash256> — RC Frame references cần cache"
+        execution_epoch:    "uint64 — epoch hiện tại"
+        tee_session_id:     "bytes32 — TEE session binding"
+    
+    invariant: "composite_rc_id phải unique trong epoch — duplicate = DENY"
+  
+  process:
+    engine: "rcme.sdm.hot_cache internal allocator"
+    
+    allocation_phase:
+      step_1_reserve:
+        action: "Reserve isolated memory region per branch"
+        size:   "Dynamic — bounded by energy_budget × C_factor"
+        isolation: "Mỗi branch có địa chỉ memory riêng — không overlap"
+      
+      step_2_frame_load:
+        action: "Load RC Frame snapshots vào read-only cache"
+        rule: "Frame cache là IMMUTABLE — không thể write trong execution"
+        format: "canonical CBOR deserialized"
+      
+      step_3_authority_lock:
+        action: "Lock authority_context sau khi orch.boot resolve"
+        rule: "authority_context = SEALED sau lock — không mutation"
+        storage: "Separate isolated region — không share với delta"
+      
+      step_4_delta_init:
+        action: "Initialize delta_buffer per branch"
+        semantics: "Append-only staging area — no delete, no overwrite"
+        capacity: "Bounded bởi branch energy slice"
+    
+    runtime_operations:
+      delta_set:
+        trigger: "RCVM opcode: DELTA_SET (0x53)"
+        action:  "Stage mutation vào branch delta_buffer"
+        rule:    "Chỉ append — không overwrite existing delta"
+      
+      delta_delete:
+        trigger: "RCVM opcode: DELTA_DELETE (0x54)"
+        action:  "Stage deletion marker vào delta_buffer"
+        rule:    "Không xóa actual data — chỉ mark"
+      
+      energy_mirror:
+        trigger: "RCVM opcode: GAS_CONSUME (0xB1)"
+        action:  "Update energy_counter mirror"
+        rule:    "Mirror phải sync với RCVM gas_counter"
+        on_exhaustion: "Signal orch.boot → ABORTED(ENERGY_EXHAUSTED)"
+      
+      state_snapshot:
+        trigger: "RCME state transition event"
+        action:  "Snapshot current execution_state"
+        purpose: "Replay capability + compensation support"
+    
+    commit_or_abort:
+      commit:
+        trigger: "orch.boot → COMPLETED"
+        action:  "Apply delta_buffer → persistent state"
+        order:   "Topological order — dependencies first"
+      
+      abort:
+        trigger: "orch.boot → ABORTED hoặc COMPENSATING"
+        action:  "Discard delta_buffer — không apply"
+        rule:    "Discard = không side effect. State = unchanged."
+    
+    zeroization:
+      trigger: "Sau commit hoặc abort — không exception"
+      scope:   "Toàn bộ allocated memory region"
+      method:  "Secure zero-fill (platform TEE primitive)"
+      rule:    "Zeroization KHÔNG thể bị skip dù có error"
+      evidence: "Emit ZeroizationEvidence → ALR"
+    
+    forbidden_in_process:
+      - "Persist data ra ngoài TEE session"
+      - "Share memory region giữa branches"
+      - "Allow RCVM trực tiếp access authority_context"
+      - "Skip zeroization"
+      - "Cache data qua multiple execution instances"
+  
+  output:
+    gate: "rcme.out.sdm_result"
+    schema:
+      sdm_result:
+        composite_rc_id:    "Hash256"
+        branch_deltas:      "Map<BranchId, DeltaHash>"
+        energy_used_map:    "Map<BranchId, uint64>"
+        zeroized:           "bool — phải = true"
+        evidence_hash:      "Hash256 — ZeroizationEvidence hash"
+    
+    gate_routing:
+      pass_gate:   "→ orch.boot (Sealing phase)"
+      error_gate:  "→ orch.boot (abort + zeroize)"
+      ignore_gate: "→ /dev/null (dry-run)"
+
+peg:
+  port:   "rcme.in.sdm_alloc"
+  engine: "rcme.sdm.hot_cache"
+  gate:   "rcme.out.sdm_result"
+```
+
+---
+
+## III. Memory Architecture
+
+```yaml
+memory_architecture:
+  
+  regions:
+    frame_cache_region:
+      access: "READ-ONLY"
+      lifetime: "Suốt execution instance"
+      content: "RC Frame CBOR snapshots"
+      isolation: "Shared read — không write"
+    
+    authority_region:
+      access: "READ-ONLY sau lock"
+      lifetime: "Suốt execution instance"
+      content: "Resolved authority_mask, lineage proof"
+      isolation: "Separate per execution — không share"
+    
+    delta_buffer_region:
+      access: "APPEND-ONLY trong execution, COMMIT/DISCARD sau"
+      lifetime: "Execution instance → zeroize"
+      content: "Staged mutations (DELTA_SET, DELTA_DELETE)"
+      isolation: "Separate per branch — không share"
+    
+    energy_counter_region:
+      access: "READ-WRITE (mirror only)"
+      lifetime: "Per branch execution"
+      content: "Gas counter mirror"
+      isolation: "Per branch"
+    
+    state_snapshot_region:
+      access: "WRITE during execution, READ for replay"
+      lifetime: "Execution + compensation window"
+      content: "RCME FSM state snapshots"
+      isolation: "Per execution"
+  
+  isolation_guarantee:
+    formal: "∀ branch_i, branch_j (i≠j): memory(branch_i) ∩ memory(branch_j) = ∅"
+    enforcement: "TEE memory isolation primitives"
+  
+  capacity_model:
+    formula: "total_capacity = energy_budget × C_factor"
+    C_factor: "Platform-specific — declared in hace.sio"
+    overflow_behavior: "ABORTED(ENERGY_EXHAUSTED) — không OOM crash"
+```
+
+---
+
+## IV. DIM Integration
+
+```yaml
+dim_integration:
+  note: >
+    rcme.sdm.hot_cache tích hợp với DIM (Data ID Matrix) —
+    mọi data trong delta_buffer đều có DIM identity.
+  
+  dim_layers_touched:
+    DIM_CORE:
+      role: "Identity của RC Frame data đang cache"
+      operation: "READ-ONLY reference"
+    
+    DIM_OVERLAY:
+      role: "Delta mutations staging"
+      operation: "WRITE (staged, chưa commit)"
+    
+    DIM_SNAPSHOT:
+      role: "Post-execution snapshot cho Poly Ledger"
+      operation: "WRITE sau commit"
+  
+  dim_rule: >
+    DIM_OVERLAY chỉ được promote lên DIM_SNAPSHOT
+    sau khi orch.boot confirm COMPLETED.
+    Abort = DIM_OVERLAY discarded, không snapshot.
+```
+
+---
+
+## V. Particles Required
+
+```yaml
+particles:
+  required:
+    - id: "cep:rcme.sdm.hot_cache.allocator.v1"
+      type: CEP
+      format: ".wasm"
+      description: "Memory allocator + isolation manager"
+      content_hint:
+        - "TEE secure memory allocation"
+        - "Branch isolation enforcement"
+        - "Zeroization primitive"
+        - "Delta buffer append logic"
+    
+    - id: "lip:rcme.sdm.hot_cache.lifecycle.v1"
+      type: LIP
+      description: "Logic intent — cache lifecycle semantics"
+      content_hint:
+        - "Alloc → Lock → Runtime → Commit/Discard → Zeroize flow"
+        - "DIM_OVERLAY commit semantics"
+        - "Energy counter mirror sync contract"
+    
+    - id: "cep:rcme.sdm.hot_cache.zeroizer.v1"
+      type: CEP
+      format: ".wasm"
+      description: "Secure zeroizer — platform TEE primitive wrapper"
+      content_hint:
+        - "Platform-specific secure zero-fill"
+        - "ZeroizationEvidence emission"
+  
+  optional:
+    - id: "kip:rcme.sdm.hot_cache.capacity_profiles.v1"
+      type: KIP
+      description: "Capacity profiles per execution class"
+      content_hint:
+        - "C_factor per complexity class (C1-C4)"
+        - "Typical delta_buffer sizes per RC model"
+```
+
+---
+
+## VI. Authority & Security
+
+```yaml
+authority:
+  mode: asc
+  
+  tee_requirement: ate  # secure memory cần ATE
+  
+  boundary:
+    absolute_prohibitions:
+      - "Không persist any data ra ngoài TEE sau zeroize"
+      - "Không share delta_buffer giữa branches"
+      - "Không expose raw memory address ra API"
+      - "Không skip zeroization — bất kể execution outcome"
+      - "Không cache RC Frame data qua execution instances"
+    
+    self_protection:
+      rule: "sdm.hot_cache không thể được read từ RCVM trực tiếp"
+      enforcement: "RCVM chỉ access qua DELTA_SET/DELTA_DELETE opcodes"
+```
+
+---
+
+## VII. Slot Binding
+
+```yaml
+slot_binding:
+  canonical_slot: "ha/e/me/rcme/core/state_machine"
+  
+  hookpoint_in_fes:
+    core/:  "allocator + zeroizer — WRITE CHỈ rr + CSA/CGE"
+    mod/:   "capacity profile tuning — big-tech có thể optimize"
+    x/:     "observer hooks — metrics, capacity alerts"
+  
+  manifest_ref: "ha:/.hace/engine/me/rcme/manifest.ail"
+```
+
+---
+
+## VIII. Cogen Instructions
+
+```yaml
+cogen_instructions:
+  audience: "Alliance Cogen — T3C Combat Engineers"
+  zone: "x/ observer ONLY"
+  
+  permitted_in_x:
+    - "Memory pressure monitor (x/hok/memory_pressure.hook)"
+    - "Capacity metrics emitter (x/plg/capacity_metrics.plg)"
+    - "Zeroization completion notifier (x/hok/zero_notify.hook)"
+  
+  forbidden_in_x:
+    - "Read hoặc write delta_buffer content"
+    - "Access authority_context hoặc frame_cache"
+    - "Modify zeroization logic"
+    - "Intercept commit/discard decision"
+    - "Persist bất kỳ data từ hot_cache ra ngoài"
+  
+  implementation_guide:
+    warning: >
+      Hot cache là TEE-resident. x/ hooks không có direct
+      memory access — chỉ nhận events qua sealed interface.
+      Attempt bypass = BSME security alert + HOLE engine report.
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  rfn: "rcme.sdm.hot_cache.v1.0"
+  sealed_by: CSA
+  date: "2026-03-10"
+  next_artifact: "identity.meta"
+```

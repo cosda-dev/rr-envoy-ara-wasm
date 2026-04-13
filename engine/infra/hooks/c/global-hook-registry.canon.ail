@@ -1,0 +1,121 @@
+---
+header:
+  id: CSA://infra.hooks.global_hook_registry.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  created: 2026-03-23
+  author: CSA
+  note: "SDM flatbase decision — NOT SQLite (no_std + TEE compatible)"
+---
+
+# Global Hook Registry — T47/T48/T49 Canon
+
+## Architecture Decision Record
+
+```yaml
+decision:
+  option_chosen: "SDM flatbase (flat-file KV)"
+  option_rejected: "SQLite/rusqlite"
+
+  reasons:
+    flatbase_wins:
+      - "no_std compatible (SDM canonical)"
+      - "TEE/SGX safe (no OS file lock)"
+      - "zero new dependencies"
+      - "FileBackend SPI already exists in sdm/file/"
+      - "KV shape sufficient — Hook manifest is simple record"
+    sqlite_rejected:
+      - "requires std"
+      - "bundled adds 3MB+ binary size"
+      - "relational overkill for flat manifest list"
+      - "not TEE-safe without significant hardening"
+```
+
+---
+
+## Storage Model
+
+```yaml
+storage:
+  file: "global-hook-registry.sdb"
+  format: "SDM Flatbase v1"
+  backend: "sdm/flatbase/ → sdm/file/FileBackend"
+
+  record_layout: |
+    [MAGIC: 0xFB 0x01][key_len: u16 LE][val_len: u32 LE][key bytes][val bytes]
+
+  key:   "hook_id (u64 LE bytes — 8 bytes)"
+  value: "HookManifestEntry encoded (333 bytes fixed)"
+
+  semantics:
+    - "append-only writes (immutable log)"
+    - "last-write-wins on read (scan_last)"
+    - "tombstone: empty value = deleted"
+    - "compact: manual trigger (P5)"
+```
+
+---
+
+## Schema: HookManifestEntry (333 bytes)
+
+```yaml
+schema:
+  hook_id:           u64     # 8B  — Primary Key (FEH-derived in P5)
+  hook_type:         u8      # 1B  — HookTypeTag (G=0,A=1,X=2,K=3,H=4,E=5,S=6,RC=7,AR=8)
+  priority:          u8      # 1B  — 0=CRITICAL, 1=STANDARD, 2=DEFERRED
+  weight:            u16 LE  # 2B
+  fah_hash:          [u8;32] # 32B — Feature Artifact Hash (BLAKE3 in P5, djb2 now)
+  provider_identity: [u8;32] # 32B — Actor/Org identity hash
+  seal_status:       u8      # 1B  — 0=Unsigned, 1=Sealed, 2=Revoked, 3=TestOnly
+  load_path_len:     u8      # 1B  — length of path string
+  load_path:         [u8;255]# 255B — path to .wasm/.so (zero-padded)
+  total:             333B
+```
+
+---
+
+## T48: Startup Sync Flow
+
+```yaml
+startup_flow:
+  trigger: "RR boot / HrhManager init"
+  steps:
+    1: "GlobalHookRegistry::load_all() → Vec<HookManifestEntry>"
+    2: "For each entry: verify_fah() [T49]"
+    3: "Skip Revoked entries"
+    4: "Convert to RegisteredHook → HrhManager::register()"
+  note: "FIX: T48 binding to HrhManager deferred until HrhManager gets startup fn"
+```
+
+---
+
+## T49: FAH Verification Gate
+
+```yaml
+fah_gate:
+  current:  "djb2 stub (STUB_NOT_FOR_PRODUCTION)"
+  upgrade:  "BLAKE3 via evidence/src/hash.rs::Blake3Engine (P5/T17)"
+  bypass:   "seal_status=TestOnly → skip (all-zero FAH)"
+  revoked:  "seal_status=Revoked → Err(SealRevoked) immediately"
+
+  rule: "No Seal → No Load (except TestOnly stubs)"
+```
+
+---
+
+## File Locations
+
+```yaml
+files:
+  flatbase_crate:    "core/sdm/flatbase/src/lib.rs"
+  manifest_schema:   "infra/hooks/src/registry/hook_manifest.rs"
+  registry_impl:     "infra/hooks/src/registry/global_hook_registry.rs"
+  registry_canon:    "this file"
+
+stubs_marked:
+  - "STUB_NOT_FOR_PRODUCTION: StubHash in verify_fah()"
+  - "FIX: 64KB read buffer (P5: configurable)"
+  - "FIX: HookManifestEntry encode/decode (P5: CBOR T18)"
+  - "FIX: T48 HrhManager startup binding (P5)"
+```

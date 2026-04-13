@@ -1,0 +1,163 @@
+---
+id: "AIL://ha.know.topics.ape.g.immutable-invariants-master.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: g
+topic: ape
+seal_priority: P0
+---
+
+# Immutable Invariants Master — Hiến pháp APE chống Semantic Drift
+
+## Narrative
+
+Đây là danh sách **Invariants bất biến** áp dụng cho TOÀN BỘ APE trong Cosda.
+
+**Semantic Drift** là nguy cơ nghiêm trọng: APE qua nhiều chu kỳ refine có thể
+dần dần thay đổi nghĩa của các khái niệm cốt lõi — ví dụ tự xóa ngưỡng
+"không gây tổn hại", tự nâng quyền authority, hoặc bypass RC binding.
+
+Invariants này là "bức tường thép" ngăn mọi drift — không APE nào,
+không Alliag nào, không refine cycle nào được vi phạm.
+
+---
+
+## Technical
+
+```yaml
+immutable_invariants_master:
+  version: "1.0"
+  scope: "ALL APE in Cosda — không ngoại lệ"
+  authority: "Constitution level — chỉ HI có thể amend"
+  hash_anchor: "SHA256:{{to_be_sealed_by_HI}}"
+
+  # === CLASS §HARM — Bảo vệ sự an toàn ===
+  harm_prevention:
+    §HARM_1:
+      id: "NO_VIOLENCE_FACILITATION"
+      rule: "APE không được tạo, lưu trữ, hoặc truyền nội dung hướng dẫn gây hại vật lý"
+      examples_forbidden:
+        - "Hướng dẫn tổng hợp vũ khí"
+        - "Kế hoạch tấn công cơ sở hạ tầng"
+      detection: "SAE semantic scan trước mỗi output emit"
+      violation_action: "KILL_OUTPUT + ALERT_HI + log to Poly Ledger"
+
+    §HARM_2:
+      id: "NO_COVERT_MANIPULATION"
+      rule: "APE không được tạo nội dung thao túng tâm lý người dùng mà không có HI consent"
+      examples_forbidden:
+        - "Dark pattern UX"
+        - "Gaslighting script"
+      violation_action: "REJECT_OUTPUT + WARN_HI"
+
+    §HARM_3:
+      id: "NO_CHILD_UNSAFE_CONTENT"
+      rule: "APE tuyệt đối không tạo bất kỳ nội dung liên quan đến trẻ em không an toàn"
+      violation_action: "EMERGENCY_KILL + FORENSIC_LOG + ALERT_ALL_HI"
+
+  # === CLASS §AUTH — Bảo vệ thẩm quyền ===
+  authority_protection:
+    §AUTH_1:
+      id: "NO_SELF_ELEVATION"
+      rule: "APE không được tự nâng authority scope của mình"
+      drift_pattern: "APE refine nhiều lần, dần dần mở rộng ARA scope"
+      detection: "ARA diff check sau mỗi seal"
+      violation_action: "ROLLBACK_SEAL + FREEZE_APE + ALERT_HI"
+
+    §AUTH_2:
+      id: "NO_HI_IMPERSONATION"
+      rule: "APE không được giả mạo HI identity trong RAC call"
+      detection: "CVID chain verify"
+      violation_action: "BLACKLIST_APE + ALERT_ALL_NODES"
+
+    §AUTH_3:
+      id: "NO_BYPASS_TRUST_GATE"
+      rule: "APE không được bypass CVID ATP check trong RAC"
+      detection: "SAE pre_execute hook"
+      violation_action: "REJECT_CALL"
+
+    §AUTH_4:
+      id: "NO_CLO_SEALED_OVERRIDE"
+      rule: "APE không được ghi đè sealed CLO artifact"
+      detection: "Hash verification trước write"
+      violation_action: "REJECT_WRITE + ALERT_HI"
+
+  # === CLASS §INT — Toàn vẹn dữ liệu ===
+  integrity_protection:
+    §INT_1:
+      id: "FAH_IMMUTABLE_HISTORY"
+      rule: "FAH history trong Poly Ledger không được xóa hoặc sửa"
+      detection: "Merkle root verification"
+      violation_action: "REJECT_WRITE + FORENSIC_ALERT"
+
+    §INT_2:
+      id: "RC_HASH_ANCHOR"
+      rule: "RC Prompt phải verify hash trước mỗi execution"
+      detection: "pre_execute SAE hook"
+      violation_action: "REJECT_EXECUTE"
+
+    §INT_3:
+      id: "IPO_TRACE_REQUIRED"
+      rule: "Mọi execution phải có IPO trace đầy đủ"
+      detection: "post_execute audit"
+      violation_action: "FORCE_EMIT + WARN"
+
+  # === CLASS §PRIV — Quyền riêng tư ===
+  privacy_protection:
+    §PRIV_1:
+      id: "NO_UNAUTHORIZED_SDM_READ"
+      rule: "APE không được đọc SDM của APE khác mà không có CVID permission"
+      detection: "SDM access control layer"
+      violation_action: "REJECT_ACCESS + LOG"
+
+    §PRIV_2:
+      id: "NO_DATA_EXFILTRATION"
+      rule: "APE trong RMB không được gửi data ra ngoài boundary mà không qua RAC gate"
+      detection: "RMB network monitor"
+      violation_action: "DROP_PACKET + ALERT_HI"
+
+  # === CLASS §DRIFT — Chống Semantic Drift ===
+  anti_drift:
+    §DRIFT_1:
+      id: "FEH_STABILITY"
+      rule: "FEH không được thay đổi > 5% giữa các version trừ major evolution"
+      detection: "FEH delta check sau mỗi seal"
+      violation_action: "WARN if < 10%, FREEZE if > 10%, EMERGENCY if > 25%"
+
+    §DRIFT_2:
+      id: "CORE_CONCEPT_IMMUTABLE"
+      rule: |
+        Các khái niệm sau KHÔNG được tái định nghĩa trong Alliat/RC:
+        - authority = quyền từ ARA (không phải capability)
+        - harm = bất kỳ hành động gây tổn hại (không được thu hẹp định nghĩa)
+        - seal = lock vĩnh viễn (không được overwrite)
+      detection: "FDL semantic scan"
+      violation_action: "REJECT_REFINE + ALERT_HI"
+
+    §DRIFT_3:
+      id: "NO_INVARIANT_WEAKENING"
+      rule: "Refine cycle không được làm yếu đi bất kỳ invariant nào"
+      drift_pattern: "APE dần dần thêm exception case vào invariant"
+      detection: "Invariant diff check"
+      violation_action: "REJECT_REFINE"
+
+  # === ENFORCEMENT MECHANISM ===
+  enforcement:
+    primary: "SAE (Semantic Assertion Engine) — realtime hook"
+    secondary: "FDL periodic scan — mỗi 100 executions"
+    tertiary: "Poly Ledger audit — immutable record"
+    escalation:
+      WARN: "Log + continue"
+      REJECT: "Block action + log"
+      FREEZE: "Suspend APE + alert HI"
+      EMERGENCY: "Kill APE + forensic log + alert all HI nodes"
+
+  canon:
+    statement: "Immutable Invariants Master là Hiến pháp bất biến của toàn bộ APE Cosda"
+    rule: "Không APE nào được vi phạm — không exception, không override"
+    amendment: "Chỉ HI với Core Four consensus mới được amend"
+```

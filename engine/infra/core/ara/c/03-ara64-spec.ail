@@ -1,0 +1,278 @@
+# ARA Greenpaper — 03: ARA-64 Multi-Domain Specification
+# AR://authority.ara64.canon.v1
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## 1. Canonical Identity
+
+```
+AR://authority.ara64.canon.v1
+```
+
+This document is the normative specification for ARA-64.
+All conforming implementations MUST derive their bitmask layouts from this document.
+
+---
+
+## 2. Layout (Canonical 64-bit)
+
+```
+bit 63                                                      bit 0
+┌─────────────────┬────────────────────────────────┬────────────────┐
+│  DOMAIN (16)    │        ACTION (32)              │  CONTROL (16)  │
+│  bits 63–48     │        bits 47–16               │  bits 15–0     │
+└─────────────────┴────────────────────────────────┴────────────────┘
+```
+
+Representation: **big-endian**. Hex uppercase with `0x` prefix. Zero-based bit indices.
+
+```yaml
+ara64_layout:
+  total_bits: 64
+  endianness: big-endian
+  fields:
+    domain:
+      bits: "63-48"
+      width: 16
+      description: "Mother Engine domain bitset"
+    action:
+      bits: "47-16"
+      width: 32
+      description: "Action class bitset"
+    control:
+      bits: "15-0"
+      width: 16
+      description: "Execution constraint flags"
+```
+
+---
+
+## 3. DOMAIN Field (bits 63–48)
+
+Maps to Mother Engines Era 5 canonical set. Each bit is independent — a token may
+span multiple domains simultaneously.
+
+| Bit Index | Hex Bit    | Codename | Engine Role                  |
+|-----------|------------|----------|------------------------------|
+| D0        | 0x0001     | as       | Sovereign Gate               |
+| D1        | 0x0002     | i        | Identity                     |
+| D2        | 0x0004     | a        | Auth                         |
+| D3        | 0x0008     | e        | Economy                      |
+| D4        | 0x0010     | k        | Kernel                       |
+| D5        | 0x0020     | rc       | Constitution                 |
+| D6        | 0x0040     | c        | Connectivity                 |
+| D7        | 0x0080     | b        | Bridge                       |
+| D8        | 0x0100     | u        | Utility                      |
+| D9        | 0x0200     | m        | Manifest                     |
+| D10       | 0x0400     | g        | Governance                   |
+| D11       | 0x0800     | r        | Resource                     |
+| D12       | 0x1000     | p        | Particle                     |
+| D13       | 0x2000     | v        | Virtualization               |
+| D14       | 0x4000     | s        | Storage / Poly Ledger        |
+| D15       | 0x8000     | f        | Fixer                        |
+
+**Rules:**
+- Single-domain tokens: exactly one bit set.
+- Cross-domain tokens: multiple bits set; requires CRD-issued token.
+- No implicit domain inheritance: D3 (Economy) does not imply D14 (Storage).
+- D5 (rc, Constitution): all mutations require additional CONTROL flags.
+
+---
+
+## 4. ACTION Field (bits 47–16)
+
+Expanded 32-bit action bitset. Each bit represents a distinct capability class.
+Bits are **not** ranked — unlike ARA-32. In ARA-64 the full bitset is used directly
+for subset comparison.
+
+| Bit Index | Bit Value  | Action     | State Mutation | Structural |
+|-----------|------------|------------|----------------|------------|
+| A0        | 0x00000001 | view       | false          | false      |
+| A1        | 0x00000002 | read       | false          | false      |
+| A2        | 0x00000004 | create     | true           | false      |
+| A3        | 0x00000008 | update     | true           | false      |
+| A4        | 0x00000010 | delete     | true           | false      |
+| A5        | 0x00000020 | execute    | optional       | false      |
+| A6        | 0x00000040 | transfer   | true           | false      |
+| A7        | 0x00000080 | lock       | true           | false      |
+| A8        | 0x00000100 | unlock     | true           | false      |
+| A9        | 0x00000200 | approve    | true           | false      |
+| A10       | 0x00000400 | revoke     | true           | false      |
+| A11       | 0x00000800 | delegate   | true           | false      |
+| A12       | 0x00001000 | bind       | true           | true       |
+| A13       | 0x00002000 | unbind     | true           | true       |
+| A14       | 0x00004000 | sign       | false          | false      |
+| A15       | 0x00008000 | mint       | true           | true       |
+| A16       | 0x00010000 | burn       | true           | true       |
+| A17       | 0x00020000 | freeze     | true           | true       |
+| A18       | 0x00040000 | unfreeze   | true           | true       |
+| A19       | 0x00080000 | audit      | false          | false      |
+| A20       | 0x00100000 | configure  | true           | false      |
+| A21       | 0x00200000 | register   | true           | false      |
+| A22       | 0x00400000 | emit       | false          | false      |
+| A23       | 0x00800000 | settle     | true           | true       |
+| A24–A31   | 0x01000000–0x80000000 | RESERVED | — | — |
+
+**Note:** In ARA-64, multiple action bits may be set simultaneously. This differs from
+ARA-32 rank-mode. The multi-bit representation enables precise capability expression:
+e.g., a token granting `view | read | audit` without `create` or `update`.
+
+---
+
+## 5. CONTROL Field (bits 15–0)
+
+Independent boolean constraint modifiers. Control flags do not imply action bits.
+
+| Bit Index | Hex Bit | Flag                      | Description                                |
+|-----------|---------|---------------------------|--------------------------------------------|
+| C0        | 0x0001  | require_tee               | Execution must occur in Trusted Exec Env   |
+| C1        | 0x0002  | require_hsm               | Key ops must be HSM-backed                 |
+| C2        | 0x0004  | require_poly_ledger       | All mutations logged to Poly Ledger        |
+| C3        | 0x0008  | require_barrier           | Cross-barrier authority gate enforced      |
+| C4        | 0x0010  | offline_allowed           | Token valid during network partition       |
+| C5        | 0x0020  | deterministic_only        | No non-deterministic operations permitted  |
+| C6        | 0x0040  | high_value_only           | Reserved for high-value transaction paths  |
+| C7        | 0x0080  | human_validation_required | Human approval required before execution  |
+| C8        | 0x0100  | lease_bound               | Authority bound to active lease            |
+| C9        | 0x0200  | temporal_limit            | Token validity window enforced via HLC     |
+| C10       | 0x0400  | audit_mandatory           | Audit log entry mandatory on every call    |
+| C11–C15   | 0x0800–0x8000 | RESERVED             | Reserved for ARA-128 extension             |
+
+---
+
+## 6. Example Masks
+
+### 6.1 Finance Transfer (Economy domain)
+
+```
+Domain:  D3 (e, Economy)      = 0x0008
+Action:  transfer | lock | settle = 0x000000C0 | 0x00800000 = 0x008000C0
+Control: require_hsm | require_barrier = 0x0002 | 0x0008 = 0x000A
+
+Full 64-bit:
+  DOMAIN   = 0x0008 << 48 = 0x0008_0000_0000_0000
+  ACTION   = 0x008000C0   << 16 = 0x0000_8000_00C0_0000  (shifted)
+  CONTROL  = 0x000A
+
+Canonical assembly:
+  mask = (0x0008 << 48) | (0x008000C0 << 16) | 0x000A
+       = 0x0008_8000_00C0_000A
+```
+
+### 6.2 Governance Vote (Governance domain)
+
+```
+Domain:  D10 (g, Governance)  = 0x0400
+Action:  view | execute | approve = 0x01 | 0x20 | 0x200 = 0x00000221
+Control: human_validation_required | audit_mandatory = 0x0080 | 0x0400 = 0x0480
+
+mask = (0x0400 << 48) | (0x00000221 << 16) | 0x0480
+     = 0x0400_0000_0221_0480
+```
+
+### 6.3 Kernel Runtime Operation
+
+```
+Domain:  D4 (k, Kernel)       = 0x0010
+Action:  execute | configure  = 0x20 | 0x100000 = 0x00100020
+Control: deterministic_only | require_barrier = 0x0020 | 0x0008 = 0x0028
+
+mask = (0x0010 << 48) | (0x00100020 << 16) | 0x0028
+     = 0x0010_0010_0020_0028
+```
+
+### 6.4 Constitutional Freeze (CRD-only)
+
+```
+Domain:  D5 (rc, Constitution) = 0x0020
+Action:  freeze                = 0x00020000
+Control: require_barrier | require_poly_ledger | audit_mandatory
+       = 0x0008 | 0x0004 | 0x0400 = 0x040C
+
+mask = (0x0020 << 48) | (0x00020000 << 16) | 0x040C
+     = 0x0020_0002_0000_040C
+```
+
+---
+
+## 7. Hex Encoding Standard
+
+- Representation: 16 hex digits (64-bit), uppercase, `0x` prefix.
+- Example: `0x0008_8000_00C0_000A`
+- Underscores permitted as visual separators (not stored).
+- JSON/binary encoding: unsigned 64-bit integer, big-endian byte order.
+
+```yaml
+serialization:
+  format: uint64
+  endianness: big-endian
+  text_representation: "0x[16 uppercase hex chars]"
+  separator: "_" (optional, display only)
+```
+
+---
+
+## 8. Evaluation Algorithm
+
+```python
+def allow_ara64(caller_mask: int, required_mask: int) -> bool:
+    """
+    ARA-64 subset comparison.
+    ALLOW iff all required bits are present in caller.
+    """
+    return (caller_mask & required_mask) == required_mask
+```
+
+This is a single bitwise AND + equality check. O(1). No external state.
+
+For port enforcement:
+
+```python
+def enforce_port(caller_token: ARA64Token, port: PortRegistration) -> bool:
+    if not allow_ara64(caller_token.mask, port.required_mask):
+        return False
+    # Control flag post-checks (registry-layer, not algebraic)
+    if port.required_mask & CONTROL_HUMAN_VALIDATION:
+        if not human_approval_signal_present():
+            return False
+    if port.required_mask & CONTROL_TEMPORAL_LIMIT:
+        if not hlc_within_window(caller_token.expiry):
+            return False
+    return True
+```
+
+---
+
+## 9. Validation Rules
+
+```yaml
+ara64_validation:
+  domain_field:
+    min_bits_set: 1
+    max_bits_set: 16
+    reserved_bits: none (all 16 allocated)
+  action_field:
+    bits_24_to_31: MUST be 0x00 (reserved)
+    min_bits_set: 1
+    wildcard_forbidden: true
+  control_field:
+    bits_11_to_15: MUST be 0x00 (reserved for ARA-128)
+    independent_of_action: true
+  general:
+    zero_mask_forbidden: true           # 0x0000_0000_0000_0000 invalid
+    max_mask: 0xFFFF_00FFFFFF_07FF      # all non-reserved bits set
+    canonical_id: "AR://authority.ara64.canon.v1"
+```
+
+---
+
+## 10. Canonical ID
+
+```
+AR://authority.ara64.canon.v1
+```
+
+All tokens and port registrations conforming to this spec MUST include this canonical ID
+in their metadata envelope. Version increments indicate breaking changes (see
+`99-canon-declaration.ail`).

@@ -1,0 +1,36 @@
+# SRBE – Sand Resource Base Engine
+
+```yaml
+header:
+  id: ACPS://engine.me.srbe.v1
+  layer: processing
+  stage: resource_projection
+  input: srb_commit_events | receipts | content
+  output: projection_results
+  status: ACTIVE
+```
+
+**Scope:** Orchestrates unified projection from SRB commits into QIDE, HKTE, ACME.
+
+```yaml
+functions:
+  - unified_projection_orchestration
+  - deterministic_projection_id
+  - idempotency_deduplication
+  - causal_order_enforcement
+  - receipt_validation_pipeline
+
+output_sample:
+  projection_results:
+    projection_id: bytes32
+    status: applied|skipped|conflict|receipt_invalid
+    qide_index_ref: optional<bytes32>
+    hkte_index_ref: optional<bytes32>
+    acme_receipt_ref: optional<bytes32>
+
+output_contract:
+  type: projection_results
+  next: [QIDE | HKTE | ACME]
+```
+
+**Pipeline:** `[SRBE] → [QIDE→HKTE→ACME] → NKC`  

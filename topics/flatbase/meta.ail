@@ -1,0 +1,80 @@
+---
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.meta.v1"
+intent: DECLARE_META
+type: topic_meta
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "{{YYYY-MM-DD}}"
+authority: "{{OWNER_ROLE}}"
+---
+
+# meta.ail — Topic Metadata
+
+> Machine-readable. Mọi field đều dùng được để query trong index.mto.
+> Human narrative → readme.ail
+
+```yaml
+topic:
+  id: "{{TOPIC_ID}}"
+  name: "{{TOPIC_NAME}}"
+  vi: "{{TOPIC_DESCRIPTION_VI}}"
+
+  # ── Classification (metadata only, không tạo dir) ────────────
+  category: "{{CATEGORY_ID}}"
+    # enum: canon|blueprints|knowledge|engines|artifacts|
+    #       workflows|quality|performance|integration|reports
+  subcategory: "{{SUBCATEGORY_ID}}"
+  tier: "{{TIER}}"
+    # enum: F1|F2|F3|E1|E2|E3|S1|S2|S3|S4
+
+  # ── Ownership ────────────────────────────────────────────────
+  owner: ["{{OWNER_ROLE}}"]
+  co_owners: []
+
+  # ── Status & Path ────────────────────────────────────────────
+  status: DRAFT
+    # enum: DRAFT|ACTIVE|REVIEW|DEPRECATED|ARCHIVED
+  path: "ha:/k/topics/{{TOPIC_ID}}/"
+  created: "{{YYYY-MM-DD}}"
+  last_updated: "{{YYYY-MM-DD}}"
+
+  # ── Zone config ──────────────────────────────────────────────
+  dominant_zones: []
+    # list: zones được dùng nhiều nhất trong topic này
+
+  promote_to:
+    # c:  null          # không promote ra ngoài, immutable
+    # r: "ha:/e/..."    # runtime spec → engine build
+    # g: "go:/c/..."    # policy → Gopia
+    # a: "ao:/..."      # actor spec → Allio
+
+  # ── Discovery ────────────────────────────────────────────────
+  tags: []
+    # free-form tags cho full-text search
+
+  # ── Release schedule ─────────────────────────────────────────
+  release:
+    d_x_to_c:   {cadence: monthly,  gate: [CSA, CEO]}
+    r_to_engine: {cadence: sprint,   gate: [CSA, CTO], target: null}
+    g_to_gopia:  {cadence: monthly,  gate: [CGE, CEO], target: null}
+    a_to_allio:  {cadence: monthly,  gate: [CGE, CEO], target: null}
+
+  # ── GitHub ───────────────────────────────────────────────────
+  github:
+    enabled: false
+    repo: "ho:/hkt/tank"
+    branch: "topics/{{TOPIC_ID}}"
+    ci: "ho:/think"
+
+  # ── Members ──────────────────────────────────────────────────
+  members:
+    - actor: "{{OWNER_ROLE}}"
+      role: owner
+      zones_allowed: [c, d, r]
+      joined: "{{YYYY-MM-DD}}"
+    - actor: T3C_AIA_Cogen
+      role: contributor
+      zones_allowed: [d, x]
+      joined: "{{YYYY-MM-DD}}"
+```

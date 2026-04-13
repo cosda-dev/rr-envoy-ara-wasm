@@ -1,0 +1,161 @@
+# PARSE PHASE: Target Triple Parser v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.parse.v1.0.0
+  intent: DEFINE_PARSE_ALGORITHM
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.resolver.v1.0.0
+```
+
+---
+
+## I. Phase Contract
+
+```yaml
+parse:
+  phase: 1
+  input: string
+  output: target_ast
+  deterministic: true
+  side_effect_free: true
+```
+
+---
+
+## II. Grammar
+
+```yaml
+grammar:
+  pattern: "<arch>-are-<host>[-<profile>][-<variant>]"
+  max_length: 64
+  required_token: "are"
+  max_tokens: 5
+```
+
+---
+
+## III. Parse Algorithm
+
+```pseudo
+function parse(triple_string):
+    assert length(triple_string) <= 64
+    
+    tokens = split(triple_string, "-")
+    
+    assert tokens[1] == "are"
+    
+    arch = tokens[0]
+    host = tokens[2]
+    
+    profile = "core"
+    variant = null
+    
+    if tokens.length == 4:
+        if tokens[3] in PROFILE_ENUM:
+            profile = tokens[3]
+        else:
+            variant = tokens[3]
+    
+    if tokens.length == 5:
+        profile = tokens[3]
+        variant = tokens[4]
+    
+    return ParsedTriple(arch, host, profile, variant)
+```
+
+---
+
+## IV. Output AST
+
+```yaml
+target_ast:
+  arch: string
+  host: string
+  profile: string
+  variant: string|null
+```
+
+---
+
+## V. Deterministic Constraints
+
+```yaml
+constraints:
+  - no_environment_based_inference
+  - no_fallback_guessing
+  - default_profile: core
+  - no_dynamic_resolution
+```
+
+---
+
+## VI. Token Validation
+
+```yaml
+token_rules:
+  - token[1] must_equal "are"
+  - arch must be non-empty string
+  - host must be non-empty string
+  - profile defaults to "core" if missing
+  - variant defaults to null if missing
+```
+
+---
+
+## VII. Examples
+
+### Input: `x86_64-are-linux-gov-sgx`
+
+```yaml
+output:
+  arch: x86_64
+  host: linux
+  profile: gov
+  variant: sgx
+```
+
+### Input: `wasm32-are-web`
+
+```yaml
+output:
+  arch: wasm32
+  host: web
+  profile: core
+  variant: null
+```
+
+### Input: `arm64-are-bare-edge`
+
+```yaml
+output:
+  arch: arm64
+  host: bare
+  profile: edge
+  variant: null
+```
+
+---
+
+## VIII. Failure Conditions
+
+| Error | Condition |
+|-------|-----------|
+| ERR_STRING_TOO_LONG | length > 64 |
+| ERR_MISSING_ARE_TOKEN | token[1] != "are" |
+| ERR_TOO_MANY_TOKENS | tokens.length > 5 |
+| ERR_EMPTY_ARCH | arch is empty |
+| ERR_EMPTY_HOST | host is empty |
+
+---
+
+## IX. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.resolver.v1.0.0
+  enforced_by: Parse Engine
+  canon_status: CONFIRMED
+```

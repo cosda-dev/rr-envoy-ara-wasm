@@ -1,0 +1,494 @@
+---
+header:
+  id: SMF://rda.hkt-lite.blueprint.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA → CRD
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rda/hkt-lite/02-blueprint.ail
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design.html"
+---
+
+# HKT-lite — Blueprint & Specifications
+## Storage Model · Data Schema · Hash Engine · Sync Protocol · Lifecycle
+
+---
+
+## I. Storage Architecture
+
+### 1.1 Flatbase Layout (HA Device)
+
+```
+hkt-lite/
+  ├── canon/
+  │    ├── ros/
+  │    ├── rda/
+  │    ├── governance/
+  │    └── infra/
+  ├── index.db              ← SQLite (Option A) hoặc flat index (Option B)
+  ├── draft/                ← Working copies, unsync'd
+  └── objects/
+       └── <sha3_hash>      ← Content-addressed object store
+```
+
+### 1.2 HO Cloud Layout (Resource Base)
+
+```
+ho:/know/hkt/
+  ├── resource_index.db     ← Master index
+  ├── canon/                ← Active canon archive
+  ├── rule/                 ← Rule artifacts
+  ├── specs/                ← Specification artifacts
+  ├── version_history/      ← Immutable version log
+  └── ledger_anchor/        ← Integrity proof (hash chain)
+```
+
+---
+
+## II. Data Schema
+
+### 2.1 KnowledgeArtifact (Core Entity)
+
+```yaml
+entity:
+  name: KnowledgeArtifact
+  fields:
+    artifact_id:
+      type: string
+      format: "SMF://domain.name.vX.Y"
+      label: "Định danh artifact"
+
+    artifact_type:
+      type: enum
+      values: [canon, rule, spec, glossary, standard, draft]
+      label: "Loại tài liệu"
+
+    version:
+      type: string
+      format: semver
+      label: "Phiên bản"
+
+    domain:
+      type: string
+      example: "ros | rda | governance | infra | avs"
+      label: "Miền tri thức"
+
+    object_hash:
+      type: bytes32
+      algo: SHA3-256
+      label: "Hash nội dung (deterministic)"
+
+    header_id:
+      type: string
+      label: "ID từ YAML header"
+
+    afc_refs:
+      type: array<u32>
+      label: "AFC references"
+
+    aid_refs:
+      type: array<string>
+      label: "AID references"
+
+    tags:
+      type: array<string>
+      label: "Tags tìm kiếm"
+
+    status:
+      type: enum
+      values: [draft, review, active, archived, revoked]
+      label: "Trạng thái"
+
+    created_epoch:
+      type: u64
+      label: "Thời điểm tạo (Ahron canonical)"
+
+    updated_epoch:
+      type: u64
+      label: "Thời điểm cập nhật"
+
+    owner_aid:
+      type: string
+      label: "Actor ID của chủ sở hữu"
+
+    ho_synced:
+      type: bool
+      label: "Đã đồng bộ lên HO?"
+
+    schema_hash:
+      type: bytes32
+      label: "Hash của schema YAML (separate from content)"
+```
+
+### 2.2 HKT-lite Local State
+
+```yaml
+entity:
+  name: HktLiteState
+  fields:
+    device_id:
+      type: string
+      label: "Hace device ID"
+
+    local_snapshot_hash:
+      type: bytes32
+      label: "Hash of current local state"
+
+    synced_index_version:
+      type: string
+      label: "Version của HO index đã sync"
+
+    pending_draft_count:
+      type: u32
+      label: "Số draft chưa sync"
+
+    last_sync_at:
+      type: u64
+      label: "Timestamp sync gần nhất"
+
+    cache_valid_until:
+      type: u64
+      label: "Cache expiry timestamp"
+```
+
+### 2.3 SyncEvent (HO ↔ HA)
+
+```yaml
+entity:
+  name: SyncEvent
+  fields:
+    event_id:
+      type: UUIDv7
+      label: "Unique sync event ID"
+
+    direction:
+      type: enum
+      values: [pull, push_draft, push_release]
+      label: "Hướng sync"
+
+    artifact_ids:
+      type: array<string>
+      label: "Artifacts bị ảnh hưởng"
+
+    result:
+      type: enum
+      values: [success, conflict, hash_mismatch, auth_required]
+      label: "Kết quả"
+
+    ho_index_version_before:
+      type: string
+    ho_index_version_after:
+      type: string
+```
+
+---
+
+## III. Hashing Model (Deterministic)
+
+```yaml
+hash_model:
+  algorithm: SHA3-256
+  prefix_byte: "0xK0"
+  input_construction: |
+    DocHash = SHA3-256(
+      0xK0 ||
+      canonical_yaml_bytes
+    )
+  canonical_rules:
+    - "Keys sorted alphabetically at each level"
+    - "LF line ending (Unix)"
+    - "UTF-8 strict encoding"
+    - "No trailing whitespace"
+    - "No BOM"
+
+  short_id:
+    format: "base32(DocHash[0..20])"
+    label: "Human-readable short ID"
+    example: "KBJV3MXQPA4D2H7Y"
+
+  invariants:
+    - "Same content → same hash always"
+    - "Hash không đổi khi rename domain (nếu content không đổi)"
+    - "Hash đổi khi bất kỳ byte nào trong canonical form thay đổi"
+```
+
+---
+
+## IV. Index Options
+
+### Option A — SQLite (Sandbase) — Recommended
+
+```sql
+-- Core object store
+CREATE TABLE objects (
+  hash       BLOB    PRIMARY KEY,
+  header_id  TEXT    NOT NULL,
+  domain     TEXT    NOT NULL,
+  version    TEXT    NOT NULL,
+  status     TEXT    NOT NULL DEFAULT 'draft',
+  owner_aid  TEXT,
+  created_epoch INTEGER,
+  updated_epoch INTEGER,
+  ho_synced  INTEGER DEFAULT 0
+);
+
+-- Tag index
+CREATE TABLE tags (
+  hash  BLOB REFERENCES objects(hash),
+  tag   TEXT NOT NULL
+);
+
+-- AFC reference index
+CREATE TABLE afc_refs (
+  hash  BLOB REFERENCES objects(hash),
+  afc   INTEGER NOT NULL
+);
+
+-- AID reference index
+CREATE TABLE aid_refs (
+  hash  BLOB REFERENCES objects(hash),
+  aid   TEXT NOT NULL
+);
+
+-- Sync event log
+CREATE TABLE sync_events (
+  event_id  TEXT PRIMARY KEY,
+  direction TEXT,
+  result    TEXT,
+  timestamp INTEGER
+);
+
+-- Indexes
+CREATE INDEX idx_domain   ON objects(domain);
+CREATE INDEX idx_status   ON objects(status);
+CREATE INDEX idx_afc      ON afc_refs(afc);
+CREATE INDEX idx_tag      ON tags(tag);
+CREATE INDEX idx_aid      ON aid_refs(aid);
+```
+
+```yaml
+option_a_profile:
+  storage: SQLite (rusqlite crate)
+  pros:
+    - "Mature, battle-tested"
+    - "Fast range queries"
+    - "Single file — easy backup"
+    - "Embedded, no server"
+  cons:
+    - "Binary format — not human-readable"
+    - "Dependency on rusqlite"
+```
+
+### Option B — Flat File Index (Ultra-lite)
+
+```
+ha:/hkt/index/
+  ├── domain/
+  │    ├── ros → [hash1, hash2, ...]
+  │    └── rda → [hash3, ...]
+  ├── tag/
+  │    ├── governance → [hash1, hash3]
+  │    └── infra → [hash2]
+  └── afc/
+       └── 0042 → [hash1]
+```
+
+```yaml
+option_b_profile:
+  storage: Flat JSON files per index dimension
+  pros:
+    - "Zero dependency"
+    - "100% portable"
+    - "Human-readable"
+    - "Deterministic (git-friendly)"
+  cons:
+    - "Slow for complex multi-dimension queries"
+    - "No atomic multi-index update"
+  recommended_when: "Ultra-constrained device / no SQLite"
+```
+
+---
+
+## V. HO Sync Protocol
+
+```yaml
+sync_protocol:
+  mode_default: pull
+
+  pull_flow:
+    step_1: "Device → fetch HO resource_index.db metadata"
+    step_2: "Compare local synced_index_version with HO version"
+    step_3_if_new:
+      - "Validate canon_version semver"
+      - "Download resource (content-addressed)"
+      - "Verify object_hash matches"
+      - "Update local index.db cache"
+      - "Update HktLiteState.synced_index_version"
+    step_3_if_same: "No-op (cache valid)"
+
+  push_draft_flow:
+    step_1: "Device compose SyncEvent { direction: push_draft }"
+    step_2: "Validate draft structure locally (HKT-lite Validator)"
+    step_3: "Upload draft blob → HO /drafts endpoint"
+    step_4: "HO returns draft_id + received_hash"
+    step_5: "Device mark artifact ho_synced = true"
+
+  push_release_flow:
+    step_1: "A1 (HI) confirm release intent"
+    step_2: "ARE wraps ExecutionEnvelope with authority context"
+    step_3: "HKT-lite validates semver + schema_hash"
+    step_4: "Upload to HO /canon endpoint (requires signature)"
+    step_5: "HO promotes draft → active, writes ledger_anchor"
+    step_6: "Device cache updated"
+
+  conflict_strategy: hash_compare
+  require_signature_for_active: true
+
+  offline_policy:
+    allow_draft_edit: true
+    allow_cache_read: true
+    block_major_release: true
+    block_canon_activation: true
+    reason: "Canon activation requires HO sync integrity check"
+
+  sync_frequency:
+    default: "on-demand (pull trigger)"
+    configurable: true
+    background_sync: optional
+```
+
+---
+
+## VI. Execution Contract (ARE ↔ HKT-lite)
+
+```yaml
+execution_contract:
+  require_on_load:
+    - rda_status_active
+    - canon_version_match
+    - wasm_hash_match
+    - envelope_valid
+    - authority_context_valid
+
+  on_any_fail: abort
+
+  execution_envelope:
+    authority_context: "Bound A1 delegation via ARE"
+    cep_particles:
+      authority_particle: "Bind A1 context"
+      context_particle: "Workspace metadata (device_id, session_id)"
+      chron_particle: "Timestamp lock (Ahron)"
+      algorithm_particle: "Validation logic version"
+
+  result_contract:
+    success: "state_delta + new_snapshot_hash"
+    failure: "error_code + reason"
+    no_direct_fs_access: true
+    no_direct_network_access: true
+```
+
+---
+
+## VII. Canon Guard (Enforced by ARE)
+
+```yaml
+canon_guard:
+  verify_semver: true
+  verify_schema_hash: true
+  verify_registry_status: true
+  require_hi_confirm_for_major: true
+
+  violation_handling:
+    block_execution: true
+    emit_violation_event: true
+    notify_avs: true
+
+  invariants:
+    - "Không RDA nào vượt Canon Guard"
+    - "Không RDA nào tự khởi tạo Intent"
+    - "Không RDA nào vượt quyền A1"
+    - "Canon change chỉ qua A1 → ARE → HKT-lite pipeline"
+```
+
+---
+
+## VIII. Security Boundaries
+
+```yaml
+security:
+  no_direct_cloud_write: true
+  write_via_registry_api_only: true
+  hash_integrity_required: true
+  state_hash_bound: true
+  replay_protection: true
+
+  forbidden:
+    - "Direct cloud canon mutation (bypass registry)"
+    - "Silent major version upgrade (no A1 confirm)"
+    - "Cross-RDA state mutation"
+    - "Direct FS access from WASM"
+    - "Direct network access from WASM"
+
+  sandbox_enforcement:
+    model: "WASM bounded execution"
+    memory_isolation: true
+    fuel_accounting: true
+
+  upgrade_policy:
+    minor:
+      auto_apply: optional
+    major:
+      require_hi_confirm: true
+    breaking_schema:
+      require_state_migration: true
+      freeze_rda_during_migration: true
+```
+
+---
+
+## IX. Observability
+
+```yaml
+observability:
+  metrics:
+    - artifact_count_by_status
+    - sync_latency_ms
+    - hash_validation_failure_count
+    - draft_age_hours
+    - cache_hit_rate
+
+  audit_log:
+    - artifact_create
+    - artifact_publish
+    - artifact_revoke
+    - sync_event
+    - canon_guard_violation_attempt
+
+  log_format: "hash-bound audit record (append-only)"
+  log_destination: "local SQLite audit table + HO ledger_anchor on release"
+```
+
+---
+
+## X. System Invariants
+
+```yaml
+invariants:
+  I1: "A1 (HI) là Authority duy nhất — HKT-lite không tạo authority"
+  I2: "ARE (A2) là cổng duy nhất vào HKT-lite execution"
+  I3: "Mọi document phải có deterministic hash trước khi lưu"
+  I4: "Canon source of truth chỉ tồn tại trên HO"
+  I5: "Device cache là projection của HO — không phải source"
+  I6: "Major release luôn cần A1 confirm"
+  I7: "Mọi state transition phải tạo ra hash-bound snapshot"
+  I8: "Revoked artifacts không thể được reactivate trên device"
+```
+
+---
+
+*END OF BLUEPRINT*
+*ha:/.know/rda/hkt-lite/02-blueprint.ail*
+*Authority: CSA → CRD · Status: ACTIVE DRAFT*

@@ -1,0 +1,488 @@
+---
+header:
+  id: CAAS://v1.trust-model.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+  date: 2026-03-27
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  sources:
+    - "T:/docs/work/acm-ecosystem-nkc.ail — ACM 3.0.0 NKC integration section"
+    - "ha:/k/topics/acm-caas/r/acm-caas-hook-binding.v1.ail"
+    - "ha:/k/topics/acm-v3/c/acm-v3-nkc-phase-integration.ail"
+    - "ha:/k/topics/nkc/c/csa-nkc-aaga-state-machine.ail"
+    - "ha:/k/topics/nkc/d/csa-nkc-datatypes.ail"
+  cross_ref:
+    - CAAS://v1.core-definition.canon.v1
+    - CAAS://v1.aox-module-registry.canon.v1
+    - ACM://v3.nkc-phase-integration.canon.v1
+    - ACM://v3.acme-interface.canon.v1
+---
+
+# ACM-CaaS v1.0 — Trust Model & NKC Integration Canon
+## TrustScore Runtime | CaasModuleTrait | Phase B Binding | Evidence Model
+
+> **Ý chí CSA:** Trust không phải số điểm tùy tiện.
+> Trust là hàm xác định của 5 biến thực tế đo được.
+> CaaS module là "công cụ đo" — mỗi module đo một chiều.
+> Kết quả đo → aggregate → TrustScore → authority_level tương ứng.
+> Mọi đo lường phải deterministic, bounded, và traceable.
+
+---
+
+## I. CaasModuleTrait — Interface Bắt buộc
+
+```yaml
+caas_module_trait:
+  law: >
+    Mọi CaaS module (kể cả system AoS..AoR) phải implement CaasModuleTrait.
+    Sealed trait — không thể self-implement nếu không có CSA approval.
+    Analogous với IpoContract nhưng cho consensus domain.
+
+  rust_interface: |
+    // ha:/e/rr/infra/acm/src/acm/caas_trait.rs
+    pub trait CaasModuleTrait: Send + Sync {
+        /// Module identity
+        fn module_id(&self) -> &'static str;
+        fn aox_type(&self) -> AoxType;
+        fn hook_binding(&self) -> HookBinding;
+        fn authority_role(&self) -> AuthorityRole;
+
+        /// Core evaluation — MUST be deterministic
+        /// Returns Err only on unexpected panic (not on deny)
+        fn evaluate(
+            &self,
+            input: CaasModuleInput,
+        ) -> Result<CaasModuleOutput, CaasError>;
+
+        /// NKC conformance check — compiled at build time
+        fn _nkc_conformance_check(&self) -> bool {
+            // Verify determinism + timeout contract
+            true
+        }
+    }
+
+    // Input type (canonical)
+    pub struct CaasModuleInput {
+        pub acm_context:   AcmContext,
+        pub operation:     OperationDescriptor,
+        pub nkc_phase:     NkcPhase,         // Always Phase B
+        pub module_params: ModuleParams,
+    }
+
+    // Output type (canonical)
+    pub struct CaasModuleOutput {
+        pub module_id:     &'static str,
+        pub decision:      CaasDecision,
+        pub weight:        f32,              // 0.0-1.0
+        pub verdict_class: VerdictClass,
+        pub evidence_hint: EvidenceHint,
+    }
+
+    pub enum CaasDecision { Allow, Deny, Weight(f32), Abstain }
+    pub enum VerdictClass { Strong, Weak, Abstain }
+    pub enum HookBinding { OnProposal, PreVote, OnVoting, OnFinalize }
+    pub enum AuthorityRole { Weighter, Sensor, Validator, Executor }
+
+    pub struct EvidenceHint {
+        pub module_id:   &'static str,
+        pub hook_id:     &'static str,
+        pub trace_hash:  [u8; 32],   // BLAKE3 of (module_id + input_hash + output)
+        pub reason:      String,     // Human-readable
+    }
+
+  determinism_test: |
+    #[test]
+    fn test_caas_determinism() {
+        let module = /* any CaasModule */;
+        let input = CaasModuleInput::mock();
+        let result_1 = module.evaluate(input.clone()).unwrap();
+        let result_2 = module.evaluate(input.clone()).unwrap();
+        // Must be identical 1000 times
+        for _ in 0..1000 {
+            let r = module.evaluate(input.clone()).unwrap();
+            assert_eq!(r.decision, result_1.decision);
+            assert_eq!(r.weight, result_1.weight);
+            assert_eq!(r.trace_hash, result_1.evidence_hint.trace_hash);
+        }
+    }
+```
+
+---
+
+## II. CaaS Runtime Engine
+
+```yaml
+caas_runtime:
+  path:    "ha:/e/rr/infra/acm/src/acm/"
+  ref:     "ha:/k/topics/acm-caas/r/acm-caas-hook-binding.v1.ail"
+
+  components:
+    CaasRegistry:
+      role: "Quản lý tất cả registered modules"
+      ops: [register, lookup_by_hook, lookup_by_aox, list_active]
+      storage: "BTreeMap<String, Box<dyn CaasModuleTrait>> — deterministic ordering"
+
+    CaasDispatcher:
+      role: "Invoke modules theo hook sequence trong Phase B"
+      ops: [dispatch_hook, aggregate_decisions, build_evidence_hints]
+
+    CaasTrustEngine:
+      role: "Compute TrustScore từ module outputs"
+      ops: [compute_trust_score, update_trust_cache]
+
+    CaasAggregator:
+      role: "Aggregate multi-module verdicts → final CaasVerdict"
+      algorithm: weighted_majority_with_strong_veto
+
+  invocation_lifecycle:
+
+    step_1_phase_b_entry:
+      trigger: "ACM A-03 hook (community_consensus_require)"
+      condition: "scope_branch in [CA, CD]"
+      action: "Build CaasInvocationPlan từ operation type"
+
+    step_2_sequence_dispatch:
+      sub_step_2a: "Dispatch on_proposal hooks (AoR)"
+      sub_step_2b: "If AoR STRONG deny → short-circuit, return CaasVerdict::Denied"
+      sub_step_2c: "Dispatch pre_vote hooks (AoS)"
+      sub_step_2d: "Dispatch on_voting hooks (AoL, AoH) — parallel"
+      sub_step_2e: "Dispatch on_finalize hooks (AoF, AoE) — sequential"
+
+    step_3_aggregation:
+      timeout_handle: "Module timeout → replace output với ABSTAIN"
+      strong_veto: "First STRONG deny → immediate CaasVerdict::Denied"
+      weighted_majority: "Σ(weight × decision_score) / Σ(weight)"
+      threshold: 0.5
+
+    step_4_acm_return:
+      output: "CaasVerdict { decision, trust_score, evidence_hints[] }"
+      acm_usage: "ACM A-03 resumes with CaasVerdict"
+
+  rust_runtime_sketch: |
+    // ha:/e/rr/infra/acm/src/acm/caas_dispatcher.rs
+    pub struct CaasDispatcher {
+        registry: CaasRegistry,
+        timeout:  Duration,
+    }
+
+    impl CaasDispatcher {
+        pub fn dispatch_phase_b(
+            &self,
+            input: CaasModuleInput,
+        ) -> CaasVerdict {
+            let mut outputs: Vec<CaasModuleOutput> = Vec::new();
+
+            // Step 1: on_proposal (AoR first)
+            let aor_out = self.invoke_hook(HookBinding::OnProposal, &input);
+            if let Some(o) = aor_out.iter().find(|o| o.verdict_class == VerdictClass::Strong
+                                                  && o.decision == CaasDecision::Deny) {
+                return CaasVerdict::denied(o.evidence_hint.clone());
+            }
+            outputs.extend(aor_out);
+
+            // Step 2: pre_vote (AoS)
+            outputs.extend(self.invoke_hook(HookBinding::PreVote, &input));
+
+            // Step 3: on_voting (AoL + AoH parallel)
+            let voting = rayon::join(
+                || self.invoke_single(AoxType::AoL, &input),
+                || self.invoke_single(AoxType::AoH, &input),
+            );
+            outputs.extend([voting.0, voting.1].into_iter().flatten());
+
+            // Step 4: on_finalize (AoF → AoE sequential)
+            outputs.extend(self.invoke_hook(HookBinding::OnFinalize, &input));
+
+            self.aggregate(outputs)
+        }
+
+        fn invoke_hook(&self, hook: HookBinding, input: &CaasModuleInput)
+            -> Vec<CaasModuleOutput>
+        {
+            self.registry.lookup_by_hook(hook)
+                .iter()
+                .map(|m| self.invoke_with_timeout(m, input))
+                .collect()
+        }
+
+        fn invoke_with_timeout(
+            &self,
+            module: &dyn CaasModuleTrait,
+            input: &CaasModuleInput,
+        ) -> CaasModuleOutput {
+            match timeout(self.timeout, module.evaluate(input.clone())) {
+                Ok(Ok(output)) => output,
+                _              => CaasModuleOutput::abstain(module.module_id()),
+            }
+        }
+    }
+```
+
+---
+
+## III. Full Phase B Flow (ACM + CaaS + NKC)
+
+```
+╔══════════════════════════════════════════════════════════════════╗
+║  PHASE B: AUTHORITY COMPOSITION GATE                            ║
+╠══════════════════════════════════════════════════════════════════╣
+║                                                                  ║
+║  [NKC]  S1: MatrixChecked → S2: LeaseBound                      ║
+║         │                                                        ║
+║         ↓                                                        ║
+║  [ACM]  Phase B hooks begin:                                     ║
+║         K-06: delegation_depth_check                             ║
+║         K-02: seal_ceiling_enforce                               ║
+║         J-03: authority_boundary_enforce                         ║
+║         J-04: lease_scope_compliance                             ║
+║         F-02: federation_contract_verify (cross-realm)           ║
+║         F-03: cross_realm_lease_valid    (cross-realm)           ║
+║         A-02: private_scope_isolate      (Private branches)      ║
+║         A-03: community_consensus_req    (CA/CD branches only)   ║
+║                │                                                  ║
+║                ▼ [scope_branch in CA | CD]                       ║
+║         ╔═════════════════════════════════════╗                  ║
+║         ║  CaaS Phase B Invocation            ║                  ║
+║         ║                                     ║                  ║
+║         ║  1. on_proposal:  [AoR]            ║                  ║
+║         ║     ↓ STRONG deny? → immediate BLOCK ║                 ║
+║         ║  2. pre_vote:     [AoS]            ║                  ║
+║         ║  3. on_voting:    [AoL ‖ AoH]      ║ (parallel)       ║
+║         ║  4. on_finalize:  [AoF → AoE]      ║ (sequential)     ║
+║         ║                                     ║                  ║
+║         ║  Aggregate → CaasVerdict            ║                  ║
+║         ║  TrustScore = f(AoR, AoE, ALR...)  ║                  ║
+║         ╚═════════════════════════════════════╝                  ║
+║                │                                                  ║
+║                ↓ CaasVerdict {decision, trust_score, hints}      ║
+║         [ACM]  A-03 resume:                                      ║
+║                if decision == allow:                             ║
+║                  scope_branch confirmed                          ║
+║                  authority_level enriched with trust_score       ║
+║                if decision == deny:                              ║
+║                  AcmVerdict = BLOCK                              ║
+║                                                                  ║
+║  [NKC]  S3: ExecGuarded (guards injected)                       ║
+╚══════════════════════════════════════════════════════════════════╝
+```
+
+---
+
+## IV. TrustScore Runtime Computation
+
+```yaml
+trust_score_runtime:
+  when_computed: "Phase B — after CaaS invocation, before ACM Phase B complete"
+  where: "CaasTrustEngine.compute_trust_score(outputs: Vec<CaasModuleOutput>)"
+
+  inputs_from_modules:
+    from_AoF: [alr_count, alr_level_weight]
+    from_AoR: [aor_pass_ratio]
+    from_AoE: [aoe_zero_fault]
+    from_system: [time_decay]
+
+  rust_computation: |
+    pub fn compute_trust_score(
+        alr_count:        u64,
+        alr_level_weight: f32,
+        aor_pass_ratio:   f32,
+        aoe_zero_fault:   f32,
+        time_decay:       f32,
+    ) -> f32 {
+        let alr_norm  = (alr_count as f32).min(100.0) / 100.0;
+        let alr_lw    = (alr_level_weight / 3.0).clamp(0.0, 1.0);
+
+        (0.25 * alr_norm
+       + 0.25 * alr_lw
+       + 0.30 * aor_pass_ratio.clamp(0.0, 1.0)
+       + 0.15 * aoe_zero_fault.clamp(0.0, 1.0)
+       + 0.05 * time_decay.clamp(0.0, 1.0))
+        .clamp(0.0, 1.0)
+    }
+
+  trust_level_mapping:
+    "0.0 - 0.2": { level: "UNTRUSTED",  authority_cap: L0_none }
+    "0.2 - 0.4": { level: "LOW",        authority_cap: L1_node }
+    "0.4 - 0.6": { level: "MEDIUM",     authority_cap: L2_policy }
+    "0.6 - 0.8": { level: "HIGH",       authority_cap: L3_hi }
+    "0.8 - 1.0": { level: "SOVEREIGN",  authority_cap: L4_royal }
+
+  authority_enrichment:
+    rule: "ACM authority_level = min(NKC_authority_level, TrustScore_authority_cap)"
+    meaning: "TrustScore có thể giảm authority_level nhưng không tăng"
+    invariant: "Không CaaS module nào có thể escalate authority_level"
+```
+
+---
+
+## V. Evidence Model (CaaS → ACM → PLB)
+
+```yaml
+evidence_model:
+  principle: >
+    CaaS modules không emit evidence trực tiếp.
+    Mỗi module supply một evidence_hint.
+    ACM Phase E collect tất cả hints → EvidenceBundle → PLB.
+
+  evidence_hint_schema:
+    module_id:   "&'static str"
+    hook_id:     "&'static str"
+    trace_hash:  "[u8; 32] — BLAKE3(module_id + input_hash + decision + weight)"
+    reason:      "String — human-readable, no sensitive data"
+    verdict:     "CaasDecision"
+    weight:      "f32"
+
+  acm_collection:
+    when: "Phase E — after execution complete"
+    how: "ACM A-08 hook collect all evidence_hints từ CaasVerdict"
+    where_stored: "EvidenceBundle.caas_hints: Vec<EvidenceHint>"
+
+  plb_binding:
+    evidence_id: "PLB://evidence.<uuid>"
+    caas_field:  "evidence.caas_hints[].trace_hash"
+    verify: "Offline verification: trace_hash = BLAKE3(module_id + input + output)"
+
+  privacy_invariants:
+    AoL_gps: "GPS coordinates KHÔNG trong evidence — chỉ zone_match bool"
+    AoH_bca: "Biometric data KHÔNG trong evidence — chỉ bca_hash"
+    AoR_kyc: "KYC/AML data KHÔNG trong evidence — chỉ compliance_hash"
+    general:  "evidence_hint chứa hashes và booleans, không raw PII"
+
+  replay_capability:
+    input: "EvidenceBundle + input_hash"
+    verify: "Recompute BLAKE3(module_id + input_hash + decision + weight)"
+    match:  "trace_hash phải match — nếu không match → tampered"
+```
+
+---
+
+## VI. ACM v3 ↔ CaaS Alignment Matrix (MTO)
+
+```yaml
+# MTO: ACM v3 Hook × CaaS Role
+acm_caas_alignment_mto:
+
+  acm_hook:          phase  fires_caas    caas_module   caas_role
+  K-08 revocation    A      NO            —             —
+  K-01 constitutional A     NO            —             —
+  J-01 compliance    A      NO            —             —
+  J-02 jurisdiction  A      NO            —             —
+  A-01 scope_route   A      NO            —             —
+  K-06 delegation    B      NO            —             —
+  K-02 seal_ceiling  B      NO            —             —
+  J-03 auth_boundary B      NO            —             —
+  J-04 lease_scope   B      NO            —             —
+  F-02 fed_contract  B      NO            —             —
+  A-02 private_scope B      NO            —             —
+  A-03 community_req B      YES           AoR           VALIDATOR  (on_proposal)
+  A-03 community_req B      YES           AoS           WEIGHTER   (pre_vote)
+  A-03 community_req B      YES           AoL, AoH      SENSOR/VAL (on_voting)
+  A-03 community_req B      YES           AoF, AoE      EXECUTOR   (on_finalize)
+  K-04 canon_guard   C      NO            —             —
+  J-06 data_sov      C      NO            —             —
+  A-04 rate_limit    C      NO            —             —
+  J-07 post_exec     D      NO            —             —
+  A-06 output_filter D      NO            —             —
+  J-08 evidence_fin  E      INDIRECT      ALL           evidence_hints collect
+
+  summary: "CaaS chỉ được invoke bởi A-03 tại Phase B. Không hooks khác gọi CaaS."
+```
+
+---
+
+## VII. NKC Invariants áp dụng cho CaaS Runtime
+
+```yaml
+nkc_caas_invariants:
+
+  NKC-CAAS-01:
+    rule: "CaaS invocation chỉ xảy ra sau NKC AAGA state >= LeaseBound"
+    source: "NKC INV-NK-01 (No execution without AAGA)"
+    enforce: "ACM check nkc_phase == B before CaasDispatcher.dispatch"
+
+  NKC-CAAS-02:
+    rule: "CaaS không modify lease_id hoặc authority_level trong NKC"
+    source: "NKC INV-NK-02 (Lease Binding Immutable)"
+    enforce: "TrustScore chỉ cap authority_level, không set trực tiếp"
+
+  NKC-CAAS-03:
+    rule: "CaaS verdict phải reproducible từ same inputs"
+    source: "NKC INV-NK-03 (Deterministic Replay)"
+    enforce: "trace_hash = BLAKE3(input) + deterministic evaluation"
+
+  NKC-CAAS-04:
+    rule: "CaaS không emit evidence trực tiếp — chỉ supply hints"
+    source: "ACM Evidence Model (Phase E only)"
+    enforce: "Sealed trait: không expose PLB write interface"
+
+  NKC-CAAS-05:
+    rule: "CaaS module timeout = ABSTAIN (fail-open per module)"
+    source: "ACM DET timing budget, hook timeout 50ms"
+    enforce: "invoke_with_timeout: timeout → CaasModuleOutput::abstain()"
+
+  NKC-CAAS-06:
+    rule: "CaaS không có side effects tại Phase A — chỉ Phase B"
+    source: "ACM Phase-Hook Binding Contract PHB-01"
+    enforce: "CaasDispatcher.dispatch() verify nkc_phase == B first"
+
+  NKC-CAAS-07:
+    rule: "STRONG deny từ bất kỳ CaaS module nào = immediate block"
+    source: "ACM Aggregation algorithm (strong_veto)"
+    enforce: "Short-circuit trong dispatch loop"
+```
+
+---
+
+## VIII. Engine Implementation Targets
+
+```yaml
+implementation_targets:
+  ref_workflow: "ha:/.hace/workflows/hole-fill-engines/phase-1-core-me.ail W1E (ACME)"
+
+  rr_infra_acm:
+    path: "engine/rr/infra/acm/"
+    status: "SCAFFOLD — referenced in r/acm-caas-hook-binding.v1.ail"
+    key_files:
+      core_mod:  "engine/rr/infra/acm/src/core/mod.rs   # AcmContext, NkcPhase"
+      trust_mod: "engine/rr/infra/acm/src/trust/mod.rs  # TrustEvaluator trait"
+      acm_mod:   "engine/rr/infra/acm/src/acm/mod.rs    # HookDispatcher, CaasDispatcher"
+
+    traits_needed:
+      CaasModuleTrait: "sealed trait với evaluate() + _nkc_conformance_check()"
+      TrustEvaluator:  "compute_trust_score(components) -> f32"
+      HookDispatcher:  "dispatch_phase_b(input) -> CaasVerdict"
+
+    types_needed:
+      CaasModuleInput:  "AcmContext + OperationDescriptor + ModuleParams"
+      CaasModuleOutput: "decision + weight + verdict_class + evidence_hint"
+      CaasVerdict:      "decision + trust_score + evidence_hints[]"
+      EvidenceHint:     "module_id + hook_id + trace_hash + reason"
+
+  cep_targets:
+    AoS: "ha:/caw/caas/aox-share.ae"
+    AoF: "ha:/caw/caas/aox-finance.ae"
+    AoL: "ha:/caw/caas/aox-location.ae"
+    AoH: "ha:/caw/caas/aox-human.ae"
+    AoE: "ha:/caw/caas/aox-energy.ae"
+    AoR: "ha:/caw/caas/aox-rule.ae"
+
+  nkc_trial_command: "cargo test -p rr-infra-acm --features std_stub"
+```
+
+---
+
+```yaml
+footer:
+  id: CAAS://v1.trust-model.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-27
+  note: >
+    TrustScore runtime formula + CaasModuleTrait interface +
+    Phase B full flow diagram + evidence privacy model.
+    Implementation target: engine/rr/infra/acm/ (Phase 1 workflow).
+```

@@ -1,0 +1,57 @@
+# boot_scenarios.json — Test cases cho rcme.orch.boot
+
+{
+  "rfn": "rcme.orch.boot.v1",
+  "test_suite": "Boot sequence validation",
+  "cases": [
+    {
+      "id": "TC001",
+      "name": "Happy path — full boot",
+      "input": {
+        "boot_signal": true,
+        "rcme_config_hash": "PLACEHOLDER_HASH",
+        "authority_lineage_proof": "VALID_LINEAGE_PROOF"
+      },
+      "expected_output": {
+        "boot_status": "BOOT_OK",
+        "fsm_state": "Idle"
+      },
+      "status": "PENDING"
+    },
+    {
+      "id": "TC002",
+      "name": "Authority fail — invalid lineage proof",
+      "input": {
+        "boot_signal": true,
+        "rcme_config_hash": "PLACEHOLDER_HASH",
+        "authority_lineage_proof": "INVALID_PROOF"
+      },
+      "expected_output": {
+        "boot_status": "BOOT_FAILED",
+        "abort_reason": "AUTHORITY_DENIED"
+      },
+      "status": "PENDING"
+    },
+    {
+      "id": "TC003",
+      "name": "Degraded — hot_cache unavailable",
+      "input": {
+        "boot_signal": true,
+        "rcme_config_hash": "PLACEHOLDER_HASH",
+        "authority_lineage_proof": "VALID_LINEAGE_PROOF",
+        "hot_cache_available": false
+      },
+      "expected_output": {
+        "boot_status": "BOOT_DEGRADED",
+        "fsm_state": "Idle"
+      },
+      "status": "PENDING"
+    },
+    {
+      "id": "TC004",
+      "name": "Evidence emit MUST happen even on partial failure",
+      "invariant": "boot_evidence_hash != null always",
+      "status": "PENDING"
+    }
+  ]
+}

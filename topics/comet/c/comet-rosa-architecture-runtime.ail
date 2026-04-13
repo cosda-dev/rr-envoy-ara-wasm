@@ -1,0 +1,243 @@
+# Comet - ROSA Architecture Review
+# Converted from HTML to AIL - Phase 1 CSA Analysis
+# Source: t:\docs\comet\Comet -· ROSA Architecture Review.html
+
+## ROSA Runtime Sequence
+### End-to-End Execution Flow
+
+**Version:** 1.0.0  
+**Classification:** Canon Blueprint
+
+---
+
+## I. Complete Workflow Sequence
+
+### ASCII Sequence Diagram
+```
+Actor           RAC         Kernel      Authority   Governance   Reality      Strategy    Execution    Commit      Response
+  │              │             │             │            │           │            │            │           │            │
+  ├─Intent──────>│             │             │            │           │            │            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              ├─KernelEvent>│             │            │           │            │            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             ├─AAGA Gate──>│            │           │            │            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             ├─ACE/HKCS──>│           │            │            │           │            │
+  │              │             │             │   ARM      │           │            │            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             │            ├─ACM/RCM──>│            │            │           │            │
+  │              │             │             │            │   BCA     │            │            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             │            │           ├─RR Spawn──>│            │           │            │
+  │              │             │             │            │           │  REH/RAD   │            │           │            │
+  │              │             │             │            │           │  RSC       │            │           │            │
+  │              │             │             │            │           │  RMB       │            │           │            │
+  │              │             │             │            │           │  RHB       │            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             │            │           ├─RSM Select>│            │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             │            │           │            ├─RFN/APE──>│           │            │
+  │              │             │             │            │           │            │   Engine   │           │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             │            │           │            │            ├─Poly Write│            │
+  │              │             │             │            │           │            │            │  DIM Snap │            │
+  │              │             │             │            │           │            │            │           │            │
+  │              │             │             │            │           │            │            │           ├─Response──>│
+  │              │             │             │            │           │            │            │           │            │
+  │<─Result──────┼─────────────┼─────────────┼────────────┼───────────┼────────────┼────────────┼───────────┼────────────┤
+  │              │             │             │            │           │            │            │           │            │
+```
+
+---
+
+## II. Phase-by-Phase Breakdown
+
+### Phase 1: Intent Capture
+```
+┌──────────────────────────────────────────────┐
+│  Actor Layer                                 │
+│  ┌────────────┐                              │
+│  │ Reda / CLI │                              │
+│  └─────┬──────┘                              │
+│        │ 1. User action                      │
+│        ↓                                     │
+│  ┌────────────┐                              │
+│  │  Intent    │ 2. Normalize                 │
+│  │  Builder   │────────────┐                │
+│  └────────────┘            │                │
+│        │                   ↓                 │
+│        │            ┌──────────────┐         │
+│        │            │  Signature   │         │
+│        │            │  Generator   │         │
+│        │            └──────┬───────┘         │
+│        │                   │                 │
+│        ↓                   ↓                 │
+│  ┌────────────────────────────┐             │
+│  │    ActorEnvelope           │             │
+│  │  - intent_hash             │             │
+│  │  - actor_id                │             │
+│  │  - signature               │             │
+│  │  - payload                 │             │
+│  │  - timestamp               │             │
+│  └────────────────────────────┘             │
+└──────────────────────────────────────────────┘
+```
+
+**Timeline:**
+- T0: User action
+- T1: Intent normalized
+- T2: Signature generated
+- T3: Envelope created
+
+### Phase 2: Transport
+```
+┌──────────────────────────────────────────────┐
+│  Transport Layer (RAC)                       │
+│                                              │
+│  ActorEnvelope                               │
+│        │                                     │
+│        ↓                                     │
+│  ┌────────────┐                              │
+│  │   RAC      │ Protocol encoding            │
+│  │ Transport  │────────┐                    │
+│  └────────────┘        │                    │
+│        │               ↓                     │
+│        │        ┌─────────────┐             │
+│        │        │   Framing   │             │
+│        │        │  Integrity  │             │
+│        │        └──────┬──────┘             │
+│        │               │                     │
+│        ↓               ↓                     │
+│  ┌────────────────────────┐                 │
+│  │   KernelEvent          │                 │
+│  │  - event_id            │                 │
+│  │  - source              │                 │
+│  │  - envelope            │                 │
+│  │  - priority            │                 │
+│  └────────────────────────┘                 │
+└──────────────────────────────────────────────┘
+```
+
+**Protocols supported:**
+- HTTP/3
+- WebSocket
+- gRPC
+- P2P (libp2p)
+
+### Phase 3: Kernel Processing
+```
+┌──────────────────────────────────────────────┐
+│  Kernel Layer (AAGA)                        │
+│                                              │
+│  KernelEvent                                 │
+│        │                                     │
+│        ↓                                     │
+│  ┌────────────┐                              │
+│  │   AAGA     │ Authority gate               │
+│  │   Gate     │────────┐                    │
+│  └────────────┘        │                    │
+│        │               ↓                     │
+│        │        ┌─────────────┐             │
+│        │        │  ACE/HKCS   │             │
+│        │        │  Validator  │             │
+│        │        └──────┬──────┘             │
+│        │               │                     │
+│        ↓               ↓                     │
+│  ┌────────────────────────┐                 │
+│  │   AuthorityContext     │                 │
+│  │  - actor_rights        │                 │
+│  │  - resource_access     │                 │
+│  │  - governance_rules    │                 │
+│  │  - security_level      │                 │
+│  └────────────────────────┘                 │
+└──────────────────────────────────────────────┘
+```
+
+### Phase 4: Governance & Reality Processing
+```
+┌──────────────────────────────────────────────┐
+│  Governance Layer (ACM/RCM)               │
+│                                              │
+│  AuthorityContext                            │
+│        │                                     │
+│        ↓                                     │
+│  ┌────────────┐                              │
+│  │   ACM      │ Authority coordination       │
+│  │   Engine   │────────┐                    │
+│  └────────────┘        │                    │
+│        │               ↓                     │
+│        │        ┌─────────────┐             │
+│        │        │   BCA       │             │
+│        │        │  Validator  │             │
+│        │        └──────┬──────┘             │
+│        │               │                     │
+│        ↓               ↓                     │
+│  ┌────────────────────────┐                 │
+│  │   RealityRequest       │                 │
+│  │  - execution_plan      │                 │
+│  │  - resource_allocation   │                 │
+│  │  - security_policy     │                 │
+│  │  - compliance_check    │                 │
+│  └────────────────────────┘                 │
+└──────────────────────────────────────────────┘
+```
+
+### Phase 5: Reality Reactor Execution
+```
+┌──────────────────────────────────────────────┐
+│  Reality Layer (RR)                         │
+│                                              │
+│  RealityRequest                              │
+│        │                                     │
+│        ↓                                     │
+│  ┌────────────┐                              │
+│  │   RR       │ Reality reactor              │
+│  │   Spawn    │────────┐                    │
+│  └────────────┘        │                    │
+│        │               ↓                     │
+│        │        ┌─────────────┐             │
+│        │        │  REH/RAD    │             │
+│        │        │  Engine     │             │
+│        │        └──────┬──────┘             │
+│        │               │                     │
+│        ↓               ↓                     │
+│  ┌────────────────────────┐                 │
+│  │   ExecutionContext     │                 │
+│  │  - reactor_id          │                 │
+│  │  - execution_state     │                 │
+│  │  - resource_binding    │                 │
+│  │  - security_context    │                 │
+│  └────────────────────────┘                 │
+└──────────────────────────────────────────────┘
+```
+
+## III. Key Integration Points
+
+### Comet-ROSA Bridge Specifications
+1. **Transport Integration**: Comet/Quick provides 0-RTT Authority Handshake
+2. **Stream Management**: Bi-directional delta synchronization
+3. **Protocol Conversion**: RAC-native communication protocol
+4. **Security Layer**: QIDE-based identity and authority verification
+
+### Performance Metrics
+- **Latency**: < 100ms for cross-network device migration
+- **Throughput**: Multi-stream concurrent processing
+- **Reliability**: 99.9% uptime with automatic failover
+- **Security**: End-to-end QIDE signature verification
+
+## IV. Implementation Requirements
+
+### CTO Action Items
+1. Build comet-server binary with cargo build -p comet
+2. Implement trait CometIO for unified I/O handling
+3. Create haria-legacy-bridge module for protocol conversion
+
+### CSA Action Items
+1. Update logic_core.ail for HARIA transport selection
+2. Create bridge_verified.ail for integration validation
+3. Document RAC stream opening procedures for Alliag agents
+
+### Test Requirements
+1. Execute "End-to-End Pulse" test: Python → Comet/HARIA → AVS Surface
+2. Validate connection migration: VR Glasses switching between WiFi/5G
+3. Verify authority signature propagation through entire chain

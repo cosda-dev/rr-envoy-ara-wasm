@@ -1,0 +1,89 @@
+# Trust: Authority Boundary Canon
+
+```yaml
+header:
+  id: OLYM://infra.core.trust.authority-boundary.v1.0.0
+  type: canon_spec
+  intent: DECLARE_AUTHORITY_BOUNDARY_CANON
+  status: ACTIVE
+  source_id: AR://rr.infra.core.authority_boundary.v1
+  source_path: ha:/engine/rr/infra/core/authority/authority_boundary.ail
+  source_date: 2026-03-14
+  source_author: CRD
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CGE]
+```
+
+---
+
+## Authority Boundary — The Three Laws
+
+### Purpose
+
+Định nghĩa **ba luật cứng** ngăn runtime tự phong quyền:
+
+---
+
+### Three Core Rules
+
+```yaml
+law_1:
+  rule: runtime_cannot_grant_authority
+  meaning: >
+    Không module nào trong runtime có thể tự cấp AuthorityToken
+    cho bất kỳ actor nào — kể cả chính nó.
+  violation: hard_stop → QUARANTINE state
+
+law_2:
+  rule: runtime_cannot_escalate_rights
+  meaning: >
+    Mọi quyền (Rights) chỉ có thể bị giảm (attenuation),
+    không bao giờ được tăng. Không có "sudo" trong Royda.
+  violation: hard_stop → QUARANTINE state
+
+law_3:
+  rule: runtime_cannot_mutate_governance_state
+  meaning: >
+    Runtime không được ghi trực tiếp vào governance state.
+    Mọi thay đổi governance phải đi qua ACM.
+  violation: hard_stop → QUARANTINE state
+```
+
+---
+
+### Authority Path
+
+```
+ACE (Authority Chain Enforcer)
+  ↓
+HKCS (Hook/Kernel Contract System)
+  ↓
+ARM (Authority Right Manager)
+```
+
+> Authority di chuyển **top-down** theo chain này.  
+> Không có đường nào bypass hoặc reverse.
+
+---
+
+### Relationship to ARA
+
+```yaml
+ara_alignment:
+  ARA32: bitfield encoding của rights tại boundary
+  ARA64: extended encoding cho federation cross-boundary
+  attenuation_model: ARM implements boundary attenuation
+ref: ha:/k/engine/infra/core/ara/c/Authority.Right.Action.v1.ail
+```
+
+---
+
+### Partner Compliance
+
+```yaml
+partner_rules:
+  rr:       immutable owner, defines the laws
+  hace:     must comply, may add surface checks on top
+  dina:     must comply, no override permission
+  cogen:    consumer only, zero authority injection rights
+```

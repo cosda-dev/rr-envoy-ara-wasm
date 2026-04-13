@@ -1,0 +1,103 @@
+---
+header:
+  id: RC://are.rax.sdk.rust-amo.v1.0.0
+  intent: EXECUTE_LOGIC
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rac/c/rax-sdk-rust-amo.ail
+  source_ref:
+    - "user://chat/2026-03-17"
+    - "artifact://rax-sdk-rust-amo.v1.0.0.ail"
+  updated_at: "2026-03-17"
+---
+
+# RAX SDK Rust AMO (Summary)
+
+## Narrative
+
+RAX SDK dong goi execution fabric thanh Rust AMO theo IPO + FAN + ARE runtime.
+SDK cung cap packet/stream primitives, authority validation, flow orchestration,
+va bridge den APE/QIDE/CAEM/AVS.
+
+## Workspace Architecture
+
+```text
+rax-sdk/
+├── Cargo.toml
+├── crates/
+│   ├── rax-core
+│   ├── rax-transport
+│   ├── rax-execution
+│   ├── rax-flow
+│   ├── rax-authority
+│   ├── rax-observation
+│   ├── rax-caem-bridge
+│   └── rax-hace-adapter
+```
+
+## Core Traits
+
+```rust
+pub struct RaxPacket {
+    pub packet_id: String,
+    pub timestamp: u64,
+    pub payload: serde_json::Value,
+    pub aconx: Option<AconxContext>,
+    pub alue: Option<String>,
+    pub execution_hint: Option<ExecutionHint>,
+    pub trace: Option<TraceContext>,
+    pub ahron: Option<String>,
+}
+
+pub trait RaxStream {
+    fn publish(&self, packet: RaxPacket) -> Result<(), RaxError>;
+    fn subscribe(&self) -> Box<dyn Iterator<Item = RaxPacket>>;
+}
+
+pub trait RaxExecutor {
+    fn execute(&self, packet: &RaxPacket) -> Result<ExecutionResult, RaxError>;
+}
+
+pub trait AuthorityValidator {
+    fn validate(&self, packet: &RaxPacket) -> Result<(), AuthorityError>;
+}
+```
+
+## IPO Mapping
+
+```yaml
+input:
+  - RaxPacket
+  - stream_event
+  - rac_call_bridge
+process:
+  - authority_validation
+  - ordering_ahron
+  - execution_binding
+  - flow_routing
+output:
+  - execution_result
+  - feedback_packet
+  - observation_trace
+```
+
+## FAN Naming
+
+```yaml
+fan:
+  rax-core: FAN://rax.core.stream.v1
+  rax-execution: FAN://rax.exec.binding.v1
+  rax-flow: FAN://rax.flow.orchestration.v1
+  rax-authority: FAN://rax.auth.validation.v1
+```
+
+## Compliance Rules
+
+1. Packet must support Aconx
+2. Execution must pass AuthorityValidator
+3. Ordering must respect Ahron if present
+4. Feedback must be re-streamed

@@ -1,0 +1,108 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.feh.overview.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: FEH-CANON-00-OVERVIEW
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# FEH — Functional Existence Hash: Overview
+
+## Định nghĩa
+
+FEH (Functional Existence Hash) là **fingerprint bất biến** của một năng lực Engine. FEH không phải hash của source code, không phải hash của binary — FEH là hash của **functional contract**: tập hợp schema, input/output spec, và trust root tại một epoch cụ thể.
+
+Hai Engine có implementation hoàn toàn khác nhau nhưng fulfill cùng functional contract → cùng FEH. Đây là thuộc tính cho phép hot-swap implementation mà không thay đổi interface.
+
+## FEH Formula
+
+```
+FEH = SHA3_256(
+    schema_bytes   ||  // schema record từ SRM (canonical serialization)
+    shard_root     ||  // Merkle root của SRM shard tại epoch
+    epoch_le_u64   ||  // epoch dạng little-endian u64
+)
+```
+
+Ba thành phần này buộc FEH phải phản ánh:
+- **schema_bytes**: nội dung functional contract (input type, output type, features)
+- **shard_root**: trạng thái governance tại thời điểm seal
+- **epoch**: time anchor chống replay và staleness
+
+## Vai trò trong Infra
+
+FEH hoạt động tại **Layer 4** của SRM (FEH Boundary), là checkpoint cuối cùng trước khi Engine được phép execute. FEH binding:
+- Ngăn schema drift giữa versions
+- Chứng minh Engine fulfill đúng contract
+- Enable hot-swap implementation (cùng FEH → transparent swap)
+- Là basis cho governance audit
+
+## Quan hệ với RFN và SRM
+
+```
+RFN (identity) → SRM shard record (schema_bytes + shard_root) → FEH (hash)
+```
+
+FEH là derived quantity — không thể tự assign, chỉ có thể compute. Engine claim FEH phải prove computation match. Bất kỳ discrepancy nào → `FEH_BINDING_REJECTED`.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: FehRecord
+  fields:
+    feh_value:
+      type: bytes32
+      label: "Giá trị FEH (SHA3-256, 32 bytes)"
+    rfn:
+      type: string
+      label: "RFN của Engine bind với FEH này"
+    schema_hash:
+      type: bytes32
+      label: "Hash của schema_bytes (trước khi combine)"
+    shard_id:
+      type: bytes32
+      label: "SRM shard ID chứa schema record"
+    epoch:
+      type: u64
+      label: "Epoch tại thời điểm FEH được compute"
+    computed_at:
+      type: u64
+      label: "Timestamp (ms) khi FEH được compute"
+    binding_state:
+      type: string
+      label: "Trạng thái binding"
+      values: [UNBOUND, BOUND, EXPIRED, REVOKED]
+    implementations:
+      type: array
+      label: "Danh sách AMO ID của implementations thỏa mãn FEH này"
+      items: string
+
+cross_links:
+  rfn:
+    doc: "t:/hace/.know/infra/core/rfn/overview.ail"
+    relationship: "FEH is derived from RFN-keyed SRM schema"
+  srm:
+    doc: "t:/hace/.know/infra/core/srm/03-feh-binding-layer.ail"
+    relationship: "SRM FEH Binding Layer validates FEH claims"
+  hrh:
+    doc: "t:/hace/.know/infra/core/hrh/overview.ail"
+    relationship: "HRH hooks fire on FEH binding events"
+
+validation:
+  feh_value:
+    rule: "MUST equal SHA3_256(schema_bytes || shard_root || epoch_le_u64)"
+    failure: FEH_COMPUTATION_MISMATCH
+  binding_state:
+    rule: "Engine MUST be BOUND before any execution is allowed"
+    failure: UNBOUND_ENGINE_EXECUTION
+```

@@ -1,0 +1,156 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.rfn.syntax.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: RFN-CANON-01-SYNTAX
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# RFN — Syntax Specification
+
+## Cú pháp Chuẩn (Law M.C.A)
+
+RFN tuân theo luật **M.C.A** (Mother–Child–Anchor):
+
+```
+<mother>.<domain>.<anchor>[.<facet>...]
+```
+
+| Segment | Tên | Bắt buộc | Ràng buộc |
+|---------|-----|----------|-----------|
+| `mother` | Authority Root | ✅ | Tập hữu hạn — 17 Mother Engines sealed |
+| `domain` | Macro / Child | ⚠️ tùy chọn | Chỉ có nghĩa trong phạm vi `mother` |
+| `anchor` | Micro / Anchor Point | ✅ | Unique trong cùng `domain` |
+| `facet` | Sub-engine extension | ⚠️ tùy chọn | Có thể lồng nhiều cấp |
+
+## Ký tự hợp lệ
+
+- Chỉ `[a-z0-9]` và dấu chấm `.` làm separator
+- Không có viết hoa, không có underscore, không có hyphen trong RFN
+- Mỗi segment: `[a-z][a-z0-9]*` — bắt đầu bằng chữ thường
+
+## 17 Mother Engines (sealed — không thay đổi)
+
+```yaml
+authority_surface:
+  - as  # Authority Surface — Sovereign Gate
+  - i   # Identity
+  - a   # Authority
+  - e   # Economy
+
+tech_infra:
+  - k   # Kernel — Reality Crystallizer
+  - rc  # Constitution
+  - c   # Connectivity
+  - b   # Bridge
+  - u   # Utility
+  - m   # Manifest
+  - g   # Governance
+
+physical_infra:
+  - r   # Resource
+  - p   # Particle
+  - v   # Virtualization
+  - s   # Storage / Poly Ledger
+  - f   # Fixer
+```
+
+## Ví dụ hợp lệ
+
+```
+u.str.slug       → Utility > String > Slugify
+k.sec.auth       → Kernel > Security > Authentication
+s.ds.fb          → Storage > DataSource > Flatbase
+s.ds.poly        → Storage > DataSource > PolyLedger
+as.gov.asc       → AuthoritySurface > Governance > ASC
+e.apa.mint       → Economy > APA > Mint
+i.fid.validate   → Identity > FID > Validate
+u.str.slug.vi    → Utility > String > Slugify > Vietnamese facet
+```
+
+## Các vi phạm phổ biến (forbidden)
+
+```yaml
+forbidden_patterns:
+  - pattern: "fb_engine"
+    reason: "Alias không có Mother — không tồn tại"
+    
+  - pattern: "flatbase"
+    reason: "Single-word không có phân cấp M.C.A"
+    
+  - pattern: "u.STR.slug"
+    reason: "Uppercase trong RFN — invalid charset"
+    
+  - pattern: "u.str.slug-v2"
+    reason: "Hyphen không được phép trong RFN"
+    
+  - pattern: "storage.datasource.flatbase"
+    reason: "Phải dùng abbreviated mother code, không phải full name"
+```
+
+## Luật Phi ánh xạ Trực tiếp
+
+RFN **không bao giờ** ánh xạ trực tiếp tới:
+- File path trên filesystem
+- HTTP URL
+- OS syscall name
+- Memory address hoặc pointer
+
+Mọi ánh xạ phải đi qua Fractal Resolver (xem `resolver-model.ail`).
+
+## Ghi chú: RFN-R vs RFN-A
+
+- Các quy tắc cú pháp trong tài liệu này áp dụng cho **RFN-R** (Relative / functional identity) theo Law M.C.A.
+- **RFN-A** (Absolute / implementation selector) là khóa phân giải provider+version ở runtime; không được coi là “RFN canon” và không thay thế RFN-R.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: RfnSyntaxRule
+  fields:
+    rule_id:
+      type: string
+      label: "Định danh quy tắc cú pháp"
+      example: "RFN-SYN-001"
+    rule_name:
+      type: string
+      label: "Tên quy tắc"
+      example: "MOTHER_REQUIRED"
+    pattern_regex:
+      type: string
+      label: "Regex biểu diễn quy tắc"
+      example: "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*){1,4}$"
+    violation_example:
+      type: string
+      label: "Ví dụ vi phạm"
+    correction_example:
+      type: string
+      label: "Ví dụ đúng"
+    enforcement_point:
+      type: string
+      label: "Điểm enforcement"
+      values: [PARSE_TIME, RESOLVER_GATE, REGISTRY_WRITE, AMO_SEAL]
+
+cross_links:
+  resolver:
+    doc: "t:/hace/.know/infra/core/rfn/resolver-model.ail"
+    relationship: "Syntax rules enforced at Resolver entry"
+  srm:
+    doc: "t:/hace/.know/infra/core/srm/00-overview.ail"
+    relationship: "RFN used as SRM record key — syntax validated before write"
+
+validation:
+  pattern_regex:
+    rule: "Full RFN MUST match ^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*){1,4}$"
+    failure: RFN_SYNTAX_VIOLATION
+```

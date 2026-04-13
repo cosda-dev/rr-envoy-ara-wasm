@@ -1,0 +1,39 @@
+---
+header:
+  id: ME://qide.locale.resolver.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-24
+  author: CTO
+---
+
+# QIDE Locale Resolver (Cluster-wide)
+
+## Purpose
+- Đồng bộ locale toàn cluster Rosa.
+- Không node nào tự resolve locale riêng lẻ.
+
+## Entities
+- `NodeLocaleState`: node_id, active_locale, version, last_update
+- `ClusterLocaleState`: global_locale, consensus_version, nodes
+
+## Resolve Logic
+- if user_pref exists → priority
+- else use node_state.active_locale
+- if mismatch with cluster → trigger sync
+- return final_locale
+
+## Sync Protocol
+- mode: `eventual_consistency_with_authority_anchor`
+- steps: locale.update intent → ACM validate → ASC consensus → update cluster_state → broadcast
+
+## Cache
+- local_cache ttl 30000 (key: node_id::locale)
+- distributed_cache ttl 120000 (poly-ledger + rmb)
+
+## Conflict Resolution
+- authority_weighted
+- rule: `CGE > System > Partner > User`
+- latest valid consensus wins

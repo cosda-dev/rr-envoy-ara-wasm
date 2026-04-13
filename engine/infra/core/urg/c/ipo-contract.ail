@@ -1,0 +1,455 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.urg.ipo_contract.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: URG-CANON-02-IPO
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# URG — IPO Contract Specification
+
+## Định nghĩa
+
+IPO (Input-Process-Output) là contract bắt buộc cho mọi URG node. Mỗi resolver PHẢI tuân thủ IPO contract để đảm bảo tính nhất quán và khả năng compose.
+
+## IPO Contract Structure
+
+```yaml
+ipo_contract:
+  metadata:
+    node_id: string
+    version: string
+    authority: string
+    
+  input:
+    identity_token: IdentityToken
+    context: ResolutionContext
+    
+  process:
+    steps: [ProcessStep]
+    
+  output:
+    result: ResolutionResult
+    verdict: Verdict
+    metadata: OutputMetadata
+```
+
+---
+
+## I. Input Specification
+
+### Identity Token
+
+```yaml
+identity_token:
+  type: enum
+  values: [RFN, FAP, RRP, ARTIFACT_HANDLE]
+  
+  rfn_token:
+    value: string
+    pattern: "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*){1,4}$"
+    example: "k.nkc.reh.verify"
+    
+  fap_token:
+    value: string
+    pattern: "^[a-z]+:/e/[a-z_/]+$"
+    example: "ha:/e/infra/core/nkc/reh"
+    
+  rrp_token:
+    value: string
+    pattern: "^ros/infra/io/target/[a-z0-9_-]+/[a-z_/]+\\.[a-z]+$"
+    example: "ros/infra/io/target/wasm32-are-hace/core/nkc_reh.wasm"
+    
+  artifact_handle:
+    value: ArtifactHandle
+    fields: [path, metadata, integrity]
+```
+
+### Resolution Context
+
+```yaml
+resolution_context:
+  authority:
+    caller_id: string
+    authority_scope: Scope
+    permissions: [Permission]
+    
+  space:
+    current_space: SpaceDescriptor
+    allowed_spaces: [SpaceDescriptor]
+    
+  target:
+    platform: Platform
+    capabilities: [Capability]
+    constraints: Constraints
+    
+  metadata:
+    request_id: UUID
+    timestamp: DateTime
+    trace_id: UUID
+```
+
+---
+
+## II. Process Specification
+
+### Process Step
+
+```yaml
+process_step:
+  name: string
+  type: enum
+  values: [VALIDATE, TRANSFORM, CHECK, RESOLVE, LOAD]
+  
+  validate_step:
+    input: any
+    schema: Schema
+    on_failure: FailureAction
+    
+  transform_step:
+    input: any
+    transformation: Transformation
+    output: any
+    
+  check_step:
+    input: any
+    condition: Condition
+    on_pass: StepReference
+    on_fail: StepReference
+    
+  resolve_step:
+    input: any
+    resolver: ResolverReference
+    output: any
+    
+  load_step:
+    input: any
+    loader: LoaderReference
+    output: any
+```
+
+### Process Flow
+
+```yaml
+process_flow:
+  steps:
+    - name: "validate_syntax"
+      type: VALIDATE
+      input: "identity_token"
+      schema: "rfn_syntax_schema"
+      on_failure: "return_error"
+      
+    - name: "lookup_registry"
+      type: RESOLVE
+      input: "validated_token"
+      resolver: "rfn_registry"
+      
+    - name: "authority_check"
+      type: CHECK
+      input: "registry_result"
+      condition: "has_authority"
+      on_pass: "transform_to_fap"
+      on_fail: "return_unauthorized"
+      
+    - name: "transform_to_fap"
+      type: TRANSFORM
+      input: "registry_result"
+      transformation: "rfn_to_fap_mapping"
+```
+
+---
+
+## III. Output Specification
+
+### Resolution Result
+
+```yaml
+resolution_result:
+  type: enum
+  values: [SUCCESS, PARTIAL, FAILURE]
+  
+  success_result:
+    output_token: IdentityToken
+    metadata: OutputMetadata
+    
+  partial_result:
+    output_token: IdentityToken
+    warnings: [Warning]
+    metadata: OutputMetadata
+    
+  failure_result:
+    error: Error
+    recovery_options: [RecoveryOption]
+```
+
+### Verdict
+
+```yaml
+verdict:
+  status: enum
+  values: [ALLOW, DENY, DEFER, ERROR]
+  
+  allow_verdict:
+    status: ALLOW
+    confidence: float
+    authority_chain: [AuthorityLink]
+    
+  deny_verdict:
+    status: DENY
+    reason: string
+    policy_violation: PolicyViolation
+    
+  defer_verdict:
+    status: DEFER
+    reason: string
+    required_action: string
+    
+  error_verdict:
+    status: ERROR
+    error_type: ErrorType
+    message: string
+```
+
+### Output Metadata
+
+```yaml
+output_metadata:
+  resolution_time: Duration
+  authority_scope: Scope
+  cache_key: string
+  trace_id: UUID
+  dependencies: [Dependency]
+  side_effects: [SideEffect]
+```
+
+---
+
+## IV. IPO Contract Enforcement
+
+### Compile-time Enforcement
+
+```rust
+pub trait IPOContract {
+    type Input: IdentityToken;
+    type Output: IdentityToken;
+    
+    fn validate_input(&self, input: &Self::Input) -> Result<(), ValidationError>;
+    fn process(&self, input: Self::Input, ctx: ResolutionContext) -> Result<ProcessResult, ProcessError>;
+    fn validate_output(&self, output: &Self::Output) -> Result<(), ValidationError>;
+    
+    fn resolve(&self, input: Self::Input, ctx: ResolutionContext) -> Result<(Self::Output, Verdict), ResolveError> {
+        self.validate_input(&input)?;
+        let result = self.process(input, ctx)?;
+        self.validate_output(&result.output)?;
+        Ok((result.output, result.verdict))
+    }
+}
+```
+
+### Runtime Enforcement
+
+```yaml
+runtime_enforcement:
+  pre_resolve:
+    - validate_input_schema
+    - check_context_validity
+    - verify_authority
+    
+  mid_process:
+    - monitor_step_progress
+    - enforce_timeouts
+    - handle_errors
+    
+  post_resolve:
+    - validate_output_schema
+    - check_verdict_validity
+    - audit_resolution
+```
+
+---
+
+## V. IPO Contract Examples
+
+### RFNResolver IPO Contract
+
+```yaml
+rfn_resolver_ipo:
+  input:
+    identity_token:
+      type: RFN
+      value: "k.nkc.reh.verify"
+    context:
+      authority:
+        caller_id: "kernel_subsystem"
+        authority_scope: "kernel.security"
+      space:
+        current_space: "ha"
+      target:
+        platform: "wasm32-are-hace"
+        
+  process:
+    steps:
+      - name: "validate_syntax"
+        type: VALIDATE
+        schema: "rfn_syntax_schema"
+        
+      - name: "lookup_registry"
+        type: RESOLVE
+        resolver: "rfn_static_registry"
+        
+      - name: "authority_check"
+        type: CHECK
+        condition: "caller_has_authority"
+        
+      - name: "transform_to_fap"
+        type: TRANSFORM
+        transformation: "rfn_to_fap_mapping"
+        
+  output:
+    result:
+      type: SUCCESS
+      output_token:
+        type: FAP
+        value: "ha:/e/infra/core/nkc/reh"
+    verdict:
+      status: ALLOW
+      confidence: 1.0
+    metadata:
+      resolution_time: "0.5ms"
+      authority_scope: "kernel.security"
+```
+
+### FAPResolver IPO Contract
+
+```yaml
+fap_resolver_ipo:
+  input:
+    identity_token:
+      type: FAP
+      value: "ha:/e/infra/core/nkc/reh"
+    context:
+      authority:
+        caller_id: "rfn_resolver"
+        authority_scope: "infra.core"
+      space:
+        current_space: "ha"
+        
+  process:
+    steps:
+      - name: "normalize_path"
+        type: TRANSFORM
+        transformation: "fap_normalization"
+        
+      - name: "validate_namespace"
+        type: VALIDATE
+        schema: "fap_namespace_schema"
+        
+      - name: "discover_engine"
+        type: RESOLVE
+        resolver: "engine_discovery"
+        
+  output:
+    result:
+      type: SUCCESS
+      output_token:
+        type: FAP
+        value: "ha:/e/infra/core/nkc/reh"
+    verdict:
+      status: ALLOW
+```
+
+---
+
+## VI. Error Handling
+
+### Error Types
+
+```yaml
+error_types:
+  VALIDATION_ERROR:
+    description: "Input validation failed"
+    recovery: "Return error to caller"
+    
+  RESOLUTION_ERROR:
+    description: "Resolution failed"
+    recovery: "Try alternative path"
+    
+  AUTHORITY_ERROR:
+    description: "Authority check failed"
+    recovery: "Return unauthorized"
+    
+  TIMEOUT_ERROR:
+    description: "Resolution timeout"
+    recovery: "Return timeout error"
+    
+  INTERNAL_ERROR:
+    description: "Internal node error"
+    recovery: "Log and return error"
+```
+
+### Error Recovery
+
+```yaml
+error_recovery:
+  strategies:
+    - name: "retry_with_alternative"
+      condition: "resolution_error"
+      action: "Try alternative resolver"
+      
+    - name: "escalate_authority"
+      condition: "authority_error"
+      action: "Request higher authority"
+      
+    - name: "cache_and_retry"
+      condition: "timeout_error"
+      action: "Use cached result if available"
+```
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: IPOContract
+  fields:
+    contract_id:
+      type: string
+      label: "Unique contract identifier"
+      pattern: "^IPO-[a-z][a-z0-9_]*-[0-9]+$"
+    node_id:
+      type: string
+      label: "Node this contract applies to"
+    input_schema:
+      type: object
+      label: "Input schema definition"
+    process_steps:
+      type: array
+      label: "Process steps"
+    output_schema:
+      type: object
+      label: "Output schema definition"
+    error_handling:
+      type: object
+      label: "Error handling strategies"
+
+validation:
+  contract_id:
+    rule: "MUST match pattern ^IPO-[a-z][a-z0-9_]*-[0-9]+$"
+    failure: INVALID_CONTRACT_ID
+  input_schema:
+    rule: "MUST define identity_token and context"
+    failure: INCOMPLETE_INPUT_SCHEMA
+  process_steps:
+    rule: "MUST have at least one step"
+    failure: EMPTY_PROCESS
+  output_schema:
+    rule: "MUST define result and verdict"
+    failure: INCOMPLETE_OUTPUT_SCHEMA

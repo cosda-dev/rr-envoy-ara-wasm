@@ -1,0 +1,110 @@
+---
+id: "AIL://ha.know.topics.qpid.r.aide-cvid-cved.v1"
+intent: EXECUTE_LOGIC
+type: runtime_spec
+status: DRAFT
+topic: "qpid"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+author: "CTO"
+promote_to: "ha:/e/qid/core/"
+source: "D:/alfa/dec/qph2/QPID - CVID (Context Vectors ID).md; D:/alfa/dec/qph2/QPID - CVED (Context Vectors Encoded Data).md"
+---
+
+# AIDE Runtime — CVID/CVED Decode & Gate
+
+> Runtime spec v1.0 | CTO | 2026-03-17  
+> Applies to `ha:/e/qid/core/` (AIDE/QIDE).
+
+---
+
+## 1. Pipeline Overview (Deterministic)
+
+```yaml
+aide_pipeline:
+  - S0_detect:   "Detect prefix + length class"
+  - S1_load:     "Load schema from SDM (no network)"
+  - S2_parse:    "Parse segments by delimiter"
+  - S3_validate: "Apply schema validation rules"
+  - S4_policy:   "Apply access policy by role"
+  - S5_hooks:    "Emit hooks (onCVIDScan/onDecode/onRevealSegment)"
+  - S6_output:   "Return CvidView / CvedView"
+```
+
+**Invariant:** Any failure in S2–S4 must short-circuit with a deterministic error code.
+
+---
+
+## 2. CVID Decode Procedure
+
+```yaml
+cvid_decode:
+  input: "cvid://v1-<segments>"
+  role:  "PublicRouter | Validator | Owner"
+  output:
+    visible_segments: ["A:...", "E:..."]
+    hidden_segments:  ["G:..."]
+    trust_score: 0.85
+    audit_events: ["onCVIDScan", "onRevealSegment"]
+```
+
+**Rules**
+- Parse uses fixed segment order from Schema Registry.
+- Access policy controls **reveal**, not parsing.
+- onRevealSegment MUST write AuID to AABC ledger.
+
+---
+
+## 3. CVED Decode Procedure
+
+```yaml
+cved_decode:
+  input: "SchemaID,hash,confidence,timestamp,values..."
+  output:
+    schema_id: "AG-SOIL-V1"
+    values: ["25.5", "60.1", "45.0", "120,50,200"]
+    confidence: 0.95
+    hooks: ["onDecode", "onValidate"]
+```
+
+**Rules**
+- SchemaID is mandatory; reject if missing.
+- Values are positional; order is semantic.
+- Validation includes range checks + optional FEC.
+
+---
+
+## 4. Data Structures (Rust-friendly)
+
+```yaml
+types:
+  CvidView:
+    visible: ["Segment"]
+    hidden: ["Segment"]
+    trust_score: "f32"
+    role: "AccessRole"
+  CvedView:
+    schema_id: "String"
+    values: ["String"]
+    confidence: "f32"
+  AccessRole:
+    enum: ["PublicRouter", "Validator", "Owner"]
+  DecodeError:
+    enum: ["InvalidPrefix", "SchemaMissing", "ParseError", "PolicyDenied", "ValidationFailed"]
+```
+
+---
+
+## 5. Deterministic Error Policy
+
+```yaml
+error_policy:
+  InvalidPrefix: "reject immediately"
+  SchemaMissing: "reject — SDM only, no network"
+  ParseError: "reject — malformed segment order"
+  PolicyDenied: "reject — insufficient authority"
+  ValidationFailed: "reject — invalid range or type"
+```
+
+**VI note:** Không retry network, không dynamic fetch — AIDE phải deterministic.

@@ -1,0 +1,180 @@
+---
+header:
+  id: SMF://hkt.lite.protocol.hkt-me-bootstrap.v0.1.0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  version: "0.1.0"
+  domain: hkt-lite.protocol
+  source_docs:
+    - "T:/docs/rda/hkt-lite/HKT-Lite Engine Bootstrap.html"
+  tags: [hkt-lite, protocol, engine-bootstrap, me-template-l0, t3c]
+  created: "2026-03-01"
+---
+
+# Protocol: HKT-Lite → ME-Template-L0 Bootstrap
+
+## Mục Đích
+
+Giao thức này định nghĩa **luồng chính thức** từ HKT-Lite artifact store
+đến ME-Template-L0 Generator. Đây là handshake contract bắt buộc trước
+khi bất kỳ engine build nào được kích hoạt bởi T3C.
+
+## Bên Tham Gia
+
+```yaml
+participants:
+  HKT_LITE:
+    role: PRODUCER
+    authority: write:bootstrap_bundle_store
+    constraint: read_only_artifact_store
+
+  ME_TEMPLATE_L0_GENERATOR:
+    role: CONSUMER
+    authority: read:bootstrap_bundle_store
+    constraint: cannot_modify_bundle
+
+  T3C_ACTOR:
+    role: INITIATOR
+    valid_actors: [Trae, Claude, Cursor, Cogen]
+    authority: suggest_only
+    constraint: no_direct_artifact_write
+```
+
+## Điều Kiện Tiên Quyết (Preconditions)
+
+Trước khi giao thức bắt đầu, tất cả các điều kiện sau phải được thoả mãn:
+
+```yaml
+preconditions:
+  infra_ready:
+    check: ARE Contract Layer bootstrapped
+    gate: ARME R1/R2 borrow rules enforced
+
+  ec_ready:
+    check: ExecutionContext scoped và isolated
+    gate: cross_session_write = false
+
+  hkt_lite_stable:
+    check: GovernanceGuard seal = ACTIVE
+    gate: CanonRootSeal verified
+
+  dna_registered:
+    check: dna_reference tồn tại trong dna_registry
+    gate: hash256 verifiable
+```
+
+## Luồng Giao Thức
+
+```
+Step 1: T3C gửi BootstrapRequest
+    ↓
+Step 2: HKT-Lite xác minh preconditions
+    ↓ [FAIL → REJECTED với error code]
+Step 3: ARA_REVIEW gate — judicial approval
+    ↓ [REJECTED → log + abort]
+Step 4: HKT-Lite collect artifacts từ artifact_store
+    ↓
+Step 5: Compute EngineBootstrapBundle
+    ↓
+Step 6: Emit bundle với one_time_seal
+    ↓
+Step 7: ME-Template-L0 Generator nhận bundle
+    ↓
+Step 8: Generator verify bundle_seal
+    ↓ [FAIL → reject, không build]
+Step 9: Template bind + Engine build (deterministic)
+    ↓
+Step 10: Build output → deploy artifact
+```
+
+## BootstrapRequest Schema
+
+```yaml
+entity:
+  name: BootstrapRequest
+  fields:
+    request_id:
+      type: hash256
+      invariant: deterministic
+    initiator:
+      type: enum<Trae|Claude|Cursor|Cogen>
+      required: true
+    target_template_level:
+      type: enum<L0|L1|L2>
+      default: L0
+    dna_reference:
+      type: hash256
+      required: true
+    artifact_filter:
+      type: list<hash256>
+      note: "nếu rỗng → collect toàn bộ sealed artifacts"
+    timestamp:
+      type: logical_time
+      invariant: monotonic
+```
+
+## EngineBootstrapBundle Schema
+
+```yaml
+entity:
+  name: EngineBootstrapBundle
+  fields:
+    bundle_id:
+      type: hash256
+      invariant: deterministic
+      derivation: SHA3-256(sorted artifact_hashes + dna_reference)
+    artifact_hashes:
+      type: list<hash256>
+      sorted: true
+      invariant: immutable_after_seal
+    artifact_merkle_root:
+      type: hash256
+      invariant: deterministic
+    dna_reference:
+      type: hash256
+      required: true
+    template_level:
+      type: enum<L0|L1|L2>
+      required: true
+    rac_profile_stub:
+      type: hash256
+      required: true
+      note: "generated từ artifact authority profiles"
+    refine_session_id:
+      type: hash256
+      note: "EC scoped, không persist cross-session"
+    seal:
+      type: hash256
+      invariant: one_time_seal
+      constraint: cannot_reseal
+```
+
+## Error Codes
+
+```yaml
+error_codes:
+  PRECOND_INFRA_NOT_READY: "ARE chưa bootstrap"
+  PRECOND_EC_NOT_SCOPED: "EC không được isolate"
+  PRECOND_HKT_NOT_STABLE: "GovernanceGuard chưa active"
+  PRECOND_DNA_NOT_FOUND: "dna_reference không tồn tại"
+  ARA_REJECTED: "Judicial review từ chối"
+  ARTIFACT_EMPTY: "Không có sealed artifact nào"
+  SEAL_VERIFY_FAIL: "Bundle seal không hợp lệ"
+  DUPLICATE_BUNDLE: "bundle_id đã tồn tại (replay attack)"
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - "Cùng input → cùng bundle_id (deterministic)"
+  - "bundle_id không thể tái sử dụng"
+  - "T3C không được phép viết trực tiếp vào artifact_store"
+  - "Seal là one_time — không reseal, không override"
+  - "ME-Template-L0 chỉ chạy sau khi verify bundle_seal thành công"
+```
+
+---
+
+*AIA Protocol Draft — chờ HI review và promote.*

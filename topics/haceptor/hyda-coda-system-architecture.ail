@@ -1,0 +1,485 @@
+---
+id: "AIL://ha.know.topics.haceptor.hyda_coda.system.v2"
+intent: DECLARE_ARCHITECTURE
+type: system_architecture
+status: ACTIVE
+version: "2.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+updated: "2026-03-19"
+author: "CGE (Gà Tổng) + CTO"
+classification: CSA (Core System Architecture)
+related_docs:
+  - hyda-rosa-node-specification.ail
+  - coda-cosda-cognitive-engine.ail
+  - mirror-sync-protocol-spec.ail
+  - haceptor-migration-roadmap.ail
+  - haceptor-o-a-e-model.ail
+---
+
+# Hyda/Coda Architectural Split — Phân thân Thực tại
+
+> **Status:** AUTHORITATIVE | **Date:** 2026-03-19
+> **English Core · Vietnamese Locale**
+>
+> This document establishes the definitive split between:
+> - **Hyda (Hybrid-Actor):** Rosa physical execution layer
+> - **Coda (Cognitive-Actor):** Cosda cloud cognitive layer
+>
+> **O-A-E Alignment:** This architecture exemplifies the O-A-E model:
+> - **O (Ownership):** Sodina owns both Hyda and Coda
+> - **A (Authority):** ARA rights differ: Hyda (LOCAL with R/W/X), Coda (READONLY)
+> - **E (Execute):** APE + RR engine runs on Hyda; LLM runs on Coda
+> See [haceptor-o-a-e-model.ail](haceptor-o-a-e-model.ail) for the universal framework.
+
+---
+
+## 1. Executive Summary — Tóm tắt Điều hành + O-A-E MAPPING
+
+```yaml
+Historic_Problem:
+  issue: "Haceptor code scattered across flat folder structure"
+  impact: "CTO confusion; unclear authority boundaries"
+  root_cause: "Mixed physical + cognitive concerns in same codebase"
+
+New_Solution:
+  principle: "Complete separation of concerns: Body vs. Soul"
+  hyda_rosa: "Path: Rosa/hace/Hyda/haceptor/* → Physical I/O drivers"
+  coda_cosda: "Path: Cosda/hace/Coda/haceptor/* → Cognitive engine"
+  benefit: "Clear authority, scalable architecture, maintainable code"
+
+Key_Change:
+  old_model: "Haceptor = monolithic (driver + AI + orchestration mixed)"
+  new_model: "Haceptor = Hyda (Rosa) + Coda (Cosda) + RAC Bridge"
+  sync_method: "Mirror-Sync Protocol via Ant Tubes (RAC pub/sub)"
+
+O_A_E_MAPPING:
+  ownership_layer:
+    description: "Who owns Hyda and Coda?"
+    answer: "Sodina owns both (constitutional grant to CSA)"
+    implication: "Hyda and Coda are both Sodina's trust anchors (cannot own each other)"
+  
+  authority_layer:
+    description: "What rights does each component have?"
+    hyda_authority: "LOCAL (R/W/X on device; cannot delegate)"
+    coda_authority: "READONLY (R only; cannot execute or delegate)"
+    enforcement: "ARA rights matrix (see haceptor-ara-manifest.ail)"
+  
+  execute_layer:
+    description: "How do they execute?"
+    hyda_executor: "APE + RR (Actor Process Executor + Royda Reactor)"
+    coda_executor: "LLM + Macro Engine (cognitive reasoning only)"
+    coordination: "Intent<O-A-E> → Hyda via Ant Tubes → Result via Mirror-Sync"
+```
+
+---
+
+## 2. The Two Worlds — Hai Thế giới Tách Biệt
+
+### 2.1 ROSA World (Hyda) — Thế giới Thực tại
+
+```
+╔════════════════════════════════════════════════════════╗
+║  ROSA — Physical Execution Layer                       ║
+║  Location: On-device / Local Machine                   ║
+║  Authority: AJO Seal (immutable local policy)          ║
+║  Language Stack: Rust (no_std), minimal deps           ║
+║  Kernel: Hace Local Kernel                            ║
+╠════════════════════════════════════════════════════════╣
+║  Hyda Node (Hybrid-Actor Instance)                     ║
+║  ┌──────────────────────────────────────────────────┐  ║
+║  │ Core Subsystems:                                 │  ║
+║  │                                                  │  ║
+║  │ 1. Authority Layer                              │  ║
+║  │    • AntBusSubscriber (listen to Ant Tubes)     │  ║
+║  │    • 3-Filter Pipeline (authority/resource/skill)│  ║
+║  │    • Local AJO validation against RMB           │  ║
+║  │                                                  │  ║
+║  │ 2. Skill Execution Layer                        │  ║
+║  │    • AMO Manager (wrap OpenClaw skills)         │  ║
+║  │    • Skill Metering (resource tracking)         │  ║
+║  │    • Result Batching (for aggregation)          │  ║
+║  │                                                  │  ║
+║  │ 3. Actuator Layer                               │  ║
+║  │    • ActuatorGuard (mouse/kb control)           │  ║
+║  │    • Double-Check validation (before destructive)│  ║
+║  │    • Hardware abstraction (platform-agnostic)   │  ║
+║  │                                                  │  ║
+║  │ 4. Sensor Layer                                 │  ║
+║  │    • ScreenReceptor (capture + timestamp)       │  ║
+║  │    • Device telemetry (battery, cpu, ram)       │  ║
+║  │    • OCR gateway (for vision LLM)               │  ║
+║  │                                                  │  ║
+║  │ 5. Evidence Layer                               │  ║
+║  │    • CommitLog (immutable per-action record)    │  ║
+║  │    • RockDB local store                         │  ║
+║  │    • ZE-Proof generator (compact evidence)      │  ║
+║  │                                                  │  ║
+║  │ 6. Sync Layer                                   │  ║
+║  │    • MirrorSyncSender (→ Coda via RAC)          │  ║
+║  │    • Evidence bundler (HACETO batching)         │  ║
+║  │                                                  │  ║
+║  └──────────────────────────────────────────────────┘  ║
+║                                                        ║
+║  Responsibilities:                                    ║
+║  ✓ Never question authority (Hyda obeys ASC)         ║
+║  ✓ Always log evidence (audit trail)                 ║
+║  ✓ Never modify own RMB (read-only DNA)             ║
+║  ✓ Always refuse invalid intents silently            ║
+║  ✓ Can Double-Check before destructive actions       ║
+╚════════════════════════════════════════════════════════╝
+```
+
+**Hyda Principle:** "I am the executor. I do what I'm told by Sodina (via Coda), but I verify authority and log everything."
+
+### 2.2 COSDA World (Coda) — Thế giới Linh hồn
+
+```
+╔════════════════════════════════════════════════════════╗
+║  COSDA — Cloud Cognitive Layer                         ║
+║  Location: Cloud / Mirror World                        ║
+║  Authority: ASC (Allia Authority Council)             ║
+║  Language Stack: Python, LLM APIs, SQL                ║
+║  Kernel: Hace Cloud Kernel                           ║
+╠════════════════════════════════════════════════════════╣
+║  Coda Wide (Cognitive-Actor Cluster)                  ║
+║  ┌──────────────────────────────────────────────────┐  ║
+║  │ Core Subsystems:                                 │  ║
+║  │                                                  │  ║
+║  │ 1. Intent Reception Layer                       │  ║
+║  │    • HI Interface (from Hace Studio → Sodina)   │  ║
+║  │    • Intent parsing + validation                │  ║
+║  │    • Semantic understanding                     │  ║
+║  │                                                  │  ║
+║  │ 2. Cognitive Engine (Brain)                     │  ║
+║  │    • Vision LLM (understand UI elements)        │  ║
+║  │    • Semantic graph (map intent to actions)     │  ║
+║  │    • Planning engine (decompose multi-step)     │  ║
+║  │    • ARME (Association Mapping Engine)          │  ║
+║  │                                                  │  ║
+║  │ 3. Authorization Layer                          │  ║
+║  │    • ASC signature generation                   │  ║
+║  │    • IntentAtron packaging (signed broadcasts)  │  ║
+║  │    • Authority scope calculations               │  ║
+║  │                                                  │  ║
+║  │ 4. Broadcast Layer                              │  ║
+║  │    • IntentBroadcaster (→ Ant Tubes)            │  ║
+║  │    • Priority encoding (NORMAL/HIGH/MAX)        │  ║
+║  │    • Target node filtering (region/role/skill)  │  ║
+║  │                                                  │  ║
+║  │ 5. Mirror-Sync Reception                        │  ║
+║  │    • MirrorSyncReceiver (from Hyda)             │  ║
+║  │    • Screen frame buffering (FPS control)       │  ║
+║  │    • Evidence bundle verification               │  ║
+║  │    • ZE-Proof validation                        │  ║
+║  │                                                  │  ║
+║  │ 6. Report Aggregation                           │  ║
+║  │    • AntRelay (batching + deduplication)        │  ║
+║  │    • Hagre (Postgres cloud storage)             │  ║
+║  │    • Report synthesis for Sodina                │  ║
+║  │                                                  │  ║
+║  │ 7. Emergency Control                            │  ║
+║  │    • Emergency Cut-off broadcaster              │  ║
+║  │    • Cascade kill command (ASC_PRIORITY_MAX)    │  ║
+║  │    • Safe-state enforcement                     │  ║
+║  │                                                  │  ║
+║  └──────────────────────────────────────────────────┘  ║
+║                                                        ║
+║  Responsibilities:                                    ║
+║  ✓ Never directly touch Rosa hardware                 ║
+║  ✓ Always propose, never enforce                     ║
+║  ✓ Sign all broadcasts with ASC authority            ║
+║  ✓ Maintain mirror state of Hyda (read-only)        ║
+║  ✓ Aggregate evidence into knowledge base             ║
+║  ✓ Can issue Emergency Cut-off via HI                ║
+╚════════════════════════════════════════════════════════╝
+```
+
+**Coda Principle:** "I am the mind. I see, I think, I propose via signed broadcasts. I never touch hardware directly."
+
+---
+
+## 3. Authority Matrix — Ma trận Thẩm quyền Hoàn chỉnh
+
+```yaml
+Authority_Model:
+
+  ASC_PRIORITY_MAX:
+    issued_by: "Sodina (HI Agent Actor)"
+    who_can_issue: "Only HI directly via Emergency button"
+    scope: "Preempt ALL other traffic globally"
+    hyda_effect: "Immediate task drop → attend to HI command"
+    coda_effect: "STOP broadcasting; await new HI intent"
+    ttl_seconds: 300  # Emergency window
+    special: "Can trigger CASCADE_KILL (all Hyda → safe_state)"
+
+  ASC_GLOBAL:
+    issued_by: "Coda Wide (ASC-signed via ARME)"
+    who_can_issue: "Sodina via normal Hace Studio workflow"
+    scope: "Broadcast to ALL Rosa nodes matching IntentAtron filters"
+    hyda_effect: "Pick-up if 3 filters pass; execute"
+    coda_effect: "Standard broadcast + listen for Evidence"
+    ttl_seconds: 300  # Intent expires
+
+  LOCAL_ONLY:
+    issued_by: "Hyda self (automation on-device)"
+    who_can_issue: "Hyda internal scheduler / event handler"
+    scope: "Execute on single Rosa node only"
+    hyda_effect: "Immediate execution (no Ant Tube needed)"
+    coda_effect: "N/A"
+    ttl_seconds: null  # Synchronous execution
+
+  READONLY:
+    issued_by: "Coda (cognitive layer analysis)"
+    who_can_issue: "Any Coda module (brain, reporter, etc.)"
+    scope: "Read Mirror state; synthesize reports"
+    hyda_effect: "N/A (Coda never sends executable intents)"
+    coda_effect: "Read EvidentBundles from Hyda; synthesize"
+
+  REGION_SCOPED:
+    issued_by: "ASC with region parameter"
+    scope: "[VN | US | EU] regional Hyda nodes only"
+    example: "IntentAtron.target_spec.region = 'VN'"
+
+  ZERO_AUTH:
+    issued_by: "Unauthorized sources"
+    scope: "INVALID; silently dropped"
+    hyda_effect: "Filter 1 FAILS → SILENT_DROP"
+```
+
+---
+
+## 4. Communication Pattern — Mô hình Liên lạc
+
+### 4.1 Hyda ← Coda (Intent Flow)
+
+```
+Sodina (HI)
+    │ issues Intent via Hace Studio
+    │ "Scan tax documents and prepare summary"
+    ▼
+Coda Wide (Intent Reception)
+    │ • Parse intent semantically
+    │ • Map to target Hyda nodes (ARME)
+    │ • Package IntentAtron with ASC signature
+    ▼
+AntBus (Broadcast via RAC)
+    │ IntentAtron broadcast:
+    │ {
+    │   target_spec: {region: "VN", role: "Accounting"},
+    │   instruction: "scan_tax__documents",
+    │   authority_hash: "<ASC-signed>",
+    │   priority: NORMAL,
+    │   ttl_seconds: 300
+    │ }
+    ▼
+Hyda Nodes (VN, Accounting skill)
+    │ [Filter 1] Verify ASC signature ✓
+    │ [Filter 2] Check resources (cpu, ram, battery) ✓
+    │ [Filter 3] Check skill ∈ installed ✓
+    ▼
+Hyda Execution
+    │ • Invoke OpenClaw skill via AMO
+    │ • Double-Check before UI interaction
+    │ • Write CommitLog per action
+    │ • Collect Evidence (screenshots, results)
+```
+
+### 4.2 Hyda → Coda (Mirror-Sync)
+
+```
+Hyda Local (Rosa)
+    │ • Captures screen frame (30ms, 1-2 fps)
+    │ • Collects device telemetry (battery, cpu)
+    │ • Generates ZE-Proof (task completion proof)
+    │ • Batches into Evidence Bundle
+    ▼
+AntBus (Mirror-Sync Subject)
+    │ Periodically (every 30s or per task):
+    │ {
+    │   device_id: "<device.AJO.id>",
+    │   timestamp: "<iso8601>",
+    │   screen_frame: "<jpeg_base64>",
+    │   telemetry: {battery: 75, cpu: 32, ram_free: 512},
+    │   evidence: [
+    │     {broadcast_id: "bc-2026-0319-001", 
+    │      result: "SUCCESS", 
+    │      ze_proof: "<compact>"}
+    │   ],
+    │   signature: "<hyda.AJO.sign()>"
+    │ }
+    ▼
+Coda Wide (Mirror-Sync Receiver)
+    │ • Verify Hyda signature
+    │ • Update mirror state (screen, telemetry)
+    │ • Store evidence in Hagre (Postgres)
+    │ • Feed vision LLM (for semantic understanding)
+```
+
+### 4.3 Emergency Cut-off (Cascade Kill)
+
+```
+Sodina (HI) — presses RED BUTTON
+    ▼
+Hace Studio
+    │ issues Emergency Cut-off command
+    │ priority: ASC_PRIORITY_MAX
+    ▼
+Coda Wide
+    │ • Stop broadcasting new intents
+    │ • Emit CASCADE_KILL on AntBus
+    │ {
+    │   command: "SAFE_STATE",
+    │   authority: ASC_PRIORITY_MAX,
+    │   regions: ["*"],  # ALL
+    │   ttl_seconds: 3600  # 1 hour lockdown
+    │ }
+    ▼
+Hyda Nodes (ALL)
+    │ [Filter 1] ASC_PRIORITY_MAX ✓ (always passes)
+    │ → Immediately:
+    │   • Stop executing current intent
+    │   • Release open file handles
+    │   • Return actuators to neutral (mouse idle)
+    │   • Write final evidence + "FROZEN" state
+    │   • LISTEN_ONLY mode (ignore all except Emergency Unlock)
+    ▼
+Sodina reviews situation
+    │ • Can inspect evidence in Hace Studio
+    │ • Issue "RESUME" (ASC_PRIORITY_MAX) to restart
+    │ OR leave in SAFE_STATE indefinitely
+```
+
+---
+
+## 5. File System Structure — Cấu trúc Hệ thống Tập tin
+
+```
+Rosa/hace/Hyda/haceptor/
+├── README.md                              # Hyda overview
+├── Cargo.toml                             # Rust workspace
+├── authority/
+│   ├── ant_bus_subscriber.rs              # RAC listener + 3-filter
+│   ├── intent_validator.rs                # Authority check logic
+│   ├── local_policy.rs                    # RMB/DNA enforcement
+│   └── commit_log.rs                      # Immutable per-action log
+├── driver/
+│   ├── mouse_keyboard.rs                  # HID device control
+│   ├── screen_capture.rs                  # Screenshot acquisition
+│   ├── ocr_gateway.rs                     # Vision LLM interface
+│   └── platform_abstraction.rs            # macOS/Linux/Windows
+├── skill/
+│   ├── amo_manager.rs                     # Authority Module Object wrapper
+│   ├── resource_metering.rs               # CPU/RAM/battery tracking
+│   └── openclaw_compat.rs                 # OpenClaw skill invocation
+├── actuator/
+│   ├── guard.rs                           # Double-Check validation
+│   ├── mouse_control.rs                   # Fine-grained mouse ops
+│   └── keyboard_control.rs                # Fine-grained keyboard ops
+├── mirror_sync/
+│   ├── mirror_sync_sender.rs              # Evidence → Coda
+│   ├── evidence_bundler.rs                # HACETO batching
+│   ├── ze_proof.rs                        # Zero-Knowledge Evidence
+│   └── device_telemetry.rs                # Battery, CPU, RAM sensors
+├── storage/
+│   ├── rockdb_handler.rs                  # RockDB local store
+│   └── evidence_serializer.rs             # CommitLog format
+└── boot/
+    ├── dna_loader.rs                      # Load RMB from persistent
+    └── initialization.rs                  # Hyda startup sequence
+
+Cosda/hace/Coda/haceptor/
+├── README.md                              # Coda overview
+├── environment.yml                        # Python venv spec
+├── Makefile                               # Build targets
+├── brain/
+│   ├── vision_lhm.py                      # UI element recognition
+│   ├── semantic_planner.py                # Intent → action decomposition
+│   ├── iot_element_grounder.py            # Ground language in UI state
+│   └── intent_parser.py                   # Parse HI intent semantics
+├── authority/
+│   ├── asc_signer.py                      # ASC signature generation
+│   ├── intent_atron.py                    # IntentAtron dataclass
+│   └── permission_matrix.py               # Check who can do what
+├── broadcast/
+│   ├── intent_broadcaster.py              # Emit to Ant Tubes
+│   ├── ant_tube_publisher.py              # RAC publisher wrapper
+│   └── priority_encoder.py                # Encode NORMAL/HIGH/MAX
+├── mirror_sync/
+│   ├── mirror_sync_receiver.py            # Listen from Hyda
+│   ├── frame_buffer.py                    # Screen state history
+│   ├── evidence_validator.py              # Verify ZE-Proof
+│   ├── ant_relay.py                       # Batch + deduplicate
+│   └── emergency_cut_off.py               # Cascade kill broadcaster
+├── storage/
+│   ├── hagre_client.py                    # Postgres connection pool
+│   ├── evidence_schema.py                 # SQL schema for evidence
+│   └── report_generator.py                # Synthesis for Sodina
+└── boot/
+    ├── cosda_kernel_init.py               # Cloud startup
+    └── service_discovery.py               # Find Hyda nodes
+```
+
+---
+
+## 6. Key Design Principles — Nguyên tắc Thiết kế Cốt lõi
+
+```yaml
+Principle_1_Separation:
+  name: "Body-Soul Separation"
+  rule: "No mixing of physical execution (Hyda) and cognitive logic (Coda)"
+  enforcement: "Code review gate; different repos; different languages"
+
+Principle_2_Authority:
+  name: "Authority Boundary"
+  rule: "Coda proposes (via IntentAtron). Hyda enforces (after 3-filter)."
+  enforcement: "ASC signatures; RMB immutability; Silent drops not exceptions"
+  consequence: "Never reverse: Hyda NEVER tells Coda to do something"
+
+Principle_3_Immutability:
+  name: "Evidence Immutability"
+  rule: "Every action on Rosa creates CommitLog entry. Cannot be altered."
+  enforcement: "RockDB append-only; ZE-Proof cryptographic"
+
+Principle_4_Autonomy:
+  name: "Hyda Autonomy"
+  rule: "Hyda may decline any intent (resource/authority/skill mismatch)"
+  enforcement: "SILENT_DROP or POSTPONE; never report failure to AntBus"
+  philosophy: "Hyda is not a slave; it's a partner with veto power"
+
+Principle_5_Transparency:
+  name: "Full Auditability"
+  rule: "Sodina can inspect any action post-hoc via Hace Studio"
+  enforcement: "CommitLog stored on Rosa; aggregated in Hagre on Cosda"
+
+Principle_6_Safety:
+  name: "Emergency Cut-off"
+  rule: "Sodina can freeze ALL Hyda nodes with one button (ASC_PRIORITY_MAX)"
+  enforcement: "Emergency command preempts all other traffic"
+  timeout: "Auto-unlock after 1 hour (or manual Resume)"
+```
+
+---
+
+## 7. Glossary — Bảng chú giải Thuật ngữ
+
+| Term | Vietnamese | Description |
+|------|-----------|-------------|
+| **Hyda** | Hành động Lai | Hybrid-Actor on Rosa; physical execution layer |
+| **Coda** | Nhân thức | Cognitive-Actor on Cosda; cloud cognitive layer |
+| **IntentAtron** | Hạt Intent | Signed broadcast packet from Coda → Hyda |
+| **Ant Tubes** | Ống kiến | Authority-aware pub/sub bus (RAC-based) |
+| **AMO** | Mô-đun Thẩm quyền | Authority Module Object; wrapped OpenClaw skill |
+| **RMB** | Ký ức nền | Resident Memory Base; Hyda's immutable DNA |
+| **AJO Seal** | Con dấu AJO | Local authority binding on Rosa devices |
+| **ASC** | Hội đồng Thẩm quyền | Allia Security Council; global authority |
+| **CommitLog** | Nhật ký Cam kết | Immutable per-action evidence on Rosa |
+| **ZE-Proof** | Bằng chứng gọn | Zero-Knowledge Evidence; compact proof of completion |
+| **Mirror-Sync** | Đồng bộ Gương | Real-time state sync: Hyda → Coda |
+| **HACETO** | Gói hàng | Hierarchical Aggregation + Compression Tool |
+| **Hagre** | Lưu kho | Postgres cloud storage for evidence |
+| **HI** | Trí tuệ Con người | Human Intelligence; Sodina (end-user) |
+
+---
+
+**END OF ARCHITECTURE SPECIFICATION**

@@ -1,0 +1,396 @@
+# APE — Artifact Processing Engine
+## Tài liệu định nghĩa chuẩn tắc | ROS Era 5
+
+```yaml
+header:
+  id: SMF://ros.ape.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2025-02-27"
+  domain: "engine"
+  source: "HKT-lite Integration Design v1.5"
+  hash_anchor: "{{to_be_sealed}}"
+
+metadata:
+  fractal_name: "ros.ape.spec"
+  lazy_type: "concept_definition"
+  authority: "AA (Authority Alliance)"
+  tags: ["APE", "artifact", "engine", "processing", "ROS", "A3"]
+```
+
+---
+
+## 🎯 I. Định Nghĩa Cốt Lõi
+
+APE (**Artifact Processing Engine**) là **lớp xử lý chuẩn tắc cho Artifact (A3)** trong ROS. APE là Engine Infrastructure phục vụ RDA/MDA — **không phải Actor, không có Authority**.
+
+```yaml
+core_definition:
+  full_name: "Artifact Processing Engine"
+  abbreviation: "APE"
+  type: "engine_infrastructure"
+
+  critical_identity:
+    NOT_an_actor: true
+    NOT_has_authority: true
+    IS_engine_infrastructure: true
+    serves: ["RDA", "MDA"]
+
+  positioning:
+    vi: >
+      APE là lớp xử lý chuẩn tắc cho Artifact (A3) trong ROS.
+      APE phục vụ RDA/MDA nhưng không tự mang thẩm quyền.
+    en: >
+      APE is the canonical processing layer for Artifacts (A3) in ROS.
+      APE serves RDA/MDA but carries no authority of its own.
+
+  three_manifestations:
+    APE_Cluster:
+      vi: "Cụm engine xử lý trong một runtime boundary"
+      en: "Processing engine cluster within a single runtime boundary"
+    APE_Instance:
+      vi: "Hiện thân APE trong một không-thời gian cụ thể (HA/HO/CO)"
+      en: "APE instantiation in a specific space-time (HA/HO/CO)"
+    APE_Network:
+      vi: "Mạng lưới nhiều APE instance phối hợp"
+      en: "Network of multiple coordinating APE instances"
+```
+
+---
+
+## 🧬 II. Thực Thể APE (Chuẩn Hóa)
+
+```yaml
+entity:
+  name: APE
+  fields:
+    cluster:
+      type: object
+      ref: "APECluster"
+      label: "Cụm engine trong process boundary"
+
+    instance:
+      type: object
+      ref: "APEInstance"
+      label: "Instance APE trong một không-thời gian"
+
+    network:
+      type: object
+      ref: "APENetwork"
+      label: "Mạng APE instance phối hợp"
+```
+
+---
+
+## 🏗️ III. APE Cluster Specification
+
+### Định Nghĩa
+
+APE Cluster = tập hợp engine xử lý artifact chạy trong **cùng process boundary**.
+
+```yaml
+ape_cluster:
+  components:
+    compiler_engine:
+      vi: "Biên dịch artifact source thành executable form"
+    canonical_engine:
+      vi: "Chuẩn hóa artifact theo RFC 8785 / RFC 8949"
+    rule_vm:
+      vi: "Virtual machine thực thi CLO rules"
+    validator:
+      vi: "Kiểm tra tính hợp lệ theo canon"
+    transport_adapter:
+      vi: "Adapter vận chuyển (RC-T protocol)"
+    observer:
+      vi: "Phát sự kiện audit / observation"
+    storage_adapter:
+      vi: "Kết nối lưu trữ (HKT-lite / SRB)"
+
+  properties:
+    authority: "none"
+    identity: "none — APE không có identity riêng"
+    lifecycle: "bound_to_host"
+    isolation: "process_level"
+```
+
+### Execution Contract
+
+```yaml
+execution_flow:
+  steps:
+    1: "load_artifact — Nạp artifact từ storage"
+    2: "resolve_context — Giải quyết context dependencies"
+    3: "execute_pipeline — Thực thi pipeline xử lý"
+    4: "canonicalize — Chuẩn hóa output"
+    5: "validate — Kiểm tra tính hợp lệ"
+    6: "emit_result — Phát kết quả + observation"
+
+determinism:
+  rule: "same_input → same_output (always)"
+  guarantee: "Deterministic pipeline mandatory"
+  violation_action: "REJECT + emit audit event"
+```
+
+---
+
+## 🔄 IV. APE Instance Specification
+
+```yaml
+entity:
+  name: APEInstance
+  fields:
+    instance_id:
+      type: string
+      label: "Mã instance duy nhất"
+
+    space:
+      type: enum<HA|HO|CO>
+      label: "Không gian tồn tại"
+
+    host_rda:
+      type: string
+      label: "RDA hoặc MDA đang host APE instance này"
+
+    pipeline_config:
+      type: object
+      label: "Cấu hình pipeline thực thi"
+
+    active_artifacts:
+      type: array<string>
+      label: "Danh sách artifact đang được xử lý"
+
+    state:
+      type: enum<IDLE|PROCESSING|DRAINING|STOPPED>
+      label: "Trạng thái instance"
+```
+
+---
+
+## 🌐 V. APE Network Specification
+
+```yaml
+ape_network:
+  definition: "Mạng lưới nhiều APE instance phối hợp xử lý artifact phân tán"
+
+  coordination_model:
+    topology: "Peer-aware, không có central authority"
+    communication: "RC-T (Reality Core Transport)"
+    consistency: "Eventual canonical consistency"
+
+  entity:
+    name: APENetwork
+    fields:
+      network_id:
+        type: string
+        label: "Mã network"
+
+      members:
+        type: array<APEInstance>
+        label: "Các APE instance tham gia"
+
+      root_canon_hash:
+        type: bytes32
+        label: "Hash root canon dùng chung"
+
+      sync_protocol:
+        type: string
+        label: "Giao thức đồng bộ"
+        default: "RC-T"
+```
+
+---
+
+## ✅ VI. Những Gì APE ĐƯỢC Làm
+
+```yaml
+ape_capabilities:
+  allowed:
+    - action: "Compile"
+      vi: "Biên dịch artifact source"
+
+    - action: "Canonicalize"
+      vi: "Chuẩn hóa artifact theo RFC 8785 / RFC 8949"
+
+    - action: "Validate"
+      vi: "Kiểm tra artifact theo canon rules"
+
+    - action: "Transport (RC-T)"
+      vi: "Vận chuyển artifact qua RC-T protocol"
+
+    - action: "Observe"
+      vi: "Phát observation/audit events"
+
+    - action: "Persist"
+      vi: "Lưu trữ artifact qua storage adapter"
+```
+
+---
+
+## 🚫 VII. Những Gì APE KHÔNG ĐƯỢC Làm
+
+```yaml
+ape_forbidden:
+  critical_constraints:
+    - action: "Tự sinh authority"
+      reason: "APE không có authority — vi phạm authority-boundary-law"
+      violation: "CRITICAL"
+
+    - action: "Tự ghi canon"
+      reason: "Canon chỉ được ghi bởi authority được ủy quyền"
+      violation: "CRITICAL"
+
+    - action: "Tự escalate quyền"
+      reason: "No-runtime-authority-elevation — luật bất biến"
+      violation: "CRITICAL"
+
+    - action: "Quyết định governance"
+      reason: "APE là engine, không phải actor governance"
+      violation: "HIGH"
+
+    - action: "Modify Actor identity"
+      reason: "Identity thuộc quyền của Actor, không phải Engine"
+      violation: "HIGH"
+```
+
+---
+
+## 🔗 VIII. APE Pipeline — Luồng Xử Lý Artifact
+
+```yaml
+artifact_pipeline:
+  input:
+    sources: ["RDA submission", "MDA injection", "Canon registry", "External import"]
+    format: ["AIL", "SIO", "CBOR", "Rust source", "JSON", "Binary"]
+
+  pipeline_stages:
+    stage_1:
+      name: "Load"
+      action: "Nạp artifact từ source"
+      determinism: "Hash verify trước khi load"
+
+    stage_2:
+      name: "Resolve"
+      action: "Giải quyết dependencies và context bindings"
+
+    stage_3:
+      name: "Compile"
+      action: "Biên dịch sang executable form nếu cần"
+      optional: true
+
+    stage_4:
+      name: "Canonicalize"
+      action: "Chuẩn hóa output"
+      standards:
+        json: "RFC 8785 (JCS)"
+        cbor: "RFC 8949 Section 4.2"
+        text: "rust_norm_v1"
+
+    stage_5:
+      name: "Validate"
+      action: "Kiểm tra theo canon rules và CLO"
+      fail_action: "REJECT + emit alert"
+
+    stage_6:
+      name: "Transport"
+      protocol: "RC-T (Reality Core Transport)"
+      optional: true
+
+    stage_7:
+      name: "Observe"
+      action: "Phát audit event"
+      mandatory: true
+
+    stage_8:
+      name: "Persist"
+      action: "Lưu vào storage (HKT-lite / SRB)"
+```
+
+---
+
+## 🗂️ IX. APE vs. Các Khái Niệm Liên Quan
+
+```yaml
+comparison:
+  columns: ["Entity", "Loại", "Có Authority", "Vai trò"]
+  rows:
+    - ["APE", "Engine Infrastructure", "Không", "Xử lý artifact"]
+    - ["ARE", "Runtime Container", "Có (qua ARA)", "Host RDA instances"]
+    - ["RDA", "Application", "Không trực tiếp", "Execution unit"]
+    - ["MDA", "Actor Entity", "Có thể có", "Multi-space actor"]
+    - ["ARA", "Judicial Envelope", "Có", "Authority enforcement layer"]
+
+  key_distinction:
+    vi: >
+      APE không phải Actor — APE là Engine.
+      Sự khác biệt cốt lõi: Actor có identity và authority;
+      Engine chỉ có pipeline và capabilities.
+```
+
+---
+
+## 🔐 X. APE trong HKT-lite Context
+
+```yaml
+hkt_lite_integration:
+  ape_reads_from_hkt:
+    - "Canon objects (validate artifact)"
+    - "Rule definitions (CLO)"
+    - "Tag registry (classify artifacts)"
+
+  ape_writes_to_hkt:
+    - "Processed artifact objects (qua storage_adapter)"
+    - "Observation records"
+
+  constraint:
+    vi: "APE chỉ write qua storage_adapter có authority được ủy quyền — không tự ghi trực tiếp."
+
+  canon_root_usage:
+    vi: "APE verify Merkle root trước khi trust bất kỳ canon nào từ HKT-lite."
+```
+
+---
+
+## 🗺️ XI. MTO (Mapping to Obsolete)
+
+```yaml
+mto:
+  vi_to_en:
+    "Lớp xử lý hiện vật": "Artifact Processing Layer"
+    "Chuẩn hóa": "Canonicalize"
+    "Biên dịch": "Compile"
+    "Cụm engine": "Engine Cluster"
+    "Mạng engine": "Engine Network"
+    "Ống xử lý": "Processing Pipeline"
+    "Quan sát": "Observation"
+    "Không có thẩm quyền": "No Authority"
+```
+
+---
+
+## 🔗 XII. References
+
+```yaml
+references:
+  source_doc: "HKT-lite Integration Design v1.5"
+  related_clo:
+    - "authority-boundary-law.clo"
+    - "no-runtime-authority-elevation.clo"
+    - "deterministic-execution-rule.clo"
+    - "amo-loader-protocol.clo"
+  related_ail:
+    - "are.ail"
+    - "rda.ail"
+    - "mda.ail"
+  related_directory:
+    - "t:/hace/.know/v2/ape/"
+  future_locales: ["zh", "ar", "pt", "fr", "it"]
+```
+
+---
+
+**END OF APE SPEC v1.0.0**
+*Domain: ROS Era 5 | Locale: vi-85*
+*Hash: {{to_be_computed}}*

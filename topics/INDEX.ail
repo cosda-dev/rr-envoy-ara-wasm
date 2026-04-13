@@ -1,0 +1,150 @@
+---
+id: AIL://ha.know.topics.INDEX.v3
+intent: DECLARE_INDEX
+status: ACTIVE
+version: "3.1.10"
+locale: vi-85
+date: "2026-03-26"
+authority: CSA
+changelog: "v3.1.10 — Added acm-caas topic (CTO 2026-03-26)"
+---
+
+# ha:/k/topics/ — Master Index v3.1
+
+> **Flat per-topic model** — path ngan, query nhanh, teleport de.
+> Category la metadata trong `index.mto` — khong tao directory.
+
+---
+
+## Path Model
+
+```
+ha:/k/topics/
+  index.mto              <- Topic registry + category taxonomy (machine)
+  INDEX.ail              <- Master index (human, file nay)
+  changelogs.ail         <- Root changelog
+  TOPICS-ZONE-LAW.ail    <- Zone law + ARA ruleset
+  TOPICS-RELEASE-WORKFLOW.ail
+
+  _template/             <- Template cho topic moi
+    {c,d,x,r,g,a}/
+    meta.ail
+    index.mto
+    changelogs.ail
+    readme.ail
+
+  <topic-id>/            <- Moi topic la 1 flat folder
+    {c,d,x,r,g,a}/       <- Zone subdirs
+    meta.ail             <- Topic metadata
+    index.mto            <- Per-topic file index
+    changelogs.ail       <- Per-topic changelog
+    readme.ail           <- Per-topic intro + governance
+```
+
+---
+
+## Flat Model — Key Principles
+
+```yaml
+principles:
+  flat_path:
+    rule: "ha:/k/topics/<topic>/<zone>/<file>.ail — toi da 4 segments"
+    not: "ha:/k/topics/<category>/<topic>/... (sai — deep nesting)"
+
+  category_as_metadata:
+    rule: "Category chi luu trong meta.ail va index.mto"
+    not: "Tao directory theo category"
+    benefit: "Category thay doi → chi update metadata, khong move files"
+
+  topic_is_unit:
+    rule: "Moi topic/ la don vi di chuyen — move/merge = move 1 folder"
+    benefit: "Teleport cost O(1) thay vi O(depth)"
+
+  query_via_mto:
+    rule: "Category view, tag search, owner filter → query index.mto"
+    not: "Traverse directory tree de tim theo category"
+```
+
+---
+
+## Zone Semantics
+
+| Zone | Muc dich | Promote to | Authority |
+|:-----|:---------|:-----------|:----------|
+| `c/` | Canon — sealed, ground truth | immutable | CSA + CEO |
+| `d/` | Draft — moi Actor submit | to c/ monthly | All actors |
+| `x/` | Extends — Partner/T3C/Cogen | to c/ monthly | T3C, Partners |
+| `r/` | Runtime spec → executable | to ha:/e sprint | CSA, CTO |
+| `g/` | Government policy | to go:/ monthly | CGE, CEO |
+| `a/` | Actor/Civilization spec | to ao:/ monthly | CGE, CEO |
+
+---
+
+## Active Topics
+
+| ID | Name | Category | Tier | Status | Owner |
+|:---|:-----|:---------|:-----|:-------|:------|
+| `io-mcp` | IO / MCP Integration | integration | S3 | ACTIVE | CSA |
+| `cogen-cli` | Cogen CLI | integration | S3 | ACTIVE | CTO |
+| `comet-quick` | Comet Quick (Execution Transport) | blueprints | F2 | ACTIVE | CTO |
+| `qpid` | QPID Framework | canon/identity | F1 | ACTIVE | CSA |
+| `rosa` | ROSA - Runtime Operational State Architecture | blueprints | F2 | ACTIVE | CSA |
+| `rada` | RADA - ROSA Architecture Review | blueprints | F2 | ACTIVE | CSA |
+| `hyda` | HYDA - Placeholder (Source Gap) | knowledge | F3 | ACTIVE | CSA |
+| `reda` | REDA - Reality Execute Device App / Surface | blueprints | F2 | ACTIVE | CSA |
+| `hasi` | HASI - HACE Authority System Interface | blueprints | F2 | ACTIVE | CTO |
+| `hacetime` | Hacetime — Deterministic Execution Sandbox | engines | E1 | ACTIVE | CTO |
+| `acm-caas` | ACM CaaS — Consensus as a Service | blueprints | F2 | ACTIVE | CTO |
+| `haforce` | Haforce - Reality Orchestrator Engine | engines | G1 | ACTIVE | CRD |
+| `hc2-hc3` | HC2/HC3 — Hyper Composite v2/v3 | artifacts | E2 | ACTIVE | CSA |
+| `hagre` | Hagre — PostgreSQL Refine | engines | E1 | ACTIVE | CSA |
+| `skel` | SKEL — Skeleton Templates & SDK Scaffolding | knowledge | S2 | ACTIVE | CSA |
+| `stel` | STEL — Strategy Landing (Partner Bridge) | blueprints | F2 | ACTIVE | CSA |
+
+*Full metadata → `index.mto` topic registry*
+
+---
+
+## SKEL vs STEL Quick Reference
+
+```yaml
+skel_vs_stel:
+  skel:
+    is: "SDK / Templates / Structure"
+    for: "Viber (L5), Partner Ext (L4)"
+    vibe: "Cái khung — đổ thịt vào"
+    physical: "ha:/.hace/skel/*"
+
+  stel:
+    is: "Strategy Landing — Partner Runtime Bridge"
+    for: "Big-tech Dina (L2), Partner Prod (L3)"
+    vibe: "Bãi đáp an toàn cho các ông lớn"
+    physical: "ha:/engine/hace/infra/stel/*"
+
+  rule:
+    SDK_Templates:          "ha:/.hace/skel/*"
+    Partner_Runtime_Bridge: "ha:/engine/hace/infra/stel/*"
+```
+
+---
+
+## Core Docs
+
+| File | Purpose |
+|:-----|:--------|
+| `index.mto` | Topic registry + category taxonomy (machine-readable) |
+| `TOPICS-ZONE-LAW.ail` | Zone law + ARA ruleset (v1.1) |
+| `TOPICS-RELEASE-WORKFLOW.ail` | Release pipeline + GitHub Actions |
+| `_template/` | Scaffold moi: copy → rename → fill |
+
+---
+
+## Contribute
+
+```
+New topic:    Copy _template/ → rename <topic-id>/ → fill meta.ail → register index.mto
+New content:  Write to <topic>/d/ hoac <topic>/x/ → notify Topic Owner
+New category: Propose in io-mcp/d/ hoac any topic/d/ → CSA review → update index.mto
+```
+
+*"Flat is fast. Category la nhan, khong phai hop."*

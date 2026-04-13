@@ -1,0 +1,89 @@
+# DAG Logic — DAGE Core (Knowledge Sync)
+
+```yaml
+header:
+  id: OLYM://infra.core.dag.v1.0.0
+  type: domain_readme
+  intent: DEFINE_DAG_DOMAIN
+  status: DRAFT
+  version: 1.0.0
+  parent: OLYM://infra.core.v2.0.0
+  locale: vi-85
+  created: 2026-03-25
+  author: CTO
+  owner: [CGE, CTO]
+  write_authority: [CSA, CRD, CTO]
+  source_files:
+    - D:\\alfa\\dec\\Dage\\DAGE FIO 3.1.0 Release Charter.pdf
+    - D:\\alfa\\dec\\Dage\\Dage v2.2.0 - Multi runtimes.pdf
+    - D:\\alfa\\dec\\Dage\\Dage 2.1.3 Canonical Spec – Plugin _ Module _ Adapter Architecture.pdf
+    - D:\\alfa\\dec\\Dage\\DAGE Developer Charter – Annex Set (v2.1.X Modular Edition).pdf
+    - D:\\alfa\\dec\\Dage\\Dage suggest refine.pdf
+```
+
+---
+
+## I. Overview
+
+DAG Logic trong `infra/core/dag/` là **spine engine** của DAGE core: 
+
+- **Flow/Routing** + **DAG Scheduler** + **Hook System** + **Canonicalizer**.
+- Proof/Anchor tách sang nhánh **dage-bc** (MPB/CPB, anchor, ledger adapters).
+
+Trọng tâm: **deterministic DAG execution** + **canonical JSON** + **hooked extensibility**.
+
+---
+
+## II. Core Responsibilities
+
+- Chuẩn hóa DAG input/output (canonical JSON, hash sha256).
+- Xây **FlowSnapshot** (nodes/edges + canonical hash) làm coupling token.
+- Thực thi DAG theo scheduler (deterministic/async).
+- Kích hoạt hook theo lifecycle (pre/execute/post/validate/error).
+- Xuất ra artifact cho proof pipeline (MPB/CPB) qua interface chuẩn.
+
+---
+
+## III. Execution Spine (DAG Logic)
+
+```
+Ingest → Canonicalize → FlowSnapshot → DAG Scheduler → Hooks → ModuleResult
+                         ↓
+                      dage-bc ingest → MPB/CPB → Anchor
+```
+
+**Coupling Rule:** canonical hash là token duy nhất để giao tiếp giữa DAG core và BC proof pipeline.
+
+---
+
+## IV. Multi-Runtime Alignment
+
+DAGE core hỗ trợ multi-runtime bridge:
+
+- PHP (STR/CER/MPB orchestration)
+- Python (AIR/AICL bridge)
+- Rust (deterministic runtime + verifier)
+- Go (APBX relay, high-throughput DAG executor)
+- Dart (APBD UI/console)
+
+---
+
+## V. File Index
+
+```yaml
+files:
+  - readme.ail                  # file này
+  - c/dag-overview.ail           # DAG canon overview + FlowSnapshot
+  - c/dag-hooks.ail              # Hook system (groups + manifest)
+  - c/dag-modular-arch.ail       # Plugin/Module/Adapter architecture
+  - c/dag-canonicalization.ail   # Canonical JSON + hash rules
+  - index.mto                    # machine index
+```
+
+---
+
+## VI. Notes
+
+- DAGE 2.1.x định nghĩa modular architecture + hook lifecycle + pact/quarantine.
+- DAGE 2.2.0 mở rộng multi-runtime + DAG executor (async + deterministic).
+- DAGE 3.1.0 tách core/bc, nhấn mạnh canonicalizer + hook API.

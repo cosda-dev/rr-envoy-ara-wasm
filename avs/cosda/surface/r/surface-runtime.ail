@@ -1,0 +1,151 @@
+﻿# r/surface-runtime.ail
+# COSDA SURFACE FACTORY — Surface Runtime Contract
+# "Day la execution gate: every UI event must pass through here"
+
+header:
+  id: COSDA://surface.runtime.contract.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+
+# =============================================================================
+# I. CONTRACT DEFINITION
+# =============================================================================
+
+contract:
+  name: SurfaceRuntime
+  flutter_file: "lib/core/runtime/surface_runtime.dart"
+  role: "Single authority arbitrator for the UI layer"
+  invariant: true
+
+  # Flow:
+  # UI Event → SurfaceRuntime → AuthorityContext (ACM chain)
+  #                           → ExecutionState  (NKC verdict)
+  #                           → Render / Deny
+
+  gates:
+    canRender:
+      signature: "bool canRender(String component)"
+      logic: "authority.hasAccess(component)"
+      hi_override: true
+
+    canExecute:
+      signature: "bool canExecute(String action)"
+      logic: "check permissions, HI bypasses all"
+      hi_override: true
+
+    hasPipelineFailure:
+      signature: "bool get hasPipelineFailure"
+      logic: "events.any((e) => e.status == failed)"
+
+    canAdvanceTo:
+      signature: "bool canAdvanceTo(ExecutionStage stage)"
+      logic: "prev stage must be success"
+
+# =============================================================================
+# II. AUTHORITY CONTEXT
+# =============================================================================
+
+authority_context:
+  model: AuthorityContext
+  flutter_file: "lib/models/authority.dart"
+  fields:
+    qid:          { type: String, desc: "Qualified Identity Descriptor (e.g. ha://vn.hcm.cosda.demo)" }
+    level:        { type: AuthorityLevel, values: [hi, policy, node, system, none] }
+    permissions:  { type: "Map<String, bool>", desc: "Component-level access grants" }
+
+  authority_levels:
+    hi:
+      value: 0
+      meaning: "Human Authority — Supreme override, bypasses all gates"
+      color: "#00E5FF"
+    policy:
+      value: 1
+      meaning: "Policy / NKC — Rule constraint layer"
+      color: "#7C4DFF"
+    node:
+      value: 2
+      meaning: "Node Authority — Execution decision"
+      color: "#00C853"
+    system:
+      value: 3
+      meaning: "System / Coda — Orchestration"
+      color: "#FFAB00"
+    none:
+      value: 4
+      meaning: "Anonymous — No access"
+      color: "#8E8E93"
+
+  access_rule: "HI level overrides ALL permissions — no exception"
+
+# =============================================================================
+# III. AVS → APE → ROS CONNECTION
+# =============================================================================
+
+connection_flow:
+  path: "UI (Flutter) → Adapter Layer → APE / AMO → NKC / ACM → Refine Execution"
+  adapters:
+    rosa_adapter:  "lib/adapters/rosa_adapter.dart"
+    qpi_adapter:   "lib/adapters/qpi_adapter.dart"
+    sdme_adapter:  "lib/adapters/sdme_adapter.dart"
+
+  rules:
+    - "Khong bypass authority chain"
+    - "Khong vi pham DAG evidence"
+    - "Khong pha Fractal Invariance"
+    - "Surface chi la View Layer cua NKC verdict"
+
+# =============================================================================
+# IV. PROVIDER LAYER (Riverpod)
+# =============================================================================
+
+providers:
+  authorityProvider:
+    type: "NotifierProvider<AuthorityNotifier, AuthorityContext>"
+    file: "lib/providers/authority_provider.dart"
+    methods: [setAuthority, grantPermission, revokePermission]
+
+  executionProvider:
+    type: "NotifierProvider<ExecutionNotifier, List<ExecutionEvent>>"
+    file: "lib/providers/execution_provider.dart"
+    methods: [push, reset, simulatePipeline]
+
+  pipelineStateProvider:
+    type: "Provider<PipelineState>"
+    file: "lib/providers/execution_provider.dart"
+    derived_from: executionProvider
+
+  nodeMapProvider:
+    type: "NotifierProvider<NodeMapNotifier, List<SurfaceNode>>"
+    file: "lib/providers/node_provider.dart"
+    methods: [setActive, updateTrust]
+
+  nodeEdgesProvider:
+    type: "Provider<List<NodeEdge>>"
+    file: "lib/providers/node_provider.dart"
+    static: true
+
+  layoutProvider:
+    type: "NotifierProvider<LayoutNotifier, LayoutSizes>"
+    file: "lib/providers/layout_provider.dart"
+    methods: [setLeftbarWidth, setAlliaPanelWidth, toggleAllia, toggleTray]
+
+# =============================================================================
+# V. SRS (SURFACE REGISTRY SYSTEM)
+# =============================================================================
+
+srs_system:
+  mode: DYNAMIC_ASSEMBLY
+  registry_types:
+    ASO:         "Authority Surface Object — hat giao dien co tham quyen"
+    SHOOK:       "Surface Hook (adt/plg/wid/lay/btn)"
+    THEME_VIBE:  "Tan so hien thi (Cosda/Lite/Modern/Classic)"
+  governance:
+    - "No ASO without QID — Moi hat phai co dinh danh"
+    - "No Layout without ASC — Bo cuc phai khop voi quyen HI"
+
+aso_particle:
+  fields:
+    aid:              "Qpid — Dinh danh hat"
+    min_authority:    "float — Nguong HI de hien thi (e.g. 0.4)"
+    layout_hint:      "wid-tile | wid-floating | lay-full"
+    interaction_logic: "A-QPI xu ly"

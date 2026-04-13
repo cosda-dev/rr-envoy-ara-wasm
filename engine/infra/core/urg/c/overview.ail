@@ -1,0 +1,205 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.urg.overview.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: URG-CANON-00-OVERVIEW
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# URG — Unified Resolver Graph: Overview
+
+## Định nghĩa
+
+URG (Unified Resolver Graph) là **Directed Acyclic Graph (DAG)** của các Resolver Engine, nơi mỗi node tuân thủ IPO contract và mỗi edge có thể bị intercept bởi HRH hook.
+
+URG không phải pipeline tuyến tính. Nó là graph-based identity resolution system cho RFN/FAP/RRP.
+
+## Vai trò trong Infra
+
+URG phục vụ 3 mục đích cốt lõi:
+
+**1. Identity Transformation** — Biến đổi identity qua các stage: RFN → FAP → RRP → Execution
+**2. Policy Enforcement** — HRH hook intercept tại mọi node để enforce policy
+**3. Fractal Resolution** — Mỗi resolver là một FES engine, tạo tính self-similar
+
+## Core Concept
+
+### Node = Fractal Engine (FES)
+
+Mỗi resolver là một engine với cấu trúc FES:
+
+```yaml
+resolver_node:
+  structure:
+    core/*           # Core resolution logic
+    mod/*            # Modules
+    x/{plg,hok,ext}  # Extensions, hooks, plugins
+    orch.rs          # Orchestrator
+  contract: "IPO"    # Input-Process-Output
+```
+
+### 2.2 Standard Nodes
+
+| Node | Vai trò | Location |
+|------|---------|----------|
+| RFNResolver | map feature → FAP | `ha:/e/hace/infra/resolver/rfn/*` |
+| FAPResolver | normalize + traverse | `ha:/e/hace/infra/resolver/fap/*` |
+| TargetResolver | select target | `ha:/e/hace/infra/resolver/target/*` |
+| RRPResolver | locate artifact | `ha:/e/hace/infra/resolver/rrp/*` |
+| LoaderNode | execute | `ha:/e/hace/infra/resolver/loader/*` |
+
+## URG Graph Structure
+
+### Linear View (Conceptual)
+
+```
+        [RFN]
+           ↓
+     (RFNResolver)
+           ↓
+        [FAP]
+           ↓
+     (FAPResolver)
+           ↓
+   [FAP Canonical]
+           ↓
+    (TargetResolver)
+           ↓
+         [RRP]
+           ↓
+      (LoaderNode)
+           ↓
+      [Execution]
+```
+
+### Actual Graph (With HRH Hooks)
+
+```
+    RFN
+     ↓
+   RFNResolver
+    ↘         ↘
+  FAPResolver   HRH hook (audit)
+     ↓
+  TargetResolver
+     ↘
+   HRH hook (policy)
+     ↓
+  Loader
+```
+
+URG là graph, không phải chain.
+
+## Quan hệ với HRH, DNA, FES
+
+```
+URG (graph-based resolution)
+├── HRH: Graph Interceptor Layer
+├── DNA: Identity Transformation Stages
+└── FES: Each node is a Fractal Engine
+```
+
+## Luật Bất biến
+
+- Mỗi node PHẢI tuân thủ IPO contract
+- Mỗi edge CÓ THỂ bị intercept bởi HRH hook
+- Graph là DAG (Directed Acyclic Graph)
+- Resolution là deterministic cho cùng input
+
+## Integration với 3-Plane Identity
+
+```yaml
+urg_stages:
+  logical:
+    input: RFN
+    resolver: RFNResolver
+    output: FAP
+    
+  spatial:
+    input: FAP
+    resolver: FAPResolver
+    output: Canonical FAP
+    
+  physical:
+    input: Canonical FAP
+    resolver: TargetResolver + RRPResolver
+    output: RRP
+    
+  execution:
+    input: RRP
+    resolver: LoaderNode
+    output: Executable
+```
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: UrgNode
+  fields:
+    node_id:
+      type: string
+      label: "Node identifier"
+      pattern: "^[a-z][a-z0-9_]*$"
+      example: "rfn_resolver"
+    node_type:
+      type: string
+      label: "Node type"
+      values: [RESOLVER, LOADER, HOOK, TERMINAL]
+    contract:
+      type: string
+      label: "IPO contract"
+      example: "IPO"
+    hooks:
+      type: array
+      label: "HRH hooks attached"
+      items:
+        type: object
+        fields:
+          phase: [PRE_RESOLVE, MID_PROCESS, POST_RESOLVE]
+          hook_id: string
+    edges:
+      type: array
+      label: "Outgoing edges"
+      items:
+        type: object
+        fields:
+          to_node: string
+          condition: string
+
+cross_links:
+  fes:
+    doc: "t:/hace/.hace/engine/infra/core/fes/overview.ail"
+    relationship: "Each URG node is a FES engine"
+  hrh:
+    doc: "t:/hace/.hace/engine/infra/core/hrh/overview.ail"
+    relationship: "HRH provides hook system for URG"
+  dna:
+    doc: "t:/hace/.hace/engine/infra/dna/readme.ail"
+    relationship: "DNA defines identity stages for URG"
+  rfn:
+    doc: "t:/hace/.hace/engine/infra/rfn/rfn-technical-specification.md"
+    relationship: "RFN is input to URG"
+
+validation:
+  node_type:
+    rule: "MUST be one of RESOLVER, LOADER, HOOK, TERMINAL"
+    failure: INVALID_NODE_TYPE
+  contract:
+    rule: "MUST implement IPO contract"
+    failure: CONTRACT_VIOLATION
+  hooks:
+    rule: "Hooks MUST be registered in HRH"
+    failure: UNREGISTERED_HOOK
+  edges:
+    rule: "Graph MUST be acyclic (DAG)"
+    failure: CYCLIC_GRAPH

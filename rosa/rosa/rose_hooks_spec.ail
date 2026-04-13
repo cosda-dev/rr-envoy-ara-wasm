@@ -1,0 +1,100 @@
+# ROSE HOOKS SPEC
+
+```yaml
+header:
+  id: RC://rose.hooks.spec.v1
+  intent: DECLARE_ARTIFACT
+  status: DRAFT
+  locale: en-85
+
+metadata:
+  fractal_name: "rose.hooks.spec"
+  lazy_type: "engine_spec"
+  version: "0.1.0"
+  era: "5-CAFE"
+  artifact_group: "rose_engine"
+  language_policy:
+    core: en
+    narrative: vi-85
+  owner: "Rose Engine Team"
+```
+
+---
+
+# Summary (EN core)
+
+Rose Hooks provide deterministic extension points in the execution pipeline for validation, metering, settlement, audit and side-effects. Hooks are small, time-bounded functions (WASM or native) that conform to a manifest schema and are executed in a controlled lifecycle: Pre-Validate → Pre-Execute → Post-Execute → Post-Settle → Audit.
+
+Hooks must be idempotent, sandboxed, and able to emit `MeterEvent` and `StateEvent` records. Hook manifests declare resource budgets, input schema, and capability tokens required to run.
+
+# Hook Types (EN core)
+
+- PreValidate: validate request payload, permissions, schema
+- PreExecute: prepare execution environment, acquire locks, compute gas estimate
+- PostExecute: compute side-effects, produce invoice items, enqueue settlement
+- PostSettle: finalize state after settlement confirmation
+- Audit: emit evidence to Audit AO and anchor to poly-ledger if required
+
+# Hook Manifest Schema (EN core)
+
+```yaml
+hook_manifest:
+  id: string
+  name: string
+  version: string
+  entrypoint: string    # path/function within WASM module
+  type: [PreValidate|PreExecute|PostExecute|PostSettle|Audit]
+  input_schema: string  # schema id (RC://...)
+  output_schema: string
+  timeout_ns: integer
+  max_memory_bytes: integer
+  required_capabilities: [string]
+  signer_required: boolean
+```
+
+# Execution Model (VI ~85%)
+
+Mỗi request đi qua pipeline:
+1. ARG resolves FAP→RRP và builds `Request` record.
+2. Engine invokes `PreValidate` hooks ký hợp lệ; nếu fail → reject.
+3. `PreExecute` hooks run to allocate resources and metering pre-checks.
+4. State machine executes transaction; runtime records intermediate `StateEvent`.
+5. `PostExecute` hooks calculate `MeterEvent` entries and produce invoices.
+6. `Settlement` adapter is invoked asynchronously to settle invoice items.
+7. After settlement confirmation, `PostSettle` hooks finalize concession state.
+8. `Audit` hooks emit evidence and optionally call `poly_adapter.anchor_state`.
+
+Hooks must:
+- Be deterministic given the same inputs and environment snapshot
+- Return structured diagnostics (code, message, evidence)
+- Use signed capability tokens to prove authority to perform privileged actions
+
+# Resource & Safety Constraints (EN core)
+
+- `timeout_ns` default: 10_000_000_000 (10s) for PostExecute; 1_000_000_000 (1s) for PreValidate.
+- Memory limit: configurable per deployment, default 16MB for hook WASM.
+- Hooks must not perform external network I/O directly; all external interactions must go via approved adapters.
+
+# Examples (VI ~85%)
+
+- `prevalidate-signer` (PreValidate): kiểm tra chữ ký caller, KYC flags.
+- `metering-estimator` (PreExecute): ước lượng resource usage; tạo `MeterEvent` mẫu.
+- `invoice-builder` (PostExecute): tổng hợp các MeterEvents thành Invoice JSON.
+- `anchor-emitter` (Audit): gửi `StateEvent` tới Audit AO và gọi `poly_adapter.anchor_state`.
+
+# Interfaces (EN core)
+
+ABI between engine and hook module (WASM function signatures):
+- `hook_init(config_blob: bytes) -> result_blob` 
+- `hook_run(input_blob: bytes) -> output_blob` 
+- `hook_metrics() -> metrics_blob`
+
+# Integration Notes
+
+- Hook manifests are stored in `Registry AO` and versioned. Hook loading uses AMO loader with signature verification.
+- Hooks that emit financial items must include `invoiceable: true` in manifest and reference canonical `MeterEvent` schema.
+
+# Next steps
+
+- Formalize `hook_manifest` JSON Schema and produce `hook_manifest.ail` artifact.
+- Provide a sample hook WASM repo and loader tests.

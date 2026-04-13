@@ -1,0 +1,168 @@
+# ARA — OVERVIEW
+## Giới thiệu tổng quan về Authority Right Authority (ARA-64)
+
+```yaml
+header:
+  id: RC://ara.overview.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.overview"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  source: "infra/core/ara/c/00-overview.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+```
+
+---
+
+## 1. Vấn đề: Giới hạn của RBAC
+
+**Role-Based Access Control (RBAC)** được thiết kế cho hệ thống tĩnh, lấy con người làm trung tâm. RBAC thất bại trong 4 điều kiện đặc trưng của hệ thống authority phân tán hiện đại:
+
+**1.1 Role Explosion**
+Với 16 domain × 24 action type × 3 structural level → O(16 × 24 × 3) = 1,152 role tiềm năng trước khi compose cross-domain. RBAC không có phép rút gọn đại số cho không gian này.
+
+**1.2 Không có Structural Awareness**
+RBAC không thể biểu diễn natively rằng `freeze.cluster` về bản chất khác `update.actor` — không chỉ được phép khác nhau. Ngữ nghĩa cấu trúc sụp đổ thành flat role flags.
+
+**1.3 Không có Partial Order Tất định**
+RBAC roles không có canonical ordering. Không có cách hình thức nào để nói role A ⊑ role B mà không cần external policy table. Điều này khiến việc đánh giá authority machine-checkable tự động là không thể nếu không có runtime engine.
+
+**1.4 Transport Leakage**
+RBAC thường ghép authority với API route, HTTP verb, hay service endpoint. Điều này tạo ra authority drift: cùng một logical action qua transport khác nhau có thể được đánh giá khác nhau, phá vỡ consistency trong multi-transport cluster.
+
+**Kết luận:** RBAC là naming convention đóng giả một đại số. ARA thay thế nó bằng model authority hình thức, tất định, độc lập transport.
+
+---
+
+## 2. Đại số Permission Tất định
+
+**ARA (Action Right Authority)** được xây dựng trên một nguyên tắc duy nhất:
+
+> **Authority là một điểm trong bounded lattice, không phải thành viên của role set.**
+
+Mỗi authority token là một bitmask 64-bit encoding ba chiều trực giao:
+
+```
+[ DOMAIN (16-bit) | ACTION (32-bit) | CONTROL (16-bit) ]
+```
+
+Đánh giá permission là một phép so sánh subset đơn giản:
+
+```
+ALLOW iff (caller_mask & required_mask) == required_mask
+```
+
+Không có policy engine. Không có role lookup table. Không có transport inspection.
+Đại số là closed, tất định, và verifiable tại compile time.
+
+---
+
+## 3. Concept Domain × Action × Control
+
+ARA phân rã authority thành ba trục trực giao:
+
+**Domain (D):** *Authority này áp dụng trong ranh giới hệ thống nào?*
+Domain tương ứng với Mother Engines — các operational scope có chủ quyền. Một token có thể span nhiều domain đồng thời (bitset).
+
+**Action (A):** *Class operation nào đang được authorize?*
+Actions hình thành lattice có thứ bậc từ observation (`view`) đến structural mutation (`freeze`, `mint`, `burn`). Mỗi bit đại diện cho một capability class riêng biệt.
+
+**Control (C):** *Dưới ràng buộc thực thi nào authority này phải được exercise?*
+Control flags là boolean modifiers độc lập — chúng không imply action bits, nhưng ràng buộc cách và nơi một action có thể execute (ví dụ: `require_hsm`, `human_validation_required`, `deterministic_only`).
+
+Ba trục là độc lập. Tích của chúng hình thành không gian authority.
+
+---
+
+## 4. Quan hệ với Mother Engines Era 5
+
+DOMAIN field ánh xạ trực tiếp đến canonical Mother Engines Era 5:
+
+```yaml
+domain_mapping:
+  D0:  as   # Sovereign Gate
+  D1:  i    # Identity
+  D2:  a    # Auth
+  D3:  e    # Economy
+  D4:  k    # Kernel
+  D5:  rc   # Constitution
+  D6:  c    # Connectivity
+  D7:  b    # Bridge
+  D8:  u    # Utility
+  D9:  m    # Manifest
+  D10: g    # Governance
+  D11: r    # Resource
+  D12: p    # Particle
+  D13: v    # Virtualization
+  D14: s    # Storage / Poly Ledger
+  D15: f    # Fixer
+```
+
+Mỗi engine sở hữu domain bit của mình. Cross-domain authority yêu cầu multi-bit domain grant rõ ràng. Không engine nào có thể tự escalate vào domain của engine khác mà không có CRD-issued token mang domain bit mục tiêu.
+
+---
+
+## 5. Tại sao Bitmask thắng Role Model
+
+| Property                    | RBAC   | ARA-64 Bitmask         |
+|-----------------------------|--------|------------------------|
+| Deterministic evaluation    | No     | Yes (bitwise AND)      |
+| Partial order               | No     | Yes (subset lattice)   |
+| Cross-domain composition    | Manual | Native (bit union)     |
+| Structural awareness        | No     | Yes (CONTROL field)    |
+| Transport independence      | No     | Yes (registry layer)   |
+| Machine-verifiable          | No     | Yes                    |
+| Delegation (downgrade)      | Manual | Bitwise AND mask       |
+| Federation scalable         | No     | Yes                    |
+| Freeze-aware                | No     | Yes (ACTION.freeze)    |
+| Audit entropy               | High   | Low (single mask)      |
+
+Bitmask là một đại số. Role table là một cấu trúc dữ liệu. Đại số compose; cấu trúc dữ liệu thì không.
+
+---
+
+## 6. Design Invariants
+
+```yaml
+ara_invariants:
+  transport_independence:      true        # authority không bao giờ inferred từ HTTP/RPC
+  deterministic_eval:          true        # không cần runtime policy engine
+  no_wildcard_grant:           true        # không có domain=* hay action=* tokens
+  no_implicit_escalation:      true        # superset phải được explicitly granted
+  delegation_downgrade:        bitwise_AND # delegation chỉ thu hẹp authority
+  structural_requires_control: true        # DOMAIN.structural implies CONTROL flags
+  canon_version:               v1          # breaking changes yêu cầu new canon ID
+```
+
+---
+
+## 📚 REFERENCES
+
+```yaml
+references:
+  canonical_id: "AR://authority.ara64.canon.v1"
+  specs:
+    - "v2/ara/01-ara-algebra-model.ail"
+    - "v2/ara/02-ara32-spec.ail"
+    - "v2/ara/03-ara64-spec.ail"
+    - "v2/ara/04-rac-raic-integration.ail"
+    - "v2/ara/05-nkc-acm-alignment.ail"
+    - "v2/ara/99-ara64-canon-declaration.ail"
+```
+
+---
+
+**END: v2/ara/00-ara-overview.ail v1.0.0**
+*Source: infra/core/ara/c/00-overview.ail*

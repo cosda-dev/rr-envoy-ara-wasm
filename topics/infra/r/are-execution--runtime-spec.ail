@@ -1,0 +1,223 @@
+---
+id: "AIL://infra.runtime.are-execution-spec.r1"
+intent: DECLARE_SPECIFICATION
+type: runtime_specification
+status: REFERENCE
+domain: "are-execution-runtime"
+authority: "CSA"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# ⚙️ ARE Execution Runtime Specification
+
+**Document ID:** `AIL://infra.runtime.are-execution-spec.r1`  
+**Status:** REFERENCE SPECIFICATION  
+**Authority:** CSA  
+**Topic:** topics/infra/r/are-execution--runtime-spec.ail  
+**Scope:** ARE Runtime Substrate Execution
+
+---
+
+## I. Execution Layers
+
+### 1. Authority Surface (AS)
+```
+Studio (UI) / CLI
+     ↓
+NEP (Network Entry Point)
+     ↓
+HASI (Authority Syscall Interface)
+```
+
+### 2. Async Plane (Haceto)
+```
+tokio::runtime
+  ├─ watch::channel (state broadcast)
+  ├─ mpsc::channel (task submission)
+  └─ AtomicBool (cancel flag)
+```
+
+### 3. Deterministic Plane (Wasmhace)
+```
+Wasmtime VM
+  ├─ Memory: Limited (deterministic)
+  ├─ Fuel: AoP-mapped
+  └─ Imports: Authority-gated
+```
+
+### 4. Probabilistic Plane (Hacetral)
+```
+Mistral (Fine-tuned)
+  ├─ Hacedle (Candle ARM-optimized)
+  ├─ Token streaming
+  └─ Inference state (ephemeral)
+```
+
+### 5. Core Layer
+```
+k.mother (Judicial Kernel)
+  ├─ RCOE (Authority validation)
+  ├─ ACM (Authority cert matrix)
+  ├─ RC (Reality contract)
+  └─ DAGE (DAG execution tracking)
+```
+
+---
+
+## II. Execution Flow (Detailed)
+
+### Step 1-4: Authorization Phase
+```
+Submit Request
+  ↓ (HASI input)
+Flow validation (DAGE graph)
+  ↓
+Constitutional filter (RC)
+  ↓
+Authority gate (RCOE) → AccessTicket
+```
+
+### Step 5-8: Preparation Phase
+```
+DIM policy check (context)
+  ↓
+Resource feasibility (quota check)
+  ↓
+Priority arbitration (scheduling)
+  ↓
+ExecutionContext bind (memory + authority)
+```
+
+### Step 9-12: Execution Phase
+```
+Plane.before_execute (pre-checks)
+  ↓
+State access gate (attest identity)
+  ↓
+Plane.execute (actual computation)
+  ↓
+Reconcile (verify post-state)
+```
+
+### Step 13-14: Commitment Phase
+```
+Ticket consume (deduct AoP)
+  ↓
+Resource release (free memory/CPU)
+```
+
+---
+
+## III. Performance Targets
+
+| Metric | Target | Notes |
+|---|---|---|
+| Command latency (p50) | <100ms | Local execution |
+| Command latency (p95) | <500ms | May include network |
+| Throughput | 1000+ cmd/s | Per node |
+| Memory overhead | <50MB | Base ARE instance |
+| Boot time | <5s | micro profile |
+| Boot time | <15s | mega profile |
+
+---
+
+## IV. Error Codes & Exit Strategy
+
+| Code | Meaning | Recovery |
+|---|---|---|
+| 0 | Success | N/A |
+| 1-4 | General errors | Retry or escalate |
+| 10 | Authority denied | Check permissions |
+| 20 | RC mismatch | Validate contract |
+| 30 | Ledger failure | Check network |
+| 40 | Resource exhausted | Free resources |
+
+---
+
+## V. Resource Quotas
+
+### Per User/Actor
+- **CPU:** 2-8 cores (configurable)
+- **Memory:** 2-32 GB (configurable)
+- **Bandwidth:** 50-1000 Mbps (configurable)
+- **Storage:** 100 GB - 10 TB (configurable)
+
+### Per Operation
+- **Time:** 300s default timeout
+- **Output size:** 100 MB max
+- **Instruction count:** Fuel-bound
+
+---
+
+## VI. Logging & Monitoring
+
+### Log Levels
+- `DEBUG`: All operations (dev only)
+- `INFO`: Major events
+- `WARN`: Policy violations
+- `ERROR`: Failures + recovery
+
+### Structured Logging (JSON)
+```json
+{
+  "timestamp": "2026-03-19T14:32:15Z",
+  "action": "inference:execute",
+  "actor": "user@xyz.com",
+  "authority_level": "T2",
+  "resource_used": {"cpu": 0.5, "memory": 512},
+  "status": "success",
+  "latency_ms": 127
+}
+```
+
+---
+
+## VII. Deployment Modes
+
+### Development
+- Authority checks relaxed
+- All logging enabled
+- Determinism not verified
+- Local only
+
+### Production
+- All authority checks enforced
+- Structured logging only
+- Determinism verified post-execution
+- Network deployment
+
+### Offline
+- No ledger access
+- Authority from local cert store
+- Limited functionality
+- Physical isolation
+
+---
+
+## VIII. ARE Kernel Boundary
+
+```
+┌──────────────────────────────────┐
+│ ARE Core Kernel                  │
+│ (Immutable, Authority-Centric)   │
+├──────────────────────────────────┤
+│ k.mother (Judicial)              │
+│ RCOE (Authority Engine)          │
+│ ACM (Authority Matrix)           │
+│ RC (Reality Contract)            │
+│ DAGE (Execution DAG)             │
+├──────────────────────────────────┤
+│ Refine Layer (Substrate)         │
+│ (Execution under authority)      │
+├──────────────────────────────────┤
+│ DNA Layer (Governance)           │
+│ (Mutation control)               │
+└──────────────────────────────────┘
+```
+
+---
+
+**Status:** 📋 REFERENCE  
+**Maintenance:** CSA  
+**Review Cycle:** Quarterly

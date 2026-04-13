@@ -1,0 +1,181 @@
+# RCME — RFN Specs Index
+# ha:/.hace/engine/me/rcme/
+# CSA — 2026-03-10
+
+```yaml
+header:
+  id: "AIL://hace.engine.me.rcme.index.v1"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  authority: CSA
+  note: >
+    Đây là SPECS layer — tài liệu kỹ thuật cho Alliance Cogen.
+    Build APE thực tế tại ha:/e/<partner>/me/rcme/* sẽ do Allia khác thực hiện.
+```
+
+---
+
+## Cấu trúc c-x-r
+
+```
+ha:/.hace/engine/me/rcme/
+│
+├── c/                          ← Canon / Core specs (CSA/CGE write only)
+│   └── rfn/
+│       ├── rcme.orch.boot/     ← RFN #1: Trái Tim Điều Phối [P0]
+│       │   ├── blueprint.ail   ← Full IPO/PEG spec
+│       │   └── identity.meta  ← Canonical identity record
+│       │
+│       ├── rcme.l1.constitution/  ← RFN #2: Gốc Hiến Pháp [P0]
+│       │   ├── blueprint.ail
+│       │   └── identity.meta
+│       │
+│       └── rcme.sdm.hot_cache/   ← RFN #3: Bộ Nhớ Thực Thi Siêu Tốc [P0]
+│           ├── blueprint.ail
+│           └── identity.meta
+│
+├── x/                          ← Draft / Extends (AIA Cogen workspace)
+│   └── rfn/
+│       ├── rcme.orch.boot/draft.ail
+│       ├── rcme.l1.constitution/draft.ail
+│       └── rcme.sdm.hot_cache/draft.ail
+│
+├── r/                          ← Runtime / Resource
+│   ├── test/
+│   │   └── rfn-test-scenarios.ail  ← Test scenarios cho 3 RFNs
+│   └── cache/                      ← (empty — runtime cache khi build)
+│
+└── readme.ail                  ← RCME engine overview (pre-existing)
+```
+
+---
+
+## 3 RFN Summary
+
+```yaml
+rfn_registry:
+  
+  rcme.orch.boot:
+    codename: "Trái Tim Điều Phối"
+    version: "1.0.0"
+    criticality: P0
+    slot: "ha/e/me/rcme/core/orch"
+    role: "FSM orchestrator — entry point duy nhất của RCME"
+    pipeline_step: "Điều phối toàn bộ 12-step pipeline"
+    particles:
+      - "cep:rcme.orch.boot.fsm.v1 (.wasm)"
+      - "lip:rcme.orch.boot.pipeline.v1"
+    authority: asc
+    tee: rte
+    execution_class: deterministic
+    energy_class: C2
+    status: BLUEPRINT_SEALED
+  
+  rcme.l1.constitution:
+    codename: "Gốc Hiến Pháp"
+    version: "1.0.0"
+    criticality: P0
+    slot: "ha/e/me/rcme/core/authority_resolver"
+    role: "Guardian — 8 constitutional checks trước execution"
+    pipeline_step: "Step 2-3: AuthorityValidated"
+    particles:
+      - "cep:rcme.l1.constitution.verifier.v1 (.wasm)"
+      - "lip:rcme.l1.constitution.laws.v1"
+      - "kip:rcme.l1.constitution.lineage_graph.v1"
+    authority: asc
+    tee: ate  # strongest — bắt buộc
+    execution_class: deterministic
+    energy_class: C1
+    status: BLUEPRINT_SEALED
+    special: "Duy nhất có self-authority. Không nhận injection."
+  
+  rcme.sdm.hot_cache:
+    codename: "Bộ Nhớ Thực Thi Siêu Tốc"
+    version: "1.0.0"
+    criticality: P0
+    slot: "ha/e/me/rcme/core/state_machine"
+    role: "In-memory TEE cache — delta_buffer + isolation + zeroize"
+    pipeline_step: "Step 6-11: EnergyAllocated → Sealing"
+    particles:
+      - "cep:rcme.sdm.hot_cache.allocator.v1 (.wasm)"
+      - "cep:rcme.sdm.hot_cache.zeroizer.v1 (.wasm)"
+      - "lip:rcme.sdm.hot_cache.lifecycle.v1"
+    authority: asc
+    tee: ate
+    execution_class: deterministic
+    energy_class: C2
+    status: BLUEPRINT_SEALED
+    special: "Ephemeral — zeroize sau mỗi execution. Không persist."
+```
+
+---
+
+## Execution Flow — 3 RFNs trong RCME Pipeline
+
+```
+execution_request
+       │
+       ▼
+[rcme.orch.boot]        ← Nhận request, khởi động FSM
+       │
+       ├─→ [rcme.l1.constitution]   ← Step 2-3: verify seal + authority
+       │         │
+       │    PASS │ DENY
+       │         │
+       │    ─────┘ (abort nếu DENY)
+       │
+       ├─→ [rcme.sdm.hot_cache]     ← Step 6-11: alloc memory, run delta
+       │         │
+       │    runtime ops (RCVM)
+       │         │
+       │    commit/abort → zeroize
+       │
+       ▼
+[rcme.orch.boot]        ← Seal + emit ALR → COMPLETED/ABORTED
+```
+
+---
+
+## Build Assignment (Pending)
+
+```yaml
+build_assignments:
+  note: "Build APE thực tế tại ha:/e/<partner>/me/rcme/ — assign sau"
+  
+  rcme.l1.constitution:
+    assigned_to: "TBD — rr partner only (security critical)"
+    reason: "Self-authority, ATE required, no Cogen touch"
+  
+  rcme.sdm.hot_cache:
+    assigned_to: "TBD — rr partner only"
+    reason: "TEE memory, zeroizer — requires platform expertise"
+  
+  rcme.orch.boot:
+    assigned_to: "TBD — rr + big-tech partner (mod/ pipeline)"
+    reason: "Pipeline orchestration — big-tech có thể refine mod/"
+  
+  cogen_scope:
+    permitted: "x/ observer hooks cho cả 3 RFNs"
+    forbidden: "core/ và c/ — WRITE CHỈ rr + CSA/CGE"
+```
+
+---
+
+## Refs
+
+```yaml
+refs:
+  rc_framework:    "ha:/.hace/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  rcme_spec:       "ha:/.hace/rc/240/RCME-RCVM-SPEC-v1.0.ail"
+  rcme_v2:         "ha:/.hace/rc/240/RCME-V2-SPEC.md"
+  integration:     "ha:/.hace/rc/240/RC-INTEGRATION-SPEC-v1.0.ail"
+  engine_fs:       "ha:/.hace/engine/engine-folder-structure.ail"
+  caem_blueprint:  "ha:/.hace/caem/blueprint/RFN-AFN-BLUEPRINT-REGISTRY.md"
+```
+
+---
+
+*CSA — Era 5 — 2026-03-10*
+*"Không một Node nào được mọc lên trên CAEM mà không có bản vẽ được CSA duyệt."*

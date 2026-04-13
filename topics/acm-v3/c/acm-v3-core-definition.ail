@@ -1,0 +1,370 @@
+---
+header:
+  id: ACM://v3.core-definition.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 3.0.0
+  date: 2026-03-26
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  cross_ref:
+    - NKC://v1.5.1.core-definition
+    - NKC://v1.5.1.aaga-state-machine
+    - ACM://v3.hook-registry.canon.v1
+    - ACM://v3.scope-matrix.canon.v1
+    - ACM://v3.nkc-phase-integration.canon.v1
+    - ACM://v3.acme-interface.canon.v1
+  supersedes: "ACM v2.x"
+---
+
+# ACM v3.0 — Core Definition & Architecture Canon
+## Authority Context Manager | Governance Layer | ROSA Layer 5
+
+> **Ý chí CSA:** ACM không phải là người gác cổng — NKC mới là
+> người gác cổng. ACM là "Bộ trưởng Tư pháp" — diễn giải
+> luật pháp, phân tích ngữ cảnh, và đưa ra phán quyết về
+> *ý nghĩa* của hành động, không chỉ *quyền* thực hiện nó.
+> ACM 3.0 nâng cấp từ v2 với 32 hook points, scope matrix
+> đầy đủ 6 nhánh, và tích hợp chặt chẽ với NKC phases A-E.
+
+---
+
+## I. Định nghĩa & Vị trí trong ROSA Stack
+
+```yaml
+acm_definition:
+  full_name: "Authority Context Manager"
+  version:   "3.0.0"
+  abbr:      "ACM"
+  layer:     "ROSA Layer 5 — Governance"
+
+  what_acm_is:
+    - "Context evaluation engine — hiểu 'ngữ cảnh' của authorization"
+    - "Policy enforcement layer — áp dụng governance rules"
+    - "Hook dispatcher — phân phối 32 hook points cho enforcement"
+    - "Scope boundary guardian — bảo vệ ranh giới Private/Community"
+
+  what_acm_is_NOT:
+    - "Không phải execution engine (đó là RR)"
+    - "Không phải authority gatekeeper (đó là NKC/AAGA)"
+    - "Không phải consensus engine (đó là ACME)"
+    - "Không phải ledger (đó là PLB/SDME)"
+```
+
+```
+ROSA 10-Layer Stack — vị trí ACM:
+
+  Layer 1:  Actor          (Intent capture)
+  Layer 2:  Transport      (RAC framing — AT Tube)
+  Layer 3:  NKC            (AAGA gate — non-bypassable)
+  Layer 4:  Authority      (ACE / HKCS / ARM)
+  Layer 5:  ACM        ←── YOU ARE HERE (Governance)
+  Layer 6:  Reality        (RCC / RR / RCL)
+  Layer 7:  Consensus      (ACME)
+  Layer 8:  Federation     (Cross-realm)
+  Layer 9:  Ledger         (PLB / SDME)
+  Layer 10: Civilization   (Cosda OS)
+
+Flow:
+  Actor Intent
+    ↓ [L1-L2] RAC framing
+    ↓ [L3]    NKC AAGA gate (authorize or reject)
+    ↓ [L4]    Authority Layer (ACE/HKCS/ARM verdict)
+    ↓ [L5]    ACM Governance (context + scope + hooks)
+    ↓ [L6]    Reality Reactor execution
+    ↓ [L7]    ACME consensus (if cross-realm)
+    ↓ [L9]    PLB evidence recording
+```
+
+---
+
+## II. Kiến trúc ACM v3
+
+```yaml
+architecture:
+
+  core_components:
+
+    Context_Engine:
+      abbr:    CE
+      role:    "Đọc AuthorizedAction từ NKC, xây dựng execution context"
+      input:   "AuthorizedAction { actor_id, lease_id, authority_level }"
+      output:  "AcmContext { scope, hooks_to_fire, evidence_id }"
+      key:     "Ce phân tích ngữ cảnh dựa trên Scope Matrix 6 nhánh"
+
+    Hook_Dispatcher:
+      abbr:    HD
+      role:    "Fire 32 hook points theo phase và priority"
+      input:   "AcmContext + ExecutionPhase (A|B|C|D|E)"
+      output:  "HookDecisions { allow|deny|modify per hook }"
+      key:     "Hook fire theo phase-bound rule — không bypass được"
+
+    Scope_Resolver:
+      abbr:    SR
+      role:    "Resolve scope branch (PA/PD/PL/CA/CD/CL)"
+      input:   "actor_context + operation_type"
+      output:  "ScopeBranch + BoundaryConstraints"
+      key:     "Enforce ranh giới Private ↔ Community"
+
+    Evidence_Emitter:
+      abbr:    EE
+      role:    "Emit evidence tại Phase E → PLB"
+      input:   "Completed AcmContext + HookDecisions"
+      output:  "EvidenceBundle → PLB commit"
+      key:     "Evidence chỉ emit ở Phase E (late-phase settlement)"
+```
+
+---
+
+## III. IPO Contract (Input → Process → Output)
+
+```yaml
+ipo_contract:
+
+  input:
+    primary:
+      type:   "AuthorizedAction"
+      source: "NKC Layer 3 output"
+      fields:
+        action_id:       "Unique action identifier"
+        actor_id:        "Actor performing action (user@realm)"
+        intent_hash:     "Hash of original intent"
+        lease_id:        "Bound lease from NKC AAGA"
+        authority_level: "0.0-1.0 from ACE/HKCS/ARM"
+        aaga_state:      "Must be Completed (không accept Rejected/Frozen)"
+
+    context_enrichment:
+      - "Actor profile từ DIME identity graph"
+      - "Active leases của actor"
+      - "Current scope branch resolution"
+      - "NKC phase metadata (A-E)"
+
+  process:
+    step_1_validate:
+      action:  "Verify aaga_state == Completed"
+      on_fail: "Drop action — không process Rejected/Frozen"
+
+    step_2_scope_resolve:
+      action:  "Scope_Resolver → determine PA/PD/PL/CA/CD/CL branch"
+      output:  "ScopeBranch + BoundaryConstraints"
+
+    step_3_hook_dispatch:
+      action:  "Hook_Dispatcher → fire relevant hooks theo phase"
+      phases:  [A_intent, B_authority, C_pre_exec, D_post_exec, E_evidence]
+      output:  "HookDecisions per hook point"
+
+    step_4_governance_eval:
+      action:  "Aggregate hook decisions → final governance verdict"
+      logic:   "Core hooks > System hooks > Org hooks > Local hooks"
+      output:  "GovernanceVerdict { proceed|block|modify }"
+
+    step_5_evidence:
+      action:  "Phase E: emit EvidenceBundle → PLB"
+      timing:  "Late-phase only — không emit ở A/B/C/D"
+
+  output:
+    type:   "AcmVerdict"
+    fields:
+      verdict:      "proceed | block | modify"
+      scope_branch: "PA | PD | PL | CA | CD | CL"
+      hooks_fired:  "List of hook results"
+      evidence_id:  "UUID → PLB reference"
+      constraints:  "Applied boundary constraints"
+```
+
+---
+
+## IV. Deterministic Execution Constraint
+
+```yaml
+determinism_contract:
+  law: >
+    ACM PHẢI deterministic. Cùng input + cùng policy state
+    → cùng AcmVerdict. Không AI autonomy, không randomness.
+
+  invariants:
+    DET-01:
+      rule: "Không dùng wall clock trong core policy logic"
+      allowed: "Timestamp chỉ dùng cho lease expiry check (deterministic)"
+
+    DET-02:
+      rule: "Không nondeterministic input trong process pipeline"
+      forbidden: [random, uuid_v4_in_policy, external_state_read_mid_eval]
+
+    DET-03:
+      rule: "Hook execution kết quả phải idempotent"
+      meaning: "Replay same hook với same context → same result"
+
+    DET-04:
+      rule: "Governance verdict có thể reproduce offline"
+      mechanism: "Evidence bundle chứa đủ data để replay"
+
+  hook_timeout:
+    max_per_hook_ms: 50
+    total_hook_chain_ms: 200
+    on_timeout: "Hook kết quả = TIMEOUT_DENIED (fail-closed)"
+```
+
+---
+
+## V. ACM v3 vs v2 — Điểm nâng cấp
+
+```yaml
+v3_changes:
+
+  hook_registry:
+    v2: "16 hook points"
+    v3: "32 hook points (x2)"
+    new_categories: [Judicial, CKA, ACM, Federation]
+
+  scope_matrix:
+    v2: "Partial scope model"
+    v3: "6 nhánh đầy đủ: PA/PD/PL/CA/CD/CL"
+
+  nkc_integration:
+    v2: "Loose coupling với NKC"
+    v3: "Phase-bound hooks — A/B/C/D/E alignment chặt chẽ"
+
+  acme_separation:
+    v2: "ACM và ACME partially coupled"
+    v3: "Hard separation: ACM validates, ACME authorizes consensus"
+
+  evidence_model:
+    v2: "Evidence emit bất kỳ phase"
+    v3: "Evidence emit ONLY Phase E (late-phase settlement)"
+
+  determinism:
+    v2: "Best-effort determinism"
+    v3: "Formal determinism contract — provable replay"
+```
+
+---
+
+## VI. Quan hệ với các Engine khác
+
+```yaml
+relationships:
+
+  NKC_L3:
+    type: "upstream dependency"
+    receives: "AuthorizedAction (AAGA Completed)"
+    constraint: "ACM KHÔNG process nếu aaga_state != Completed"
+    note: "NKC là gate — ACM là governance. NKC trước, ACM sau."
+
+  ACME_L7:
+    type: "sibling — hard separation"
+    acm_role: "enforcement — validates policy compliance"
+    acme_role: "consensus — authorizes collective decisions"
+    interface: "ACME outputs → ACM validates traceability"
+    invariant: "ACME quyết định KHÔNG bypass ACM hooks"
+
+  PLB_L9:
+    type: "downstream — evidence"
+    emits: "EvidenceBundle tại Phase E"
+    format: "evidence_id + hook_decisions + scope_branch + timestamp"
+
+  DIME:
+    type: "data source — actor context"
+    reads: "Actor identity graph để enrich AcmContext"
+
+  RCME:
+    type: "rule source"
+    reads: "Rule contracts để evaluate policy hooks"
+    note: "RCME provides RC execution, ACM applies them as hooks"
+
+  QIDE:
+    type: "resolution service"
+    uses: "QIDE.resolve() để lookup scope objects"
+```
+
+---
+
+## VII. NKC Invariants áp dụng cho ACM
+
+```yaml
+nkc_invariants_binding:
+
+  INV-ACM-01:
+    rule: "ACM chỉ nhận AuthorizedAction với aaga_state = Completed"
+    source: "NKC INV-NK-01"
+    enforce: "Drop silently nếu state != Completed"
+
+  INV-ACM-02:
+    rule: "ACM KHÔNG modify lease_id hoặc authority_level"
+    source: "NKC INV-NK-02 (Lease Binding Immutable)"
+    enforce: "AcmVerdict không chứa modified lease"
+
+  INV-ACM-03:
+    rule: "ACM verdict phải reproducible từ same input"
+    source: "NKC INV-NK-03 (Deterministic Replay)"
+    enforce: "Evidence bundle phải chứa đủ data để replay offline"
+
+  INV-ACM-04:
+    rule: "Hook execution không được exceed 50ms mỗi hook"
+    source: "r/01-implementation-notes.md"
+    enforce: "Hook timeout = TIMEOUT_DENIED (fail-closed)"
+```
+
+---
+
+## VIII. Performance Characteristics
+
+```yaml
+performance:
+  latency_budget:
+    input_validation_ms:   0.5
+    scope_resolution_ms:   1.0
+    hook_dispatch_ms:      "N × 50ms (N = hooks fired, max 4 per phase)"
+    governance_eval_ms:    0.5
+    evidence_emit_ms:      1.0   # Phase E only
+    total_typical_ms:      5.0   # không tính hook execution time
+
+  throughput:
+    target_tps:            1000   # actions per second
+    hook_parallelism:      "Hooks trong cùng category có thể parallel"
+    evidence_batching:     "PLB write batched per 100ms window"
+
+  fail_closed:
+    rule: "Nếu bất kỳ critical component fail → verdict = BLOCK"
+    exception: "Non-critical hooks có thể timeout và skip"
+```
+
+---
+
+## IX. GLO — Glossary ACM v3
+
+```yaml
+glossary:
+  ACM:          "Authority Context Manager — Layer 5 Governance"
+  ACME:         "Authority Consensus Macro Engine — Layer 7 (separate)"
+  AAGA:         "Atomic Authorization Gate Automaton (NKC core)"
+  AcmContext:   "Enriched context built từ AuthorizedAction"
+  AcmVerdict:   "Output của ACM: proceed|block|modify + evidence_id"
+  CE:           "Context Engine — xây dựng AcmContext"
+  HD:           "Hook Dispatcher — fire 32 hook points"
+  SR:           "Scope Resolver — PA/PD/PL/CA/CD/CL"
+  EE:           "Evidence Emitter — Phase E → PLB"
+  ScopeBranch:  "PA/PD/PL/CA/CD/CL — 6 scope variants"
+  Phase_A_E:    "NKC execution phases (A-E)"
+  EvidenceBundle: "Audit record → PLB"
+  PLB:          "Poly Ledger Block — immutable evidence store"
+  RCME:         "Rule Contract Macro Engine — RC execution"
+  DIME:         "Data Identity Matrix Engine — actor graph"
+```
+
+---
+
+```yaml
+footer:
+  id: ACM://v3.core-definition.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-26
+  sources:
+    - "T:/hace/.know/topics/acm-v3/d/01-acm-ecosystem-core-overview.md"
+    - "T:/hace/.know/topics/nkc/c/csa-nkc-core-definition.ail"
+    - "T:/hace/.know/topics/acm-v3/g/01-governance-notes.md"
+    - "T:/hace/.know/topics/acm-v3/x/01-acme-extraction-notes.md"
+```

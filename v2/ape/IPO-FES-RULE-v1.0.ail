@@ -1,0 +1,441 @@
+# IPO–FES Constitutional Rule v1.0
+# Hiến Pháp Cấu Trúc cho APE / FEM trong ROS
+
+```yaml
+header:
+  id: "SMF://era5.ipo-fes-rule.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0"
+  scope: "ha:/e/me/*"
+  applies_to: ["APE (Authority Process Engine)", "FEM (Fractal Execute Module)"]
+  enforcement_layers: ["OCE", "RC Frame", "MCT", "FDAL"]
+  parent: "ROS-SUPPLEMENT-v1.0.ail"
+  locale: vi-85
+```
+
+---
+
+## I. TRIẾT LÝ IPO — TẠI SAO CẦN HIẾN PHÁP CẤU TRÚC?
+
+Trong ROS (Reality Operating System), mọi đơn vị thực thi — dù là APE (Authority Process Engine) hay FEM (Fractal Execute Module) — đều phải tuân theo một **hình học thực thi đồng nhất**. Không có ngoại lệ theo loại, theo layer, hay theo cấp độ authority.
+
+Lý do:
+- **Predictability**: Kernel cần biết chính xác entry point và output shape
+- **Security**: Không có channel ẩn, không có side-effect khai báo ngầm
+- **Composability**: FEM gọi FEM phải fractal-safe
+- **Auditability**: Poly Ledger cần trace rõ ràng từ input → output
+
+```yaml
+ipo_philosophy:
+  core_axiom: "INPUT → PROCESS → OUTPUT — không deviation"
+  
+  forbidden_universally:
+    - "Truy cập OUTPUT khi chưa qua PROCESS"
+    - "Biến đổi PROCESS sau khi OUTPUT đã emit"
+    - "Sinh side-effect ngoài OUTPUT declared"
+    - "Bypass INPUT normalization"
+  
+  applies_to_all_layers:
+    APE: true
+    FEM: true
+    core: true
+    mod: true
+    "x/*": true
+    AIA: true
+```
+
+---
+
+## II. INPUT — Authority Entry Gate
+
+**INPUT** là cổng duy nhất hợp lệ để dữ liệu vào engine. Mọi thứ trước PROCESS phải đi qua cổng này và được normalize theo canon.
+
+```yaml
+input_layer:
+  name: "Authority Entry Gate"
+  
+  mandatory_steps:
+    structural_normalization:
+      description: "Chuẩn hóa cấu trúc dữ liệu về canonical form"
+      why: "Đảm bảo determinism — cùng logical input → cùng canonical form"
+    
+    schema_validation:
+      description: "Validate shape theo schema.json của RC Frame"
+      rule: "Reject TRƯỚC khi bất kỳ logic nào chạy"
+    
+    fap_prefix_resolve:
+      description: "Resolve FAP (Functional Address Path) prefix"
+      why: "Định vị context của request trong FES hierarchy"
+    
+    mct_check:
+      description: "MCT (Macro Capability Token) verification"
+      why: "Verify engine có đủ capability để xử lý request này"
+    
+    context_hash_freeze:
+      description: "Freeze hash của toàn bộ context tại thời điểm input"
+      why: "Bất kỳ mutation nào sau đây đều phát hiện được"
+
+  absolute_prohibitions:
+    implicit_input:
+      description: "Input không khai báo từ ambient environment"
+      example: "Đọc env variable không qua schema"
+    
+    hidden_channel_injection:
+      description: "Injection qua channel không declared"
+      example: "Side-channel qua shared memory"
+    
+    dynamic_authority_elevation:
+      description: "Tự nâng cấp authority trong quá trình nhận input"
+```
+
+---
+
+## III. PROCESS — Execution Cage
+
+**PROCESS** là lồng thực thi cô lập. Logic chạy trong đây không được biết về thế giới bên ngoài ngoài những gì đã được inject qua INPUT đã normalize.
+
+```yaml
+process_layer:
+  name: "Execution Cage"
+  
+  mandatory_properties:
+    deterministic_logic:
+      description: "Cùng input → cùng output. Tuyệt đối."
+      exception: "Nếu cần non-determinism → phải khai báo explicit"
+    
+    no_implicit_io:
+      description: "Không I/O nào được phép trừ khi declared"
+      enforcement: "Runtime verify tại execution boundary"
+    
+    bounded_memory:
+      description: "Memory footprint phải finite và khai báo trước"
+      why: "Đảm bảo termination và energy prediction"
+    
+    security_ceiling_enforcement:
+      description: "MCT ceiling không được tăng trong process"
+      rule: "Process chỉ có thể consume capability, không amplify"
+  
+  absolute_prohibitions:
+    cross_engine_memory_access:
+      description: "Đọc/ghi memory của engine khác trực tiếp"
+      allowed_alternative: "Qua Hook ABI declared"
+    
+    unsealed_ffi:
+      description: "Foreign Function Interface không có seal"
+      risk: "Security boundary bypass"
+    
+    undeclared_randomness:
+      description: "Randomness không khai báo trong execution_class"
+      exception: "Nếu khai báo non-deterministic → phải có oracle injection"
+    
+    undeclared_time_dependency:
+      description: "time.now() không khai báo"
+      exception: "Phải qua RC-K với trust score"
+```
+
+---
+
+## IV. OUTPUT — Declared Emission
+
+**OUTPUT** là kết quả duy nhất hợp lệ của engine. Mọi mutation, side-effect, hay state change phải được khai báo trong output schema và đi qua cổng này.
+
+```yaml
+output_layer:
+  name: "Declared Emission"
+  
+  mandatory_properties:
+    schema_conformant:
+      description: "Output phải match output schema trong RC Frame"
+      enforcement: "Reject nếu không match — trước khi commit"
+    
+    side_effect_declared:
+      description: "Mọi side-effect phải khai báo trong output definition"
+      example: "Ghi ledger, gửi event, trigger RC khác"
+    
+    mask_enforcement:
+      description: "Output phải qua mask — chỉ emit những gì được phép"
+      why: "Ngăn data leak ngoài boundary"
+    
+    fdal_commit:
+      description: "Nếu cross-engine → phải commit FDAL (Federated Data Authority Log)"
+      condition: "Applicable khi output propagate ra ngoài FEM scope"
+  
+  absolute_prohibitions:
+    undeclared_mutation:
+      description: "Thay đổi state không khai báo trong output schema"
+    
+    hidden_return_channel:
+      description: "Return data qua channel không phải output declared"
+    
+    authority_escalation:
+      description: "Output không được chứa escalated authority"
+      rule: "Authority chỉ đi xuống — không bao giờ đi lên qua output"
+```
+
+---
+
+## V. FES — FRACTAL ENGINE STRUCTURE
+
+**FES** là cấu trúc folder chuẩn cho mọi Macro Engine trong ROS. Đây là phần **"hình học vật lý"** của hệ — nếu IPO là luật thời gian (execution flow), thì FES là luật không gian (folder layout).
+
+```yaml
+fes_folder_canon:
+  root_path: "ha:/e/me/<engine_name>/"
+  
+  structure:
+    core/:
+      authority_level: "Sovereign"
+      produced_by: "Royal / Hace partner"
+      properties:
+        - "Sealed artifact — không hot-swap"
+        - "Chứa canonical logic"
+        - "Không phụ thuộc mod/ hoặc x/"
+      modification_rule: "Bất kỳ sửa đổi → Requires Royal Seal"
+      contains: "Logic bất biến, hiến định"
+    
+    mod/:
+      authority_level: "Certified"
+      produced_by: "T3C / Big-tech partner"
+      properties:
+        - "Có certificate từ authorized issuer"
+        - "Hook vào core qua Hook ABI"
+        - "Bị giới hạn bởi MCT ceiling"
+      absolute_prohibitions:
+        - "Rewrite core behavior"
+        - "Access raw memory ngoài ABI"
+      role: "Extension có kiểm chứng"
+    
+    "x/{plg,wid,adt,hok,...}/":
+      authority_level: "Constrained"
+      produced_by: "Vendor / AIA Cogen"
+      properties:
+        - "Sandbox tuyệt đối"
+        - "Chỉ hook vào declared hookpoint"
+        - "Không biết về core internals"
+      absolute_prohibitions:
+        - "Direct core access"
+        - "Direct ledger write"
+        - "Capability amplification"
+      role: "Vibe layer — extensibility trong cage"
+    
+    orch.rs:
+      authority_level: "Structural"
+      type: "Raw Rust"
+      properties:
+        - "no_std"
+        - "no_alloc (nếu infra/core)"
+        - "Không sealed"
+      functions:
+        - "IPO routing"
+        - "Hook dispatch"
+        - "Capability check"
+        - "State cage"
+      note: "Orchestration logic thuần — không cognition"
+    
+    orch.oce:
+      authority_level: "Constitutional"
+      type: "Crystallized orchestration"
+      derivation: "orch.rs + canonical seal + deterministic freeze"
+      properties:
+        - "Sealed"
+        - "Bound với MCT"
+        - "FDAL-aware"
+      definition: "orch.oce = orch.rs đã compile + sealed + frozen"
+```
+
+### FES Authority Hierarchy
+
+| Layer | Authority Level | Ai produce |
+|---|---|---|
+| `core/` | Sovereign | Royal / Hace partner |
+| `mod/` | Certified | T3C / Big-tech |
+| `x/*` | Constrained | Vendor / AIA Cogen |
+| `orch.oce` | Constitutional | Sealed từ orch.rs |
+| `orch.rs` | Structural | Engine architect |
+
+**Nguyên tắc bất di bất dịch**: Authority không được đi ngược chiều lên trên trong FES hierarchy.
+
+---
+
+## VI. HOOK ABI — GIAO THỨC KẾT NỐI
+
+Hook ABI là giao thức duy nhất hợp lệ để `mod/` và `x/*` kết nối vào `core/`:
+
+```rust
+fn hook(input: CanonicalInput) -> CanonicalOutput;
+```
+
+```yaml
+hook_abi_rules:
+  signature: "fn hook(input: CanonicalInput) -> CanonicalOutput"
+  
+  mandatory_properties:
+    stateless_or_declared:
+      description: "Hook phải stateless hoặc khai báo rõ state"
+    bounded_memory: true
+    deterministic: true
+  
+  absolute_prohibitions:
+    - "Shared mutable state"
+    - "Global singleton"
+    - "Side-channel communication"
+    - "Direct core memory access"
+  
+  enforcement: "MCT verify tại hookpoint dispatch"
+```
+
+---
+
+## VII. FRACTAL IPO LAW
+
+Đây là tính chất fractal của ROS: khi FEM gọi FEM, luật IPO áp dụng **đệ quy** tại mọi cấp.
+
+```yaml
+fractal_ipo_law:
+  definition: "Bất kỳ FEM nào gọi FEM khác → IPO lặp lại đầy đủ"
+  
+  call_flow:
+    caller_FEM:
+      step_1: "Emit output (declared)"
+      step_2: "Output trở thành input của callee"
+    
+    callee_FEM:
+      step_1: "Nhận input qua INPUT gate"
+      step_2: "Normalize"
+      step_3: "Schema validate"
+      step_4: "MCT check"
+      step_5: "Process"
+      step_6: "Output"
+  
+  no_shortcut: "Không FEM nào được bypass IPO của FEM khác"
+  
+  implication: "Toàn bộ ROS có hình học thực thi đồng nhất tại mọi cấp độ"
+```
+
+---
+
+## VIII. FEME — MACRO ENGINE XỬ LÝ IPO/FES
+
+**FEME (Fractal Execute Macro Engine)** là engine điều phối APE/FEM và đương nhiên **tuân thủ đầy đủ IPO Rule và FES folder structure**.
+
+```yaml
+feme_definition:
+  full_name: "Fractal Execute Macro Engine"
+  role: "Điều phối thực thi APE/FEM theo IPO Rule"
+  
+  compliance:
+    ipo_rule: "FEME tuân thủ IPO — có INPUT gate riêng, PROCESS cage riêng, OUTPUT declared"
+    fes_structure: "FEME có FES folder chuẩn: core/, mod/, x/, orch.rs, orch.oce"
+  
+  responsibilities:
+    - "Load và validate FEM artifact (AMO)"
+    - "Dispatch IPO routing cho mỗi FEM"
+    - "Enforce Hook ABI tại mọi hookpoint"
+    - "Manage MCT ceiling cho toàn execution tree"
+    - "Emit FDAL nếu cross-engine"
+    - "Seal execution evidence"
+  
+  relationship_to_rcme:
+    note: >
+      FEME và RCME cùng tầng orchestration nhưng khác scope.
+      RCME xử lý RC Frame evaluation và TPO.
+      FEME xử lý APE/FEM fractal execution.
+      Cả hai đều tuân IPO Rule và FES structure.
+    collaboration: "FEME có thể invoke RCME để evaluate RC constraint trong FEM execution"
+```
+
+---
+
+## IX. TELEPORT COMPATIBILITY
+
+Một FEM chỉ có thể "teleport" (được upgrade/migrate không gián đoạn) nếu đáp ứng đủ điều kiện:
+
+```yaml
+teleport_compatibility:
+  conditions:
+    - "Engine có orch.oce (crystallized và sealed)"
+    - "ZBO/MCT validated trước teleport"
+    - "Hook ABI v1.0 compliant"
+    - "Ceiling không tăng sau teleport"
+  
+  rule: "Không FES → Không teleport"
+  
+  why: >
+    Teleport là state migration. Nếu không có orch.oce sealed,
+    không có gì đảm bảo state destination tương thích.
+```
+
+---
+
+## X. VIOLATION CONDITIONS — AUTO-REJECT
+
+Engine tự động bị reject nếu vi phạm bất kỳ điều nào:
+
+```yaml
+auto_reject_conditions:
+  - bypass_ipo:             "Không có INPUT normalization hoặc OUTPUT declaration"
+  - dynamic_folder_injection: "Thêm file/folder vào FES structure lúc runtime"
+  - write_outside_domain:   "Ghi vào domain không khai báo"
+  - authority_escalation:   "Tự tăng MCT ceiling"
+  - undeclared_nondeterminism: "Non-deterministic process không khai báo"
+  - direct_ledger_write_from_x: "x/* ghi trực tiếp vào ledger"
+  - unsealed_ffi:           "FFI không có seal"
+  - cross_engine_raw_memory: "Đọc memory engine khác không qua ABI"
+```
+
+---
+
+## XI. POLY-LEDGER COMPLIANCE
+
+```yaml
+poly_ledger_compliance:
+  mandatory_for_all_engines:
+    emit_execution_hash: true
+    bound_by_mct: true
+    fdal_if_cross_engine: true
+  
+  not_optional: "Ledger không phải optional cho propagation/federation"
+  
+  emission_format:
+    fields:
+      - engine_id
+      - fes_version
+      - input_hash
+      - output_hash
+      - energy_used
+      - mct_snapshot
+      - timestamp
+```
+
+---
+
+## XII. LUẬT CỨNG — SUMMARY CHAIN
+
+```
+Không IPO → Không Engine
+Không FES → Không Seal
+Không Seal → Không Authority
+Không Authority → Không Execution
+```
+
+### Hệ quả đầy đủ
+
+| Thiếu | Hậu quả |
+|---|---|
+| IPO compliance | Engine rejected |
+| FES structure | Không thể seal |
+| Seal | Không có Authority |
+| Authority | Không thể execute |
+| MCT | Capability denied |
+| FDAL (cross-engine) | Propagation blocked |
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "1.0"
+  law_count: 12
+  next: "AMO-SPEC-v1.0.ail"
+```

@@ -1,0 +1,567 @@
+---
+header:
+  id: SMF://ros.infra.structure.v1.0
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+  authority: CGE → CRD → CSA
+  sealed: false
+  source_refs:
+    - ros-infra-core.ail
+    - ros-infra-refine.ail
+    - ros-dna-mods.ail
+    - NKC CANON 1.5.0
+    - DAGE v0.2.0 PRODUCTION SPEC
+    - AGME-DEV-GUIDE.md
+    - HIPS Genesis v0.1
+    - ROS infra hydrid.html (GPT session)
+---
+
+# ROS INFRA STRUCTURE — Kiến trúc Tổng thể
+
+> Era 5 Infrastructure — Authority-Governed Reality Substrate
+> Mọi pixel là nhân chứng. Mọi execution có authority. Mọi mutation có ledger.
+
+---
+
+## I. TỔNG QUAN PHÂN TẦNG
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                    HI SURFACE LAYER                              │
+│         Hace Studio │ CLI │ HIPS Surface │ AR/VR                │
+│              (Authority Surface — AS)                            │
+└───────────────────────────┬─────────────────────────────────────┘
+                             │ Intent + AID + Authority Context
+┌───────────────────────────▼─────────────────────────────────────┐
+│                    NEP LAYER                                     │
+│        Network Enforcement Plane (infra/core/nep)               │
+│        UDS / Socket boundary / Intent routing                   │
+└───────────────────────────┬─────────────────────────────────────┘
+                             │ ExecutionIntent
+┌───────────────────────────▼─────────────────────────────────────┐
+│                    REFINE LAYER                                  │
+│   HASI (syscall bridge)  ←→  Haceto (async shell)               │
+│   Hacetime (wasm sandbox) ←→ Hacedle (tensor)                   │
+│                    Hacetral (neural weights)                     │
+│   [ros/infra/refine/*] — Technology Substrate                   │
+└──────────┬──────────────────────┬───────────────────────────────┘
+    FuelEvent │                   │ TokenEvent
+    StepResult│                   │ StepResult
+┌─────────────▼──────────────────▼───────────────────────────────┐
+│                    CORE LAYER                                    │
+│                                                                  │
+│   ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐          │
+│   │  ACM    │  │  NKC    │  │  DAGE   │  │  ATD    │          │
+│   │Authority│  │Kernel   │  │DAG      │  │Lifecycle│          │
+│   │Control  │  │Core     │  │Substrate│  │Algebra  │          │
+│   └────┬────┘  └────┬────┘  └────┬────┘  └────┬────┘          │
+│        │ PermitToken│             │ FlowHash    │ ExecState     │
+│        └────────────┴─────────────┴─────────────┘              │
+│   ┌─────────┐  ┌─────────┐  ┌─────────┐                        │
+│   │  RC     │  │  ATOM   │  │  CEP    │                        │
+│   │Reality  │  │Particle │  │Compile  │                        │
+│   │Canon    │  │System   │  │Enforce  │                        │
+│   └─────────┘  └─────────┘  └─────────┘                        │
+│   [ros/infra/core/*] — Canon & Execution Truth                  │
+└──────────┬──────────────────────────────────────────────────────┘
+    EvidenceEvent │
+┌─────────────────▼───────────────────────────────────────────────┐
+│                    DNA LAYER                                     │
+│   ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐          │
+│   │  AGME   │  │  RMU    │  │  AMO    │  │  FEG    │          │
+│   │Mother   │  │Mutation │  │AMO      │  │Fractal  │          │
+│   │DNA      │  │Unit     │  │Registry │  │Engine   │          │
+│   └─────────┘  └─────────┘  └─────────┘  │Generator│          │
+│                                            └─────────┘          │
+│   [ros/infra/dna/*] — Evolution Governor                        │
+└──────────┬──────────────────────────────────────────────────────┘
+    MutationEvent │
+┌─────────────────▼───────────────────────────────────────────────┐
+│                    STORAGE LAYER                                 │
+│              _s_ (Storage Mother Engine)                         │
+│         Poly-Ledger │ Evidence Archive │ Mutation History        │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## II. MODULE COMPLETE DIRECTORY
+
+```
+ros/infra/
+├── core/
+│   ├── atd/            ← Authority-Typed Determinism [BUILD P0]
+│   │   # no_std, no_alloc, pure algebra
+│   │   # ExecState, ExecEvent, transition(), ExecNode
+│   │   # Fractal: Work=Phase=Task=ExecNode
+│   │
+│   ├── acm/            ← Authority Control Model [BUILD P1]
+│   │   # IPO Engine, PermitToken factory
+│   │   # ASC weight eval, budget → AoP mapping
+│   │   # 3 injection points: pre/mid/resource
+│   │
+│   ├── nkc/            ← Nano Kernel Core [REFINE, align ATD+DAGE]
+│   │   # NKC 1.5.0 GREENPAGE
+│   │   # Phase A→B→C→D→E (DAG, not step)
+│   │   # Delegate execution substrate → dage
+│   │   # ATD transition via apply() only
+│   │
+│   ├── dage/           ← DAG Engine [REFINE → v0.2.0]
+│   │   # rename: dage-core → dage
+│   │   # FlowBuilder<N,E>, DagScheduler, Canonicalizer
+│   │   # no_std, no_alloc, bounded static
+│   │
+│   ├── nep/            ← Network Enforcement Plane [BUILD P2]
+│   │   # Socket boundary, UDS protocol
+│   │   # Intent routing, event gateway
+│   │
+│   ├── cep/            ← Compile-time Enforcement Plane [BUILD P0]
+│   │   # Sealed traits, IpoContract, FractalEngine
+│   │   # EngineBridge, Hook<E>, Deterministic trait
+│   │
+│   ├── rc/             ← Reality Canon [EXIST + EXTEND]
+│   │   # Canon definitions
+│   │
+│   └── atom/           ← Particle System [EXIST + EXTEND]
+│       # Authority particles
+│
+├── dna/
+│   ├── agme/           ← Grandmother Engine [EXIST + EXTEND]
+│   │   # 16 Mother MotherId, NatureCode, ROYAL_SET
+│   │   # compile-time only, zero runtime footprint
+│   │   # EXTEND: agme-macros, audit module
+│   │
+│   ├── abi/            ← DNA ABI [EXIST]
+│   │
+│   ├── rmu/            ← Reality Mutation Unit [BUILD NEW]
+│   │   # AMO registration, mutation governance
+│   │   # Emit MutationEvent → _s_
+│   │
+│   ├── amo/            ← AMO Registry [BUILD NEW]
+│   │   # Catalog: hacetral.amo, wasm capsules
+│   │   # Lifecycle: Pending→Authorized→Active→Deprecated
+│   │
+│   └── feg/            ← Fractal Engine Generator [BUILD NEW]
+│       # proc-macro: #[derive(FractalEngine)]
+│       # #[derive(DageCompatible)], #[derive(AgmeMother)]
+│
+└── refine/
+    ├── haceto/         ← Tokio Refine [BUILD]
+    │   # Async nervous system, ZeusBrain state_tx
+    │   # AtomicBool HI enforcement
+    │
+    ├── hacetime/       ← Wasmtime Refine [BUILD]
+    │   # Deterministic wasm sandbox
+    │   # Fuel → FuelEvent → core.acm.map_fuel_to_aop()
+    │
+    ├── hasi/           ← WASI Refine [BUILD]
+    │   # Thin syscall bridge, UDS /var/run/zeus.sock
+    │   # Authority ticket request only (no self-validate)
+    │
+    ├── hacedle/        ← Candle Refine [BUILD]
+    │   # Tensor forge, stateless inference
+    │   # TokenEvent → core.acm.token_gate()
+    │
+    └── hacetral/       ← Mistral Refine [BUILD]
+        # Neural weights container (.amo format)
+        # Loaded via: rmu → amo → core.authorize → hacedle.load
+```
+
+---
+
+## III. KIẾN TRÚC ENGINE — FAP (Fractal Architecture Pattern)
+
+### Mọi engine đều tuân thủ cấu trúc
+```
+ha:/e/me/<engine>/
+├── core/       # Canon truth — authority-neutral logic
+├── mod/        # Royal/BigTech certified modules (with cert)
+├── x/
+│   ├── plg/    # plugin
+│   ├── adt/    # adapter
+│   ├── wid/    # widget
+│   ├── pkg/    # package
+│   ├── hok/    # hook injection
+│   └── ext/    # external extension
+├── orch.rs     # IPO gateway (SEALED — single entry point)
+├── orch.oce    # Sealed orchestration definition
+└── main.oce    # Sealed main (for standalone engine)
+```
+
+### IPO Invariant (bắt buộc mọi engine)
+```
+Input → Process → Output
+
+Output chỉ phụ thuộc Input + EngineState
+Không side-effect trực tiếp engine khác
+orch.rs là gateway duy nhất — không bypass
+Hook chỉ wrap Process (before/after), không emit output trực tiếp
+```
+
+### FPM-3DE Dimensions (NKC / DAGE)
+```
+D1 — Flow topology:   Phase sequence (frozen A→B→C→D→E)
+D2 — Task graph:      TaskBuffer<N> per phase (parallel-safe)
+D3 — Core lanes:      CoreScheduler abstraction (scale-aware)
+```
+
+---
+
+## IV. ZEUS MDA — ARE NODE
+
+### Zeus là Reality Reactor Node
+```
+Zeus không "serve text".
+Zeus phản ứng thực tại (Reality Reactor Node).
+Zeus là ARE Node chạy trong PI Layer.
+```
+
+### Zeus Component Stack
+```
+Zeus MDA
+├── Haceto (async nervous system)
+├── HASI (syscall bridge)
+├── Hacetime (deterministic exec plane)
+├── Hacedle (probabilistic tensor plane)
+└── Hacetral (neural DNA weights)
+
+Zeus ↔ Core via:
+  CoreAuthorityBridge (refine → core)
+  ExecutionAdapter (core → refine)
+  AtomicBool cancel flag (HI interrupt)
+```
+
+### Zeus State Machine (broadcast)
+```
+ZeusState: Idle | Inference(token) | Teleporting | Fault(err)
+Broadcast: watch::Sender<ZeusState> (single producer)
+Consumers: Studio, CLI, other Zeus MDA nodes
+```
+
+### HASI UDS Protocol
+```
+Socket: /var/run/zeus.sock
+Advantages:
+  Zero TCP overhead, file-permission security
+  Fast IPC, no network exposure
+  Same PI node → zero-latency
+
+Messages:
+  INIT_SESSION    {aid, session_id}
+  INFERENCE       {intent, aconx}
+  ABORT           {reason}        → AtomicBool → instant interrupt
+  STATE_SUBSCRIBE {filter}        → watch subscriber
+  FUEL_REPORT     {fuel, node_id} → core.acm.map_fuel_to_aop
+```
+
+---
+
+## V. EXECUTION LIFECYCLE — END-TO-END
+
+### ARE State Machine (canonical)
+```
+Idle
+ ↓ [Activate: PermitToken received from ACM]
+Ready
+ ↓ [PollPending: NKC dispatches]
+Running
+ ├─→ Pending [cooperative yield, loop back]
+ ├─→ Completed [PollReady: work done]
+ ├─→ Failed [Error: refine fault]
+ └─→ Cancelled [Cancel: HI abort or ACM revoke]
+
+Terminal states: Completed, Failed, Cancelled
+No resurrection from terminal states
+Fractal: Work=Phase=Task all use ExecNode
+```
+
+### Full Execution Flow
+```
+1. HI nhấn button trên Studio
+2. Studio emit Intent + AID → NEP
+3. NEP route → HASI (UDS frame)
+4. Haceto receive → request_execution_permit(intent) → ACM
+5. ACM evaluate: ASC weight + policy + budget → PermitToken
+6. NKC receive PermitToken → ATD: Idle → Ready
+7. NKC tick() → ATD: Ready → Running → dispatch → ExecutionAdapter
+8. ExecutionAdapter → Hacetime.execute_capsule() OR Hacedle.run_inference()
+   8a. Hacetime: FuelEvent → NKC → ACM.map_fuel_to_aop()
+   8b. Hacedle: TokenEvent → ACM.token_gate() → Permit/Mask/Reject
+9. Token (if permitted) → Haceto state_tx.send(ZeusState::Inference(token))
+10. Studio watch subscriber nhận ZeusState, render
+11. NKC: StepResult::Ready → ATD: Running → Completed
+12. Phase E: EvidenceDispatch → EvidenceEvent → _s_ (async, decoupled)
+
+HI Abort path:
+  HI signal → NEP → HASI → Haceto → AtomicBool.store(true)
+  → Hacedle interrupt loop → StepResult::Failed
+  → NKC: ExecEvent::Cancel → ATD: Running → Cancelled
+  → EvidenceEvent::Cancelled → _s_
+```
+
+---
+
+## VI. SCALE MATRIX — ASOD
+
+### Scale-aware execution (NKC profile)
+```
+SCALE     SCHEDULER        NKC PROFILE   ZEUS DEPLOYMENT
+─────────────────────────────────────────────────────────
+Nano      SingleCore       k.lite        IoT device
+Micro     SingleCore/Dual  k.ha.lite     PI Light
+Mega      MultiCore<8>     k.ha.heavy    PI Heavy Station
+Macro     Distributed      k.ho          Cloud node
+```
+
+### PI Heavy Scale specifics
+```
+CPU:      ARM (Hacetral ARM-optimized kernels)
+Runtime:  Haceto (Tokio single-instance)
+Inference: Hacedle (ARM NEON/SVE kernels)
+IPC:      HASI UDS (same node, zero TCP)
+Monitor:  Python NPU/RAM charting (sidecar)
+```
+
+---
+
+## VII. CROSS-LAYER DEPENDENCY MAP
+
+```
+               ┌────────────────────────────────┐
+               │           LAYER RULES           │
+               ├──────────┬──────────┬───────────┤
+               │  core    │  dna     │  refine   │
+               ├──────────┼──────────┼───────────┤
+ Định nghĩa    │  ✔ luật  │  ✔ DNA   │  ✔ tech   │
+ Authority     │  ✔       │  ✖       │  ✖        │
+ Governance    │  ✔       │  ✔ evol  │  ✖        │
+ Inference     │  ✖       │  ✖       │  ✔        │
+ OS calls      │  ✖       │  ✖       │  ✔ (hasi) │
+ AMO register  │  ✖       │  ✔       │  ✖        │
+ AMO load      │  ✔ auth  │  ✖       │  ✔ exec   │
+               └──────────┴──────────┴───────────┘
+```
+
+### Dependency arrows (allowed)
+```
+refine → core   : via CoreAuthorityBridge trait
+core → refine   : via ExecutionAdapter trait
+dna → core      : AMO authorization request
+core → dna      : MutationEvent (one-way, via event)
+refine → dna    : ✖ FORBIDDEN (must go through core)
+dna → refine    : ✖ FORBIDDEN (must go through core)
+```
+
+### Teleport Integrity Test
+```
+✔ Remove core/*   → refine fails to compile (no bridge traits)
+✔ Remove dna/*    → AMO loading disabled, no evolution
+✔ Remove refine/* → governance intact, core still compiles
+```
+
+---
+
+## VIII. HIPS INTEGRATION — Surface Layer
+
+### HIPS (Hyper Intent Particle System) hooks vào infra
+```
+HIPS Surface = ARE surface layer (Era 5)
+
+HIPS particles ↔ infra/core:
+  sio (Structured Info Object) → core/srm (Schema Registry)
+  sig (Sealed Integrity Guard) → core/rc (Reality Canon)
+  rig (Runtime Registration)  → core/dage (Flow registration)
+  rco (Rule Contract Object)  → core/acm (Authority eval)
+  ade (Dynamic Execution)     → refine/haceto (stream subscription)
+
+HIPS Energy → infra/eg (Energy Gate):
+  Per-pixel: base_cost × pixel_area
+  Per-interaction: intent.energy attribute
+  Per-stream: ade.energy_limit per second
+```
+
+### HIPS Load via core/loader/royal (8-step)
+```
+1. verify .hips file signature
+2. sig block → HARD REJECT if fail
+3. rig block → register surface instance (core/dage)
+4. rco blocks evaluate → governance gate (core/acm)
+5. knowledge blocks → bind to memory pages (core/srm)
+6. elements render → project particles (refine/haceto)
+7. ade blocks → subscribe streams (refine/haceto)
+8. DAGE emit SurfaceLoadedEvent
+```
+
+---
+
+## IX. AGME — MOTHER LINEAGE IN INFRA
+
+### Mother Assignment (canonical)
+```
+MOTHER  MODULE              ROLE IN INFRA
+───────────────────────────────────────────────────
+M       dna/agme            Grandmother — DNA source of truth
+A       core/acm            Authority Control Model
+K       core/nkc            Kernel Core — judicial orchestrator
+Rc      core/rc             Reality Canon — law definition
+S       _s_ (storage)       Storage Mother — evidence archive
+E       core evidence flow  Evidence Gateway
+I       identity layer      Temporal Identity
+As      Surface layer       Sovereign Boundary
+```
+
+### AGME const lookup (compile-time, no runtime)
+```rust
+use agme::r#const::{MotherId, mother_nature};
+
+// Every engine declares its Mother identity
+pub const ACM_DNA: AcmDna = AcmDna {
+    mother: MotherId::A,
+    nature: mother_nature(MotherId::A),
+};
+
+// ROYAL_SET check: [K, A, M, I, Rc]
+// Sovereign Boundary engines must be in ROYAL_SET
+```
+
+---
+
+## X. NKC PHASE DIAGRAM — JUDICIAL DAG
+
+### Phase Sequence (FROZEN A→B→C→D→E)
+```
+Phase A — Reception
+  [A1: FapValidate ‖ A2: DagValidate] → A3: Constitution
+
+Phase B — Authority
+  [B1: AccessTicket ‖ B2: DIMPolicy ‖ B3: ChronosLease]
+  ↓ KERNEL-TP-01 (Teleport Gate): freeze leases, seal teleport RHB
+
+Phase C — Resource
+  [C1: ResourceFeasible ‖ C2: EnergyQuota] → C3: Priority
+
+Phase D — Execution Preparation
+  [D1: Snapshot ‖ D2: RmbGate ‖ D3: ContextFreeze]
+
+Phase E — Settlement
+  [E1: Reconcile ‖ E2: TicketFinalize]
+      ↓
+      E3: RepConstruct
+      ↓
+  [E4: EvidenceDispatch ‖ E5: Release]
+  E4 emits EvidenceEvent → _s_ (decoupled, async)
+```
+
+### NKC ↔ DAGE ↔ ATD Stack
+```
+NKC (judicial)
+  ↓ build FlowBuilder (topology)
+DAGE (graph substrate)
+  ↓ next_ready() + hook events
+ATD (lifecycle algebra)
+  ↓ transition() per node
+CK/ExecutionAdapter (engine exec)
+```
+
+---
+
+## XI. SECURITY MODEL
+
+### ARE Security Invariants
+```
+1. No execution without PermitToken (ACM)
+2. No token emission without core.acm.token_gate()
+3. No AMO without dna.register → core.validate → core.authorize
+4. No syscall without HASI bridge
+5. No resource usage without fuel accounting
+6. No surface load without sig block (HIPS)
+7. No cross-surface memory access (RCN isolation)
+8. Cancellation cannot skip ATD (must go through Cancel event)
+9. AGME DNA is single source of truth (no duplicate MotherId)
+10. orch.rs is only public gateway (hook cannot bypass)
+```
+
+### Authority Leak Prevention
+```
+ATD   → no authority logic (algebra only)
+DAGE  → no authority logic (graph only)
+NKC   → no policy logic (scheduling only)
+ACM   → no scheduling (authority only)
+Refine → no authority definition (execution only)
+DNA   → no runtime authority (compile-time + registry only)
+```
+
+---
+
+## XII. ERA 5 DECLARATION
+
+```
+Era 5 Infrastructure không phải là collection of microservices.
+Nó là một Authority-Governed Reality Substrate.
+
+Mọi thực thể đều có:
+  - DNA (AGME Mother identity)
+  - Lifecycle (ATD ExecState)
+  - Authority (ACM PermitToken)
+  - Evidence (DAGE EvidenceEvent)
+  - Surface (HIPS particle)
+
+Không có gì tồn tại mà không có:
+  Seal, Authority, và Evidence.
+
+Zeus MDA là ARE Node đầu tiên.
+RR Kernel là Authority Domain.
+HIPS là Surface Language của Era 5.
+```
+
+---
+
+## XIII. IMPLEMENTATION ROADMAP
+
+### P0 — Foundation (build first, others depend on)
+```
+infra/core/atd    # algebra nền móng
+infra/core/cep    # compile enforcement
+infra/dna/agme    # extend macros
+```
+
+### P1 — Authority Engine
+```
+infra/core/acm    # authority control model
+infra/core/dage   # v0.2.0 production upgrade
+infra/dna/amo     # AMO registry
+infra/dna/rmu     # mutation governance
+```
+
+### P2 — Kernel + Refine
+```
+infra/core/nkc    # align ATD + DAGE (refine v1.5.0)
+infra/core/nep    # network enforcement
+infra/refine/hasi
+infra/refine/haceto
+infra/refine/hacetime
+```
+
+### P3 — Inference + Surface
+```
+infra/refine/hacedle
+infra/refine/hacetral
+infra/dna/feg     # fractal engine generator
+HIPS integration  # surface layer
+```
+
+### P4 — Zeus MDA Assembly
+```
+Zeus MDA = haceto + hacetime + hacedle + hacetral + hasi
+Zeus ↔ Studio via HASI UDS
+Zeus ↔ Core via CoreAuthorityBridge + ExecutionAdapter
+```
+
+---
+
+# END: ros-infra-structure.ail
+# Authority: CGE → CRD → CSA
+# Status: ACTIVE — Era 5 Architecture
+# "Kiến trúc bền vững không phải là thứ không thể thay đổi.
+#  Nó là thứ biết mình cần thay đổi gì và bảo vệ gì."

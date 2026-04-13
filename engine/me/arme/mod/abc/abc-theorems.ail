@@ -1,0 +1,243 @@
+# ABC THEOREMS
+## Các định lý an toàn của Authority Bicategory Calculus
+
+```yaml
+header:
+  id: RC://arme.abc.theorems.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.abc.theorems"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/abc"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "me/arme/mod/abc/abc-sequent-calculus.ail"
+    - "v2/ara/10-ara-lattice-extended.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+Các **định lý an toàn** của ABC được chứng minh từ các quy tắc sequent calculus. Mỗi định lý là một **invariant** không thể bị vi phạm trong hệ thống. ARME phải đảm bảo mọi định lý đều hold tại runtime.
+
+CRD chấp thuận artifact khi **tất cả 6 định lý chính** đều được chứng minh.
+
+---
+
+## 📐 THEOREM 1: NO ESCALATION
+
+```yaml
+theorem_1:
+  name: "No Escalation"
+  label: "Định lý không leo thang quyền"
+  statement: |
+    Không tồn tại path suy diễn nào trong ABC dẫn đến:
+      Γ ⊢ ar-owner(A2, A3)
+    cho bất kỳ A2 (Operator) nào.
+  
+  formal: |
+    ∀ A2: Operator, ∀ A3:
+      ¬(Γ ⊢ ar-owner(A2, A3))
+
+  proof_sketch: |
+    1. OwnI rule yêu cầu registered(A1, A3) — chỉ A1 được register.
+    2. DelI tạo δ(A1→A2, scope ⊆ owner_mask) — scope không bao gồm OWN bit.
+    3. DelE chỉ cho phép operate trong scope — không thể derive ar-owner từ scope ⊄ OWN.
+    4. EscF rule: bất kỳ path nào derive ar-owner cho A2 → ⊥.
+    QED.
+
+  air_enforcement: "OWN_CHECK opcode rejects non-A1 actors"
+  violation_code: "ESCALATION_ATTEMPT"
+```
+
+---
+
+## 📐 THEOREM 2: NO DANGLING AUTHORITY
+
+```yaml
+theorem_2:
+  name: "No Dangling Authority"
+  label: "Định lý không thẩm quyền lơ lửng"
+  statement: |
+    Mọi authority đang active đều có thể trace về một A1 owner hợp lệ.
+    Không tồn tại authority không có nguồn gốc.
+
+  formal: |
+    ∀ δ active: ∃ A1 such that
+      Γ ⊢ ar-owner(A1, A3)
+      ∧ δ ∈ delegations_of(A1)
+
+  proof_sketch: |
+    1. Mọi delegation δ được tạo qua DelI — yêu cầu ar-owner(A1, A3).
+    2. Nếu A1 bị destroy → tất cả δ của A1 bị auto-REVOKE.
+    3. TTL-finite rule đảm bảo δ expired → không còn active.
+    4. Re-delegation chain có depth ≤ 3 — mọi re-delegation đều traceable về A1.
+    QED.
+
+  air_enforcement: "TTL_VERIFY + owner chain verification"
+  violation_code: "DANGLING_AUTHORITY"
+```
+
+---
+
+## 📐 THEOREM 3: NO DOUBLE MUTABLE BORROW
+
+```yaml
+theorem_3:
+  name: "No Double Mutable Borrow"
+  label: "Định lý không mượn mutable hai lần"
+  statement: |
+    Tại bất kỳ thời điểm nào, không tồn tại hai delegation MUT
+    đang active cho cùng một A3 với TTL overlapping.
+
+  formal: |
+    ∀ δ1, δ2 with mode=MUT, same target A3:
+      active(δ1) ∧ active(δ2) → ¬overlap(ttl(δ1), ttl(δ2))
+
+  proof_sketch: |
+    1. MutEx rule trong ABC: hai MUT borrow cùng target → ⊥.
+    2. ARME kiểm tra active_mut_borrows(A3) trước khi accept δ2.
+    3. Nếu δ1 active MUT → REJECT δ2 MUT với error DOUBLE_MUT_BORROW.
+    QED.
+
+  air_enforcement: "BORROW_MUT opcode checks mutex lock on A3"
+  violation_code: "DOUBLE_MUT_BORROW"
+```
+
+---
+
+## 📐 THEOREM 4: SCOPE MONOTONE UNDER COMPOSITION
+
+```yaml
+theorem_4:
+  name: "Scope Monotone Under Composition"
+  label: "Định lý scope không tăng khi compose"
+  statement: |
+    Với mọi RAC chain f: A→B, g: B→C:
+      scope(g∘f) ≤ scope(f)
+      scope(g∘f) ≤ scope(g)
+
+  formal: |
+    scope(g∘f) = scope(f) ∧ scope(g)  [lattice meet]
+    ⟹ scope(g∘f) ≤ scope(f)
+    ⟹ scope(g∘f) ≤ scope(g)
+
+  proof_sketch: |
+    1. HComp rule định nghĩa scope(g∘f) = scope(f) ∧ scope(g).
+    2. Lattice meet property: a∧b ≤ a và a∧b ≤ b.
+    3. Không có rule nào tăng scope trong composition.
+    QED.
+
+  implication: "Authority không thể amplify qua chain — chỉ giảm hoặc giữ nguyên"
+  air_enforcement: "Composition check in RACE engine"
+```
+
+---
+
+## 📐 THEOREM 5: FEDERATION VECTOR PRESERVED
+
+```yaml
+theorem_5:
+  name: "Federation Vector Preserved"
+  label: "Định lý vector liên bang được bảo toàn"
+  statement: |
+    Sau ar-federate(A1a, A1b):
+    - shared_scope ≤ ARA(A1a)
+    - shared_scope ≤ ARA(A1b)
+    - Không A1 nào gain thêm quyền từ federation
+
+  formal: |
+    shared_scope = ARA(A1a) ∧ ARA(A1b)
+    ⟹ shared_scope ≤ ARA(A1a)
+    ⟹ shared_scope ≤ ARA(A1b)
+
+  proof_sketch: |
+    1. ar-federate tính shared_scope = meet(ARA_a, ARA_b).
+    2. Lattice meet property.
+    3. Không rule nào cho phép join ARA — chỉ meet cho federation.
+    QED.
+
+  implication: "Federation không tạo quyền mới — chỉ xác định vùng giao"
+  air_enforcement: "REALM_MASK_VERIFY + SB3R_VERIFY"
+```
+
+---
+
+## 📐 THEOREM 6: S-B3R COMPLETENESS
+
+```yaml
+theorem_6:
+  name: "S-B3R Completeness"
+  label: "Định lý S-B3R đầy đủ"
+  statement: |
+    Mọi action hợp lệ trong hệ phải có S-B3R proof đầy đủ.
+    Không action nào bypass S-B3R_VERIFY.
+
+  formal: |
+    ∀ action valid:
+      ∃ proof: sb3r_proof such that
+        benefit_defined(proof) = true
+        ∧ risk_acknowledged(proof) = true
+        ∧ responsibility_assigned(proof) = true
+        ∧ reputation_anchored(proof) = true
+
+  proof_sketch: |
+    1. Mọi rule trong ABC có điều kiện sb3r_valid.
+    2. S-B3R check rule là điều kiện cần cho mọi authority rule.
+    3. AIR SB3R_VERIFY opcode là mandatory gate trong pipeline.
+    4. Không có cut rule nào bypass S-B3R.
+    QED.
+
+  air_enforcement: "SB3R_VERIFY — pipeline gate, cannot skip"
+  violation_code: "SB3R_INVARIANT_VIOLATION"
+```
+
+---
+
+## 📊 THEOREM DEPENDENCY GRAPH
+
+```yaml
+theorem_dependency:
+  visual: |
+    Theorem 1 (No Escalation)
+        ← OwnI + EscF rules
+
+    Theorem 2 (No Dangling)
+        ← DelI + TTL rules + auto-revoke
+
+    Theorem 3 (No Double Mut)
+        ← MutEx rule
+
+    Theorem 4 (Scope Monotone)
+        ← HComp + Lattice meet
+
+    Theorem 5 (Federation Preserved)
+        ← Theorem 4 + Federation rules
+
+    Theorem 6 (S-B3R Complete)
+        ← S-B3R rule + All authority rules
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  acceptance_criteria: "CRD phê duyệt khi cả 6 theorem hold"
+  proof_format: "ABC sequent derivation"
+  automated_check: "ARME ABC verifier module"
+  principle: "Safety by proof, not by trust"
+```
+
+---
+
+**END: arme/mod/abc/abc-theorems.ail v1.0.0**

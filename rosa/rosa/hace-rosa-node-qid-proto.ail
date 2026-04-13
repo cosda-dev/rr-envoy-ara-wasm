@@ -1,0 +1,626 @@
+---
+header:
+  id: RC://cosda.know.rosa.node.qid-proto.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  updated_at: "2026-04-04"
+  sources:
+    - "Doc-19: QID Registry Pattern + FAMI spawn"
+    - "Doc-20: Registry = Execution Resolver Layer (5-phase CAEM)"
+    - "hace-rosa-node-addressing.ail (RNA, SRID, QPID)"
+    - "hace-rosa-node-race-qide.ail (QIDE/RACE)"
+  sealed: false
+---
+
+# Hace Rosa Node â€” QID Proto Types + Pattern Recognition Registry
+## QID = Querable ID | Registry = Execution Gateway (QID -> FAN -> FAP -> RRP -> FAMI)
+
+---
+
+## I. QID â€” Querable ID (Core Primitive)
+
+```yaml
+qid:
+  full_name: "Querable ID"
+  role: "Intent address â€” dinh vi nang luc hanh dong trong thuc tai"
+  
+  canonical_insight: |
+    QID khong tro toi file.
+    QID tro toi mot KHA NANG HANH DONG trong thuc tai.
+    Registry bien kha nang do thanh hien thuc.
+    
+  resolution_pipeline: |
+    QID
+     -> (Resolver)
+     -> FAN / EFN
+     -> FAP (Feature Artifact Path)
+     -> RRP (Reality Resource Path)
+     -> Artifact (.wasm / .ae / .so)
+     -> FAMI (living runtime instance)
+     
+  vs_qpid:
+    QPID: "Querable Position ID â€” vi tri DONG cua Actor trong CAEM"
+    QID:  "Querable ID â€” dinh danh NANG LUC co the goi (co the la actor, fam, resource)"
+    relation: "QPID la mot loai QID (sub-type qca) â€” QPID dinh vi Actor"
+    
+  format: "qid:/{proto_type}/{dynamic}/*"
+  
+  uri_components:
+    scheme:     "qid://"
+    proto_type: "Loai QID (xem muc II)"
+    dynamic:    "Phan dinh danh dong (partner/name/version/...)"
+    wildcard:   "/* sub-path (optional)"
+```
+
+---
+
+## II. QID Proto Types (Full Canon)
+
+```yaml
+qid_proto_types:
+
+  # === NUMERIC TYPES (Binary width) ===
+  
+  q8:
+    bits: 8
+    max_values: 256
+    use_case: "Nano particle ID, sensor reading, tiny enum"
+    encoding: "u8 â€” 1 byte"
+    example: "qid:/q8/status-code/0xAF"
+    
+  q16:
+    bits: 16
+    max_values: 65_536
+    use_case: "Port ID, small resource index, minor version"
+    encoding: "u16 â€” 2 bytes (little-endian)"
+    example: "qid:/q16/port/3618"
+    
+  q24:
+    bits: 24
+    max_values: 16_777_216
+    use_case: "Color code, medium index, locale ID"
+    encoding: "u24 â€” 3 bytes"
+    example: "qid:/q24/color/0xFF5500"
+    
+  q32:
+    bits: 32
+    max_values: 4_294_967_296
+    use_case: "Standard resource ID, IPv4, timestamp delta"
+    encoding: "u32 â€” 4 bytes"
+    example: "qid:/q32/resource/0xDEADBEEF"
+    
+  q48:
+    bits: 48
+    max_values: "281 trillion"
+    use_case: "MAC address, medium-range identity, epoch+seq"
+    encoding: "u48 â€” 6 bytes"
+    example: "qid:/q48/mac/AA:BB:CC:DD:EE:FF"
+    
+  q64:
+    bits: 64
+    max_values: "18.4 quintillion"
+    use_case: "Standard node ID, FIID, timestamp ns, snowflake ID"
+    encoding: "u64 â€” 8 bytes"
+    example: "qid:/q64/fiid/0x0001A2B3C4D5E6F7"
+    default_width: true
+    note: "Default cho FAMI ID va general-purpose QID"
+    
+  q128:
+    bits: 128
+    use_case: "UUID-level ID, session token, ZE trace_id"
+    encoding: "u128 â€” 16 bytes"
+    example: "qid:/q128/session/550e8400-e29b-41d4-a716-446655440000"
+    
+  q256:
+    bits: 256
+    use_case: "Cryptographic hash, SHA-256 fingerprint, SRID hash"
+    encoding: "[u8; 32] â€” 32 bytes"
+    example: "qid:/q256/sha256/0xA81F2C..."
+    note: "Dung cho ZE proof hash, FAH, FEH"
+
+  # === SEMANTIC TYPES ===
+  
+  qca:
+    name: "Querable Capability Address"
+    bits: 64
+    use_case: "Dinh vi nang luc cua Actor (subset cua QPID)"
+    format: "qid:/qca/<actor_class>.<actor_id>.<capability>"
+    example: "qid:/qca/ah.sodina.deploy"
+    relation: "QPID la dang day du, QCA la compact capability ref"
+    
+  qtx:
+    name: "Querable Transaction ID"
+    bits: 128
+    use_case: "Transaction trace, ALR entry reference, causality chain"
+    format: "qid:/qtx/<epoch>.<seq>.<node_hash>"
+    example: "qid:/qtx/5.00042.A81F"
+    note: "Dung trong ZE proof, ALR, DAG causality"
+    
+  cvid:
+    name: "Content Version ID"
+    bits: 64
+    use_case: "Version fingerprint cho artifact/resource"
+    format: "qid:/cvid/<content_hash_short>"
+    example: "qid:/cvid/rr-infra-core.a81f2c"
+    note: "Compact version cua FAH/FEH â€” dung trong cache invalidation"
+    
+  FAN:
+    name: "Feature Artifact Name (as QID)"
+    bits: "variable (string-based, hash to q256)"
+    use_case: "Dinh danh nang luc trong FAN Registry"
+    format: "qid:/FAN/<domain>.<capability>.<action>.v<version>"
+    example: "qid:/FAN/qpid.pattern.infer.v1"
+    canonical_form: "fan://qpid.pattern.infer.v1"
+    note: "QID wraps FAN â€” cho phep query FAN nhu bat ky QID nao"
+    
+  EFN:
+    name: "Execute Functional Name"
+    bits: "variable (hash to q128)"
+    use_case: "Dinh danh ham thuc thi cu the (function-level, finer than FAN)"
+    format: "qid:/EFN/<partner>-<module>-<function>-v<version>"
+    example: "qid:/EFN/hacex-efn-vault-v1"
+    vs_fan: |
+      FAN: capability-level (coarse â€” 'pattern inference')
+      EFN: function-level (fine â€” 'hacex vault encrypt function v1')
+    note: "EFN = nano-level FAN; tung ham rieng le co EFN"
+    
+  RNA:
+    name: "Rosa Node Address (as QID)"
+    bits: 256
+    use_case: "Dinh vi Rosa Node trong mang â€” ref toi node address"
+    format: "qid:/RNA/<rna_hash>"
+    example: "qid:/RNA/A81F2C3D..."
+    canonical_form: "rosa-vps.rr-infra-core:3618 -> hash -> q256"
+    note: "RNA trong QID = hash form (secret) cua RNA string"
+```
+
+---
+
+## III. QID Namespace Summary
+
+```yaml
+qid_namespace_table:
+  # Format: type | bits | primary use | encoding
+  q8:   { bits: 8,   use: "enum/nano",          enc: "u8" }
+  q16:  { bits: 16,  use: "port/index",          enc: "u16 LE" }
+  q24:  { bits: 24,  use: "color/locale",        enc: "u24 LE" }
+  q32:  { bits: 32,  use: "standard resource",   enc: "u32 LE" }
+  q48:  { bits: 48,  use: "MAC/medium-range",    enc: "u48 LE" }
+  q64:  { bits: 64,  use: "node/fami/snowflake", enc: "u64 LE", default: true }
+  q128: { bits: 128, use: "UUID/session/trace",  enc: "u128 LE" }
+  q256: { bits: 256, use: "hash/fingerprint",    enc: "[u8;32]" }
+  qca:  { bits: 64,  use: "actor capability",    enc: "structured u64" }
+  qtx:  { bits: 128, use: "transaction trace",   enc: "epoch+seq+hash" }
+  cvid: { bits: 64,  use: "content version",     enc: "content hash" }
+  FAN:  { bits: "q256", use: "feature capability", enc: "string->hash" }
+  EFN:  { bits: "q128", use: "execute function",   enc: "string->hash" }
+  RNA:  { bits: "q256", use: "node address ref",   enc: "rna->hash" }
+```
+
+---
+
+## IV. QID Binary Encoding (sub-10ns resolution)
+
+```yaml
+qid_binary:
+  goal: "Loai bo string parsing â€” dat sub-10ns deterministic resolution"
+  
+  wire_format:
+    total_header: "2 bytes"
+    layout: |
+      [ type_tag: 4 bits | width_bits: 4 bits | flags: 8 bits | payload: N bytes ]
+      
+    type_tag_map:
+      0x0: "q-numeric (width from bits field)"
+      0x1: "qca"
+      0x2: "qtx"
+      0x3: "cvid"
+      0x4: "FAN"
+      0x5: "EFN"
+      0x6: "RNA"
+      0x7-0xF: "reserved"
+      
+    width_bits_map:
+      0x0: "8-bit (q8)"
+      0x1: "16-bit (q16)"
+      0x2: "24-bit (q24)"
+      0x3: "32-bit (q32)"
+      0x4: "48-bit (q48)"
+      0x5: "64-bit (q64)"
+      0x6: "128-bit (q128)"
+      0x7: "256-bit (q256)"
+      
+    flags:
+      bit_0: "LAZY (1 = lazy load, 0 = eager)"
+      bit_1: "CACHED (1 = in pool)"
+      bit_2: "SEALED (1 = CEP, 0 = NEP/dynamic)"
+      bit_3: "LOCAL (1 = local node only)"
+      bit_4-7: "reserved"
+      
+  encoding_examples:
+    q64_fiid: |
+      [0x05, 0x00, 0x01A2B3C4D5E6F700] 
+      type=0 width=5(64bit) flags=0x00 payload=u64
+    fan_infer: |
+      [0x40, 0x00, <16-byte FAN hash>]
+      type=4(FAN) width=0 flags=0x00 payload=q128 hash
+    rna_node: |
+      [0x60, 0x00, <32-byte RNA hash>]
+      type=6(RNA) width=0 flags=0x00 payload=q256
+
+  rust_repr: |
+    #[repr(C, packed)]
+    pub struct QidHeader {
+        pub tag_width: u8,   // [type_tag:4 | width_bits:4]
+        pub flags: u8,
+    }
+    
+    pub enum Qid {
+        Q8(u8),
+        Q16(u16),
+        Q32(u32),
+        Q64(u64),
+        Q128(u128),
+        Q256([u8; 32]),
+        Qca(u64),
+        Qtx(u128),
+        Cvid(u64),
+        Fan([u8; 16]),  // q128 hash of FAN string
+        Efn([u8; 16]),  // q128 hash of EFN string
+        Rna([u8; 32]),  // q256 hash of RNA
+    }
+```
+
+---
+
+## V. Pattern Recognition Registry (Full Canon)
+
+```yaml
+pattern_registry:
+  full_name: "Pattern Recognition Registry"
+  role: "Neural Resolution Engine â€” QID -> FAN -> FAP -> RRP -> FAMI"
+  
+  not_just_lookup_table:
+    wrong: "string -> file path"
+    correct: "intent -> semantic -> topology -> physics -> execution"
+    
+  five_phase_pipeline:
+  
+    phase_1_pattern_recognition:
+      name: "QID Parser + Trie"
+      input: "qid:/{proto_type}/{dynamic}/*"
+      output: "ParsedQid { type, partner, name, version, sub_path }"
+      latency: "< 10ns (perfect hash / qid trie)"
+      impl: "Lock-free trie in-memory"
+      
+    phase_2_fan_resolver:
+      name: "Semantic Layer (FAN/EFN normalization)"
+      input: "ParsedQid"
+      output: "FAN string (normalized) + domain + partner"
+      example:
+        input: "qid:/EFN/hacex-efn-vault-v1"
+        output: { fan: "hacex.efn.vault.v1", domain: "efn", partner: "hacex" }
+      latency: "50-100ns (in-memory hashmap)"
+      
+    phase_3_fap_resolver:
+      name: "Fractal Addressing (FAP)"
+      input: "FAN"
+      output: "FAP (Feature Artifact Path â€” relative)"
+      example:
+        input: "hacex.efn.vault.v1"
+        output: "ha:/infra/hacex/vault"
+      latency: "50-100ns (in-memory map)"
+      
+    phase_4_rrp_binding:
+      name: "Physical Reality Binding (RRP)"
+      input: "FAP"
+      output: "RRP (absolute filesystem path)"
+      example:
+        input: "ha:/infra/hacex/vault"
+        output: "T:/hace/rosa/infra/hacex/bin/vault.wasm"
+      latency: "1-10Âµs (fs metadata)"
+      note: "Day la buoc 'chuyen pha' that su: logic -> vat ly"
+      
+    phase_5_fami_spawn:
+      name: "Runtime Materialization (FAMI)"
+      input: "RRP + artifact"
+      output: "FAMI instance (living executor)"
+      latency: "10Âµs - 1ms (WasmPool reuse < 10Âµs)"
+      impl: "WasmPool (rr-wasm-runtime) â€” khong spawn moi moi lan"
+      lazy: "Chi spawn khi RAC call dau tien (lazy execution = tiet kiem APA)"
+      
+  performance_layers:
+    L1_qid_cache:    "< 10ns â€” perfect hash / binary trie"
+    L2_fan_cache:    "50-100ns â€” in-memory hashmap"
+    L3_fap_cache:    "50-100ns â€” in-memory map"
+    L4_rrp_lookup:   "1-10Âµs â€” fs + metadata"
+    L5_wasm_pool:    "< 10Âµs (pool reuse) | 0.1-1ms (cold spawn)"
+```
+
+---
+
+## VI. Auto-Load Pipeline (Canonical)
+
+```yaml
+autoload:
+  note: "Auto-load PHAI qua verify â€” khong scan blind"
+  
+  steps:
+    step_1_scan:
+      action: "Scan /infra/* (watcher on CREATE/UPDATE/DELETE)"
+      output: "artifact candidates list"
+      impl: "inotify (Linux) | ReadDirectoryChangesW (Windows)"
+      
+    step_2_verify:
+      action: "Kiem tra signature + RC compliance"
+      checks:
+        - "HI signature (Sodina) hoac partner cert"
+        - "RC compatibility"
+        - "Policy stack compliance"
+      fail: "REJECT + LOG_ANOMALY (khong load)"
+      
+    step_3_label:
+      action: "Derive FAN from filename pattern"
+      example: "hacex_efn_crypto_v1.zbo -> EFN/hacex-efn-crypto-v1"
+      pattern: "<partner>_<type>_<name>_v<ver>.<ext>"
+      
+    step_4_register:
+      action: "Insert QID -> FAP mapping into registry"
+      note: "Khong load artifact vao memory â€” chi dang ky mapping"
+      
+    step_5_lazy_load:
+      action: "Chi load khi co RAC call dau tien"
+      benefit: "Tiet kiem APA â€” khong waste RAM/fuel"
+      impl: "FAMI spawn on-demand qua WasmPool"
+      
+  watcher_config:
+    monitor: "T:/hace/rosa/infra/*"
+    events: ["CREATE", "UPDATE", "DELETE"]
+    on_delete: "Unregister QID + drain existing FAMI (graceful)"
+    debounce: "100ms (tranh spam event)"
+```
+
+---
+
+## VII. Registry Data Structures (Rust)
+
+```yaml
+registry_rust:
+
+  crate_layout:
+    hace_me_qpid:
+      role: "QID parser + trie + pattern recognition"
+      file: "engine/hace/me/qide/ (extend existing QIDE)"
+    hace_me_fane:
+      role: "FAN resolver + canonical naming"
+      file: "engine/hace/me/race/fan-resolver"
+    hace_me_fap:
+      role: "Fractal path resolver (FAP)"
+      file: "engine/hace/infra/fap/"
+    hace_io_loader:
+      role: "RRP bind + FAMI spawn"
+      file: "engine/hace/io/"
+
+  core_types: |
+    // QID trie node
+    pub struct QidNode {
+        pub children: [Option<Box<QidNode>>; 16],
+        pub terminal: Option<RegistryEntry>,
+    }
+    
+    // Registry entry (5-phase output)
+    pub struct RegistryEntry {
+        pub qid: Qid,
+        pub fan: String,
+        pub fap: String,
+        pub rrp: PathBuf,
+        pub runtime_type: RuntimeType,
+        pub memory_limit: u64,
+        pub permissions: Vec<Permission>,
+        pub status: EntryStatus,
+        pub signature: [u8; 64],  // Ed25519
+    }
+    
+    // Sharded lock-free hashmap
+    pub struct Registry {
+        shards: [DashMap<u64, RegistryEntry>; 64],
+    }
+    
+    impl Registry {
+        // O(1) lookup â€” < 10ns hot path
+        pub fn lookup(&self, qid: &Qid) -> Option<&RegistryEntry> {
+            let hash = qid.to_u64();
+            let shard = (hash % 64) as usize;
+            self.shards[shard].get(&hash).map(|e| e.value())
+        }
+    }
+
+  performance_impl:
+    hashmap: "DashMap (lock-free concurrent) â€” 64 shards"
+    trie: "Compact QID trie for pattern prefix matching"
+    pool: "WasmPool (rr-wasm-runtime) â€” instance reuse"
+    watcher: "notify crate (cross-platform file watcher)"
+```
+
+---
+
+## VIII. Registry = Enforcement Gate (CAEM PEG model)
+
+```yaml
+registry_as_gate:
+  caem_position: "Gate trong PEG (Port -> Execute -> Gate)"
+  
+  enforcement_hooks:
+    authority_check:
+      - "HI signature verify"
+      - "Partner certificate check"
+      - "ARA permission (AR_WATCH / AR_EXECUTE)"
+      
+    isolation:
+      - "Namespace per partner (hacex khong 'ham' vao sodina-efn)"
+      - "Memory boundary (memory_limit per entry)"
+      - "RC binding (apply Ruleset truoc spawn)"
+      
+    rc_binding:
+      flow: "DIM snapshot -> RC compile -> Ruleset apply -> FAMI spawn"
+      fail: "BLOCK spawn + ZE error proof"
+      
+  enforcement_sequence:
+    1: "QID lookup (L1 cache)"
+    2: "Verify signature (NEP/plg-auth-rna)"
+    3: "Check ARA permissions"
+    4: "Apply RC ruleset (DIM -> Ruleset)"
+    5: "Check memory/resource limits"
+    6: "Spawn FAMI (WasmPool)"
+    
+  gatekeeper_api:
+    query: "registry.audit() -> Vec<FamiStatus>"
+    note: "QIA co the hoi Registry: Hien tai co bao nhieu FAMI dang chiem dia ban?"
+```
+
+---
+
+## IX. QID Resolution Examples (Full E2E)
+
+```yaml
+examples:
+
+  example_1_efn_vault:
+    input: "qid:/EFN/hacex-efn-vault-v1"
+    phase_1_parse: { type: EFN, partner: hacex, name: vault, version: v1 }
+    phase_2_fan: "hacex.efn.vault.v1"
+    phase_3_fap: "ha:/infra/hacex/vault"
+    phase_4_rrp: "T:/hace/rosa/infra/hacex/bin/vault.wasm"
+    phase_5_fami: "FAMI(hacex.efn.vault.v1, fiid=q64:0x001A)"
+    latency_estimate: "< 20Âµs (warm pool)"
+    
+  example_2_fan_infer:
+    input: "qid:/FAN/qpid.pattern.infer.v1"
+    phase_1_parse: { type: FAN, domain: qpid, capability: pattern, action: infer, version: v1 }
+    phase_2_fan: "qpid.pattern.infer.v1"
+    phase_3_fap: "ha:/engine/hace/me/race/pattern-infer"
+    phase_4_rrp: "T:/hace/engine/hace/me/race/caw/pattern-infer.wasm"
+    phase_5_fami: "APE(ape/qpid-rac-intelligence, fiid=q64:0x002B)"
+    
+  example_3_rna_node:
+    input: "qid:/RNA/A81F2C3D..."
+    phase_1_parse: { type: RNA, hash: "0xA81F2C3D..." }
+    phase_2_resolve: "GANR.lookup(rna_hash) -> GanrEntry"
+    phase_3_route: "RAM.resolve(rna) -> RoutePath"
+    phase_4_dispatch: "RAX (if remote) | RAXI (if local)"
+    note: "RNA trong QID -> routing, khong spawn FAMI truc tiep"
+    
+  example_4_qtx_trace:
+    input: "qid:/qtx/5.00042.A81F"
+    parse: { type: qtx, epoch: 5, seq: 42, node_hash: "A81F" }
+    resolve: "ALR.lookup(qtx) -> AlrEntry"
+    use: "ZE proof verification, causality chain query"
+```
+
+---
+
+## X. QIDE Integration (Registry + QIDE)
+
+```yaml
+qide_registry_integration:
+  qide_role: "Macro Engine â€” resolve QPID/QIA -> Object Intelligence"
+  registry_role: "Resolution layer â€” QID -> FAMI"
+  
+  bridge:
+    qide_output: "Object Intelligence (actor_context, capability_set)"
+    registry_uses: "capability_set de lookup FAN -> FAMI"
+    
+  qide_uses_registry_for:
+    - "EFN lookup (ham thuc thi cu the)"
+    - "FAN resolution (capability match)"
+    - "FAMI availability check (co instance trong pool?)"
+    
+  registry_calls_qide_for:
+    - "Actor authority verification (truoc spawn)"
+    - "QPID resolve (ai dang call?)"
+    
+  combined_flow:
+    1: "RAC-URI in -> FEM/qpid-rac-proto/core parse"
+    2: "QIDE: resolve caller QPID -> Object Intelligence"
+    3: "Registry: lookup FAN/EFN -> execution plan"
+    4: "Gate: verify authority (QIDE result + Registry rules)"
+    5: "Spawn: FAMI via WasmPool"
+    6: "Execute -> ZE -> ALR"
+```
+
+---
+
+## XI. QID Schema File (registry.ail template)
+
+```yaml
+registry_ail_template: |
+  # Registry Mapping Table
+  # Location: T:/hace/rosa/.know/c/infra/rosa/registry.ail
+  
+  registry:
+    - qid: "qid:/EFN/hacex-efn-vault-v1"
+      fan: "hacex.efn.vault.v1"
+      rrp: "T:/hace/rosa/infra/hacex/bin/vault.wasm"
+      runtime_type: "WASM_SANDBOX"
+      memory_limit_mb: 64
+      priority: HIGH
+      permissions: []
+      signature: "<Ed25519_sig>"
+      
+    - qid: "qid:/EFN/sodina-qic-quic-v1"
+      fan: "sodina.qic.quic.v1"
+      rrp: "T:/hace/rosa/infra/sodina/bin/qic_core.so"
+      runtime_type: "NATIVE_ABI"
+      memory_limit_mb: 128
+      permissions: ["NETWORK_RAW", "CRYPTO_HW"]
+      signature: "<HI_sig>"
+      
+    - qid: "qid:/FAN/qpid.pattern.infer.v1"
+      fan: "qpid.pattern.infer.v1"
+      rrp: "T:/hace/engine/hace/me/race/caw/pattern-infer.wasm"
+      runtime_type: "WASM_SANDBOX"
+      memory_limit_mb: 256
+      permissions: ["READ_NAP"]
+      execution_graph:
+        ape: "ape/qpid-rac-intelligence"
+        nep: ["tokenizer.nep"]
+        nap: ["embedding-dataset.v3"]
+```
+
+---
+
+## XII. Quick Reference
+
+```yaml
+quick_ref:
+  q8:   "u8 (1B) â€” nano enum/status"
+  q16:  "u16 (2B) â€” port/index"
+  q24:  "u24 (3B) â€” color/locale"
+  q32:  "u32 (4B) â€” standard resource"
+  q48:  "u48 (6B) â€” MAC/medium"
+  q64:  "u64 (8B) â€” DEFAULT (node/fiid/snowflake)"
+  q128: "u128 (16B) â€” UUID/session/trace"
+  q256: "[u8;32] â€” hash/fingerprint"
+  qca:  "u64 â€” actor capability ref"
+  qtx:  "u128 â€” transaction trace (epoch+seq+hash)"
+  cvid: "u64 â€” content version fingerprint"
+  FAN:  "string->q128 â€” feature capability (coarse)"
+  EFN:  "string->q128 â€” execute function (fine-grained)"
+  RNA:  "string->q256 â€” Rosa Node Address (hashed)"
+  
+  pipeline: "QID -> FAN -> FAP -> RRP -> FAMI"
+  latency:
+    hot_cache:   "< 10ns (binary trie)"
+    warm_map:    "50-100ns (hashmap)"
+    rrp_lookup:  "1-10Âµs (fs)"
+    fami_spawn:  "< 10Âµs (pool) | 0.1-1ms (cold)"
+    
+  crates:
+    parser: "hace-me-qpid (QID trie + pattern)"
+    fan:    "hace-me-fane (FAN resolver)"
+    fap:    "hace-me-fap (fractal path)"
+    loader: "hace-io-loader (RRP + FAMI spawn)"
+    ds:     "DashMap 64-shard (lock-free)"

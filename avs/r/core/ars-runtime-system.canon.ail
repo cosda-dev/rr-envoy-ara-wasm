@@ -1,0 +1,203 @@
+# AVS RUNTIME SYSTEM (ARS) — Canon v1
+
+```yaml
+header:
+  id: AVS://runtime.system.ars.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.surface.v1
+  cross_ref:
+    - OLYM://infra.avs.kernel.xrm.v1
+    - AVS://srfn.canon.v1
+    - ME://i18n.engine.v1
+  source: CRD Merge Report (CRD://avs.surface.merge.v1.0)
+```
+
+---
+
+## I. Narrative — Why ARS?
+
+```
+Van de can giai quyet:
+  AVS truoc day = "UI + Spec"
+  AVS can la    = "Executable Surface System"
+
+Root cause gap:
+  Surface (Flutter) -> (GAP) -> Rust Core
+  Khong co Runtime Spine ket noi hai lop nay.
+
+ARS = AVS Runtime System:
+  Layer duy nhat ket noi Flutter Surface <-> Rust Reactor
+  Thay the cho 4 GAP rieng le (GAP-001..004) bang 1 he thong nhat.
+
+ROS Trust Spine:
+  Surface -> Bridge -> NKC -> DAGE -> Refine
+             ^
+             ARS ngoi o day
+```
+
+---
+
+## II. ARS Architecture
+
+```yaml
+ars:
+  name: AVS Runtime System
+  version: "1.0.0"
+  path: "ha:/k/avs/r/"
+
+  subsystems:
+    core:
+      desc: "Surface Runtime entry point — orchestrates all subsystems"
+      files: [surface_runtime.rs, srfn_resolver.rs, state_graph.rs, mount_pipeline.rs]
+
+    bridge:
+      desc: "Flutter <-> Rust FFI ABI contract + Dart binding layer"
+      files: [ffi_contract.rs, abi_types.rs, dart_binding.dart, rac_client.dart]
+
+    adapter:
+      desc: "Live implementations of Rosa/QPI/SDME adapters"
+      files: [rosa_adapter.rs, qpi_adapter.rs, sdme_adapter.rs, adapter_registry.rs]
+
+    execution:
+      desc: "Widget executor + event dispatcher + DAGE emitter"
+      files: [widget_executor.rs, event_dispatcher.rs, dage_emitter.rs]
+
+    validation:
+      desc: "Test vectors + integration validator"
+      files: [test_vectors.ail, validator.rs, integration_test.rs]
+```
+
+---
+
+## III. ARS Layer Position in Full Stack
+
+```yaml
+full_stack:
+  L6_flutter_surface:
+    tech: "Dart/Flutter"
+    connects_down: "dart_binding.dart -> FFI -> ARS bridge/"
+
+  L5_ars_bridge:           # <<< ARS ENTRY POINT
+    tech: "Rust FFI + C ABI"
+    files: ["bridge/ffi_contract.rs", "bridge/dart_binding.dart"]
+    role: "Serialize/deserialize + authority envelope"
+
+  L4_ars_core:
+    tech: Rust async (HACETO)
+    files: ["core/surface_runtime.rs", "core/mount_pipeline.rs"]
+    role: "SRFN resolve + authority gate + widget mount"
+
+  L3_ars_adapter:
+    tech: Rust traits
+    files: ["adapter/rosa_adapter.rs", "adapter/qpi_adapter.rs"]
+    role: "Live connection to Rosa FS / QPI / SDME"
+
+  L2_reactor_rust:
+    tech: "Rust (XRM Kernel / HACETO)"
+    ref: "engine/infra/avs/kernel/"
+    role: "Schedule + shard + teleport + SDM"
+
+  L1_rosa_node:
+    tech: "Device runtime (ha:/)"
+    role: "Filesystem, network, hardware"
+```
+
+---
+
+## IV. Data Flow: Intent → Surface Render
+
+```yaml
+flow:
+  1:
+    event: "User click / Voice intent / hace surface mount <srfn>"
+    actor: "Flutter Surface OR Hace CLI"
+
+  2:
+    desc: "Dart side calls ARS via FFI"
+    code: "AVSRuntime.call(ArsRequest { intent, actor, locale })"
+    transport: "C ABI (bincode-serialized)"
+
+  3:
+    desc: "Rust: SRFN resolve"
+    code: "srfn_resolver.resolve_intent(intent) -> SRFN"
+    checks: [QIDE lookup, FEH verify]
+
+  4:
+    desc: "Rust: Authority gate"
+    code: "acm.validate(actor, srfn.namespace, srfn.region)"
+    on_fail: "Return ArsError::AuthorityDenied"
+
+  5:
+    desc: "Rust: State graph transition"
+    code: "state_graph.transition(srfn, action) -> SurfaceState"
+    checks: [constraint check, version increment]
+
+  6:
+    desc: "Rust: Widget execution"
+    code: "mount_pipeline.execute(state) -> MountResult"
+    emits: "DAGE event surface.mount"
+
+  7:
+    desc: "Rust: Adapter call (if needed)"
+    code: "rosa_adapter.fetch_workspace() / qpi_adapter.execute()"
+    transport: "RAC / QUIC"
+
+  8:
+    desc: "Return to Dart via FFI"
+    code: "ArsResponse { component, state, i18n_keys }"
+    then: "Flutter rebuilds widget tree from response"
+```
+
+---
+
+## V. ArsRequest / ArsResponse (Canonical Types)
+
+```yaml
+types:
+
+  ArsRequest:
+    fields:
+      intent:       { type: string,  desc: "Raw intent text OR SRFN direct" }
+      actor:        { type: string,  desc: "QID of caller" }
+      locale:       { type: string,  desc: "vi-85 | en-US" }
+      modality:     { type: enum,    values: [text, voice, hace_cli, direct_srfn] }
+      context_srfn: { type: string?, desc: "Active panel SRFN for grounding" }
+
+  ArsResponse:
+    fields:
+      component:    { type: string,  desc: "Dart widget class to render" }
+      state:        { type: map,     desc: "Widget state key-value pairs" }
+      i18n_keys:    { type: array,   desc: "RFN keys for i18n_engine resolve" }
+      evidence_id:  { type: string,  desc: "DAGE event ID for audit" }
+      error:        { type: ArsError? }
+
+  ArsError:
+    values:
+      - OK
+      - INVALID_SRFN        # SRFN not found in registry
+      - AUTHORITY_DENIED    # ACM rejected
+      - FEH_MISMATCH        # Integrity check failed
+      - ADAPTER_TIMEOUT     # Rosa/QPI/SDME not responding
+      - STATE_CONSTRAINT    # State transition blocked
+      - RUNTIME_PANIC       # Unexpected Rust panic
+```
+
+---
+
+## VI. NKC Rules (ARS)
+
+```yaml
+nkc_rules:
+  ARS-001: "Flutter NEVER calls Rosa/SDME/DAGE directly — must go through ARS bridge"
+  ARS-002: "ArsRequest must carry valid actor QID — no anonymous calls"
+  ARS-003: "Every ARS call emits DAGE evidence (surface.mount or surface.error)"
+  ARS-004: "ArsResponse.component must match a registered Dart widget class"
+  ARS-005: "Authority check happens in Rust — Dart cannot override ACM verdict"
+  ARS-006: "Adapter timeout: 5s max; surface shows loading state, not error"
+  ARS-007: "FFI ABI version-stamped — Dart and Rust must match ABI_VERSION constant"
+  ARS-008: "Rust panics caught at FFI boundary — never propagate to Dart as crash"
+```

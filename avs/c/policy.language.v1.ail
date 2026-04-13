@@ -1,0 +1,114 @@
+---
+header:
+  id: AVS://policy.language.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+---
+
+# Surface Hook Language Canon (SHL) v1.0
+
+## Tổng quan
+
+**SHL** là DSL (Domain Specific Language) để viết governance policy cho AVS runtime. Viết bằng AIL (markdown + YAML) thay vì code để dễ audit và AI-readable.
+
+## SHL Design Principles
+
+```yaml
+principles:
+  intent_based: Rule viết bằng ý định
+  declarative: Khai báo kết quả, không viết thuật toán
+  deterministic: Cùng input → cùng output
+  auditable: Dễ kiểm tra và verify
+```
+
+## Policy Structure
+
+```yaml
+policy_anatomy:
+  parts:
+    - policy: Metadata và name
+    - trigger: When rule activates
+    - condition: Conditions to check
+    - action: Action to take
+```
+
+## Policy Example
+
+```yaml
+---
+header:
+  id: SHL://policy.resource.control.v1
+  intent: DECLARE_POLICY
+
+policy:
+  name: restrict_external_dataset
+  
+trigger:
+  event: artifact_resource
+
+condition:
+  artifact_owner: external
+  resource_uri: "poly://secure/*"
+
+action:
+  decision: deny
+  log: true
+  reason: "External artifact cannot access secure data"
+---
+```
+
+## Trigger Model
+
+```yaml
+triggers:
+  - artifact_resolve
+  - artifact_load
+  - artifact_execute
+  - artifact_resource
+  - artifact_render
+```
+
+## Condition Fields
+
+```yaml
+conditions:
+  artifact_owner: core | trusted | standard | external
+  artifact_type: HAP | CAP | MAP | DAP
+  authority_level: core | trusted | standard | external
+  resource_uri: URI pattern
+  runtime_zone: ha | ho | co | go
+```
+
+## Action Model
+
+```yaml
+actions:
+  allow: Continue normally
+  deny: Block execution
+  log: Record only
+  modify: Alter behavior
+  rate_limit: Limit frequency
+  audit: Trigger audit
+```
+
+## Policy Layers
+
+```yaml
+policy_layers:
+  core: Priority 1 (cannot override)
+  system: Priority 2
+  organization: Priority 3
+  local: Priority 4
+```
+
+## Canonical Principles
+
+1. Governance Written as Intent
+2. Policy Executed by Hook Kernel
+3. Runtime Controlled by Policy
+4. Security by Declarative Rule
+
+---
+**Canon ID:** `RC://avs.policy-language.v1.0.canon`

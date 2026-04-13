@@ -1,0 +1,215 @@
+# HACETIME: Execution Verifier v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.hacetime.v1.0.0
+  intent: DEFINE_EXECUTION_VERIFIER
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+hacetime (HACE Wasmtime Refined) là execution verifier + inspector, thay thế Wasmtime bằng **Authority-aware execution engine**.
+
+```yaml
+hacetime:
+  purpose: execution_verifier_inspector
+  replaces: Wasmtime
+  principle: authority_aware_verification
+```
+
+---
+
+## II. Core Roles
+
+### 2.1 Pre-execution Validation
+
+```yaml
+pre_execution:
+  checks:
+    - module_integrity: verify_hash
+    - authority_binding: check_AID
+    - capability_requirements: validate_tokens
+    - seal_verification: verify_seal_sig
+  behavior:
+    - reject_if_any_check_fails: true
+    - log_validation_result: true
+```
+
+### 2.2 Authority Scope Verification
+
+```yaml
+authority_verification:
+  checks:
+    - AID_validity: verify_identity
+    - scope_compliance: check_scope_mask
+    - capability_chain: verify_delegation
+  behavior:
+    - enforce_scope_boundaries: true
+    - no_scope_escalation: true
+```
+
+### 2.3 CVED Binding Check
+
+```yaml
+cved_check:
+  checks:
+    - CVED_reference: verify_exists
+    - evidence_binding: validate_chain
+    - integrity: verify_hash
+  behavior:
+    - require_CVED_for_execution: true
+    - log_binding_result: true
+```
+
+### 2.4 ALR Trace Generation
+
+```yaml
+alr_trace:
+  purpose: Authority_Log_Record_generation
+  behavior:
+    - capture_execution_events: true
+    - bind_authority_context: true
+    - produce_trace_record: true
+  output:
+    - ALR_Stub: for_logging
+    - execution_hash: for_verification
+```
+
+---
+
+## III. Deterministic Metering
+
+### 3.1 Instruction Count Budget
+
+```yaml
+instruction_budget:
+  purpose: limit_execution_cost
+  behavior:
+    - count_instructions: true
+    - enforce_budget: true
+    - halt_on_exceed: true
+  principle: |
+    Every execution has instruction budget.
+    Budget is authority-bound.
+```
+
+### 3.2 Energy Cost Model
+
+```yaml
+energy_model:
+  purpose: compute_energy_cost
+  behavior:
+    - assign_energy_per_instruction: true
+    - track_energy_consumption: true
+    - enforce_energy_budget: true
+  principle: |
+    Energy cost is deterministic.
+    Same code → same energy cost.
+```
+
+---
+
+## IV. Seal Check
+
+### 4.1 Verify seal.sig
+
+```yaml
+seal_verification:
+  checks:
+    - signature_valid: verify_ed25519
+    - authority_chain: verify_signers
+    - timestamp_valid: check_freshness
+  behavior:
+    - reject_if_seal_invalid: true
+    - log_verification_result: true
+```
+
+### 4.2 Validate meta.toml
+
+```yaml
+meta_validation:
+  checks:
+    - compatibility: check_version
+    - rc_model_type: verify_L_C_P_M
+    - dependencies: validate_required
+  behavior:
+    - reject_if_incompatible: true
+    - enforce_dependency_constraints: true
+```
+
+### 4.3 Confirm RC Model Type
+
+```yaml
+rc_model_check:
+  types:
+    - L: Linear
+    - C: Cyclic
+    - P: Parallel
+    - M: Monadic
+  behavior:
+    - verify_model_type: true
+    - enforce_model_constraints: true
+```
+
+---
+
+## V. RC Frame Folder Structure
+
+```yaml
+rc_frame_structure:
+  seal_sig:
+    purpose: integrity_signature
+    content: Ed25519_signature
+  meta_toml:
+    purpose: metadata
+    content:
+      - version: semver
+      - rc_model_type: enum
+      - dependencies: list
+      - authority_chain: list
+```
+
+---
+
+## VI. Wasmtime Comparison
+
+| Wasmtime | hacetime |
+|----------|----------|
+| Execution engine | Execution verifier |
+| No authority check | Authority scope verification |
+| No seal check | seal.sig verification |
+| No metering | Deterministic metering |
+| No ALR trace | ALR trace generation |
+
+---
+
+## VII. Integration
+
+```yaml
+integration:
+  - component: hasi
+    interface: pre_execution_check
+  - component: atd
+    interface: verification_hooks
+  - component: DIM
+    interface: CVED_binding
+  - component: ALR
+    interface: trace_generation
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.v2.0.0
+  enforced_by: HACETIME Verification Engine
+  canon_status: CONFIRMED
+```

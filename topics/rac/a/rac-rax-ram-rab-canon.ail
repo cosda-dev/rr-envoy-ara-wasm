@@ -1,0 +1,433 @@
+---
+header:
+  id: RC://cosda.knowledge.topics.rac.authority.rax-ram-rab-canon.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  authority: CSA/CRD
+  version: "1.0.0"
+  created_at: "2026-04-01"
+  era: "5-CAFE"
+  source:
+    - "t:/docs/work/comet-ail/Comet -. ROSA Architecture Review.part4.ail"
+    - "t:/docs/work/comet-ail/Comet -. ROSA Architecture Review.part5.ail"
+    - "t:/docs/work/comet-ail/Comet -. ROSA Architecture Review.part6.ail"
+    - "ha:/.know/engine/me/race/c/race-module-architecture.ail"
+    - "ha:/.know/engine/me/race/readme.ail"
+
+metadata:
+  fractal_name: "ros.know.topics.rac.rax-ram-rab-canon"
+  lazy_type: "canonical_glossary"
+---
+
+# RAX / RAM / RAB — Canon Definitions
+## Comet Layer Authority Glossary | Era 5
+
+Tài liệu này định nghĩa **chính thức** ba thành phần tạo nên Comet Layer
+cùng với RAC. Trích xuất từ ROSA Architecture Review và RACE engine spec.
+
+---
+
+## I. COMET STACK — FULL PICTURE
+
+```yaml
+comet_stack:
+  description: "Reality Actor Communication Network — Actor Internet"
+  analogy: "TCP/IP stack của Actor Civilization"
+  position: "Nằm giữa Actor runtime (APE) và Kernel IO (RR)"
+
+  layers:
+    L4_RAC:
+      name: "Remote Actor Call"
+      role: "Actor language — protocol adapter"
+      analogy: "TCP (transport protocol)"
+
+    L3_RAB:
+      name: "Remote Actor Binding"
+      role: "Protocol binding — capability negotiation"
+      analogy: "TLS + capability handshake"
+
+    L2_RAM:
+      name: "Reality Address Map"
+      role: "Actor addressing — identity resolution"
+      analogy: "DNS + BGP"
+
+    L1_RAX:
+      name: "Reality Actor Exchange"
+      role: "Transport fabric — message delivery"
+      analogy: "Internet routers + exchange nodes"
+
+  stack_diagram: |
+    Actor (AH/AG/AT/AR/AO)
+         |
+    RAC — L4: Actor language (semantic)
+         |
+    RAB — L3: Protocol binding (capability)
+         |
+    RAM — L2: Address resolution (identity)
+         |
+    RAX — L1: Exchange network (fabric)
+         |
+    Network/Transport
+
+  rule: "RAC KHONG DUOC goi transport truc tiep — phai qua RAB -> RAX"
+```
+
+---
+
+## II. RAB — Remote Actor Binding
+
+```yaml
+rab:
+  full_name: "Remote Actor Binding"
+  abbreviation: "RAB"
+  layer: L3
+  mother_engine_class: "c (connectivity)"
+
+  role: >
+    RAB la lop ket noi (binding) giua RAC protocol va RAX transport fabric.
+    No chiu trach nhiem dam phan capability, negotiation session,
+    va cac protocol adapter (HTTP/WS/QUIC/gRPC/MCP/P2P/ABI/FFI/A2A).
+
+  analogies:
+    - "TLS handshake layer"
+    - "Protocol negotiation"
+    - "Capability advertisement"
+
+  responsibilities:
+    - "Chon transport phu hop cho intent (HTTP/WS/QUIC/MCP...)"
+    - "Negotiate capability giua two actors"
+    - "Session binding — tao va quan ly actor session"
+    - "Protocol adapter — chuyen RAC frame -> transport frame"
+    - "Replay guard — type filtering, block replay attacks"
+
+  forbidden:
+    - "KHONG phan tich RAC intent semantics"
+    - "KHONG verify authority/signature"
+    - "KHONG modify payload"
+    - "KHONG su dung business logic"
+
+  transport_protocols_supported:
+    - HTTP/3
+    - WebSocket (WS)
+    - QUIC (Quick Refined for Era 5)
+    - gRPC
+    - MCP (Model Context Protocol)
+    - P2P (libp2p)
+    - ABI (Application Binary Interface)
+    - FFI (Foreign Function Interface)
+    - A2A (Agent-to-Agent)
+
+  rac_sl_submodules:
+    session.rs:     "Actor session, identity binding, session token"
+    stream.rs:      "Message stream, backpressure, flow control"
+    transaction.rs: "Intent atomicity, message ordering, retry"
+    identity.rs:    "actor_id, authority context, keypair binding"
+    resume.rs:      "Interrupted RAC session recovery"
+    registry.rs:    "Adapter registry — runtime resolve adapter"
+
+  file_structure:
+    impl: "ha:/e/hace/io/rac-sl/"
+    spec: "ha:/e/rr/me/race/io/"
+
+  canonical_path_in_rac_call: |
+    RAC intent
+       |
+    RAB selects transport adapter
+       |
+    RAB negotiates session/capability
+       |
+    RAB wraps frame for transport
+       |
+    RAX receives wrapped frame
+```
+
+---
+
+## III. RAM — Reality Address Map
+
+```yaml
+ram:
+  full_name: "Reality Address Map"
+  abbreviation: "RAM"
+  layer: L2
+  mother_engine_class: "c (connectivity)"
+
+  role: >
+    RAM la lop dinh chi (addressing) va dinh tuyen (routing) cua Actor Internet.
+    No giai quyet van de: "Actor A o dau? Lam the nao de toi Actor B?"
+    Day la DNS + BGP cua Actor Civilization.
+
+  analogies:
+    - "DNS (domain -> IP resolution)"
+    - "BGP (inter-network routing)"
+    - "Google Maps cho Actor topology"
+
+  problem_solved: >
+    Trong Actor Internet, moi Actor co the la:
+    AH (human), AG (agent), AT (software), AR (robot),
+    AO (organization), AC (cluster), AN (network), AX (external).
+    Nhung network chi hieu: ip, node, endpoint.
+    RAM map hai the gioi nay.
+
+  actor_address_uri:
+    format: "actor://<domain>/<type>/<id>"
+    examples:
+      - "actor://allia/ah/user-001"
+      - "actor://allia/ag/claude"
+      - "actor://comet/at/wallet-engine"
+      - "actor://hace/ar/robot-arm-01"
+
+  core_modules:
+    registry:
+      purpose: "Dang ky va luu tru actor records"
+      api: "register_actor(), update_actor()"
+
+    resolver:
+      purpose: "Giai quyet actor address -> endpoint"
+      api: "resolve(actor_uri) -> Endpoint[]"
+      guarantee: "Deterministic — same actor_id + network_state -> same result"
+
+    topology:
+      purpose: "Luu topology graph Actor -> Cluster -> Network -> Exchange"
+      structure: "actor_graph, cluster_graph, network_graph"
+
+    routing:
+      purpose: "Chon duong di qua RAX network"
+      algorithm: "Shortest path trong topology graph"
+
+    discovery:
+      purpose: "Tim actor runtime (actor o node nao?)"
+      method: "Gossip + registry lookup"
+
+  actor_record_schema:
+    actor_id:     string
+    actor_type:   "AH | AG | AT | AR | AO | AC | AN | AX"
+    owner:        string
+    cluster:      string
+    capabilities: list
+    endpoints:    list
+
+  endpoint_schema:
+    node:       string
+    transport:  "http | ws | quic | p2p | mcp | abi"
+    address:    string
+
+  resolution_flow: |
+    RAC.send(actor://allia/ag/claude)
+         |
+    RAB passes to RAM
+         |
+    RAM.resolve() -> Endpoint { node: "hace-node-01", transport: "quic", ... }
+         |
+    RAM.route() -> RAX path
+         |
+    RAX delivers to target
+
+  determinism_rule: "actor_id + network_state -> CUNG route. Khong random."
+  authority_integration: "Actor record chua owner, authority_level, capabilities"
+
+  rrem_integration:
+    zoom_level: "REM L2 — Comet Network"
+    provides: "Actor topology cho REM Interactive Layer"
+    api:
+      - "rem.locate_engine(engine_id)"
+      - "rem.zoom(level)"
+      - "rem.query_actor(actor_id)"
+
+  file_structure:
+    impl: "ha:/e/hace/io/ram/"
+    spec: "ha:/e/rr/infra/io/ram/"
+```
+
+---
+
+## IV. RAX — Reality Actor Exchange
+
+```yaml
+rax:
+  full_name: "Reality Actor Exchange"
+  abbreviation: "RAX"
+  layer: L1
+  mother_engine_class: "c (connectivity)"
+
+  role: >
+    RAX la tang vat ly mang (transport fabric) cua Actor Internet.
+    No chiu trach nhiem: routing message, delivery, luu tru tam thoi,
+    va phat tan event trong Comet network.
+    RAX khong hieu RAC semantics — no chi delivery.
+
+  analogies:
+    - "Internet routers"
+    - "BGP exchange points"
+    - "Actor Exchange Network"
+
+  node_types:
+    Hub:
+      purpose: "Trung tam routing lon — actor discovery, network coordination"
+      use_case: "AG cluster hub, enterprise gateway, robot fleet hub"
+      topology: "Spoke-Hub pattern"
+
+    Relay:
+      purpose: "Node chuyen tiep toc do cao, it logic"
+      use_case: "Low-latency backbone, WAN bridge"
+      topology: "Chain relay"
+
+    Station:
+      purpose: "Tram trung chuyen co queue — event queue, task dispatch"
+      use_case: "Agent task station, robot command station, job queue"
+      topology: "Hub + Station pattern"
+
+    Warehouse:
+      purpose: "Node luu tru message/resource — artifact repo, evidence store"
+      use_case: "Artifact repository, sensor data lake, evidence ledger"
+      topology: "Star with Warehouse"
+
+  topology_types:
+    Star:
+      diagram: "Actors -> Hub <- Actors"
+      use_case: "Centralized coordination"
+    Mesh:
+      diagram: "Actor <-> Actor <-> Actor"
+      use_case: "Decentralized P2P"
+    Relay_Chain:
+      diagram: "Actor -> Relay -> Relay -> Actor"
+      use_case: "Low latency backbone"
+    Hub_Station:
+      diagram: "Actors -> Hub -> Station -> Workers"
+      use_case: "Hybrid orchestration"
+
+  routing_layers:
+    L1_local:   "Same HACE node"
+    L2_cluster: "Same AC (Actor Cluster)"
+    L3_network: "Cross-network via RAM topology"
+
+  transport_binding: "RAX su dung transport tu RAB binding"
+  transport_list:
+    - HTTP/3
+    - WebSocket
+    - QUIC (0-RTT authority handshake)
+    - P2P (libp2p)
+    - A2A
+    - MCP
+
+  responsibilities:
+    - "Message routing theo RAM address"
+    - "Delivery guarantee (per transport SLA)"
+    - "Temporary buffering (Station nodes)"
+    - "Event fanout (broadcast/multicast)"
+    - "Exchange metrics (latency, throughput)"
+
+  forbidden:
+    - "KHONG modify RAC payload"
+    - "KHONG verify RAC signatures"
+    - "KHONG execute business logic"
+    - "KHONG store permanent state (tru Warehouse)"
+
+  relationship_with_ram:
+    analogy: "RAM = DNS+BGP, RAX = routers"
+    separation: "RAM resolve address, RAX execute routing"
+    flow: "RAM.resolve() -> RAX.route() -> delivery"
+
+  file_structure:
+    impl: "ha:/e/hace/io/rac/ (rac subdirs)"
+    spec: "ha:/e/rr/me/race/io/"
+```
+
+---
+
+## V. RAC (trong context Comet Stack)
+
+```yaml
+rac_in_comet_context:
+  full_name: "Remote Actor Call / Command / Connect"
+  abbreviation: "RAC"
+  layer: L4
+  note: "Xem chi tiet trong ha:/.know/topics/rac/c/rac-glossary.ail"
+
+  three_modes:
+    Call:    "Synchronous request/response — query, function invocation"
+    Command: "Async fire-and-track — state mutation, workflow trigger"
+    Connect: "Bidirectional long-lived channel — realtime stream, subscription"
+
+  what_rac_is_NOT:
+    - "RAC KHONG la transport (do la RAX)"
+    - "RAC KHONG la addressing (do la RAM)"
+    - "RAC KHONG la binding (do la RAB)"
+    - "RAC la NGON NGU — semantic protocol layer"
+
+  rac_frame_structure:
+    call_id:        "16-byte deterministic ID (SHA256-derived)"
+    correlation_id: "Client-supplied request correlator"
+    rc_hash:        "SHA256(RC specification)"
+    schema_hash:    "SHA256(RC schema)"
+    profile_hash:   "SHA256(RC-T transport profile)"
+    federation_flag: "0x01 = federation seals; 0x00 = none"
+    federation_merkle: "Merkle root of federation path (if flag=1)"
+    authority_bytes: "Authority binding (serialized)"
+    payload_bytes:   "RC intent/input payload"
+    signature:       "Ed25519 or BLS signature"
+
+  ze_integration_pending:
+    ze_proof:  "Option<ZELiteProof> — PROPOSED, chua implement"
+    ze_slot:   "Option<u16>        — PROPOSED, chua implement"
+    priority:  P1
+```
+
+---
+
+## VI. FOUR-MODULE INTERACTION FLOW
+
+```yaml
+four_module_flow:
+  description: "Luong hoan chinh khi Actor A gui message toi Actor B"
+
+  flow: |
+    Actor A emits intent
+         |
+    [RAC L4] Normalize intent, build canonical frame, sign
+         |
+    [RAB L3] Select transport adapter (QUIC/MCP/WS...)
+             Negotiate session/capability
+         |
+    [RAM L2] Resolve actor://allia/at/wallet -> Endpoint
+             Plan routing path
+         |
+    [RAX L1] Route via Hub/Relay/Station
+             Deliver to target node
+         |
+    [RAB L3] Unwrap at destination
+         |
+    [RAC L4] Decode frame, verify signature
+         |
+    Actor B receives intent -> RACE dispatches -> RR executes
+
+  canonical_rule:
+    - "RAC KHONG bypass RAB/RAM/RAX"
+    - "RAX KHONG parse RAC content"
+    - "RAM KHONG store permanent business data"
+    - "RAB KHONG validate authority (do la RACE/Gateway)"
+```
+
+---
+
+## VII. COMPARISON TABLE
+
+```yaml
+comparison_table:
+  headers: [Module, Layer, Analogy, Responsibility, Forbidden]
+  rows:
+    RAC: [L4, "TCP protocol", "Actor language + frame", "Parse RAC semantics"]
+    RAB: [L3, "TLS + capability", "Protocol binding + session", "Verify authority"]
+    RAM: [L2, "DNS + BGP", "Address + routing", "Store business state"]
+    RAX: [L1, "Internet routers", "Transport fabric + delivery", "Modify payload"]
+
+  internet_analogy: |
+    Actor Internet = RAC (TCP) + RAB (TLS) + RAM (DNS+BGP) + RAX (Routers)
+    Tuong tu: Internet = HTTP (L7) + TLS (L5) + DNS+BGP (L3) + Routers (L2)
+```
+
+---
+
+*CSA/CRD | 2026-04-01 | Era 5-CAFE*
+*"RAC = ngon ngu, RAB = rang buoc, RAM = dinh chi, RAX = trao doi"*

@@ -1,0 +1,481 @@
+# RACE — FLOW EXAMPLES
+## End-to-End RAC Flow — Concrete Scenarios
+
+```yaml
+header:
+  id: RC://race.flow-examples.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.flow.examples"
+  lazy_type: "knowledge_example"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  knowledge:
+    - "ha:/k/engine/me/race/c/race-comet-layer.ail"
+    - "ha:/k/engine/me/race/c/race-module-architecture.ail"
+    - "ha:/k/engine/me/race/c/race-actor-oae.ail"
+    - "ha:/k/engine/me/race/r/race-rqm-integration.ail"
+    - "ha:/k/engine/me/race/r/race-transport-plugin.ail"
+```
+
+---
+
+## 🎯 OVERVIEW
+
+Ba scenario chính minh họa RACE end-to-end:
+
+```yaml
+scenarios:
+  1: "AH (Human) → AG (Agent) → AT (Tech) — local call chain"
+  2: "Cross-space: HA → GO (governance rule fetch)"
+  3: "AI agent via MCP: Claude/Trae → RACE (carrier mode)"
+```
+
+---
+
+## 📋 SCENARIO 1 — AH → AG → AT (Local Call Chain)
+
+```yaml
+scenario_1:
+  name: "Human delegates to Agent to invoke Tech Artifact"
+  description: |
+    AH (CEO) ủy quyền cho AG (Claude agent) thực hiện một transaction
+    trên AT (payment service artifact). Đây là chuỗi delegation điển hình
+    trong Cosda: A1 → A2 → A3 pattern.
+
+  actors:
+    AH_CEO:
+      type: "AH (Human)"
+      did: "did:allia:hace:ceo-0x001"
+      role: "A1 Owner — root authority"
+
+    AG_claude:
+      type: "AG (Agent)"
+      did: "did:allia:hace:agent-claude-0x002"
+      role: "A2 Operator — delegated from AH_CEO"
+      delegation_scope: "payment.transfer (max 10M VND)"
+      ttl: "3600 seconds"
+
+    AT_payment:
+      type: "AT (Tech Artifact)"
+      did: "did:allia:hace:payment-svc-0x003"
+      role: "A3 Resource — state owner"
+
+  flow:
+    step_1_ah_delegates:
+      actor: "AH_CEO"
+      action: "Issue delegation to AG_claude"
+      produces: |
+        DelegationToken {
+          delegator: "did:allia:hace:ceo-0x001",
+          delegate:  "did:allia:hace:agent-claude-0x002",
+          scope:     "payment.transfer",
+          max_amount: 10_000_000,  // 10M VND
+          ttl:       3600,
+          signature: "ED25519:..."
+        }
+
+    step_2_ag_builds_rac:
+      actor: "AG_claude"
+      action: "Build RAC intent with delegation proof"
+      produces: |
+        RacIntent {
+          caller:   "did:allia:hace:agent-claude-0x002",
+          action:   "payment.transfer",
+          target:   "did:allia:hace:payment-svc-0x003",
+          params:   { amount: 500_000, receiver: "0xABC..." },
+          delegation_chain: [DelegationToken],
+          sb3r_proof: "..."
+        }
+
+    step_3_rac_seal:
+      actor: "AG_claude (RAC Client)"
+      action: "Serialize + sign intent → rac_frame"
+      note: "RAB binding check: AG type → compute capability"
+
+    step_4_ram_resolve:
+      actor: "RAM Resolver"
+      action: "Resolve AT_payment address"
+      output: "node://hace-local → a2a-local adapter"
+      latency: "< 0.1ms (local cache)"
+
+    step_5_rax_send:
+      actor: "RAX A2A Adapter"
+      action: "Forward rac_frame bytes via local channel"
+      note: "KHÔNG parse — bytes on wire"
+
+    step_6_race_receive:
+      actor: "RACE (on target node)"
+      action: "Receive rac_frame, extract call_id, replay check"
+
+    step_7_race_route:
+      actor: "RACE Governance Router"
+      action: "Detect A2→A3 pattern → OperatorPipeline"
+
+    step_8_arme_compile:
+      actor: "ARME Bridge"
+      action: "ABC proof: Γ ⊢ payment.transfer : A2_ARA"
+      checks:
+        - "Delegation valid (not expired)"
+        - "Amount ≤ max_amount (500K ≤ 10M ✓)"
+        - "Target actor registered"
+        - "SB3R invariant holds"
+      output: "AIR bytecode (verified)"
+
+    step_9_rqm:
+      actor: "RQM"
+      action: "Enqueue KernelEvent, assign time_slot, dispatch"
+      latency: "~10µs"
+
+    step_10_are_execute:
+      actor: "ARE (inside RR)"
+      execution: |
+        BORROW_MUT(delegation_ref)
+        → payment_svc.transfer(500_000, "0xABC")
+        → RELEASE(delegation_ref)
+      isolation: "RMB (Micro Blackhole) contains execution"
+
+    step_11_commit:
+      actor: "RACE Ledger Committer"
+      records:
+        - "RAC call + outcome → Poly Ledger"
+        - "DIM state snapshot (AT_payment balance updated)"
+      signals: "POSITIVE reputation to AG_claude"
+
+    step_12_response:
+      actor: "RACE → AG_claude"
+      output: |
+        RACResponse {
+          call_id:    "...",
+          outcome:    "OK",
+          ledger_ref: "PL:...",
+          timestamp:  "2026-03-16T..."
+        }
+
+  timing_breakdown:
+    rac_build:   "~5ms"
+    ram_resolve: "~0.1ms (local)"
+    rax_send:    "~0.1ms (local)"
+    race_receive: "~0.5ms"
+    arme_compile: "~5ms"
+    rqm:         "~0.01ms"
+    are_execute: "~10ms (payment domain)"
+    pl_commit:   "~15ms"
+    total:       "~36ms"
+```
+
+---
+
+## 📋 SCENARIO 2 — Cross-Space: HA → GO (Rule Fetch)
+
+```yaml
+scenario_2:
+  name: "HACE node fetches Rule Contract from Government Olympia"
+  description: |
+    AT (workflow engine) cần fetch một Rule Contract từ GO space
+    để validate một governance-sensitive action. Đây là cross-space
+    RAC qua Comet RAX global tier.
+
+  actors:
+    AT_wf_engine:
+      space: "HA"
+      type: "AT (Tech Artifact)"
+      did: "did:allia:hace:wf-engine-0x010"
+
+    AT_go_rc_registry:
+      space: "GO"
+      type: "AT (Tech Artifact in GO)"
+      did: "did:allia:go:rc-registry-0x001"
+
+  flow:
+    step_1_build_rac:
+      actor: "AT_wf_engine"
+      action: "Build RAC call to fetch RC"
+      rac_intent: |
+        {
+          caller: "did:allia:hace:wf-engine-0x010",
+          action: "governance.fetch_rc",
+          target: "did:allia:go:rc-registry-0x001",
+          params: { rc_id: "RC://olympia.payment-transfer.v1" }
+        }
+
+    step_2_ram_resolve:
+      actor: "RAM Resolver"
+      action: "Resolve GO space address"
+      resolution: "actor://did:allia:go:rc-registry-0x001 → node://go-olympia-01"
+      tier: "GLOBAL → gRPC + mTLS + Federation"
+
+    step_3_federation_check:
+      actor: "RACE (send side)"
+      action: "Detect cross-space → add federation header"
+      note: "Federation contract between HA-HACE and GO-Olympia must exist"
+
+    step_4_rax_global:
+      actor: "RAX gRPC Adapter (global tier)"
+      action: "Send rac_frame to GO space node"
+      protocol: "gRPC over HTTPS + mTLS"
+      latency: "~50ms (network)"
+
+    step_5_race_go_receive:
+      actor: "RACE (GO node)"
+      action: "Receive, type-check, replay-check"
+
+    step_6_acm_verify:
+      actor: "RACE + ACM (Authority Consensus Mechanism 3.0)"
+      action: "Verify federation contract + cross-space authority"
+      note: "ACM 3.0 ensures GO can verify HA caller identity"
+
+    step_7_arme_go:
+      actor: "ARME (GO node)"
+      action: "Compile: governance.fetch_rc → read-only RC access"
+      result: "AIR: BORROW_READ(rc_registry, rc_id)"
+
+    step_8_are_go:
+      actor: "ARE (GO node)"
+      action: "Execute: read RC record (read-only, no mutation)"
+      result: "RuleContract { ... }"
+
+    step_9_response:
+      actor: "RACE (GO) → RAX → RACE (HA) → AT_wf_engine"
+      output: |
+        RACResponse {
+          outcome: "OK",
+          data: RuleContract { rc_id: "...", rules: [...] },
+          ledger_ref: "PL-GO:..."
+        }
+
+  timing_breakdown:
+    rac_build:        "~3ms"
+    ram_resolve:      "~20ms (DHT cross-space)"
+    rax_network:      "~50ms"
+    acm_verify:       "~10ms"
+    arme_compile:     "~3ms"
+    are_execute:      "~2ms (read-only)"
+    pl_commit:        "~15ms"
+    response_network: "~50ms"
+    total:            "~153ms"
+```
+
+---
+
+## 📋 SCENARIO 3 — AI Agent via MCP (Claude/Trae → RACE)
+
+```yaml
+scenario_3:
+  name: "Claude Desktop / Trae IDE calls RACE via MCP carrier"
+  description: |
+    AG (Claude agent) đang chạy trong Claude Desktop cần gọi RACE
+    để thực hiện một workflow action. MCP là transport adapter,
+    nhưng hoàn toàn opaque — chỉ carrier, không execute.
+
+  actors:
+    AG_claude_desktop:
+      type: "AG (Agent)"
+      runtime: "Claude Desktop / Trae IDE"
+      integration: "MCP rac-carrier server"
+
+    AT_workflow:
+      type: "AT (Tech Artifact)"
+      did: "did:allia:hace:workflow-svc-0x020"
+      runtime: "HACE Rosa node"
+
+  flow:
+    step_1_ag_builds_rac:
+      actor: "AG_claude_desktop"
+      action: "Build RAC intent (using delegation from AH)"
+      note: |
+        QUAN TRỌNG: AI agent KHÔNG tự tạo rac_frame.
+        rac_frame được tạo bởi trusted RACE client library.
+        Agent chỉ cung cấp intent parameters.
+      rac_frame_creation: |
+        // Trusted library (không phải AI model code)
+        let frame = RacFrame::builder()
+            .caller(agent_did)
+            .action("workflow.trigger")
+            .target(workflow_did)
+            .params(json!({ "workflow_id": "wf-001" }))
+            .delegation(delegation_token)
+            .sign(agent_key)
+            .build();
+        let frame_b64 = base64::encode(frame.serialize());
+
+    step_2_mcp_tool_call:
+      actor: "AG_claude_desktop"
+      action: "Call MCP tool rac.call"
+      tool_call: |
+        {
+          "name": "rac.call",
+          "input": {
+            "rac_frame": "<base64_encoded_rac_frame>"
+          }
+        }
+
+    step_3_mcp_carrier:
+      actor: "MCP rac-carrier server"
+      action: "Receive rac_frame, validate, forward"
+      checks:
+        - "base64 decode OK"
+        - "size ≤ 1MB"
+        - "call_id not in ReplayLedger"
+      forward: "HTTP POST to RACE gateway (bytes unchanged)"
+      note: "KHÔNG parse RC — KHÔNG execute — pure carrier"
+
+    step_4_race_receive:
+      actor: "RACE gateway"
+      action: "Receive bytes, full independent verification"
+      note: "RACE không trust MCP claims — verify từ đầu"
+
+    step_5_arme_compile:
+      actor: "ARME"
+      action: "Verify delegation chain, compile workflow.trigger"
+
+    step_6_rqm_execute:
+      actor: "RQM → Kernel → ARE"
+      action: "Schedule + execute workflow trigger"
+
+    step_7_response:
+      actor: "RACE → MCP carrier → AG_claude_desktop"
+      output: |
+        // MCP tool result
+        {
+          "rac_response": "<base64_encoded_response>",
+          "status": "ok"
+        }
+      note: "Agent decodes response — RACE result transparent to MCP"
+
+  security_notes:
+    ai_model_isolation:
+      - "AI model (Claude/Trae) KHÔNG biết authority_token"
+      - "AI model KHÔNG thấy RC fields"
+      - "AI model chỉ biết: intent parameters + response status"
+    trusted_library:
+      - "rac_frame được tạo bởi trusted client library (không phải LLM output)"
+      - "LLM output → intent params only → library builds + signs frame"
+    gateway_independence:
+      - "RACE gateway verify độc lập — không trust MCP server"
+      - "MCP server có thể bị compromise → RACE vẫn reject invalid frames"
+
+  timing_breakdown:
+    rac_frame_build:  "~5ms"
+    mcp_tool_call:    "~10ms (JSON-RPC)"
+    mcp_carrier:      "~5ms"
+    network:          "~2ms (local)"
+    race_verify:      "~5ms"
+    arme_compile:     "~5ms"
+    rqm_execute:      "~0.01ms"
+    are_workflow:     "~20ms"
+    pl_commit:        "~15ms"
+    response_mcp:     "~10ms"
+    total:            "~77ms"
+```
+
+---
+
+## 📊 CAEM — ROSA EXECUTE MAP (ZOOM-IN/OUT)
+
+```yaml
+caem_overview:
+  definition: |
+    CAEM = Cosda Allia Execution Map
+    Bản đồ thực thi có thể zoom-in/out theo fractal model.
+    IPO/PEG model + FES structure.
+
+  zoom_levels:
+    civilization:
+      description: "RAC là inter-Allia communication protocol"
+      actors: ["Allia", "Allio", "Mada", "Feda", "Sodina"]
+
+    allia:
+      description: "RAC connects Allia actors across spaces"
+      actors: ["AH", "AG", "AT", "AR", "AO", "AC", "AN", "AS", "AX"]
+
+    rosa:
+      description: "RACE is central io/rac orchestrator in Rosa node"
+      components: ["RAC", "RAB", "RAM", "RAX", "RACE", "RQM"]
+
+    hace:
+      description: "ha:/e/me/race/ = concrete RACE implementation"
+      engines: ["RACE", "ARME", "ARE", "RQM", "PLME"]
+
+    ape:
+      description: "Each APE/CEP exposes RAC interface"
+      units: ["APE", "CEP", "NEP", "Hostcall"]
+
+  fractal_self_similarity:
+    nano:   "NEP/CEP RAC-like hostcall interface"
+    micro:  "APE RAC interface"
+    mini:   "Engine RAC interface"
+    macro:  "Macro Engine RAC interface"
+    allia:  "Allia cross-allia RAC interface"
+    note: "Cùng một O-A-E structure, khác scale"
+
+  peg_model:
+    PORT:    "RAX inbound → RACE receive rac_frame"
+    EXECUTE: "RACE orchestrate → ARME + ARE"
+    GATE:    "RACE respond → RAX outbound → Actor"
+```
+
+---
+
+## 🔗 RACE BUILD READINESS CHECKLIST
+
+```yaml
+build_readiness:
+  core_interfaces_defined:
+    - "RacAdapter trait ✓"
+    - "RacFrame struct ✓"
+    - "TransportTier enum ✓"
+    - "ActorBinding trait ✓"
+    - "AddressResolver trait ✓"
+    - "RaxTransport trait ✓"
+
+  adapter_implementations:
+    - "A2AAdapter (local) — ready to implement"
+    - "GrpcAdapter (cluster) — ready to implement"
+    - "McpCarrierAdapter (Python) — spec complete"
+    - "HostcallAdapter (WASM) — spec complete"
+
+  rqm_modules:
+    - "IQB (lock-free ring buffer) — spec complete"
+    - "COS (causal sort) — algorithm defined"
+    - "APS (authority scheduler) — weights defined"
+    - "RIC (reactor isolation) — shard key defined"
+    - "TDM (temporal determinism) — time_slot model defined"
+    - "RDL (ledger link) — ordering_proof schema defined"
+    - "EDE (dispatch engine) — interface defined"
+
+  race_pipeline:
+    - "rac_receiver ✓"
+    - "governance_router ✓"
+    - "arme_bridge ✓"
+    - "execution_coordinator ✓"
+    - "ledger_committer ✓"
+
+  missing_for_production:
+    - "RAM DHT implementation (distributed hash table)"
+    - "RTA (Reality Time Authority) — cross-node clock sync"
+    - "ACM 3.0 binding for cross-space verification"
+    - "Poly Ledger write API integration"
+    - "DIM snapshot API integration"
+
+  recommended_build_order:
+    1: "A2AAdapter + basic RACE pipeline (local only)"
+    2: "McpCarrierAdapter (MCP integration)"
+    3: "RQM modules (deterministic scheduling)"
+    4: "gRPC adapter + RAM basic resolver"
+    5: "Federation + ACM integration"
+    6: "RTA (cross-node time authority)"
+```
+
+---
+
+**END: race/x/race-flow-examples.ail v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

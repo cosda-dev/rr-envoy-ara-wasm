@@ -1,0 +1,272 @@
+# AEPE FAN CORE — Feature Artifact Names
+# AIL://ha.know.engine.me.aepe.fan-core.v1
+# intent: DECLARE_SCHEMA | status: ACTIVE | locale: vi-85
+# authority: CSA | 2026-03-31
+# ref: ha:/k/topics/aep/ | EFC-style taxonomy
+
+---
+
+## Mo ta
+
+FAN (Feature Artifact Name) la danh sach chinh thuc toan bo
+tinh nang cot loi cua AEPE. Moi FAN co ma dinh danh AEPE.XX,
+ten tieng Anh (machine), mo ta tieng Viet (human), va trang thai.
+
+---
+
+## AEPE FAN CORE (Nhom 1-18: Core Engine)
+
+```yaml
+aepe_fan_core:
+
+  AEPE_01:
+    name: energy_estimation
+    vi: "Uoc tinh nang luong thuc thi"
+    desc: "Tinh e_est = f(S,C,N,I,H) tu DIM/FAC/ATC truoc khi chay"
+    layer: [hace, rr]
+    status: ACTIVE
+
+  AEPE_02:
+    name: fuel_injection
+    vi: "Bom nhien lieu AEP vao Wasmtime"
+    desc: "Chuyen doi AEP -> Wasmtime fuel, inject vao Store truoc execute"
+    layer: [rr]
+    api: "store.add_fuel(energy_cap)"
+    status: ACTIVE
+
+  AEPE_03:
+    name: runtime_metering
+    vi: "Do luong tieu thu theo thoi gian thuc"
+    desc: "Ghi nhan instr/io/log burn theo tung nhip lenh trong Royda"
+    layer: [rr]
+    hooks_into: "Wasmtime epoch/fuel callbacks"
+    status: ACTIVE
+
+  AEPE_04:
+    name: dynamic_pricing
+    vi: "Dinh gia dong theo context"
+    desc: "Dieu chinh don gia theo ALC, FAC, ATC, thoi diem (surge)"
+    layer: [hace, x_adt]
+    extensible_via: "HP_PRE_ESTIMATE + ADT plugin"
+    status: ACTIVE
+
+  AEPE_05:
+    name: hook_execution
+    vi: "Thuc thi HP_* hookpoints"
+    desc: "Chay cac hook da dang ky va ky (FEH signed) tai cac HP_* diem"
+    layer: [rr]
+    hookpoints:
+      - HP_PRE_ESTIMATE
+      - HP_POST_ESTIMATE
+      - HP_PRE_EXEC
+      - HP_POST_EXEC
+      - HP_PRE_SETTLE
+      - HP_POST_SETTLE
+    status: ACTIVE
+
+  AEPE_06:
+    name: feh_verification
+    vi: "Xac minh toan ven hash tinh nang"
+    desc: "Kiem tra FEH = SHA256(binary||config||interface) truoc khi load hook"
+    layer: [rr]
+    action_on_fail: "REJECT + ALERT"
+    status: ACTIVE
+
+  AEPE_07:
+    name: signature_validation
+    vi: "Xac thuc chu ky tham quyen"
+    desc: "Verify ED25519 signature tren FEH theo chain HI->partner->signer"
+    layer: [rr]
+    algo: "ED25519"
+    anti_replay: "nonce monotonic"
+    status: ACTIVE
+
+  AEPE_08:
+    name: rc_policy_enforcement
+    vi: "Thi hanh chinh sach RC"
+    desc: "Chi chay hook co FEH nam trong danh sach cho phep cua RC Policy"
+    layer: [rr]
+    source: "rc_entry.allowed_hooks[].feh"
+    status: ACTIVE
+
+  AEPE_09:
+    name: settlement
+    vi: "Quyet toan hoa don nang luong"
+    desc: "Finalize EnergyInvoice, hoan tra AEP du, sinh ALR fields"
+    layer: [rr, hace]
+    output: "EnergyInvoice {compute, io, log, total, refund}"
+    status: ACTIVE
+
+  AEPE_10:
+    name: alr_binding
+    vi: "Ket buoc nang luong vao bien ban phap ly"
+    desc: "Gan energy_used, ze_proof, feh, dage_root vao ALR"
+    layer: [rr, hace]
+    makes: "Energy = legal evidence"
+    status: ACTIVE
+
+  AEPE_11:
+    name: stake_management
+    vi: "Quan ly co phan bao lanh cua hook"
+    desc: "Lock/unlock stake khi hook dang ky, mo khoa khi revoke"
+    layer: [hace]
+    min_stake: "configurable per RC policy"
+    status: ACTIVE
+
+  AEPE_12:
+    name: slashing_engine
+    vi: "May phat loi hook vi pham"
+    desc: "Giam stake khi hook bi phat hien vi pham (FEH mismatch, overcharge)"
+    layer: [hace]
+    conditions:
+      - "invalid_signature"
+      - "feh_mismatch"
+      - "deterministic_violation"
+      - "overcharge_attempt"
+    status: ACTIVE
+
+  AEPE_13:
+    name: reputation_engine
+    vi: "May tinh diem uy tin hook"
+    desc: "Tinh toan va cap nhat diem uy tin hook dua tren lich su thuc thi"
+    layer: [hace]
+    feeds: "Marketplace ranking"
+    status: ACTIVE
+
+  AEPE_14:
+    name: revenue_distribution
+    vi: "Phan phoi doanh thu thuc thi"
+    desc: "Chia phi execution: partner 70% / AEPE-infra 20% / treasury 10%"
+    layer: [hace]
+    split:
+      partner: 0.70
+      infra:   0.20
+      treasury: 0.10
+    status: ACTIVE
+
+  AEPE_15:
+    name: audit_trace
+    vi: "Ghi log kiem toan"
+    desc: "Ghi HOOK_EVENT len Poly-Ledger (append-only) voi FEH trace"
+    layer: [hace]
+    ledger: "Poly-Ledger"
+    entry_type: "HOOK_EVENT"
+    status: ACTIVE
+
+  AEPE_16:
+    name: deterministic_guard
+    vi: "Bao ve tinh xac dinh"
+    desc: "Dam bao cung input -> cung energy_used: bat buoc cho ZE proof"
+    layer: [rr]
+    test: "Build 2x -> same FEH"
+    status: ACTIVE
+
+  AEPE_17:
+    name: acu_isolation
+    vi: "Can lap nhieu nguoi thue"
+    desc: "Moi WASM module chay trong AEPE instance rieng, AEP khong chay cheo"
+    layer: [rr]
+    model: "Per-invocation AepeCore instance"
+    status: ACTIVE
+
+  AEPE_18:
+    name: pricing_oracle
+    vi: "Nguon gia nang luong ben ngoai"
+    desc: "Doc gia dong tu nguon ngoai (ALC market, time-of-day)"
+    layer: [hace, x_adt]
+    optional: true
+    status: DRAFT
+```
+
+---
+
+## AEPE FAN EXTENSION (Nhom 19-24: ZE-AEPE)
+
+```yaml
+aepe_fan_ze:
+
+  AEPE_19:
+    name: ze_trace_capture
+    vi: "Thu thap ve theo doi ZE"
+    desc: "Ghi EnergyTrace{instr, io, log} trong qua trinh Royda execute"
+    layer: [rr]
+    struct: "EnergyTrace { instr: u64, io: u32, log: u32 }"
+    status: ACTIVE
+
+  AEPE_20:
+    name: ze_proof_generation
+    vi: "Tao bang chung nang luong"
+    desc: >
+      Phase 1: SHA256(instr||io||log).
+      Phase 2: RISC0 zkVM Guest commit(output_hash, energy, feh).
+      Phase 3: Recursive aggregation (Nova/Halo2) - RESEARCH.
+    layer: [rr]
+    phases:
+      1: {type: "hash", status: RUNNABLE}
+      2: {type: "risc0_zkvm", status: INTEGRATION}
+      3: {type: "nova_halo2", status: RESEARCH}
+    status: ACTIVE
+
+  AEPE_21:
+    name: ze_verification
+    vi: "Xac minh bang chung nang luong"
+    desc: >
+      Phase 1: recompute SHA256 compare.
+      Phase 2: receipt.verify(GUEST_ID).
+      Offline-verifiable: khong can Royda.
+    layer: [rr, hace]
+    status: ACTIVE
+
+  AEPE_22:
+    name: recursive_aggregation
+    vi: "Tong hop bang chung de quy"
+    desc: "Gom N proof rieng le thanh 1 proof co dinh (Nova/Halo2 style)"
+    layer: [rr]
+    benefit: "Giam chi phi verify cho DAGE node"
+    status: RESEARCH
+
+  AEPE_23:
+    name: proof_binding_alr
+    vi: "Gan bang chung vao ALR"
+    desc: "Populate ALR.ze_proof, ALR.trace_hash, ALR.feh"
+    layer: [rr, hace]
+    alr_fields:
+      ze_proof:   "bytes32 | receipt.seal"
+      trace_hash: "SHA256(instr|io|log)"
+      feh:        "bytes32"
+      dage_root:  "bytes32"
+    status: ACTIVE
+
+  AEPE_24:
+    name: dage_proof_commit
+    vi: "Commit bang chung vao DAGE"
+    desc: "Cap nhat DAGE rolling root voi ze_root moi sau moi batch"
+    layer: [hace]
+    feeds: "Global verifiable state"
+    status: DRAFT
+```
+
+---
+
+## Thong ke
+
+```yaml
+fan_stats:
+  total: 24
+  core: 18          # AEPE_01 - AEPE_18
+  ze_extension: 6   # AEPE_19 - AEPE_24
+
+  by_layer:
+    rr_only:    [2,3,5,6,7,8,16,17,19,20]
+    hace_only:  [11,12,13,14,15,24]
+    both:       [1,4,9,10,18,21,23]
+    x_adt:      [4,18]
+
+  by_status:
+    ACTIVE:      20
+    DRAFT:        3
+    RESEARCH:     1
+```
+
+---
+*CSA | ACTIVE | 2026-03-31*

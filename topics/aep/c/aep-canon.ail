@@ -1,0 +1,262 @@
+# AEP — CANON DEFINITION
+## aep-canon.ail | Zone: /c | Authority: CSA | LOCKED
+
+```yaml
+header:
+  id: AIL://ha.know.topics.aep.c.aep-canon.v1
+  intent: DECLARE_SCHEMA
+  status: LOCKED
+  locale: vi-85
+  sealed: "2026-03-31"
+  authority: CSA
+```
+
+---
+
+## 1. DINH NGHIA (Definition)
+
+**AEP — Authority Energy Power** la don vi do luong nang luong thuc thi
+chinh thuc cua he thong Cosda Runtime.
+
+```yaml
+aep_definition:
+  full_name: "Authority Energy Power"
+  symbol: "e"
+  vi: "Nang luong Tham quyen"
+
+  atomic_unit:
+    value: 1
+    equivalent: "10,000 WASM instructions (baseline compute)"
+
+  nature:
+    - "Tuong duong: 1e ~ 1 don vi bien doi thuc tai nho nhat"
+    - "Khong the tao ra, chi chuyen hoa (bao ton nang luong)"
+    - "Tinh toan truoc (pre-estimated), quyet toan sau (settled)"
+    - "Moi thuc thi phai co cap phep AEP truoc khi chay"
+```
+
+---
+
+## 2. PHUONG TRINH TONG QUAT (Master Formula)
+
+```
+e = SUM(w_S * S + w_C * C + w_N * N + w_I * I) * PHI(H)
+```
+
+```yaml
+aep_formula:
+  notation: "e = SUM(w_S*S + w_C*C + w_N*N + w_I*I) * PHI(H)"
+
+  variables:
+    S:
+      name: "Storage"
+      vi: "Chi phi ton tai cua Artifact (Persistence cost)"
+      unit: "e / MB / cycle"
+      default_rate: 50
+
+    C:
+      name: "Compute"
+      vi: "Chi phi thuc thi CPU/WASM trong Royda Reactor"
+      unit: "e / 1M WASM instructions"
+      default_rate: 100
+
+    N:
+      name: "Network"
+      vi: "Chi phi van chuyen RAC Frame qua Ant Tubes"
+      unit: "e / jump (ALC to ALC)"
+      default_rate: 200
+
+    I:
+      name: "Intelligence"
+      vi: "Chi phi suy luan cua Agent (AI reasoning)"
+      unit: "e / logic gate"
+      default_rate: 500
+
+    PHI_H:
+      name: "Human Intent Factor"
+      vi: "He so khuyech dai / kiem soat tu HI (chu quyen)"
+      type: "float multiplier"
+      range: [0.0, 10.0]
+      default: 1.0
+      special:
+        zero_cost_pass: "HI cap cho origin command (00)"
+        high_tax: "HI ap thue cao cho vung Experimental (99)"
+```
+
+---
+
+## 3. HE BOI SO (Scale System)
+
+```yaml
+aep_scale:
+  e:
+    symbol: "e"
+    name: "AEP Unit"
+    value: 1
+    scope: "Don vi nguyen tu — 10k WASM instr"
+
+  ke:
+    symbol: "ke"
+    name: "Kilo-AEP"
+    value: 1_000
+    scope: "Mot phien lam viec cua NEP (Nano Execute Particle)"
+
+  me:
+    symbol: "me"
+    name: "Mega-AEP"
+    value: 1_000_000
+    scope: "Mot chu ky thuc thi cua ME (Macro Engine)"
+
+  ge:
+    symbol: "ge"
+    name: "Giga-AEP"
+    value: 1_000_000_000
+    scope: "Tong nang luong van hanh mot Shard / ALC"
+
+  te:
+    symbol: "te"
+    name: "Tera-AEP"
+    value: 1_000_000_000_000
+    scope: "Dung luong nang luong cua mot Shard Registry"
+
+  pe:
+    symbol: "pe"
+    name: "Peta-AEP"
+    value: 1_000_000_000_000_000
+    scope: "Tong nang suat thuc tai cua Cosda Wide"
+```
+
+---
+
+## 4. BANG GIA MAC DINH (Default Pricing)
+
+```yaml
+default_pricing:
+  compute:
+    unit: "10k WASM instructions"
+    rate: 1        # 1e per 10k instr
+
+  storage:
+    unit: "1 MB / cycle"
+    rate: 50       # 50e per MB per cycle
+
+  io_call:
+    unit: "1 hasi_io_read call"
+    rate: 5        # 5e per call
+
+  log_write:
+    unit: "1 KB log"
+    rate: 2        # 2e per KB
+
+  network:
+    unit: "1 ALC hop (RAC jump)"
+    rate: 200      # 200e per jump
+
+  ai_reasoning:
+    unit: "1 logic gate (AI suy luan)"
+    rate: 500      # 500e per gate
+
+  cold_start:
+    unit: "1 hasi_run() init"
+    rate: 10       # 10e base fee per invocation
+```
+
+---
+
+## 5. CHE DO BILLING (Billing Model)
+
+```yaml
+billing_model:
+  mode: "Pre-paid Execution"
+
+  flow:
+    1_quota_lock:
+      desc: "RC Frame dinh kem energy_cap"
+      action: "Lock e_est tu vi APA cua Actor"
+
+    2_fuel_injection:
+      desc: "Host inject fuel vao Wasmtime Store"
+      action: "store.add_fuel(energy_cap)"
+
+    3_runtime_burn:
+      desc: "Wasmtime tu dong tru fuel theo nhip lenh"
+      action: "Moi instruction set burn e tuong ung"
+
+    4_auto_cutoff:
+      desc: "Het fuel → Trap::OutOfFuel"
+      effect:
+        - "RC Instance bi huy"
+        - "ALR khong duoc sinh ra"
+        - "Phi da tra KHONG hoan lai (phat lang phi tai nguyen lo)"
+
+    5_settlement:
+      desc: "Quyet toan sau khi thuc thi"
+      action: "Hoan tra e du / truy thu neu vuot dinh muc"
+```
+
+---
+
+## 6. TICH HOP TRONG COSDA
+
+```yaml
+integration_points:
+  royda_hasi:
+    role: "Execution host — inject fuel, collect trace"
+    binding: "hasi_run() → AepeCore.inject_fuel()"
+
+  rc_frame:
+    role: "Legal wrapper — khai bao energy_cap"
+    field: "rc_entry.energy_cap: u64"
+
+  alr:
+    role: "Legal output — ghi nhan energy_used"
+    fields:
+      - "energy.used: u64"
+      - "energy.cap: u64"
+      - "energy.refund: u64"
+      - "ze_proof: Option<bytes32>"
+
+  dim:
+    role: "Actor wallet — luu so du AEP"
+    zone: "DIM (50) — Economic Identity"
+
+  poly_ledger:
+    role: "Immutable audit — ghi nhan moi giao dich AEP"
+    entry_type: "ENERGY_TRANSACTION"
+
+  ze_aepe:
+    role: "Proof layer — chung minh energy khong can re-execute"
+    ref: "ha:/k/topics/ze-evidence/"
+```
+
+---
+
+## 7. BAN DO GIA TRI AEP THEO AFC
+
+```yaml
+aep_by_afc:
+  A2_62_expert:
+    fac: "88.20 (Compute)"
+    rate: "1.0e / 10k instr"
+    note: "Uu tien thuc thi cao nhat"
+
+  A2_62_junior:
+    fac: "88.40 (NEP)"
+    rate: "1.5e / 10k instr"
+    note: "Thue rui ro cao hon (chua kiem dinh)"
+
+  logging:
+    action: "hasi_log_write"
+    rate: "2.0e / KB"
+    note: "Ngan spam log"
+
+  io_access:
+    action: "hasi_io_read"
+    rate: "5.0e / call"
+    note: "Phi thong quan du lieu"
+```
+
+---
+
+*CSA — LOCKED — 2026-03-31*
+*Hash: {{to_be_computed}}*

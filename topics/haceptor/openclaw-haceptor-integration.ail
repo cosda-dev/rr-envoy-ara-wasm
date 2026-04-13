@@ -1,0 +1,301 @@
+# OpenClaw → Haceptor Integration Analysis
+# Alliance Intent Language (AIL) v0.1 | hybrid md+yaml | English core · Vietnamese locale
+# Topic: OpenClaw Real Architecture & Haceptor Teleport Strategy
+# Status: DRAFT | Author: CGE (Gà Tổng) | Updated: 2026-03-19
+# Source: https://openclaw.ai/integrations (live fetch 2026-03-19)
+
+---
+
+## meta
+```yaml
+id: haceptor.openclaw.integration.v1
+domain: haceptor/openclaw-integration
+locale:
+  core: en
+  display: vi-VN
+layer: integration
+external_ref: "https://openclaw.ai/integrations"
+```
+
+---
+
+## 1. What OpenClaw Actually Is — Thực tế OpenClaw là gì
+
+> OpenClaw (formerly mitmproxy-based "Claw") is an **open-source, self-hosted AI gateway**
+> that runs locally (default port `18789`) and bridges chat channels to AI models + Skills.
+> Built by Peter Steinberger & community. Backbone: **ClawHub** (public skill registry).
+
+### 1.1 Three Pillars — Ba Trụ cột Kỹ thuật
+
+```yaml
+Pillar_1_SkillBased:
+  name: "Skill System (Plugin Engine)"
+  mechanism:
+    - Each skill = directory with SKILL.md + tool definitions (JSON Schema)
+    - Tools exposed to LLM as callable functions
+    - Scripts: Node.js or Python calling external APIs
+  real_examples:
+    - skill: "WhatsApp"        impl: "Baileys library (WA Web reverse-eng)"
+    - skill: "Telegram"        impl: "grammY Bot API"
+    - skill: "GitHub"          impl: "GitHub REST API + OAuth token"
+    - skill: "Home Assistant"  impl: "HA WebSocket API"
+    - skill: "Peekaboo"        impl: "Screen capture → vision LLM"
+    - skill: "Browser"         impl: "Chrome DevTools Protocol (CDP)"
+  risk: "Skill scripts run with local OS privileges — no sandboxing by default"
+
+Pillar_2_ComputerUse:
+  name: "Computer Use (Vision + Actuator)"
+  mechanism:
+    - Peekaboo skill captures screen (1-2 fps)
+    - Screenshot sent to vision LLM (Claude/GPT) for UI element recognition
+    - Coordinates returned → pyautogui / OS event injection
+    - No app API required — works on any GUI
+  real_tool: "Peekaboo (clawhub.ai/skills/peekaboo)"
+  canvas: "macOS Canvas — A2UI (App-to-UI automation bridge)"
+  limitation: "Latency ~500ms-2s per action; brittle on layout changes"
+
+Pillar_3_GatewayOrchestration:
+  name: "Gateway Orchestration (Local HTTP hub)"
+  mechanism:
+    - Single local HTTP server orchestrates all channels + skills
+    - Memory: Markdown files (local, not encrypted by default)
+    - Multi-agent: Dev Agent, Research Agent run as sub-processes
+    - Webhooks + Cron for external triggers
+    - Gmail Pub/Sub for push email
+  chat_channels_supported:
+    - WhatsApp, Telegram, Discord, Slack, Signal
+    - Zalo, Zalo Personal (Vietnam-specific!)
+    - iMessage (AppleScript bridge), Microsoft Teams
+    - Matrix, Nostr, Tlon
+  ai_models: "Any — Anthropic, OpenAI, Gemini, DeepSeek, Grok, local Ollama"
+```
+
+### 1.2 Vietnam-Specific — Tích hợp đặc thù Việt Nam
+
+```yaml
+Vietnam_Integrations:
+  - name: "Zalo Bot API"
+    ref: "docs.openclaw.ai/channels/zalo"
+    relevance: "PRIMARY channel for Hace Vietnam deployment"
+  - name: "Zalo Personal (QR login)"
+    ref: "docs.openclaw.ai/channels/zalouser"
+    relevance: "Personal account automation — high priority for Sodina"
+  - name: "Tesco Autopilot"
+    note: "Community showcase — grocery automation pattern reusable for VN e-commerce"
+```
+
+---
+
+## 2. OpenClaw → Haceptor Mapping — Ánh xạ Kỹ thuật
+
+```yaml
+OpenClaw_to_Haceptor:
+
+  Skill → AMO (Authority Module Object):
+    openclaw: "Skill directory with SKILL.md + JSON Schema tools"
+    haceptor: "AMO wraps Skill; every API call metered + authority-checked"
+    delta: "AJO Seal required; resource Metering added; audit log mandatory"
+    path: "Rosa/hace/Hyda/haceptor/driver/amo/{skill_name}/"
+
+  Gateway → Coda Wide:
+    openclaw: "Local HTTP server port 18789 — single machine"
+    haceptor: "Coda Wide on Cosda — distributed, multi-node, ASC-signed intents"
+    delta: "HTTP replaced by RAC over Ant Tubes; scales to 1000s of nodes"
+
+  ComputerUse.Vision → Coda (brain/):
+    openclaw: "Screenshot → LLM → coordinates (in same process)"
+    haceptor: "Screenshot captured by Hyda (Rosa) → sent to Coda (Cosda) for inference"
+    delta: "Separation of receptor (Rosa) and cognition (Cosda)"
+    path_receptor: "Rosa/hace/Hyda/haceptor/sensor/screen_capture.rs"
+    path_cognition: "Cosda/hace/Coda/haceptor/brain/ui_recognizer.py"
+
+  ComputerUse.Actuator → Hyda (driver/):
+    openclaw: "pyautogui / CDP — no authority check"
+    haceptor: "Hyda executes ONLY after Double-Check + AJO binding"
+    delta: "Irreversibility gate: Hyda confirms intent before destructive actions"
+    path: "Rosa/hace/Hyda/haceptor/driver/actuator.rs"
+
+  Memory (Markdown files) → Hagre:
+    openclaw: "Local .md files — no encryption, no sync"
+    haceptor: "Hagre (Postgres on Cosda) — encrypted, versioned, queryable"
+
+  Multi-agent → RAC Broadcasting:
+    openclaw: "Sub-processes calling each other via HTTP"
+    haceptor: "RAC over Ant Tubes — authority-aware, no HTTP overhead"
+```
+
+---
+
+## 3. Integration Architecture — Kiến trúc Tích hợp RAC
+
+### 3.1 Hyda Integration Layer (Rosa Node)
+
+```yaml
+HydaIntegration:
+  # Real-world: wraps OpenClaw Skill scripts with authority layer
+  components:
+    SkillRunner:
+      path: "Rosa/hace/Hyda/haceptor/driver/skill_runner.rs"
+      does:
+        - Load AMO config from local registry
+        - Check AJO authority before executing Skill
+        - Meter resource usage (CPU, RAM, API quota)
+        - Write Commit-Log to RockDB after execution
+
+    ScreenReceptor:
+      path: "Rosa/hace/Hyda/haceptor/sensor/screen_capture.rs"
+      does:
+        - Capture screen at configurable fps (1-5)
+        - Compress (JPEG 80%) before sending to Cosda
+        - Attach device_id + timestamp metadata
+      implementation: "Uses scrap (Rust) or platform screencapture API"
+
+    ActuatorGuard:
+      path: "Rosa/hace/Hyda/haceptor/driver/actuator.rs"
+      does:
+        - Receive action plan from Coda (via RAC)
+        - Double-Check: re-verify UI state matches expected before acting
+        - Execute: enigo (Rust) for cross-platform mouse/keyboard
+        - Rollback: if action fails, send NACK to Coda for replanning
+      implementation: "enigo crate (Rust) — cross-platform, no_std compatible"
+
+    AntBusSubscriber:
+      path: "Rosa/hace/Hyda/haceptor/authority/ant_bus_subscriber.rs"
+      does:
+        - Subscribe to Ant Tubes (RAC channel)
+        - Run 3-filter pipeline (Authority → Resource → Skill)
+        - Pick-up valid intents; dispatch to SkillRunner or ActuatorGuard
+```
+
+### 3.2 Coda Integration Layer (Cosda Cloud)
+
+```yaml
+CodaIntegration:
+  components:
+    UIRecognizer:
+      path: "Cosda/hace/Coda/haceptor/brain/ui_recognizer.py"
+      does:
+        - Receive screenshot from Hyda via Ant Tubes
+        - Call vision LLM (Claude claude-sonnet-4-20250514 preferred)
+        - Return structured ActionPlan (element coords + action type)
+      model: "claude-sonnet-4-20250514 with vision"
+      output_schema:
+        elements:
+          - id: str
+            bbox: [x, y, w, h]
+            type: "button|input|link|text"
+            label: str
+        next_action:
+          type: "click|type|scroll|wait"
+          target_id: str
+          value: str  # for type actions
+
+    ActionPlanner:
+      path: "Cosda/hace/Coda/haceptor/planner/action_planner.py"
+      does:
+        - Decompose high-level Intent into ordered ActionPlan steps
+        - Handle multi-step workflows (login → navigate → submit)
+        - Re-plan on NACK from Hyda (ActuatorGuard rollback)
+
+    IntentBroadcaster:
+      path: "Cosda/hace/Coda/haceptor/mirror_sync/intent_broadcaster.py"
+      does:
+        - Package IntentAtron with ASC signature
+        - Push to Ant Tubes (NATS JetStream subject: `hace.intent.{region}.{role}`)
+        - Track broadcast_id → receipt mapping
+
+    MirrorSyncReceiver:
+      path: "Cosda/hace/Coda/haceptor/mirror_sync/mirror_sync_receiver.py"
+      does:
+        - Receive screen captures + Evidence Bundles from Hyda
+        - Validate ZE-Proof signatures
+        - Inject into Hagre (Postgres)
+```
+
+### 3.3 Skill Teleport — Chuyển đổi OpenClaw Skill → Haceptor AMO
+
+```yaml
+SkillTeleportProcess:
+  step_1_analyze:
+    input: "OpenClaw SKILL.md + JSON Schema tools"
+    output: "AMO manifest (amo.ail)"
+  step_2_wrap:
+    add: "authority_required: [scope, resource_limit]"
+    add: "metering: {api_calls_per_hour: N, max_runtime_ms: M}"
+    add: "audit: {log_to_rockdb: true, evidence_on_fail: true}"
+  step_3_test:
+    validate: "AJO binding works in isolation"
+    validate: "Commit-Log written correctly"
+  example_teleport:
+    from: "OpenClaw Gmail Skill (Node.js + Google API)"
+    to:   "Haceptor AMO Gmail (Rust wrapper + authority guard)"
+    path: "Rosa/hace/Hyda/haceptor/driver/amo/gmail/"
+```
+
+---
+
+## 4. Zalo Integration (Vietnam Priority)
+
+```yaml
+ZaloRAC_Integration:
+  # Zalo is Vietnam's dominant chat — 74M+ users
+  channel: "Zalo Bot API + Zalo Personal (QR)"
+  openclaw_impl: "docs.openclaw.ai/channels/zalo"
+
+  haceptor_adaptation:
+    Hyda_ZaloReceptor:
+      path: "Rosa/hace/Hyda/haceptor/sensor/zalo_receptor.rs"
+      does: "Receive Zalo messages → format as IntentAtron → push to Ant Tubes"
+
+    Coda_ZaloParser:
+      path: "Cosda/hace/Coda/haceptor/brain/zalo_parser.py"
+      does: "Parse Vietnamese NL from Zalo → structured Intent"
+      note: "Use Claude claude-sonnet-4-20250514 with vi-VN system prompt"
+
+    ZaloActuator:
+      path: "Rosa/hace/Hyda/haceptor/driver/amo/zalo/"
+      does: "Send replies, media, interactive cards via Zalo Bot API"
+```
+
+---
+
+## 5. Risk & Mitigation — Rủi ro và Giải pháp
+
+```yaml
+Risks:
+  - risk: "OpenClaw Skills run with full OS privileges"
+    mitigation: "AMO wrapping + AJO Seal. Skills cannot execute without authority check."
+
+  - risk: "Vision LLM coordinates wrong UI element → wrong click"
+    mitigation: "ActuatorGuard Double-Check: re-capture screen, verify element still present"
+
+  - risk: "Ant Tubes overload from 1000 concurrent Hyda reports"
+    mitigation: "AntRelay HACETO Batching; ZE-Proof reduces payload size 95%+"
+
+  - risk: "Coda Wide compromised → malicious broadcast"
+    mitigation: "Hyda Filter 1 (authority check) blocks unsigned/mis-signed intents"
+
+  - risk: "Zalo API rate limits"
+    mitigation: "AMO metering enforces per-hour limits; queue with backoff"
+```
+
+---
+
+## 6. Implementation Roadmap — Lộ trình Triển khai
+
+```yaml
+Phase_1_Foundation:  # Week 1-2
+  - HACEPTOR-INT-001: AntBusSubscriber (Hyda, Rust)
+  - HACEPTOR-INT-002: IntentBroadcaster (Coda, Python)
+  - HACEPTOR-INT-003: ScreenReceptor → MirrorSyncReceiver pipeline
+
+Phase_2_Skills:  # Week 3-4
+  - HACEPTOR-INT-004: AMO wrapper template (generic)
+  - HACEPTOR-INT-005: Teleport Zalo Skill → Haceptor AMO
+  - HACEPTOR-INT-006: ActuatorGuard with Double-Check
+
+Phase_3_Alliance:  # Week 5-6
+  - HACEPTOR-INT-007: AntRelay aggregator (multi-zone)
+  - HACEPTOR-INT-008: Alliance Dashboard (Hace Studio)
+  - HACEPTOR-INT-009: Emergency Cut-off cascade
+```

@@ -1,0 +1,475 @@
+---
+version: v1.5.1
+type: CANONICAL_GOVERNANCE
+title: NKC Authority Layer Integration
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# NKC Authority Layer Integration v1.5.1
+
+## Overview
+
+How NKC interfaces with Authority Layer (ACE/HKCS/ARM).
+
+NKC produces AuthorizedAction → Authority Layer produces AuthorityVerdict.
+
+---
+
+## Integration Pipeline
+
+```
+NKC (Kernel)
+  ├─ Gate completed
+  ├─ AuthorizedAction ready
+  └─ Dispatch to Authority Layer
+      │
+      ↓
+  ACE (Constitutional Engine)
+      ├─ Check: Is action constitutional?
+      ├─ Input: AuthorizedAction
+      └─ Output: ace_verdict (bool)
+      │
+      ↓
+  HKCS (Hierarchical Key Capability System)
+      ├─ Check: Does actor have capability?
+      ├─ Input: AuthorizedAction + capability_token
+      └─ Output: hkcs_verdict (bool)
+      │
+      ↓
+  ARM (Authority Right Manager)
+      ├─ Check: Does actor have right?
+      ├─ Input: AuthorizedAction + right_matrix
+      └─ Output: arm_verdict (bool)
+      │
+      ↓
+  Combine verdicts
+      ├─ All three true  → AuthorityVerdict.verdict = Approved
+      ├─ Any false       → AuthorityVerdict.verdict = Denied
+      └─ Set authority_level (ADM score)
+      │
+      ↓
+  Governance Layer (next)
+```
+
+---
+
+## AuthorizedAction Structure (Detail)
+
+```rust
+pub struct AuthorizedAction {
+  /// Unique action ID (from NKC)
+  pub action_id: ActionID,
+  
+  /// Actor who initiated
+  pub actor_id: ActorID,
+  
+  /// Original intent hash
+  pub intent_hash: Hash256,
+  
+  /// Bound lease ID (from NKC)
+  pub lease_id: LeaseID,
+  
+  /// Authority level set by NKC
+  pub authority_level: f32,  // Will be refined by Authority Layer
+  
+  /// AAGA gate final state
+  pub aaga_state: AAGAState,
+  
+  /// Reactor assigned by NKC
+  pub reactor_id: ReactorID,
+  
+  /// Guards applied by NKC
+  pub guards_applied: GuardSet,
+  
+  /// Timestamp when authorized by NKC
+  pub timestamp: Timestamp,
+  
+  // NEW FIELDS FOR AUTHORITY LAYER:
+  
+  /// ACE verdict
+  pub ace_verdict: Option<bool>,
+  
+  /// HKCS verdict
+  pub hkcs_verdict: Option<bool>,
+  
+  /// ARM verdict
+  pub arm_verdict: Option<bool>,
+  
+  /// Final authority verdict
+  pub authority_verdict: Option<AuthorityVerdict>,
+}
+```
+
+---
+
+## Authority Verdict
+
+```rust
+pub struct AuthorityVerdict {
+  /// Final decision: Approved/Denied/Conditional
+  pub verdict: VerdictType,
+  
+  /// Combined authority level (0.0-1.0)
+  pub authority_level: f32,
+  
+  /// Constraints from authority checks
+  pub constraints: Vec<Constraint>,
+  
+  /// Individual verdicts
+  pub ace_verdict: bool,
+  pub hkcs_verdict: bool,
+  pub arm_verdict: bool,
+  
+  /// Timestamp of verdict
+  pub created_at: Timestamp,
+}
+
+pub enum VerdictType {
+  Approved,
+  Denied(DenialReason),
+  Conditional(Vec<Condition>),
+}
+
+pub enum DenialReason {
+  ConstitutionalViolation,
+  InsufficientCapability,
+  RightDenied,
+  AllConditionsNotMet,
+}
+```
+
+---
+
+## ACE (Authority Constitutional Engine)
+
+### Responsibility
+
+Check if action is constitutionally legal.
+
+### Input
+
+```
+AuthorizedAction {
+  actor_id: "alice@alliance.ai",
+  right_class: WRITE,
+  ...
+}
+```
+
+### Process
+
+```
+1. Load constitutional rules
+2. Check: Is this operation constitutional?
+3. Check: Is it within permitted scope?
+4. Return: bool (allowed or not)
+```
+
+### Example
+
+```
+Case 1: Write to public data
+  Rule: Humans can write public data
+  Query: Is actor AH (human)?
+  Result: ace_verdict = true
+
+Case 2: Modify system config
+  Rule: Only system admin can modify system config
+  Query: Is actor system admin?
+  How verified: Check admin_list
+  Result: ace_verdict = false (Alice not system admin)
+
+Case 3: Access personal data
+  Rule: Only data owner can access personal data
+  Query: Does actor own the data?
+  Result: ace_verdict = true (Alice is owner)
+```
+
+---
+
+## HKCS (Hierarchical Key Capability System)
+
+### Responsibility
+
+Verify actor has required capability tokens.
+
+### Capability Token Structure
+
+```rust
+pub struct CapabilityToken {
+  /// Token ID
+  pub cap_id: CapabilityID,
+  
+  /// Who holds this capability
+  pub holder: ActorID,
+  
+  /// What capability (ability to do X)
+  pub capability: String,  // e.g., "write-financial-data"
+  
+  /// Scope (bound to lease)
+  pub scope: Scope,
+  
+  /// Expiry
+  pub expiry: Timestamp,
+  
+  /// Capability level (0-10, 10=strongest)
+  pub strength: u8,
+}
+```
+
+### Process
+
+```
+1. Retrieve actor's capability tokens
+2. Check: Does actor have required capability?
+3. Check: Is token valid (not expired)?
+4. Check: Does token scope cover operation?
+5. Return: bool
+```
+
+### Example
+
+```
+Alice wants to write to financial database.
+
+HKCS check:
+  1. Does Alice have "write-financial-data" capability?
+     → Look in capability_tokens[alice@alliance.ai]
+     → Found: CapabilityToken(write-financial-data, scope=[finance/])
+  
+  2. Is token valid?
+     → expiry = 2026-03-23
+     → now = 2026-03-16
+     → Yes, valid
+  
+  3. Does scope cover operation?
+     → scope.objects = [/finance/*]
+     → operation path = /finance/transactions/2026-03-16
+     → Yes, covered
+  
+  4. Result: hkcs_verdict = true
+```
+
+---
+
+## ARM (Authority Right Manager)
+
+### Responsibility
+
+Verify actor has required right (ownership + permission).
+
+### Right Model
+
+```rust
+pub struct Right {
+  pub right_class: u8,      // READ=1, WRITE=2, EXEC=4, ...
+  pub scope: Scope,         // What objects
+  pub duration: Duration,   // How long
+}
+
+pub struct OwnershipModel {
+  pub owner: ActorID,
+  pub granted_rights: Vec<(ActorID, Right)>,
+}
+```
+
+### Process
+
+```
+1. Determine resource owner
+2. Check: Does actor hold required right?
+3. Check: Is right still valid?
+4. Return: bool
+```
+
+### Example
+
+```
+Alice wants to execute code as root.
+
+ARM check:
+  1. What is the required right?
+     → right_class = EXEC
+     → scope = [/system/*]
+     → owner = system@core
+  
+  2. Does Alice have EXEC right from system@core?
+     → right_matrix[root user][EXEC] = ?
+     → Check: Could Alice be root user?
+     → No, Alice is normal user
+  
+  3. Does Alice have delegated right?
+     → Check delegation_chain
+     → No EXEC delegation
+  
+  4. Result: arm_verdict = false
+```
+
+---
+
+## ADM (Authority Decision Model)
+
+### Authority Level Calculation
+
+```rust
+fn calculate_adm(
+  ace: bool,
+  hkcs: bool,
+  arm: bool,
+  actor_ceiling: f32,
+) -> f32 {
+  
+  // Base level: all checks pass
+  let level = if ace && hkcs && arm {
+    1.0
+  } else if ace && hkcs {
+    0.6  // Missing ARM
+  } else if ace && arm {
+    0.6  // Missing HKCS
+  } else if hkcs && arm {
+    0.3  // Missing ACE (constitutional required)
+  } else {
+    0.0  // Multiple failures
+  };
+  
+  // Apply actor ceiling
+  level.min(actor_ceiling)
+}
+```
+
+### Authority Levels
+
+```
+1.0  = Full authority (all checks pass, human with full delegation)
+0.95 = High authority (all checks pass, system task)
+0.8  = Good authority (all checks pass, agent with delegation)
+0.6  = Moderate authority (missing one check, limited scope)
+0.3  = Low authority (missing multiple checks)
+0.0  = No authority (any denial)
+```
+
+---
+
+## Constraint Model
+
+### Constraints Added by Authority Layer
+
+```rust
+pub struct Constraint {
+  pub constraint_type: ConstraintType,
+  pub value: String,
+}
+
+pub enum ConstraintType {
+  TimeLimit,              // Max execution time
+  ResourceLimit,          // Max memory/CPU
+  ScopeLimit,             // Restricted scope
+  AuditRequired,          // Must log audit trail
+  HumanApprovalRequired,  // Needs human OK
+  RateLimitExceeded,      // Too many operations
+}
+```
+
+### Example Constraints
+
+```
+Case 1: Alice has high authority but limited resources
+  Constraints:
+    - TimeLimit: 60 seconds max
+    - ResourceLimit: 4GB memory max
+    - AuditRequired: true
+
+Case 2: Agent has low authority
+  Constraints:
+    - HumanApprovalRequired: true
+    - RateLimitExceeded after 1000 ops/hour
+    - ScopeLimit: read-only
+
+Case 3: Service account needs audit
+  Constraints:
+    - AuditRequired: true
+    - ScopeLimit: [service-data/*] only
+```
+
+---
+
+## Integration Handoff
+
+### NKC → Authority Layer
+
+```
+AuthorizedAction
+  ├─ action_id
+  ├─ actor_id
+  ├─ lease_id
+  ├─ aaga_state = Completed
+  ├─ authority_level = 0.8 (preliminary)
+  └─ reactor_id
+    ↓
+  Sent to: ACE/HKCS/ARM processors
+```
+
+### Authority Layer → Governance Layer
+
+```
+AuthorityVerdict
+  ├─ verdict: Approved/Denied/Conditional
+  ├─ authority_level: 0.95 (final after ACE/HKCS/ARM)
+  ├─ constraints: [...]
+  ├─ ace_verdict: true
+  ├─ hkcs_verdict: true
+  └─ arm_verdict: true
+    ↓
+  Sent to: Governance Layer (ACM/RCM/BCA)
+```
+
+---
+
+## Properties Preserved
+
+### NKC → Authority → Governance
+
+```
+✓ action_id: unchanged (trace throughout)
+✓ actor_id: unchanged (accountability)
+✓ intent_hash: unchanged (intent integrity)
+✓ lease_id: unchanged (authority binding)
+✓ Authority level: may decrease (never increase)
+✓ Constraints: accumulate (stricter over time)
+```
+
+---
+
+## Rejection Paths
+
+```
+NKC says: Approved (passed AAGA)
+Authority says: Denied
+
+Reason: ACE rejects as unconstitutional
+
+Result:
+  ├─ AuthorityVerdict.verdict = Denied
+  ├─ authority_level = 0.0
+  ├─ Event discarded (no execution)
+  └─ Evidence recorded
+```
+
+---
+
+## Conclusion
+
+**NKC Authority Integration is the first true authority check.**
+
+Key properties:
+- ✅ **Deterministic** — Same inputs → same verdicts
+- ✅ **Transparent** — All three verdicts logged
+- ✅ **Stackable** — Results flow to Governance
+- ✅ **Auditable** — Full decision chain
+- ✅ **Ceilinged** — Actor ceiling enforced
+
+**Position:** NKC outputs to Authority Layer inputs
+
+**Integration:** AuthorizedAction carries forward NKC decision for Authority refinement.

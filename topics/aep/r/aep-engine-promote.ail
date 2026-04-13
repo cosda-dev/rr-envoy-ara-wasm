@@ -1,0 +1,123 @@
+# AEP — ENGINE PROMOTE SPEC
+## aep-engine-promote.ail | Zone: /r | Status: DRAFT
+
+```yaml
+header:
+  id: AIL://ha.know.topics.aep.r.engine-promote.v1
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  target: "ha:/e/me/aepe/"
+```
+
+---
+
+## Muc tieu promote
+
+Spec nay mo ta nhung gi phai hien dien trong engine `ha:/e/me/aepe/`
+de AEPE van hanh dung nhu dinh nghia tai `ha:/k/topics/aep/c/`.
+
+---
+
+## Yeu cau bat buoc (Must-have)
+
+```yaml
+must_implement:
+  rr_layer:
+    path: "engine/rr/me/aepe/"
+    language: "Rust no_std"
+    modules:
+      - "types.rs     — Aep, EnergyCap, EnergyUsed, EnergyPrice, EnergyInvoice"
+      - "dna.rs       — AepeCore struct + burn() logic"
+      - "meter.rs     — meter_instr(), meter_io(), meter_log()"
+      - "pricing.rs   — DEFAULT_PRICE constants"
+      - "settlement.rs — settle() → EnergyInvoice"
+      - "abi.rs       — AepeHandle C-ABI export"
+      - "hook/        — AepeHook trait + HookRegistry"
+
+  hace_layer:
+    path: "engine/hace/me/aepe/"
+    language: "Python (core/mod), Dart (UI x/)"
+    modules:
+      - "core/estimator.py  — estimate_e(dim, fac, atc)"
+      - "core/pricing.py    — dynamic_price()"
+      - "core/invoice.py    — build_invoice()"
+      - "mod/rc_binding.py  — attach_energy(rc_entry, cap)"
+      - "mod/dim_adapter.py — read_actor_balance()"
+      - "x/ui_energy_panel.dart"
+      - "x/analytics.py"
+
+  royda_binding:
+    path: "rosa/rada/rac/runtime/"
+    hooks:
+      - "hasi_energy_remaining() -> i64"
+      - "on_instruction(core: &mut AepeCore)"
+      - "on_io(core: &mut AepeCore)"
+      - "on_log(core: &mut AepeCore, len: usize)"
+```
+
+---
+
+## Hookpoint Contract (HP_*)
+
+```yaml
+hookpoints:
+  HP_PRE_ESTIMATE:  {stage: before_energy_estimation}
+  HP_POST_ESTIMATE: {stage: after_estimation}
+  HP_PRE_EXEC:      {stage: before_wasm_run}
+  HP_POST_EXEC:     {stage: after_execution}
+  HP_PRE_SETTLE:    {stage: before_settlement}
+  HP_POST_SETTLE:   {stage: after_settlement}
+
+  partner_constraints:
+    allowed:
+      - "Dieu chinh energy_cap"
+      - "Inject pricing policy (ADT)"
+      - "Observe ctx (read-only)"
+    forbidden:
+      - "Bypass fuel meter"
+      - "Modify raw WASM memory"
+      - "Override ALR core fields"
+```
+
+---
+
+## Security Requirements
+
+```yaml
+security:
+  feh_verification:
+    rule: "Moi hook phai co FEH = hash(binary + config + interface)"
+    action_on_mismatch: "REJECT — khong chay hook"
+
+  signature_validation:
+    rule: "FEH phai co chu ky ed25519 tu partner cert"
+    chain: [HI_root, partner_cert, hook_signer]
+
+  rc_allowlist:
+    rule: "RC Policy phai khai bao feh cua hook duoc phep chay"
+    action_on_missing: "REJECT"
+
+  nonce_version_lock:
+    rule: "Hook phai co nonce tang dan + version khop RC policy"
+    prevent: "Replay attack voi hook cu"
+```
+
+---
+
+## Promote Gate
+
+```yaml
+promote_gate:
+  from: "ha:/k/topics/aep/d/"
+  to:   "ha:/e/me/aepe/"
+  requires:
+    - "CSA review + AR_SEAL"
+    - "CTO: integration test vs Royda runtime"
+    - "CGE: energy billing audit"
+    - "Deterministic build check: 2 runs, same hash"
+```
+
+---
+
+*CSA — DRAFT — 2026-03-31*

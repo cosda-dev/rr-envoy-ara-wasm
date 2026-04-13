@@ -1,0 +1,255 @@
+# ENGINE/INFRA — Master Index + Architecture Canon v1
+
+```yaml
+header:
+  id: INFRA://engine.infra.master-index.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  authority: CRD + CSA
+  supersedes: "c/ros-infra-structure.ail (partial)"
+  source: CSA://engine-infra.structure-audit.2026-03-21.v1
+```
+
+---
+
+## I. Infra Architecture (Canonical)
+
+```
+ROS Trust Spine:
+  Partner/ME (refine + extend)
+      ↓
+  HACE Bridge (platform + IO)
+      ↓
+  RADA/ARE (authority gate)
+      ↓
+  ROYDA/RR (deterministic reactor — SUPREME)
+```
+
+```yaml
+layers:
+
+  royda_rr:
+    runtime:   "Rust (no_std core + std shell)"
+    role:      "Deterministic execution reactor — cannot be bypassed"
+    crates:    ["rr/infra/core/", "rr/infra/dna/", "rr/infra/refine/"]
+    constraint: "no IO, no nondeterminism in core; all IO via hace bridge"
+
+  hace_bridge:
+    runtime:   "Rust (std, FFI allowed)"
+    role:      "Platform abstraction — hardware, OS, network"
+    crates:    ["hace/infra/core/", "hace/infra/io/", "hace/infra/stel/"]
+    constraint: "IO allowed; authority injection via canonical attachment points only"
+
+  rada_are:
+    runtime:   "Rust (part of rr/infra/core/)"
+    role:      "Authority gate — HRH, ACM, ARA, governance"
+    crates:    ["rr/infra/core/hrh/", "rr/infra/core/authority/", "rr/infra/core/governance/"]
+    constraint: "no IO; crypto verify allowed; policy lookup on sealed tables"
+
+  partner_me:
+    runtime:   "Rust + WASM (Partner NEP hooks)"
+    role:      "Extension + refinement — cannot mutate authority"
+    crates:    ["rr/me/*/", "partners/*/engine/me/*/"]
+    constraint: "IO allowed; authority_mutation forbidden; hooks via HookBus only"
+```
+
+---
+
+## II. Domain Registry (ha:/k/engine/infra/)
+
+```yaml
+domains:
+
+  # ── Tier 0: Arch Specs (c/) ─────────────────────────────────────────────
+  ros_infra_structure:
+    path: c/ros-infra-structure.ail
+    status: CANON
+    desc: "Kernel planes, dataflow, state model, UDS transport, constraints"
+
+  ros_infra_core_mods:
+    path: c/ros-infra-core.ail
+    status: CANON
+    desc: "5 refined mods: hacetime, hacetral, hasi, haceto, zeus_brain"
+
+  ros_infra_refine:
+    path: c/ros-infra-refine.ail
+    status: CANON
+    desc: "Refine teleport_fn rules for each core mod"
+
+  # ── Tier 1: Core Domains (core/) ────────────────────────────────────────
+  feh:
+    path: core/c/feh-architecture.ail
+    status: CANON
+    desc: "Feature Execution Hub — execution coordination center"
+    build_target: "rr/infra/core/  [MAP: verify feh → existing dirs]"
+    gap: BUILD_MAPPING_UNCLEAR
+
+  rac:
+    path: core/rac/ + core/c/rac-integration.ail
+    status: CANON
+    desc: "Remote Actor Call — cross-node execution protocol"
+    build_target: "rr/infra/core/rac/"
+    status_build: OK
+
+  hrh:
+    path: core/hrh/
+    status: CANON
+    desc: "Hook Register Hooks — authority verification chain"
+    build_target: "rr/infra/core/hrh/"
+    status_build: PARTIAL
+
+  sdm:
+    path: core/sdm/
+    status: CANON
+    desc: "Sodina Memory — deterministic state + snapshot"
+    build_target: "rr/infra/core/sdm/"
+    status_build: OK
+
+  acm:
+    path: core/acm/
+    status: CANON_MINIMAL
+    desc: "Authority Control Module"
+    build_target: "rr/infra/core/authority/ + traits/acm.rs"
+    status_build: OK_MINIMAL
+
+  ara:
+    path: core/ara/
+    status: RICH_49_FILES
+    desc: "Actor Right Actions — largest domain (537KB)"
+    build_target: "UNCLEAR — map needed"
+    gap: BUILD_MAPPING
+
+  nkc:
+    path: core/nkc/
+    status: CANON
+    desc: "Nano Kernel Core — runtime policy rules"
+    build_target: "Embedded in build as rules, not standalone crate"
+    status_build: OK_IMPLICIT
+
+  fan:
+    path: core/fan/
+    status: RICH_6_FILES
+    desc: "Feature Address Network — RFN routing"
+    build_target: "NOT FOUND in rr/infra/"
+    gap: NO_BUILD_TARGET
+
+  # ── Tier 2: IO + Network ────────────────────────────────────────────────
+  io:
+    path: io/
+    status: DONE
+    desc: "IO: bridge (RAC/RMT), ABI, target, rax"
+    build_target: "rr/infra/io/"
+    status_build: OK
+
+  rfn:
+    path: rfn/
+    status: RICH_19_FILES
+    desc: "Reality Feature Name — canonical address system + WIT"
+    build_target: "Embedded throughout; rfn/ in rr/infra/"
+    status_build: OK_IMPLICIT
+
+  # ── Tier 3: Refinement ──────────────────────────────────────────────────
+  hacetime:
+    path: refine/hacetime/  [via ros-infra-core.ail]
+    status: CANON
+    build_target: "rr/infra/refine/hacetime/"
+    status_build: OK
+
+  haceto:
+    path: refine/haceto/
+    status: CANON
+    build_target: "rr/infra/refine/haceto/"
+    status_build: OK
+
+  atd:
+    path: refine/atd/
+    status: PARTIAL
+    build_target: "rr/infra/refine/atd/"
+    status_build: OK
+
+  # ── Tier 4: Missing / Gaps ──────────────────────────────────────────────
+  hooks_crh:
+    path: hooks/
+    status: CANON_82
+    build_target: "rr/infra/core/hooks/"
+    status_build: CRITICAL_STUB_15  # HookBusImpl missing — see CRH audit
+
+  ime:
+    path: ime/
+    status: PARTIAL_98KB
+    build_target: NOT_FOUND
+    gap: NO_BUILD_TARGET
+
+  observe:
+    path: observe/
+    status: STUB_1_FILE
+    build_target: NOT_FOUND
+    gap: BOTH_MISSING
+
+  stel:
+    path: MISSING_IN_KNOWLEDGE
+    build_target: "hace/infra/stel/ (23f, 4KB)"
+    gap: BUILD_AHEAD_OF_KNOWLEDGE
+```
+
+---
+
+## III. Standard Zone Rules
+
+```yaml
+zone_rules:
+  c/:
+    desc: "Sealed arch canons — cross-system truth"
+    authority: "CRD + CSA"
+    rule: "All domains that become stable must have c/ representation"
+
+  core/:
+    desc: "Deep domain knowledge — per-domain subdirs"
+    authority: CSA
+    structure: "core/<domain>/{c,d,r,x}/"
+
+  refine/:
+    desc: "Refinement layer specs (hacetime, haceto, atd, hasi)"
+    authority: CRD
+
+  io/:
+    desc: "IO, bridge, ABI, target specs"
+    authority: CTO
+
+  hooks/:
+    desc: "Cross-runtime hooks — all 4 layers"
+    authority: CRD + CSA
+
+  rfn/:
+    desc: "RFN address spec + WIT interface definitions"
+    authority: CRD
+
+  x/:
+    desc: "Experiments — not canon, not blocking"
+    authority: CSA
+
+  partner_extension:
+    path: "ha:/k/engine/infra/x/partner-infra-extension.ail"
+    status: MISSING
+    desc: "Define how partners can extend infra (currently none)"
+    action: CREATE
+```
+
+---
+
+## IV. NKC Rules (Infra Canon)
+
+```yaml
+nkc_rules:
+  IC-001: "ROYDA/RR is SUPREME — no partner or ME layer can bypass"
+  IC-002: "hace/infra/core/ IO only via canonical attachment points (hasc_uds / rac)"
+  IC-003: "All domains must have c/ knowledge before build target created"
+  IC-004: "Partner engine/infra/ is FORBIDDEN until partner-infra-extension.ail sealed"
+  IC-005: "hooks/ is cross-cutting — every engine must integrate via HookBus"
+  IC-006: "hace/infra/core/ 3.5GB likely contains compiled output — must gitignore"
+  IC-007: "FEH, IME, FAN, STEL must each have build mapping verified next sprint"
+  IC-008: "ARA (537KB) must be indexed and build-mapped — largest knowledge gap"
+```

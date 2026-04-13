@@ -1,0 +1,117 @@
+﻿```yaml
+header:
+  id: AVS://avs.surface.integration.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+```
+
+# AVS SURFACE — Cross-System Integration Canon
+
+## What AVS Surface Covers
+
+```
+AVS (Authority Visualization System) Surface = umbrella for ALL surface layers
+
+Components:
+  cosda/avs/surface/  <- Cosda-specific (Era 5, civilization UI)
+  avs/surface/        <- THIS FILE — cross-system integration spec
+  rosa/surface/       <- Rosa Node specific surface rendering
+
+Relation:
+  AVS Surface Runtime Contract
+    |-- Cosda Surface (branded, full-featured)
+    |-- Rosa Surface  (node-local, lightweight)
+    |-- Reda Surface  (modern app, web-first)
+    |-- Partner Surface (ha:/ overrides)
+```
+
+## Cross-System Authority Chain
+
+```
+HI (Human Intelligence)
+  -> ACM (Authority Context Manager)
+    -> SurfaceRuntime.canRender()
+      -> [Cosda Surface | Rosa Surface | Reda Surface]
+        -> ASO/ASP/AXE
+          -> XAEM/AEB/XRM
+            -> SDM + Poly Ledger
+```
+
+## Shared Contracts (All Surfaces Must Implement)
+
+```yaml
+shared_contracts:
+  SurfaceRuntime:
+    - canRender(component) -> bool
+    - canExecute(action) -> bool
+    - canAdvanceTo(stage) -> bool
+
+  AuthorityContext:
+    - qid: string
+    - level: hi | policy | node | system | none
+    - permissions: Map<String, bool>
+
+  DAGE_Pipeline:
+    stages: [pre_dispatch, inject_authority, verify, execute, commit]
+    enforcement: "Sequential — stage N requires N-1 success"
+
+  SemanticColors:
+    hi:     "#00E5FF"   # INVARIANT across all surfaces
+    policy: "#7C4DFF"   # INVARIANT
+    node:   "#00C853"   # INVARIANT
+    system: "#FFAB00"   # INVARIANT
+```
+
+## Surface Type Registry
+
+```yaml
+surface_types:
+  cosda:
+    id: "COSDA://surface"
+    desc: "Full Era 5 civilization UI — desktop + cloud"
+    location: "t:/hace/partners/claude/avs/uni-surface/"
+    features: [full_glow, scan_line, orbit, multi_split, drag_drop, xaem]
+
+  rosa:
+    id: "ROSA://surface"
+    desc: "Node-local surface — Rosa workstation"
+    location: "ha:/rosa/surface/"
+    features: [compact_layout, no_scan_line, node_map_focus, local_sdm]
+
+  reda:
+    id: "REDA://surface"
+    desc: "Modern app — web-first, REDA workstation"
+    location: "ha:/reda/surface/"
+    features: [xvc_canvas, xaem_native, aso_marketplace, marda_ready]
+
+  lite:
+    id: "LITE://surface"
+    desc: "Minimal — low-resource devices"
+    location: "ha:/lite/surface/"
+    features: [no_glow, no_animation, text_only_mode]
+```
+
+## Full Stack (AVS → Execution)
+
+```
+AVS Surface (Dart/Flutter)
+  ├── SRS (Surface Macro Engine)
+  │     ├── SurfaceSignal -> SurfaceContext
+  │     ├── ASO Registry (active objects)
+  │     ├── Hook Engine (adt/plg/lay/wid/btn/snd)
+  │     └── AutoLayoutEngine
+  ├── ASS (Asset Surface Storage)
+  │     ├── AssetResolver (multi-namespace: t/ha/ho)
+  │     └── AuraSoundSwapper
+  ├── AEB + DIM + ASTC
+  │     └── Asset -> Executable Node
+  ├── XAEM (Cross-Asset Execution Mesh)
+  │     └── Graph(ASP) + Edges(AEB) + Compute(AXE)
+  ├── XVC (Visual Compiler)
+  │     └── Canvas -> XAEM Graph -> .abp
+  └── XRM (Runtime Manager)
+        └── Schedule + Shard + Teleport + SDM
+```

@@ -1,0 +1,308 @@
+﻿---
+header:
+  id: RC://cosda.topics.rosa-node.scaffold-blueprint.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  updated_at: "2026-04-01"
+  audience: ["CTO", "CVA", "T3C"]
+  goal: "Scaffold runnable Rosa Node repo in 1-2 days"
+  sealed: false
+---
+
+# Rosa Node Scaffold Blueprint
+## Runnable Rosa Node — Rust + Dart + Omina Web UI
+
+> Muc tieu: CTO/CVA doc file nay -> biet chinh xac build gi, thu tu nao,
+> path nao, wire nhu the nao -> chay duoc trong 1-2 ngay.
+
+---
+
+## I. Architecture Summary
+
+```
+HI (User) -> AVS (Flutter) -> FAMIR (FemRouter)
+  -> ACM (AuthGate) -> RC (Verdict) -> DIM (Snapshot)
+  -> ROYDA (RoydaRuntime) -> CESI [#cesi] -> ZE (ZeSlot)
+  -> ALR (commit) -> SDM (store)
+  
+Omina Web Dashboard (HTTP port 3000) <- status/metrics
+```
+
+---
+
+## II. Rust Workspace Layout
+
+```yaml
+workspace_root: "T:/hace/rosa/Cargo.toml"
+
+members:
+  - "rada"
+  - "rada/royda"         # RoydaRuntime (IMPLEMENTED)
+  - "rada/are"           # ARE ABI types
+  - "rada/rac"           # RAC bridge
+  - "rada/nkc/nano"
+  - "rada/nkc/mini"
+
+workspace_deps:
+  rr-infra-core:     "engine/rr/infra/core"
+  rr-cesi-core:      "engine/rr/cesi/core"
+  rr-cesi-macro:     "engine/rr/cesi/macro"
+  rr-ze-lite:        "engine/rr/infra/core/kernel/ze-lite"
+  hacetime:          "engine/rr/infra/core/hacetime"
+  hace-fem-router:   "engine/hace/fem/router"
+  hace-fem-serve:    "engine/hace/fem/serve"
+  hace-omina-core:   "engine/hace/omina/core"
+  axum:              "0.7"
+  tokio:             "1"
+  serde_json:        "1"
+  blake3:            "1"
+```
+
+---
+
+## III. Key Files (already exist)
+
+```yaml
+already_implemented:
+  royda:
+    - "rosa/rada/royda/src/lib.rs"
+      has: "RoydaRuntime, EngineRegistry, ExecutionGraph, AcuPool"
+    - "rosa/rada/royda/src/ze/mod.rs"
+      has: "ZeSlot, ZeAmbient, DefaultReplayEngine"
+    - "rosa/rada/royda/Cargo.toml"
+      links: "are, hacetime, rr-ze-lite, rr-wasm-runtime"
+
+  cesi:
+    - "engine/rr/cesi/core/"
+      has: "CesiInput, CesiOutput, HP_IO_GATE, HP_EXEC_BOUNDARY, HP_POST_EXEC"
+    - "engine/rr/cesi/macro/"
+      has: "#[cesi] proc macro — auto inject pre/post hooks"
+
+  fem_router:
+    - "engine/hace/fem/router/src/lib.rs"
+      has: "FemRouter (huri+astc+auth_gate+dispatcher)"
+    - "engine/hace/fem/router/src/huri.rs"
+      has: "HuriResolver (ha://fan/path)"
+    - "engine/hace/fem/serve/src/lib.rs"
+      has: "FemServer (HTTP + WS listener)"
+
+  alr:
+    - "engine/rr/infra/core/alr/"
+      has: "builder.rs, commit.rs, proof.rs, ze_lite.rs"
+
+  ipo_peg:
+    - "engine/rr/infra/core/src/ipo.rs"
+      has: "IpoNode trait (deterministic)"
+    - "engine/rr/infra/core/src/peg.rs"
+      has: "PegGate trait, PegDecision (Allow/Deny)"
+
+  omina:
+    - "engine/hace/omina/"
+      has: "core, hot/layout, hot/theme, hot/panel, hot/widget, render, shook"
+    - "rosa/rada/src/bin/omina_http.rs"
+      has: "HTTP server entry point (file exists!)"
+
+  avs_flutter:
+    - "rosa/rada/avs/"
+      has: "Flutter project, Windows build, core/main.dart"
+
+  race_rac:
+    - "engine/rr/me/race/core/src/ipo.rs"
+      has: "RACE IPO"
+    - "engine/rr/me/race/core/src/orch.rs"
+      has: "RACE orchestrator"
+    - "engine/comet/haria/src/rac_router.rs"
+      has: "RAC router (RAM equivalent)"
+
+  sdm:
+    - "engine/rr/infra/core/sdm/"
+      has: "cache, file, flatbase, hc, log, rock, srb (7 backends)"
+```
+
+---
+
+## IV. Wire Plan (P0 — Day 1)
+
+### Step 1: Boot FemServer (port 8080)
+
+```rust
+// rosa/rada/src/lib.rs
+use hace_fem_router::FemRouter;
+use hace_fem_serve::FemServer;
+
+pub async fn boot_rosa_node(port: u16) {
+    let router = FemRouter::new()
+        .register_feature("royda/<**>")
+        .register_feature("rc/<**>")
+        .register_feature("sdm/<**>")
+        .register_feature("monitor/<**>")
+        .build();
+    FemServer::new(router).listen(port).await;
+}
+```
+
+### Step 2: Wire Royda execute handler
+
+```rust
+// rosa/rada/src/bridge/stub_ape.rs
+use royda::{RoydaRuntime, EngineRegistry, ExecutionGraph};
+
+pub fn run_stub_plan(plan: ExecutionPlan, ctx: RealityContext) -> AlrEntry {
+    let mut rt = RoydaRuntime::new();
+    let reactor = rt.create_reactor(ctx, plan.clone());
+    let graph = ExecutionGraph::from_plan(&plan);
+    let echo = EchoEngine; // P0 stub
+    let registry = EngineRegistry::new(vec![]);
+    let exec = rt.execute_plan_with_artifacts(reactor, graph, &echo, &registry);
+    // -> ze_slot_d1a() -> AlrEntry
+}
+```
+
+### Step 3: CESI on execute function
+
+```rust
+use rr_cesi_macro::cesi;
+
+#[cesi]  // <- this ONE line auto-injects all 3 hookpoints
+fn execute_step(input: &CesiInput) -> Result<CesiOutput, CesiError> {
+    Ok(CesiOutput::accepted(vec![], ToleranceSnapshot::default()))
+}
+```
+
+### Step 4: ZE proof generation
+
+```rust
+// After execution:
+use royda::ze::ze_slot_d1a;
+let proof = ze_slot_d1a(module_hash, input_bytes, output_bytes);
+// -> commit to ALR builder
+```
+
+### Step 5: SDM cache store
+
+```rust
+use rr_sdm_cache::CacheStore;
+let store = CacheStore::new(1024);
+store.put("alr:latest", serde_json::to_vec(&alr_entry).unwrap());
+```
+
+### Step 6: Start Omina dashboard (port 3000)
+
+```rust
+// rosa/rada/src/bin/omina_http.rs (already exists!)
+// Add 4 routes:
+// GET / -> dashboard HTML
+// GET /api/status -> node status JSON
+// GET /api/fami -> FAMI list JSON
+// GET /api/alr -> ALR log JSON
+```
+
+---
+
+## V. Flutter Desktop MVP (Day 2)
+
+```dart
+// rosa/rada/avs/core/main.dart
+// 3 screens minimum:
+
+// Screen 1: Node Control
+// - Start/Stop button
+// - RNA address display
+// - APA energy bar
+
+// Screen 2: FAMI Inspector
+// - ListView of active FAMIs
+// - fan, fiid, status badge
+// - Tap -> detail sheet
+
+// Screen 3: ALR Log
+// - ListView of recent ALRs
+// - trace_id, status chip, fuel_used
+// - Auto-refresh via WS
+
+// Bridge: WebSocket to FemServer
+// ws://localhost:8080/ws/events
+```
+
+---
+
+## VI. Day-by-Day Timeline
+
+```yaml
+day_1:
+  AM:
+    - "Wire FemRouter + FemServer boot (1h)"
+    - "Register 4 routes, test curl (30min)"
+    - "cargo build --release (verify compile)"
+  PM:
+    - "Wire RoydaRuntime + EchoEngine stub (2h)"
+    - "ZE-lite -> AlrEntry (1h)"
+    - "SDM CacheStore (30min)"
+    - "GET /api/alr returns data (30min)"
+    RESULT: "Rosa Node boots, executes, commits ALR"
+
+day_2:
+  AM:
+    - "CESI #[cesi] on execute_step (1h)"
+    - "RC verdict wire (allow/deny) (1h)"
+    - "DIM snapshot basic (1h)"
+    RESULT: "Full P0 pipeline: RC->DIM->CESI->ZE->ALR"
+  PM:
+    - "Omina 4 panels + HTTP server (2h)"
+    - "Flutter 3 screens + WS bridge (2h)"
+    - "Integration test + demo (1h)"
+    RESULT: "Dashboard live, Flutter panel connected"
+```
+
+---
+
+## VII. Acceptance Tests (CTO Checklist)
+
+```yaml
+T01: "cargo build OK (no errors)"
+T02: "curl localhost:8080/api/status -> 200 {node_id, rna, uptime}"
+T03: "POST ha://royda/exec -> AlrEntry {status:ACCEPTED, ze_proof:{...}}"
+T04: "POST ha://royda/exec with bad ASC -> 403 DENIED"
+T05: "#[cesi] compiles + HP_EXEC_BOUNDARY fires"
+T06: "ZeProof contains {trace_id, input_hash, output_hash, module_hash}"
+T07: "GET /api/alr -> [{status, ze_proof}] (last 10)"
+T08: "GET localhost:3000 -> Omina dashboard HTML"
+T09: "Flutter Windows app launches -> shows NodeControlScreen"
+T10: "Flutter WS connects -> live FAMI list updates"
+```
+
+---
+
+## VIII. Known Gaps (CTO Must Resolve)
+
+```yaml
+gaps:
+  G1:
+    issue: "FemServer WS endpoint not yet in serve/src/"
+    fix: "Add ws_bridge.rs to hace-fem-serve"
+    effort: "2-3h"
+
+  G2:
+    issue: "ALR builder -> CacheStore write not wired in rada bridge"
+    fix: "alr_emit.rs: after ze proof, call sdm.put()"
+    effort: "1h"
+
+  G3:
+    issue: "omina_http.rs exists but may need omina panel wire"
+    fix: "Import hot/panel crates, register 4 panels"
+    effort: "2-3h"
+
+  G4:
+    issue: "Flutter avs WS client not implemented in core/io/"
+    fix: "Add ws_client.dart using web_socket_channel"
+    effort: "2h"
+
+  G5:
+    issue: "RC executor does not yet return RcStatus to rada bridge"
+    fix: "rc_plan.rs: call rc::executor::evaluate() -> verdict"
+    effort: "1-2h"
+```

@@ -1,0 +1,84 @@
+---
+id: "AIL://ha.know.topics.qpid.x.cvid-cved-vectors.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+authority: "CTO"
+zone: x
+topic: "qpid"
+promote_to: c
+contributor: "CTO"
+---
+
+# QPID CVID/CVED — Test Vectors (Extends)
+
+> Vectors v1.0 | CTO | 2026-03-17  
+> Purpose: validate segmented access + values-only decode.
+
+---
+
+## 1. CVID Vectors (Segmented Security)
+
+```yaml
+vectors_cvid:
+  - id: "CVID-001"
+    input: "cvid://v1-V-HMN-A:237607764r8y-E:ja5s-G:902h"
+    role: "PublicRouter"
+    expect_visible: ["A:237607764r8y"]
+    expect_hidden: ["E:ja5s", "G:902h"]
+    hooks: ["onCVIDScan"]
+
+  - id: "CVID-002"
+    input: "cvid://v1-V-HMN-A:237607764r8y-E:ja5s-G:902h"
+    role: "Validator"
+    expect_visible: ["A:237607764r8y", "E:ja5s"]
+    expect_hidden: ["G:902h"]
+    hooks: ["onCVIDScan", "onRevealSegment"]
+
+  - id: "CVID-003"
+    input: "cvid://v1-V-HMN-A:237607764r8y-E:ja5s-G:902h"
+    role: "Owner"
+    expect_visible: ["A:237607764r8y", "E:ja5s", "G:902h"]
+    expect_hidden: []
+    hooks: ["onCVIDScan", "onRevealSegment"]
+```
+
+---
+
+## 2. CVED Vectors (Values-Only)
+
+```yaml
+vectors_cved:
+  - id: "CVED-001"
+    input: "ADS-HIE-001-v1,4f3b9a2c...,0.87,2025-08-27T14:22:15Z,1.2,3.4|0.8,0.2|90"
+    expect:
+      schema_id: "ADS-HIE-001-v1"
+      confidence: 0.87
+      values: ["1.2,3.4", "0.8,0.2", "90"]
+    hooks: ["onDecode"]
+
+  - id: "CVED-002"
+    input: "AG-SOIL-V1,25.5|60.1|45.0|120,50,200,0.95,202510281500Z"
+    expect:
+      schema_id: "AG-SOIL-V1"
+      confidence: 0.95
+      values: ["25.5", "60.1", "45.0", "120,50,200"]
+    hooks: ["onDecode", "onValidate"]
+```
+
+---
+
+## 3. Failure Cases
+
+```yaml
+vectors_fail:
+  - id: "CVID-F-01"
+    input: "cvid://v1-A:bad--G:90"
+    error: "ParseError"
+
+  - id: "CVED-F-01"
+    input: "AG-SOIL-V1,25.5|9999,0.95,202510281500Z"
+    error: "ValidationFailed"
+```

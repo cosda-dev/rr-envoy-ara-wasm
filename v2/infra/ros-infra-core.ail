@@ -1,0 +1,561 @@
+---
+header:
+  id: SMF://ros.infra.core.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  authority: CGE → CRD → CSA
+  sealed: false
+  source_refs:
+    - NKC CANON 1.5.0 (GREENPAGE)
+    - DAGE v0.2.0 PRODUCTION SPEC
+    - NKC–ATD Integration Blueprint v1.0
+    - Authority Injection Model v1.0 (ACM–NKC)
+    - IPO Formal Contract Definition v1.0
+    - ROS infra hydrid.html (GPT session)
+---
+
+# ROS INFRA CORE — New Modules Build Spec
+
+> `ros/infra/core/*` là Canon & Execution Truth.
+> Không module nào trong core được gọi trực tiếp OS, không chứa policy,
+> không chứa inference. Core định nghĩa luật và algebra.
+
+---
+
+## I. MODULE MAP — CẦN BUILD MỚI
+
+```
+ros/infra/core/
+├── atd/          ← [NEW] Authority-Typed Determinism (Nano Algebra)
+├── acm/          ← [NEW] Authority Control Model (IPO Engine)
+├── nep/          ← [NEW] Network Enforcement Plane
+├── nkc/          ← [REFINE] Nano Kernel Core → align ATD + DAGE
+├── dage/         ← [REFINE] DAG Engine → production spec v0.2.0
+├── rc/           ← [EXIST] Canon reference (extend)
+├── atom/         ← [EXIST] Particle system
+└── cep/          ← [NEW] Compile-time Enforcement Plane
+```
+
+---
+
+## II. MODULE: `infra/core/atd`
+
+### Mô tả
+Authority-Typed Determinism — nano kernel algebra. Là nền móng
+lifecycle cho mọi Work/Phase/Task trong ARE. Không heap, không runtime,
+không scheduler. Chỉ là **algebra của lifecycle**.
+
+### Vị trí chiến lược
+```
+ATD = lowest-level formal layer
+      dùng bởi: nkc / dage / acm
+      KHÔNG dùng bởi: refine / dna
+```
+
+### Cấu trúc thư mục
+```
+infra/core/atd/
+├── src/
+│   ├── lib.rs          # re-export public API
+│   ├── state.rs        # ExecState enum (repr u8)
+│   ├── event.rs        # ExecEvent enum
+│   ├── node.rs         # ExecNode struct
+│   ├── algebra.rs      # δ transition (pure const fn)
+│   ├── invariant.rs    # AreStateInvariant trait
+│   ├── poll.rs         # poll_are_task deterministic wrapper
+│   └── consts.rs       # state space constants
+└── Cargo.toml          # no_std, no_alloc
+```
+
+### Core Types
+```rust
+// state.rs
+#[repr(u8)]
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub enum ExecState {
+    Idle      = 0,  // Chưa activate
+    Ready     = 1,  // Authority sealed, sẵn sàng
+    Running   = 2,  // Đang poll
+    Pending   = 3,  // Yield cooperative
+    Completed = 4,  // Hoàn tất
+    Failed    = 5,  // Lỗi logic
+    Cancelled = 6,  // Authority revoked
+}
+
+// event.rs
+pub enum ExecEvent {
+    Activate,
+    PollReady,
+    PollPending,
+    Error,
+    Cancel,
+}
+
+// algebra.rs — PURE CONST FN
+pub const fn transition(
+    state: ExecState,
+    event: ExecEvent,
+) -> ExecState {
+    match (state, event) {
+        (ExecState::Idle,    ExecEvent::Activate)     => ExecState::Ready,
+        (ExecState::Ready,   ExecEvent::PollPending)  => ExecState::Running,
+        (ExecState::Ready,   ExecEvent::PollReady)    => ExecState::Completed,
+        (ExecState::Running, ExecEvent::PollPending)  => ExecState::Pending,
+        (ExecState::Running, ExecEvent::PollReady)    => ExecState::Completed,
+        (ExecState::Running, ExecEvent::Error)        => ExecState::Failed,
+        (ExecState::Pending, ExecEvent::PollPending)  => ExecState::Pending,
+        (ExecState::Pending, ExecEvent::PollReady)    => ExecState::Completed,
+        (_, ExecEvent::Cancel)                        => ExecState::Cancelled,
+        _ => state, // absorbing
+    }
+}
+```
+
+### Algebra Properties
+```
+S = {Idle, Ready, Running, Pending, Completed, Failed, Cancelled}
+E = {Activate, PollReady, PollPending, Error, Cancel}
+δ: S × E → S  (total function, 35 transitions, finite closed)
+
+Invariants:
+  δ(Completed, e ≠ Cancel) = Completed   # absorbing
+  δ(Failed,    e ≠ Cancel) = Failed       # absorbing
+  δ(Cancelled, *)          = Cancelled   # absorbing
+  Idle → Running FORBIDDEN (must pass Ready)
+  No resurrection from terminal states
+```
+
+### Fractal Invariance
+```
+Work = Phase = Task = ExecNode + poll_inner
+Nested deterministic:
+  Work
+  ├── Phase A (ExecNode)
+  │   ├── Task A1 (ExecNode)
+  │   └── Task A2 (ExecNode)
+  └── Phase B (ExecNode)
+```
+
+### Compliance
+```yaml
+no_std:     ✔
+no_alloc:   ✔
+pure_fn:    ✔
+const_fn:   ✔
+deterministic: ✔
+fractal_uniform: ✔
+memory: 1 byte state per node
+```
+
+### ATD KHÔNG được import
+```
+refine/*, dna/*, tokio, wasmtime, candle, std
+```
+
+---
+
+## III. MODULE: `infra/core/acm`
+
+### Mô tả
+Authority Control Model — macro engine IPO cho authority evaluation.
+Nhận intent → đánh giá policy/ASC → phát PermitToken hoặc reject.
+ACM không biết ATD state. ACM không schedule.
+
+### IPO Contract
+```
+INPUT:
+  ExecutionIntent
+  ResourceUsage
+  CancelRequest
+  AscWeight (from HI/AI)
+
+PROCESS (core/*):
+  - Intent classification
+  - ASC weight validation
+  - Resource budget pre-check
+  - Mutation requirement detection
+  - Policy rule evaluation
+
+OUTPUT:
+  PermitToken     (opaque, chỉ constructible trong acm)
+  CancelSignal
+  RejectSignal
+  AuthorityTicket
+```
+
+### Cấu trúc thư mục (FAP compliant)
+```
+infra/core/acm/
+├── core/
+│   ├── policy.rs       # Rule evaluation engine
+│   ├── asc.rs          # ASC weight model (Hi: 0.40 default)
+│   ├── budget.rs       # Resource budget + fuel→AoP mapping
+│   └── ticket.rs       # AuthorityTicket lifecycle
+├── mod/                # Big-tech / Charter certified modules
+├── x/
+│   ├── hok/            # Hook injection points
+│   └── ext/            # External extensions
+├── orch.rs             # IPO orchestrator (SEALED gateway)
+└── Cargo.toml
+```
+
+### Authority Injection Points (3 phases)
+```
+1. PRE-ACTIVATION:
+   Intent → acm.ipo() → PermitToken → nkc.receive()
+   No PermitToken → NKC không activate node
+
+2. MID-EXECUTION REVOCATION:
+   Policy change → acm emits CancelSignal
+   → nkc.apply(ExecEvent::Cancel) → ATD → Cancelled
+
+3. RESOURCE ENFORCEMENT:
+   Refine emits FuelEvent
+   → nkc forwards to acm
+   → acm.evaluate_budget()
+   → Continue OR CancelSignal
+```
+
+### IPO Trait (compile-time enforced)
+```rust
+pub trait IpoContract: FractalEngine {
+    type Input;
+    type Output;
+    type State;
+    fn process(
+        state: &mut Self::State,
+        input: Self::Input,
+    ) -> Self::Output;
+}
+
+// ACM orch.rs — sealed gateway
+pub fn orch(
+    state: &mut AcmState,
+    input: AcmInput,
+) -> AcmOutput {
+    AcmEngine::process(state, input)
+}
+```
+
+### Hard Boundaries
+```
+ACM CANNOT:
+  - Mutate NKC state directly
+  - Generate PermitToken outside acm/core/ticket.rs
+  - Know ATD transition details
+  - Bypass orch.rs
+ACM MUST:
+  - Be pure function of Input + AcmState
+  - No time-based randomness
+  - No external entropy
+```
+
+---
+
+## IV. MODULE: `infra/core/nep`
+
+### Mô tả
+Network Enforcement Plane — kiểm soát mọi socket exposure, UDS protocol,
+và network boundary cho Zeus MDA / RR Kernel.
+
+### Vai trò trong ARE
+```
+Studio (AS)
+  ↓
+NEP           ← kiểm soát đường vào
+  ↓
+HASI (bridge)
+  ↓
+Refine modules
+```
+
+### Nhiệm vụ
+```yaml
+responsibilities:
+  - socket_exposure_control: "Quyết định socket nào được expose"
+  - uds_protocol_enforcement: "Unix Domain Socket framing"
+  - intent_routing: "Route ExecutionIntent đến đúng engine"
+  - network_boundary_seal: "Không raw network access từ refine"
+  - event_gateway: "Nhận ExecutionEvent từ refine, forward core"
+```
+
+### Protocol Messages (UDS)
+```
+INIT_SESSION    → Khởi tạo session với AID
+INFERENCE       → Submit ExecutionIntent
+ABORT           → HI cancel signal → AtomicBool
+STATE_SUBSCRIBE → Subscribe ZeusState watch channel
+FUEL_REPORT     → Refine báo cáo fuel consumption
+```
+
+### Cấu trúc
+```
+infra/core/nep/
+├── core/
+│   ├── gate.rs         # NetworkGate — allow/deny logic
+│   ├── protocol.rs     # Message framing (binary, no_alloc)
+│   └── route.rs        # Intent router
+├── orch.rs             # IPO orchestrator
+└── Cargo.toml
+```
+
+---
+
+## V. MODULE: `infra/core/cep`
+
+### Mô tả
+Compile-time Enforcement Plane — tập hợp traits, macros và sealing
+patterns để enforce cross-layer isolation tại compile time.
+
+### Vai trò
+```
+CEP là "bác sĩ hiến pháp" — kiểm tra tại build time thay vì runtime.
+Không có runtime footprint. Chỉ là type-level algebra.
+```
+
+### Core Patterns
+```rust
+// Sealed trait pattern — vendor không thể implement engine core
+mod sealed {
+    pub trait Sealed {}
+}
+
+pub trait FractalEngine: sealed::Sealed {}
+
+// Deterministic constraint
+pub trait Deterministic {}
+impl Deterministic for u8 {}
+impl Deterministic for PermitToken {}
+// Heap containers CANNOT implement Deterministic
+
+// Engine ID
+pub trait IpoContract {
+    const ID: u8;
+}
+
+// Cross-engine bridge (explicit, no implicit conversion)
+pub trait EngineBridge<A, B> {
+    fn translate(output: A) -> B;
+}
+```
+
+### Hook Layer (x/hok)
+```
+x/plg  ← plugin (read-only hooks)
+x/adt  ← adapter (type conversion)
+x/hok  ← hook injection (before/after process)
+x/ext  ← external extension
+
+HOOK RULES:
+  - Hook chỉ wrap Process phase (before/after)
+  - Hook KHÔNG được emit output trực tiếp
+  - Hook KHÔNG được mutate external state
+  - Mọi output phải qua orch.rs
+```
+
+### Cấu trúc
+```
+infra/core/cep/
+├── src/
+│   ├── lib.rs
+│   ├── sealed.rs       # Sealed trait pattern
+│   ├── ipo.rs          # IpoContract + FractalEngine traits
+│   ├── bridge.rs       # EngineBridge + wiring traits
+│   ├── hook.rs         # Hook<E> trait
+│   ├── det.rs          # Deterministic trait + impls
+│   └── id.rs           # EngineId const generics
+└── Cargo.toml          # no_std
+```
+
+---
+
+## VI. REFINE: `infra/core/nkc` → Align ATD + DAGE
+
+### Thay đổi theo NKC 1.5.0 + ATD + DAGE integration
+
+```
+DEPRECATED:
+  PhaseRouter → replaced by DAGE FlowBuilder
+  TaskBuffer  → replaced by DAGE DagScheduler
+  Step model  → replaced by Phase/Task DAG
+
+NEW:
+  nkc/src/orch.rs    → build FlowBuilder, delegate to DAGE
+  nkc/src/atd.rs     → integration với ATD ExecNode
+  nkc/src/acm_bridge.rs → CoreAuthorityBridge impl
+```
+
+### NKC IPO Contract
+```rust
+impl IpoContract for NkcEngine {
+    type Input  = NkcInput;   // PermitToken + CancelSignal + StepResult
+    type Output = NkcOutput;  // ExecEvent + CompletionSignal + FailureSignal
+    type State  = NkcState;   // Fixed array of ExecNode, no heap
+
+    fn process(state: &mut Self::State, input: Self::Input) -> Self::Output {
+        // use ATD::transition() — KHÔNG override transition
+        // use DAGE::DagScheduler::next_ready()
+        // KHÔNG evaluate policy
+    }
+}
+```
+
+### CoreAuthorityBridge (refine → core interface)
+```rust
+pub trait CoreAuthorityBridge {
+    fn request_execution_permit(
+        &self,
+        intent: ExecutionIntent,
+    ) -> PermitToken;
+
+    fn report_execution_event(
+        &self,
+        event: ExecutionEvent,
+    );
+
+    fn request_authority_ticket(
+        &self,
+        syscall: SyscallIntent,
+    ) -> AuthorityTicket;
+}
+```
+
+### ExecutionAdapter (core → refine interface)
+```rust
+pub trait ExecutionAdapter {
+    fn execute_capsule(&self, capsule: WasmCapsule);
+    fn run_tensor(&self, tensor_job: TensorJob);
+    fn schedule_async(&self, task: KernelTask);
+}
+```
+
+---
+
+## VII. REFINE: `infra/core/dage` → v0.2.0
+
+### Rename
+```
+infra/core/dage-core → infra/core/dage
+crate name: dage
+```
+
+### Cấu trúc (production)
+```
+infra/core/dage/
+├── src/
+│   ├── lib.rs
+│   ├── model.rs        # FlowId, NodeId, FlowHash, NodeKind, Node
+│   ├── builder.rs      # FlowBuilder<N, E> — add_work/phase/task/edge
+│   ├── canonical.rs    # Canonicalizer — deterministic FlowHash (Blake2s via trait)
+│   ├── scheduler.rs    # DagScheduler — next_ready() no heap
+│   ├── state.rs        # DagState<N>, TaskStatus
+│   ├── validate.rs     # Kahn cycle detection + kind rules
+│   ├── hooks.rs        # DageHook trait + HookEvent
+│   └── consts.rs       # MAX_NODES=64, MAX_EDGES=128
+└── Cargo.toml          # no_std, no_alloc
+```
+
+### NKC ↔ DAGE Mapping
+```yaml
+nkc_concept:      dage_concept:
+  WorkId          → FlowId
+  PhaseId         → NodeKind::Phase
+  Task            → NodeKind::Task
+  PhaseRouter     → FlowBuilder
+  Sequential loop → DagScheduler
+```
+
+### Execution Flow (NKC delegate to DAGE)
+```
+1. NKC build FlowBuilder (Work → Phase → Task topology)
+2. build() → Dag (validated, no cycle)
+3. Canonicalize → FlowHash (for lease binding + evidence)
+4. AAGA check (Authority Gate)
+5. RBC bind lease
+6. Loop: next_ready → execute via CK → mark_success/fail
+7. Commit
+8. Emit EvidenceEvent → _s_ listens (decoupled)
+```
+
+---
+
+## VIII. LAYER SEPARATION CONTRACT
+
+```
+LAYER         ĐƯỢC PHÉP                      KHÔNG ĐƯỢC
+──────────────────────────────────────────────────────────
+core/         Định nghĩa luật, algebra       Gọi OS trực tiếp
+              Authority truth                Chứa policy runtime
+dna/          Điều khiển tiến hóa            Chạy inference
+              Mutation governance            Gọi trực tiếp core
+refine/       Thực thi công nghệ             Định nghĩa Authority
+              Technology substrate           Sign evidence
+                                             Register AMO
+```
+
+### Teleport Integrity Test
+```
+✔ Xóa core/*  → refine không compile (dependency broken)
+✔ Xóa dna/*   → AMO loading disabled
+✔ Xóa refine/* → governance compile-intact (core still works)
+```
+
+---
+
+## IX. CARGO WORKSPACE MAP
+
+```toml
+# ros/Cargo.toml (workspace)
+[workspace]
+members = [
+    "infra/core/atd",
+    "infra/core/acm",
+    "infra/core/nkc",
+    "infra/core/dage",
+    "infra/core/nep",
+    "infra/core/cep",
+    "infra/core/rc",
+    "infra/core/atom",
+    # ... refine members
+]
+```
+
+---
+
+## X. BUILD PRIORITY
+
+```yaml
+p0_build_now:
+  - infra/core/atd      # nền móng algebra — mọi module phụ thuộc
+  - infra/core/cep      # compile enforcement — cần trước khi build engine
+
+p1_build_next:
+  - infra/core/dage     # v0.2.0 production (upgrade từ stub)
+  - infra/core/acm      # authority engine
+
+p2_build_after:
+  - infra/core/nkc      # align ATD + DAGE (refine NKC 1.5.0)
+  - infra/core/nep      # network plane
+
+p3_extend:
+  - infra/core/rc       # extend canon
+  - infra/core/atom     # extend particle
+```
+
+---
+
+## XI. CSA STRATEGIC ASSESSMENT
+
+ATD là algebra. NKC là scheduler. ACM là authority engine. DAGE là graph.
+CEP là kiến trúc sĩ compile-time. NEP là biên giới mạng.
+
+Sáu module này tạo ra **ARE Kernel hoàn chỉnh** — không refine layer nào
+có thể bypass, không authority nào bị leak vào substrate thực thi.
+
+Đây là nền tảng không thể tách rời của Era 5.
+
+---
+# END: ros-infra-core.ail
+# Authority: CGE → CRD → CSA
+# Status: ACTIVE — ready for implementation

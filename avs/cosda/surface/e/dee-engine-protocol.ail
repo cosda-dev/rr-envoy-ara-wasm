@@ -1,0 +1,140 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.dee.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (line 9100+)
+```
+
+# DEE — DECENTRALIZED EXECUTION ENGINE PROTOCOL v1
+
+## Concept
+
+```
+Engine != service cai san
+Engine = Execution Artifact (EAU — Executable Authority Unit)
+.aex (Authority EXecution) = .aso equivalent for Execution layer
+```
+
+## .aex File Structure
+
+```
+modern-engine.aex
+├── manifest.ail         # REQUIRED
+├── runtime/
+│   ├── core.wasm        # universal (preferred)
+│   ├── native.so        # optional (rust/c++)
+│   ├── py/              # python module
+│   └── js/              # node module
+├── interface/
+│   ├── efc.json         # Engine Function Class registry
+│   └── schema.json      # IO contract
+├── policy/
+│   └── authority.ail    # NKC / ASC rules
+├── assets/
+└── signature.al         # Alue seal
+```
+
+## Engine Manifest
+
+```yaml
+engine:
+  id:      "engine.ape.modern.v2"
+  type:    "APE"       # ME | APE | ATOM | NEP
+  version: "2.0.0"
+
+  author:
+    org:    "t3c"
+    signer: "qid://t3c.core"
+
+  runtime:
+    primary:   "wasm"
+    supported: [rust, python, node, go]
+    mode:      "isolated"
+
+  authority:
+    min_asc: 0.5
+    required_roles: [HI, DEV]
+
+  execution:
+    entrypoint: "runtime/core.wasm::execute"
+    timeout_ms: 5000
+    sandbox:    true
+```
+
+## Multi-Namespace (Engine Distribution)
+
+```yaml
+engine_locations:
+  core:
+    path:     "t:/hace/engine/{me/ape/atom/nep}/core"
+    type:     "internal Rust crate (trusted, kernel-level)"
+    priority: 3 (fallback)
+
+  cloud:
+    path:     "ho:/cosda/engine/cosda"
+    type:     "cloud engine, RAC via gRPC"
+    priority: 2
+
+  partner:
+    path:     "ha:/partners/t3c/engine/{me/ape/atom/nep}/modern/"
+    type:     "AMO wrapper (vendor Wasm/Python)"
+    priority: 1 (override)
+```
+
+## ModernEngine Wrapper (Dart coordinator)
+
+```dart
+class ModernEngine implements CosdaEngine, CoreEngine {
+  @override
+  String get engineId => "modern-ape-v2";
+
+  final List<String> runtimes = ['rust', 'python', 'go', 'wasm'];
+
+  @override
+  Future<FebA> execute(Aqpi bytecode, SurfaceSignal signal) async {
+    // 1. Authority check
+    if (!_authorityGate(signal)) throw UnauthorizedException();
+
+    // 2. Route to appropriate runtime
+    if (bytecode.type == 'heavy_logic') {
+      return _executeRustCore(bytecode);    // t:/ core
+    } else if (bytecode.type == 'soul_logic') {
+      return _executePythonSoul(bytecode);  // ha:/ partner
+    }
+
+    // 3. Cloud fallback
+    return _dispatchToCloud(bytecode);      // ho:/ cloud
+  }
+}
+```
+
+## Engine Comparison: Surface ↔ Execution
+
+```
+Surface (.aso)              Execution (.aex)
+-----------                 -----------
+aso.theme                   engine.ME
+aso.widget                  engine.APE module
+aso.layout                  engine.NEP part
+SRS Runtime                 RR (Reality Reactor)
+SurfaceSignal               A-QPI Bytecode
+LayoutDecision              FebA (Execution Result)
+Alue seal                   Alue seal (same mechanism)
+```
+
+## Security
+
+```yaml
+security:
+  aex_seal_required: true
+  wasm_sandbox: true
+  authority_gate: "min_asc checked before any execution"
+  no_io_bypass: true  # wasm cannot access filesystem directly
+  reject_if:
+    - missing_alue_seal
+    - authority_insufficient
+    - unknown_hook_type
+    - infinite_loop_detected
+```

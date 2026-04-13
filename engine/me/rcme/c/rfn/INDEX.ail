@@ -1,0 +1,118 @@
+# RCME RFN Registry — c-x-r Spec Index
+# Canon | CSA | 2026-03-10
+
+```yaml
+header:
+  id: RFN://rcme.rfn-registry.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  date: 2026-03-10
+  authority: CSA → CGE
+```
+
+---
+
+## Registry
+
+```yaml
+rfn_registry:
+
+  rcme.orch.boot:
+    role: "Trái tim điều phối — Orchestration Boot"
+    priority: P0
+    slot: "ha/e/rr/me/rcme/core/orch"
+    complexity: C2
+    energy_limit: 5000
+    c_spec: "ha:/.hace/engine/me/rcme/c/rfn/rcme.orch.boot/identity.ail"
+    manifest: "ha:/.hace/engine/me/rcme/c/rfn/rcme.orch.boot/manifest.ail"
+    x_draft: "ha:/.hace/engine/me/rcme/x/rfn/rcme.orch.boot/cogen-draft.ail"
+    r_tests: "ha:/.hace/engine/me/rcme/r/rfn/rcme.orch.boot/test-fixtures.ail"
+    particles:
+      cep: "cep:rcme.orch.boot.core.v1"
+      lip: ["lip:rcme.orch.boot.dag.v1", "lip:rcme.orch.boot.conflict.v1"]
+      kip: "kip:rcme.orch.boot.energy.v1"
+    downstream: "rcme.sdm.hot_cache"
+    status: SPEC_COMPLETE
+
+  rcme.l1.constitution:
+    role: "Gốc hiến pháp — RC-L1 Constitutional Root Enforcer"
+    priority: P0
+    criticality: ABSOLUTE
+    slot: "ha/e/rr/me/rcme/core/constitution"
+    complexity: C1
+    energy_limit: 1000
+    c_spec: "ha:/.hace/engine/me/rcme/c/rfn/rcme.l1.constitution/identity.ail"
+    manifest: "ha:/.hace/engine/me/rcme/c/rfn/rcme.l1.constitution/manifest.ail"
+    x_draft: "ha:/.hace/engine/me/rcme/x/rfn/rcme.l1.constitution/cogen-draft.ail"
+    particles:
+      cep: "cep:rcme.l1.constitution.verify.v1"
+      lip: ["lip:rcme.l1.constitution.lineage.v1", "lip:rcme.l1.constitution.projection.v1"]
+    formal_verification_required: true
+    tool: "Kani model checker"
+    called_by: "rcme.orch.boot (phase 2_authority)"
+    status: SPEC_COMPLETE
+
+  rcme.sdm.hot_cache:
+    role: "Bộ nhớ thực thi siêu tốc — State Delta Memory"
+    priority: P0
+    slot: "ha/e/rr/me/rcme/core/sdm"
+    complexity: C1
+    energy_limit: 2000
+    c_spec: "ha:/.hace/engine/me/rcme/c/rfn/rcme.sdm.hot_cache/identity.ail"
+    manifest: "ha:/.hace/engine/me/rcme/c/rfn/rcme.sdm.hot_cache/manifest.ail"
+    x_draft: "ha:/.hace/engine/me/rcme/x/rfn/rcme.sdm.hot_cache/cogen-draft.ail"
+    r_tests: "ha:/.hace/engine/me/rcme/r/rfn/rcme.sdm.hot_cache/test-fixtures.ail"
+    particles:
+      cep: "cep:rcme.sdm.hot_cache.core.v1"
+      lip: ["lip:rcme.sdm.hot_cache.eviction.v1", "lip:rcme.sdm.hot_cache.isolation.v1"]
+    memory_zones: [A, B, C, D, E]
+    max_memory_mb: 6.25
+    called_by: ["rcme.orch.boot", "RCVM Dispatcher", "Seal Aggregator"]
+    status: SPEC_COMPLETE
+```
+
+---
+
+## Execution Flow (3 RFNs phối hợp)
+
+```
+ExecutionRequest
+      │
+      ▼
+rcme.orch.boot          ← Load, DAG, Conflict, Energy allocation
+      │ (phase 2_authority)
+      ▼
+rcme.l1.constitution    ← Lineage verify, Scope check, Spawn ceiling
+      │ (PASS)
+      ▼
+rcme.orch.boot          ← (tiếp tục) BoundaryCheck, SCA, build ExecutionPlan
+      │ (STORE_PLAN)
+      ▼
+rcme.sdm.hot_cache      ← Cache artifacts, store plan, buffer deltas in-flight
+      │
+      ▼
+RCVM Dispatcher         ← Đọc plan từ SDM Zone B, dispatch per branch
+      │
+      ▼
+rcme.sdm.hot_cache      ← Collect deltas (Zone C), sealed results (Zone D)
+      │
+      ▼
+Poly Ledger Writer      ← Emit ALR từ Zone D
+      │
+      ▼
+rcme.sdm.hot_cache      ← PURGE_ALL (composite terminal)
+```
+
+---
+
+```yaml
+footer:
+  spec_author: CSA
+  date: 2026-03-10
+  note: >
+    Đây là SPECS layer tại ha:/.hace/engine/me/rcme/*.
+    Build implementation tại ha:/e/<partner>/me/rcme/* sẽ do
+    Alliance Actor thực hiện — đọc specs này làm blueprint.
+```

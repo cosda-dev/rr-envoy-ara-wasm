@@ -1,0 +1,1036 @@
+---
+id: "AIL://ha.know.topics.rac.d.rac-core-spec.v2"
+intent: DECLARE_SCHEMA
+type: core_spec
+status: DRAFT
+topic: "rac"
+version: "2.0.0"
+locale: vi-85
+created: "2026-03-14"
+author: "CSA"
+source: "T:/docs/gpt/rac/*.html — GPT research sessions"
+promote_to: c
+supersedes: "d/rac-core-spec.ail v1.0.0"
+---
+
+# RAC — Remote Actor Call / Command / Connect
+## Đặc tả Giao thức Thực thi Actor-to-Actor trong Cosda/ROS Ecosystem
+
+> **RAC** là **authority-aware execution protocol** vận hành trên multi-surface
+> (ha:/, ho:/, co:/, pi:/, as:/, bridge:/). RAC **không phải** HTTP wrapper hay
+> REST API — đây là **giao thức thực thi có RC contract**, **authority binding**,
+> và **deterministic lifecycle** theo mô hình **IPO/PEG**.
+>
+> **Mental model:** APE = brain | RACE = vascular system | Transport = bloodstream | RC-T = medical protocol
+
+---
+
+## 1. Triết lý RAC
+
+```yaml
+rac_philosophy:
+  definition: "Remote Actor Call — Authority-native execution protocol"
+  not_a_replacement_for:
+    - "REST/HTTP — transport level only"
+    - "gRPC — protocol level"
+    - "MCP — context graph protocol for LLM"
+    - "WebSocket — transport carrier"
+
+  rac_vs_rest_rpc:
+    REST:  {identity: URL,       authority_aware: false, workflow_aware: false, multi_surface: false, native_rc: false}
+    RPC:   {identity: Method,    authority_aware: false, workflow_aware: false, multi_surface: false, native_rc: false}
+    gRPC:  {identity: Proto,     authority_aware: false, workflow_aware: false, multi_surface: false, native_rc: false}
+    MCP:   {identity: ContextGraph, authority_aware: partial, workflow_aware: false, multi_surface: false, native_rc: false}
+    RAC:   {identity: Actor,     authority_aware: true,  workflow_aware: true,  multi_surface: true,  native_rc: true}
+
+  core_guarantee:
+    - "Mọi RAC mang authority context (ARA token)"
+    - "Deterministic routing qua FAP/CEC"
+    - "RC Frame bắt buộc — không có implicit execution"
+    - "Multi-surface: ha/ho/co/pi/as/bridge"
+    - "Transport-agnostic: HTTP/gRPC/WS/QUIC/FFI/Hostcall"
+```
+
+---
+
+## 2. Kiến trúc RAC — PEG Model
+
+```yaml
+peg_model:
+  definition: "Port → Engine → Gate"
+  description: >
+    Mọi RAC flow đều qua 3 zone: Port (Input Adapter) → Engine Core (SPD) → Gate (Output Adapter).
+    Canonical BCE (Binary Canonical Envelope) chỉ tồn tại trong Engine Core Domain.
+
+  zones:
+    port:
+      role: "Input Adapter — Normalize + Validate shape"
+      responsibility:
+        - "Validate envelope structure"
+        - "Verify signature (nếu actor gửi signed)"
+        - "Bind DIM context"
+        - "Normalize encoding (JSON→CBOR hoặc direct binary)"
+        - "Forward to Engine Core"
+      forbidden:
+        - "Modify payload"
+        - "Create CallID"
+        - "Sign envelope"
+        - "Bypass ARA"
+        - "Resolve RC"
+
+    engine_core:
+      role: "Sovereign Processing Domain (SPD)"
+      only_here:
+        - "CallID generation (deterministic)"
+        - "Canonical encoding (CBOR RFC 8949)"
+        - "Hash (Blake3/SHA256)"
+        - "Signing (HSM/TEE)"
+        - "ARA enforcement"
+        - "RC resolution + execution"
+        - "Phase A→E lifecycle"
+        - "Evidence generation"
+
+    gate:
+      role: "Output Adapter — Sanitize + Project result"
+      responsibility:
+        - "Sanitize internal fields"
+        - "Attach result hash"
+        - "Optionally sign/seal response"
+        - "Map to actor protocol (HTTP/gRPC/FFI)"
+        - "Strip internal metadata (key material, hook state)"
+      forbidden:
+        - "Mutate canonical state"
+        - "Expose key material"
+        - "Expose internal hook state"
+        - "Expose policy graph"
+
+  diagram: |
+    [ Actor ]
+        │
+    ┌───▼────────────┐
+    │  INPUT PORT    │ (Adapter Layer - ingress)
+    └───┬────────────┘
+        │
+    ┌───▼────────────────────────┐
+    │  ENGINE CORE (SPD)         │
+    │  Phase A → B → C → D → E  │
+    └───┬────────────────────────┘
+        │
+    ┌───▼────────────┐
+    │  OUTPUT GATE   │ (Adapter Layer - egress)
+    └───┬────────────┘
+        │
+    [ Actor ]
+```
+
+---
+
+## 3. RAC IPO Lifecycle
+
+```yaml
+rac_ipo_lifecycle:
+  definition: "Input → Process → Output — bắt buộc, không bước nào được bỏ qua"
+
+  states:
+    IDLE:       "Gateway/Engine chờ"
+    RECEIVED:   "Envelope nhận từ transport"
+    PARSED:     "Deserialize envelope"
+    PORT_CHECK: "Validate port policy (surface, entry_mode, RC allowlist)"
+    AUTH_VERIFY: "Verify actor signature + authority scope + replay protection"
+    RC_VALIDATE: "Validate RC schema + RC-T signature"
+    FEDERATION_VERIFY: "Verify Merkle path nếu multi-hop"
+    FEE_VERIFY:  "Verify hop fee deterministic"
+    POLICY_EVALUATE: "Quyết định FORWARD/DELIVER_LOCAL/REJECT"
+    EXECUTING:  "APE2 execute RC"
+    RESULT_READY: "Result sealed"
+    RETURN_PATH: "Reverse direction same RC-T"
+    COMPLETE:   "Transaction closed"
+    REJECTED:   "Hard fail — không retry"
+
+  state_machine: |
+    IDLE
+      ↓ RECEIVED
+      ↓ PARSED
+      ↓ PORT_CHECK
+      ↓ AUTH_VERIFY
+      ↓ RC_VALIDATE
+      ↓ FEDERATION_VERIFY
+      ↓ FEE_VERIFY
+      ↓ POLICY_EVALUATE
+      ↓ FORWARD/DELIVER_LOCAL
+      ↓ EXECUTING
+      ↓ RESULT_READY
+      ↓ RETURN_PATH
+      ↓ COMPLETE
+    Any node → REJECTED (on violation)
+
+  mandatory_steps:
+    - "VALIDATE (RC schema)"
+    - "AUTHORIZE (ARA capability)"
+    - "RESOLVE (fan → rc → wfp)"
+    - "EXECUTE"
+    - "EMIT"
+    - "COMMIT (ledger optional)"
+```
+
+---
+
+## 4. RAC Entry Modes
+
+```yaml
+rac_entry_modes:
+  fan:
+    description: "Feature Allia Name — URI styled"
+    example: "ha:/invoice.approve?id=123"
+    resolution: "Resolve FAN → RC → execute WFP if attached"
+    wfp_required: false
+    rc_required: true
+
+  rc:
+    description: "Rule Contract ID — deterministic rule execution"
+    example: "rc_id: RC-2026-0001"
+
+  wfp:
+    description: "Workflow Profile — multi-step flow"
+    when:
+      - "Multi-step flow"
+      - "State transition"
+      - "Compensation logic (Saga pattern)"
+    not_required_for: "1 rule deterministic → RC-only sufficient"
+
+  event:
+    description: "Async trigger — fire-and-forget"
+    use_case: "Event-driven patterns"
+
+  resolution_chain: |
+    FAN
+      ↓ lookup registry
+      ↓ if bound_wfp → use
+      ↓ else if bound_rc → execute rule only
+      ↓ else → REJECT
+```
+
+---
+
+## 5. RAC Envelope — Canonical Binary Format
+
+```yaml
+rac_envelope:
+  description: "Binary Canonical Envelope (BCE) — tất cả runtime phải match spec này"
+  encoding: "Deterministic CBOR (RFC 8949 Section 4.2) hoặc custom binary layout"
+
+  canonical_layout_v1:
+    description: "Byte-level layout — fixed, endian-safe"
+    layout: |
+      [16B]  call_id
+      [16B]  correlation_id
+      [32B]  rc_hash
+      [32B]  schema_hash
+      [32B]  profile_hash (RC-T hash)
+      [ 1B]  federation_flag
+      [32B]  federation_merkle (if flag=1, else 0x00*32)
+      [ 8B]  authority_length (u64 LE)
+      [ nB]  authority_bytes
+      [ 8B]  payload_length (u64 LE)
+      [ nB]  payload_bytes
+      [64B]  signature (ED25519/Blake3)
+
+  call_id_derivation:
+    rule: "KHÔNG dùng random UUID v4 — phải deterministic"
+    formula: "call_id = SHA256(actor_id || scope || intent_hash || client_nonce)[0..16]"
+    retry_guarantee: "Cùng client_nonce → cùng call_id → safe retry"
+
+  signing_rule:
+    coverage: "Toàn bộ canonical bytes KHÔNG bao gồm signature field"
+    algorithm: "Blake3(canonical_envelope_bytes) → Sign(hash, private_key)"
+    forbidden: "Không sign từng phần, không sign raw JSON"
+    hardware: "HSM mandatory cho monetary | TEE cho identity"
+
+  determinism_rules:
+    - "No HashMap for canonical fields"
+    - "No floating point"
+    - "No system clock in signature"
+    - "All hashing explicit (Blake3 cố định)"
+    - "Stable field ordering (CBOR deterministic)"
+    - "Same input → same hash → same signature"
+
+  invariants:
+    - "RC-T immutable sau khi sealed"
+    - "RcInput immutable trong toàn bộ lifecycle"
+    - "RACE không mutate business payload"
+    - "APE execution pure relative to RcInput"
+```
+
+---
+
+## 6. RC-T (Transporting RC Type)
+
+```yaml
+rc_t:
+  definition: "Extension của RC — transport contract, immutable và authority-bound"
+  role: "Governing toàn bộ transport behavior: security, QoS, fee, timeout, retry"
+
+  fields:
+    security_profile: "enum — Standard | Hardened | Confidential"
+    qos_class:        "enum — BestEffort | Guaranteed"
+    priority_level:   "enum — Low | Normal | High | Critical"
+    retry_policy:     "enum — None | Fixed(u8) | Exponential(u8)"
+    error_policy:     "enum — FailFast | Propagate"
+    fee_model:        "enum — Flat | Metered"
+    timeout_ms:       "integer"
+    bandwidth_cap:    "integer — optional"
+    encryption_mode:  "enum — None | Tls | EndToEnd"
+    signature_mode:   "enum — None | Ed25519"
+
+  enforcement_points:
+    RACE_ACCEPT:  ["security_profile", "fee_model"]
+    DISPATCH:     ["encryption_mode"]
+    TRANSIT:      ["bandwidth_cap"]
+    RACE_RECEIVE: ["signature_mode"]
+    RETURN_PATH:  ["timeout_ms"]
+    COMPLETE:     ["error_policy"]
+
+  immutability_rule: "RC-T ký bởi authority và không thể thay đổi trong suốt lifecycle"
+```
+
+---
+
+## 7. RAC Call Types — E2E Methods
+
+```yaml
+rac_call_types:
+  invoke:
+    code: "0x01"
+    semantic: "Synchronous deterministic call — chờ kết quả"
+    use_case: "Engine A cần kết quả trước khi tiếp Phase"
+    timeout: "Deterministic (fixed window trong RC-T)"
+
+  emit:
+    code: "0x02"
+    semantic: "Event fire-and-forget — không chờ response"
+    use_case: ["EvidenceEvent", "Poly Ledger emit", "Telemetry"]
+
+  query:
+    code: "0x03"
+    semantic: "Read-only deterministic query"
+    constraint: "No state mutation, must not trigger Phase D/E"
+
+  delegate:
+    code: "0x04"
+    semantic: "Authority transfer"
+    use_case: ["Lease transfer", "Temporary execution right"]
+    constraint: "Phase B validation trên cả 2 phía"
+
+  stream:
+    code: "0x05"
+    semantic: "Bounded binary stream — cho large deterministic payload"
+    constraint: "Each chunk signed hoặc Merkle-root anchored"
+```
+
+---
+
+## 8. RAC Actor → Engine Input (Port Methods)
+
+```yaml
+rac_input_methods:
+  description: "Actor → Engine = Input Adapter (Port)"
+
+  hi_to_engine:
+    method: "rac.surface.submit"
+    transport: ["HTTP POST", "WebSocket", "Local IPC", "Flutter FFI"]
+    payload_type: "IntentDTO (JSON hoặc struct) → Core converts to BCE"
+    constraints:
+      - "HI cannot send canonical envelope"
+      - "HI sends structured intent only"
+      - "CallID generated inside Core"
+      - "SurfacePort cannot create CallID, sign, attach authority"
+
+  agent_to_engine:
+    method: "rac.agent.call"
+    transport: ["HTTP API", "gRPC", "WebSocket", "Binary TCP"]
+    modes:
+      unsigned_mode:
+        description: "Agent gửi structured request, Core canonical-encode + sign"
+        payload: "DTO → internally converted to BCE"
+      signed_mode:
+        description: "Agent đã canonical-encode và sign"
+        payload: "BCE — Core verifies signature before Phase B"
+    constraint: "Agent cannot bypass Phase B"
+
+  engine_to_engine:
+    methods:
+      - "rac.e2e.invoke"
+      - "rac.e2e.emit"
+      - "rac.e2e.query"
+      - "rac.e2e.delegate"
+      - "rac.e2e.stream"
+    transport: ["FFI (same process)", "IPC (same host)", "CO Transport (cross host)", "Hostcall (Wasm)"]
+    payload: "Binary Canonical Envelope ONLY — No JSON allowed"
+    constraint: "EnginePort validates signature + CallID uniqueness trước khi dispatch"
+
+  ingress_matrix:
+    HI:     {method: "surface.submit",  transport: "HTTP/WS/FFI",  canonical_location: "Rust Core"}
+    Agent:  {method: "agent.call",      transport: "API/gRPC/WS",  canonical_location: "Agent or Core"}
+    Engine: {method: "e2e.invoke",      transport: "FFI/CO",       canonical_location: "Caller Engine"}
+```
+
+---
+
+## 9. Engine → Actor Output (Gate Methods)
+
+```yaml
+rac_output_methods:
+  description: "Engine → Actor = Output Adapter (Gate)"
+
+  engine_to_hi:
+    method: "rac.surface.reply"
+    steps:
+      - "Produce deterministic result BCE"
+      - "Strip signature (optional)"
+      - "Convert to DTO"
+      - "Surface render"
+    return_types: ["Success Result", "Structured Error", "Authority Denied", "Phase Violation"]
+    never_return: ["Raw signature key", "Internal lease state", "Internal hook metadata"]
+
+  engine_to_agent:
+    method: "rac.agent.reply"
+    modes:
+      canonical_reply:
+        description: "Return BCE with signature"
+        use_case: ["Financial settlement", "Evidence bundle", "Ledger anchor"]
+      structured_reply:
+        description: "Return JSON/gRPC struct"
+        use_case: ["Query", "Status check"]
+
+  engine_to_engine:
+    methods:
+      - "rac.e2e.return"
+      - "rac.e2e.ack"
+      - "rac.e2e.event"
+    payload: "Binary Canonical Envelope ONLY"
+    constraint: "Same input envelope → same output envelope (deterministic)"
+
+  full_interaction_matrix:
+    "HI → Engine":     {method: "surface.submit",  envelope: "DTO",      reply: "DTO"}
+    "Agent → Engine":  {method: "agent.call",       envelope: "DTO/BCE",  reply: "DTO/BCE"}
+    "Engine → Engine": {method: "e2e.invoke",        envelope: "BCE",      reply: "BCE"}
+    "Engine → HI":     {method: "surface.reply",    envelope: "-",        reply: "DTO"}
+    "Engine → Agent":  {method: "agent.reply",      envelope: "-",        reply: "BCE/DTO"}
+    "Engine → Engine": {method: "e2e.return",        envelope: "-",        reply: "BCE"}
+```
+
+---
+
+## 10. Engine Coordinate (CEC)
+
+```yaml
+engine_coordinate:
+  definition: "Canonical Engine Coordinate — định danh logic của Engine"
+  format: "<space>:/e/<runtime>/<engine_fan>?x=<ext>"
+
+  segments:
+    space:   "Authority space — ha/ho/co/ao/go/local/pi/as"
+    runtime: "Execution runtime — py | ru | go | vm | wasm"
+    engine:  "FAN nickname — canonical engine identity"
+    x:       "Extension params — version, shard, role (optional)"
+
+  examples:
+    - "ha:/e/ru/race"
+    - "ha:/e/ru/arme"
+    - "co:/e/ru/rac/server"
+    - "co:/e/go/rac/server"
+    - "co:/e/py/rac/server"
+    - "aa:/e/ru/nkc"
+    - "aa:/e/ru/acm"
+    - "ao:/e/go/bridge?x=shard-02"
+    - "local:/e/vm/sandbox?x=dev"
+
+  engine_id_derivation:
+    formula: "blake3(public_key || runtime || engine_name)"
+    binding: "Signed during NKC Phase B registration"
+    requirements:
+      - "Register in NKC Phase B"
+      - "Bind to DIM context"
+      - "Have valid lease"
+```
+
+---
+
+## 11. RACE Engine — RAC Execution Engine
+
+```yaml
+race_engine:
+  full_name: "Remote Actor Call Execution Engine"
+  acronym: "RACE"
+  coordinate: "ha:/e/ru/race"
+  description: "RACE là một APE hoạt động ở protocol layer — xử lý CTR/CEX/ATO/transport/fee/QoS"
+
+  responsibilities:
+    - "CTR (Route resolution) — FAP/CEC → physical endpoint"
+    - "CEX (Exchange contract) — RAX inter-RACE federation"
+    - "ATO (Authority Teleport Object handling)"
+    - "Transport orchestration — chọn đúng carrier"
+    - "Fee + QoS enforcement theo RC-T"
+    - "Error normalization theo RAC Error Canon"
+    - "Audit log → PLB (khi required)"
+
+  forbidden:
+    - "Resolve FAN/RC business logic (APE's job)"
+    - "Execute business payload"
+    - "Rebuild canonical envelope"
+    - "Inject authority"
+    - "Rewrite RC-T"
+
+  internal_components:
+    rac_receiver:
+      role: "Nhận và parse RAC envelope"
+      input: "Raw bytes (any transport)"
+      output: "RACEnvelope struct"
+
+    ara_verifier:
+      role: "Delegate sang ARME để verify quyền"
+      input: "RACEnvelope.header + ARA token"
+      output: "AraVerifyResult {allowed, reason, policy_ref}"
+
+    route_resolver:
+      role: "CEC resolution → physical endpoint"
+      input: "target.coordinate (CEC)"
+      output: "Resolved endpoint + actor handle"
+      uses: "DIM (Data ID Matrix) + QPID"
+
+    peg_gate:
+      role: "Kiểm tra Port→Execute→Gate conditions"
+      checks:
+        - "Rate limit (A-tax)"
+        - "Space boundary (ha/ho/co/go/ao)"
+        - "RMB slot availability"
+        - "Target Actor status"
+
+    rax_negotiator:
+      role: "RAX (RAC Exchange) — inter-RACE federation contract"
+      description: "Thay CEX — deterministic inter-RACE exchange protocol"
+      capabilities:
+        - "Federation capability match"
+        - "RC-T compatibility validation"
+        - "Fee share agreement"
+        - "Authority propagation"
+
+    executor:
+      role: "Forward call tới target APE"
+      modes:
+        sync: "Invoke — chờ kết quả, timeout aware"
+        async: "Non-blocking, callback/promise"
+        fire_forget: "Emit — no wait"
+        stream: "Bidirectional channel"
+
+    audit_logger:
+      role: "Ghi trace vào PLB nếu cần"
+      always_log:
+        - "Cross-space calls"
+        - "ARA violations"
+        - "High-value transactions (A-tax)"
+      output: "PLB entry với FAH"
+
+  rust_trait_skeleton:
+    description: "Core Rust traits cho RACE Engine"
+    traits:
+      RacEnvelope: "call_id(), correlation_id(), serialize()"
+      RacGatewayEngine: "handle_received(envelope, frame, path, fee_proof) -> GatewayOutcome"
+      GatewayPortPolicy: "allow_surface(), allow_entry_mode(), allow_authority(), allow_rc_hash()"
+      SignatureVerifier: "verify_actor_signature(), verify_rc_t_signature()"
+      ReplayProtector: "is_replay(), mark_seen()"
+      FederationVerifier: "verify_merkle(), verify_authority_narrowing()"
+      FeeEngine: "compute_hop_fee(), verify_fee()"
+      BridgeReceiptEmitter: "emit_receipt(call_id, hop_index, cumulative_fee, merkle_root)"
+      GatewayTransport: "forward(envelope) -> Result<(), GatewayError>"
+      GatewayLedger: "record_forward(), record_reject(), has_processed()"
+```
+
+---
+
+## 12. RAC Server (Caller-side Engine)
+
+```yaml
+rac_server:
+  definition: "RAC Server = Caller-side execution coordinator"
+  coordinate: "co:/e/ru/rac/server"  # Rust production
+  multilang:
+    rust:   "co:/e/ru/rac/server"
+    golang: "co:/e/go/rac/server"
+    python: "co:/e/py/rac/server"  # dev/audit only
+
+  responsibilities:
+    - "Thu nhận intent (FAN/RC/WFP/event)"
+    - "Resolve → RC Frame (RcResolver)"
+    - "Bind authority (AuthorityBinder)"
+    - "Bind RC-T transport profile (immutable)"
+    - "Optional federation path planning (FederationPlanner)"
+    - "Build canonical envelope (RacEnvelopeBuilder)"
+    - "Sign envelope (EnvelopeSigner)"
+    - "Dispatch via transport (RacDispatcher)"
+    - "Verify return deterministically (RacReturnVerifier)"
+    - "Enforce outbound idempotency (OutboundLedger)"
+
+  forbidden:
+    - "Execute remote RC"
+    - "Bypass Gateway"
+    - "Rewrite RC-T sau khi ký"
+    - "Trust transport layer"
+    - "Skip return verification"
+
+  state_machine: |
+    IDLE
+    → INTENT_RECEIVED
+    → RESOLVED (RC Frame built)
+    → RC_FRAME_BUILT
+    → AUTH_BOUND
+    → RC_T_BOUND
+    → FEDERATION_PLANNED (optional)
+    → SIGNED
+    → DISPATCHED
+    → AWAIT_RESPONSE
+    → VERIFIED
+    → COMPLETE
+
+  rust_trait_skeleton:
+    RacServerEngine: "execute(actor_id, scope, intent) -> Result<RacReturn, RacServerError>"
+    DefaultRacServer: "resolve + bind_authority + bind_transport + plan_federation + build + sign + dispatch + verify"
+
+  client_side:
+    description: "RAC Client (Callee) — execute RC và produce result"
+    locations:
+      - "ha:/ext/rac/py-rac-client"
+      - "ha:/ext/rac/rust-rac-client"
+      - "ha:/ext/rac/node-rac-client"
+```
+
+---
+
+## 13. Federation — Multi-hop RAC Chain
+
+```yaml
+rac_federation:
+  description: "RACE chain — N-hop federation với Merkle-sealed path"
+  model: "APE1 → RACE1 → RACE2 → ... → RACEn → APE2"
+
+  rax:
+    definition: "RAX (RAC Exchange) — deterministic inter-RACE exchange contract"
+    replaces: "CEX (Contract Exchange)"
+    responsibilities:
+      - "Federation capability match"
+      - "RC-T compatibility validation"
+      - "Policy reconciliation"
+      - "Fee share agreement"
+      - "Authority propagation"
+
+  sealed_federation_path:
+    hop_commit:
+      fields: ["race_id", "rax_profile_hash", "rc_t_hash", "hop_fee", "authority_scope_hash"]
+      hash: "H_i = SHA256(serialize(HopCommit_i))"
+    merkle_construction:
+      leaves: "[H_0, H_1, ..., H_n]"
+      root: "Merkle(H_0 ... H_n)"
+      rule: "Path sealed before first dispatch — immutable"
+
+  fee_accumulation:
+    formula: "Fee_total = Σ fee_i = Σ f(rc_t, rax_profile_i, deterministic_metrics)"
+    guarantee: "Deterministic given RC-T + metrics"
+    forbidden: "Dynamic market pricing, external mutable state"
+
+  authority_chain:
+    rule: "Authority must narrow, never expand"
+    formula: "hop_n.scope ⊆ hop_(n-1).scope"
+    violation: "Any expansion → CONTRACT_VIOLATION → hard fail, no retry"
+
+  tamper_resistance:
+    "Insert hop":    "Merkle mismatch"
+    "Remove hop":    "Merkle mismatch"
+    "Modify fee":    "Hash mismatch"
+    "Modify RC-T":   "Hash mismatch"
+    "Expand authority": "Validation fail"
+```
+
+---
+
+## 14. MCP-over-RAC (Safe Embedding)
+
+```yaml
+rac_mcp_embedding:
+  principle: "MCP = carrier-only highway | RAC = armored vehicle"
+
+  carrier_mode_config:
+    mode: "carrier_only"
+    require_rac_frame: true
+    expose_tools: false
+    expose_authority: false
+    require_signature: true
+    require_merkle: "optional"
+    enforce_gateway_validation: true
+
+  mcp_tool_surface:
+    name: "rac.call"
+    input_schema:
+      type: "object"
+      properties:
+        rac_frame: {type: "string"}  # base64 encoded RAC envelope
+      required: ["rac_frame"]
+
+  constraints:
+    mcp_cannot:
+      - "Parse RC-T internals"
+      - "Execute RC"
+      - "Resolve FAN"
+      - "Verify authority scope"
+      - "Mutate RAC envelope"
+      - "Inject tools"
+    mcp_can_only:
+      - "Receive rac_frame (base64 blob)"
+      - "Forward to RAC Gateway"
+      - "Return response blob"
+
+  rac_carrier_location:
+    python: "ha:/ext/mcp/py-rac-carrier"
+    rust:   "ha:/ext/mcp/rust-rac-carrier"
+    golang: "ha:/ext/mcp/go-rac-carrier"
+    node:   "ha:/ext/mcp/node-rac-carrier"
+
+  rac_carrier_structure:
+    path: "ha:/ext/mcp/rac-carrier/"
+    files:
+      - "provider.ail    # Embedding contract (AIL)"
+      - "server.py       # Minimal entry point (carrier_only)"
+      - "adapter.py      # Protocol translator"
+      - "ledger.py       # Replay protection"
+      - "transport.py    # HTTP/gRPC forward to Gateway"
+      - "config.py       # Transport config"
+      - "tests/          # Unit + integration tests"
+
+  invariants:
+    - "Lifecycle VALIDATE/AUTHORIZE/RESOLVE/EXECUTE/EMIT/COMMIT chỉ trong RAC"
+    - "MCP không được giả vờ giúp thực thi"
+    - "Authority token chỉ trong RC Frame — không expose ra MCP context"
+    - "Signature xác minh tại Gateway, không tại Carrier"
+```
+
+---
+
+## 15. Multi-Runtime Stack — ROS Canonical Workflow
+
+```yaml
+ros_canonical_workflow:
+  definition: "ROS = RAC Operational Stack — cùng logic, nhiều runtime, một canon duy nhất"
+
+  phases:
+    phase_1_python:
+      runtime: "Python"
+      role: "Spec exploration + audit surface"
+      use_for: ["Test logic RAC Server", "Simulate workflow", "Human-readable audit log"]
+      constraint: "Canonical encoding spec cố định bên ngoài — Python không tùy ý JSON"
+
+    phase_2_rust:
+      runtime: "Rust"
+      role: "Canon core + determinism anchor"
+      location: "co:/e/ru/rac/server"
+      is_canonical_reference: true
+      python_must_match: "byte-for-byte"
+
+    phase_3_wasm:
+      runtime: "WebAssembly"
+      role: "Distribution + embed layer"
+      built_from: "Rust (cargo build --target wasm32-unknown-unknown)"
+      use_for: ["Trading engine embed", "Editor plugin (Trae/Cursor)", "Cross-runtime bridge"]
+      constraint: "Logic không rewrite, signature invariant preserved"
+
+  surface_runtime:
+    runtime: "Dart/Flutter"
+    role: "UI Runtime + Orchestration Shell — Surface Layer"
+    not_authority: true
+    responsibilities:
+      - "Thu nhận Intent từ HI"
+      - "Gọi Core (FFI hoặc Wasm)"
+      - "Hiển thị kết quả đã verify"
+    forbidden:
+      - "Create CallID"
+      - "Hash"
+      - "Sign"
+      - "Attach authority token"
+    connection:
+      desktop: "Dart FFI → C ABI → Rust"
+      mobile_web: "Flutter Web → Wasm module"
+
+  multi_runtime_matrix:
+    Component:           {Python: "Simulated",      Rust: "Production",          Wasm: "Same as Rust"}
+    RC_Resolve:          {Python: "Simulated",      Rust: "Production",          Wasm: "Production"}
+    Authority_Bind:      {Python: "Mock/Real",      Rust: "Real",                Wasm: "Real"}
+    Canon_Encode:        {Python: "Must match spec", Rust: "Canon source",       Wasm: "Same as Rust"}
+    Signature:           {Python: "Test keys",       Rust: "Real keys (HSM/TEE)", Wasm: "Real keys"}
+    Federation_Merkle:   {Python: "Basic",           Rust: "Deterministic",      Wasm: "Same"}
+    Fee_Proof:           {Python: "Sim",             Rust: "Deterministic",      Wasm: "Deterministic"}
+
+  canonical_rules:
+    - "Rust là anchor — Python và Go phải match Rust output byte-for-byte"
+    - "Không runtime nào được tự định nghĩa envelope layout"
+    - "Hash algorithm cố định: Blake3 (primary) / SHA256"
+    - "Rust repo phải chứa /spec/envelope_v1.md + /spec/test_vectors/"
+```
+
+---
+
+## 16. RAC Multi-Surface Semantics
+
+```yaml
+rac_surfaces:
+  ha:
+    description: "HACE local — local actor call"
+    behavior: "Direct FFI/IPC"
+
+  ho:
+    description: "Helio cloud — cloud actor"
+    behavior: "CO transport binary stream"
+
+  co:
+    description: "Comet network — network actor"
+    behavior: "RAC over CO binary protocol"
+
+  pi:
+    description: "Physical infra (Zeus Brain) — sensor-driven"
+    behavior: "Hardware-level RAC"
+
+  as:
+    description: "Authority Surface — authority validation"
+    behavior: "ATrust + ARA enforcement"
+
+  bridge:
+    description: "Cross-domain bridge"
+    behavior: "Bridge luôn tạo BridgeReceipt emit"
+```
+
+---
+
+## 17. FFI Boundary — Rust ↔ Dart C ABI
+
+```yaml
+ffi_boundary:
+  description: "Chuẩn FFI boundary cho Surface (Flutter) ↔ Core (Rust)"
+
+  design_principles:
+    - "ABI = C compatible only"
+    - "All data = pointer + length"
+    - "No null-terminated string"
+    - "No struct layout exposed"
+    - "No Rust panic across boundary"
+    - "Dart = byte client, Rust = canonical anchor"
+
+  rac_buffer_abi:
+    c_typedef: |
+      typedef struct {
+        uint8_t* ptr;
+        uint64_t len;
+      } RacBuffer;
+    rules:
+      - "Memory allocated by Rust"
+      - "Must be freed by Rust (rac_free_buffer)"
+      - "Dart never frees directly"
+
+  exported_functions:
+    rac_execute:
+      signature: "RacBuffer rac_execute(RacBuffer intent, RacBuffer actor_id, RacBuffer scope, RacBuffer nonce)"
+      behavior: "Rust generates deterministic call_id → canonical encode → sign → dispatch → verify → return response bytes"
+    rac_free_buffer:
+      signature: "void rac_free_buffer(RacBuffer buffer)"
+    rac_last_error:
+      signature: "RacError rac_last_error()"
+    rac_abi_version:
+      signature: "uint32_t rac_abi_version()"
+
+  dart_binding:
+    pattern: |
+      final result = racExecute(intentBuf, actorBuf, scopeBuf, nonceBuf);
+      final bytes = result.ptr.asTypedList(result.len);
+      racFreeBuffer(result);
+    constraint: "No UTF-8 conversion unless explicitly required"
+
+  folder_structure:
+    rust: "co:/e/ru/rac/server/src/ffi/{mod.rs, buffer.rs, error.rs, execute.rs} + include/rac_abi.h"
+    dart: "ha:/surface/flutter/lib/rac_ffi.dart"
+```
+
+---
+
+## 18. RAC Error Canon
+
+```yaml
+rac_error_canon:
+  description: "Deterministic Error Code System — runtime-agnostic"
+  format: "RAC-<LAYER>-<DOMAIN>-<CODE>"
+
+  layers:
+    PRT: "Port"
+    ENG: "Engine Core"
+    GAT: "Gate"
+    NET: "Network/Federation"
+    SYS: "System/Runtime"
+
+  domains:
+    AUTH:  "Authority/ARA"
+    SIG:   "Signature"
+    ENC:   "Encoding"
+    DIM:   "Context binding"
+    EXEC:  "Execution"
+    STATE: "State mutation"
+    IO:    "Transport"
+    TIME:  "Timeout/Chronological"
+
+  baseline_error_codes:
+    port_errors:
+      "RAC-PRT-ENC-001": "Invalid envelope structure"
+      "RAC-PRT-SIG-001": "Missing actor signature"
+      "RAC-PRT-SIG-002": "Invalid actor signature"
+      "RAC-PRT-AUTH-001": "Authority scope not allowed by port policy"
+      "RAC-PRT-IO-001": "Payload size exceeds limit"
+      "RAC-PRT-IO-002": "Replay detected (CallID already seen)"
+
+    engine_errors:
+      "RAC-ENG-AUTH-001": "ARA deny — insufficient rights"
+      "RAC-ENG-AUTH-002": "Authority token expired"
+      "RAC-ENG-AUTH-003": "Privilege escalation attempt"
+      "RAC-ENG-ENC-001": "Canonical encoding mismatch"
+      "RAC-ENG-EXEC-001": "RC resolution failed"
+      "RAC-ENG-EXEC-002": "Phase gate violation"
+      "RAC-ENG-STATE-001": "Idempotency violation"
+
+    gate_errors:
+      "RAC-GAT-ENC-001": "Result serialization failure"
+      "RAC-GAT-SIG-001": "Response signature failure"
+
+    network_errors:
+      "RAC-NET-IO-001": "Transport failure"
+      "RAC-NET-TIME-001": "Timeout exceeded"
+      "RAC-NET-IO-002": "Federation Merkle path violation"
+      "RAC-NET-IO-003": "Fee proof mismatch"
+
+    system_errors:
+      "RAC-SYS-EXEC-001": "Runtime panic (caught at boundary)"
+      "RAC-SYS-DIM-001": "DIM context binding failure"
+
+  error_propagation:
+    Transport_error:     "RACE policy decide (retry/fail per RC-T)"
+    RACE_reject:         "APE receives RAC-NET/RAC-ENG error"
+    APE_execution_error: "Returned as RAC-ENG-EXEC"
+    RC_T_breach:         "Immediate hard fail RAC-ENG-AUTH-003 (no retry)"
+
+  gate_invariants:
+    - "Sanitize internal stack trace"
+    - "Preserve error code (không sửa numeric_code)"
+    - "Không leak key material trong error message"
+    - "Hash = SHA256(canonical_cbor(error_without_hash))"
+```
+
+---
+
+## 19. Security Model
+
+```yaml
+rac_security:
+  principles:
+    - "Mọi RAC phải có ARA token hợp lệ"
+    - "Không có anonymous call trong production"
+    - "Cross-space calls phải qua RC wrapper"
+    - "RMB isolates execution (Reactor Micro Blackhole)"
+
+  secure_key_handling:
+    rule: "Private key NEVER leaves secure boundary"
+    hardware_priority: ["HSM (monetary)", "TEE sealed storage", "TPM/Secure Enclave", "Software sealed (dev only)"]
+    key_classes:
+      k_identity:    {purpose: "Actor identity signing",     storage: "TEE", exportable: false}
+      k_transaction: {purpose: "ALR/monetary signing",       storage: "HSM", exportable: false}
+      k_session:     {purpose: "Ephemeral session signing",  lifetime: "<=5min", storage: "Memory (zeroized)"}
+      k_device:      {purpose: "FIID binding",               storage: "Secure element/TPM"}
+
+  zero_trust_enforcement:
+    - "Mutual signature validation"
+    - "Replay protection via CallID"
+    - "Logical timestamp (Ahron aligned) — không system clock"
+    - "Phase gating (cannot call Phase E externally)"
+    - "Authority verification before execution"
+
+  threat_model:
+    privilege_escalation: "ARME hard-reject + audit log"
+    spoofed_caller:       "ARA token signed bởi TI (Aura Soul)"
+    replay_attack:        "call_id deterministic + nonce + timestamp"
+    resource_exhaustion:  "RMB slot limit + A-tax rate gate"
+    path_traversal:       "CEC resolver hard-validates path"
+    federation_tampering: "Merkle-sealed hop chain"
+```
+
+---
+
+## 20. MTO — Mapping to Obsolete
+
+```yaml
+mto:
+  "Cuộc gọi từ xa": "Remote Actor Call (RAC)"
+  "Giao thức thực thi": "Execution Protocol"
+  "Gói tin chuẩn": "Binary Canonical Envelope (BCE)"
+  "Định tuyến": "Route Resolution (CEC)"
+  "Cổng vào": "Input Port (Actor → Engine)"
+  "Cổng ra": "Output Gate (Engine → Actor)"
+  "Xử lý trung tâm": "Sovereign Processing Domain (SPD)"
+  "Hợp đồng vận chuyển": "RC-T (Transporting RC Type)"
+  "Hợp đồng liên kết": "RAX (RAC Exchange)"
+  "Đường dẫn liên kết": "Sealed Federation Path"
+  "Bằng chứng phí": "Fee Proof"
+  "Chuỗi thẩm quyền": "Authority Chain"
+  "Biên giới sandbox": "RMB (Reactor Micro Blackhole)"
+  "Bộ điều phối thực thi": "RACE Engine"
+  "Lớp giao tiếp trình duyệt": "FFI C ABI Boundary"
+  "Điều phối chuỗi hop": "Federation (Multi-hop RACE Chain)"
+```
+
+---
+
+## 21. References
+
+```yaml
+references:
+  internal:
+    - "ha:/k/topics/ara/d/ara-core-spec.ail"     # ARA — quyền gọi RAC
+    - "ha:/k/topics/dim/c/*.ail"                  # DIM — data ID matrix
+    - "ha:/k/topics/rc/*.ail"                     # RC — rule contract
+    - "ha:/k/canon/nkc-1.5/*.ail"                # NKC 1.5.0
+    - "ha:/k/canon/acm-3.0/*.ail"                # ACM 3.0
+    - "ha:/.hace/constitution/override-precedence-law.clo"
+    - "ha:/.hace/constitution/authority-boundary-law.clo"
+    - "ha:/ext/mcp/rac-carrier/"                 # MCP Carrier impl
+
+  source_docs:
+    - "T:/docs/gpt/rac/RACE, MCP Adapter.html"
+    - "T:/docs/gpt/rac/RAC-ARA action Adapter Analysis.html"
+    - "T:/docs/gpt/rac/RAC-over-MCP Adapter Analysis.html"
+
+  cosda_concepts:
+    - "FES (Fractal Engine Structure) — io layer"
+    - "PEG (Port→Execute→Gate) model"
+    - "IPO (Input→Process→Output) lifecycle"
+    - "RMB (Reactor Micro Blackhole) — execution isolation"
+    - "PLB (Poly Ledger Block) — audit trail"
+    - "CEC (Canonical Engine Coordinate)"
+    - "FAP/RRP (Feature Allia Path / Reality Resource Path)"
+    - "QPID (Queryable Position ID)"
+    - "A-tax — ecosystem fee"
+    - "RC (Rule Contract) / RC-T (Transport RC Type)"
+    - "RAX (RAC Exchange) — inter-RACE federation"
+
+  standards:
+    - "RFC 8785 — JSON Canonicalization Scheme (JCS)"
+    - "RFC 8949 — CBOR Deterministic Encoding (Section 4.2)"
+    - "Blake3 — primary hash algorithm"
+    - "ED25519 — signature algorithm"
+    - "UUID v7 — time-ordered correlation IDs"
+```
+
+---
+
+*Draft v2.0.0 by CSA | 2026-03-14*
+*Sources: T:/docs/gpt/rac/* (3 GPT research sessions)*
+*Promote target: rac/c/ after CSA + CEO review*

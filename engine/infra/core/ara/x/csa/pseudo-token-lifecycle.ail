@@ -1,0 +1,399 @@
+# CSA Pseudo — Token Lifecycle
+# Actor: csa (Chief System Architect)
+# Type: pseudo | Intent: token-lifecycle
+# Ref: AR://authority.ara64.canon.v1
+
+---
+
+## Overview
+
+Covers full lifecycle:
+1. Token Request → Issuance
+2. Token Caching & Lookup
+3. Token Refresh
+4. Token Revocation (lazy + proactive)
+5. Token Expiry GC
+
+---
+
+## 1. Token Request → Issuance
+
+```python
+@dataclass
+class TokenRequest:
+    requester_raid:   str         # who is requesting
+    on_behalf_of:     str         # whose authority (may differ)
+    requested_mask:   int         # what they want
+    requested_expiry: int         # desired expiry HLC
+    justification:    str         # audit: why this token is needed
+    request_nonce:    bytes       # anti-replay
+
+
+class TokenIssuer:
+    """
+    CRD or domain lead token issuer.
+    Validates, constrains, signs, and returns tokens.
+    """
+
+    def __init__(
+        self,
+        issuer_raid:    str,
+        max_mask:       int,         # ceiling mask this issuer can grant
+        sign_key:       SignKey,
+        max_expiry_sec: int = 300    # default: 5 minutes
+    ):
+        self.issuer_raid    = issuer_raid
+        self.max_mask       = max_mask
+        self.sign_key       = sign_key
+        self.max_expiry_sec = max_expiry_sec
+
+    def issue(self, req: TokenRequest) -> IssuanceResult:
+        """
+        Main issuance path.
+        """
+
+        # ── Validate request structure ──────────────────────────────────────────
+        if req.requested_mask == 0:
+            return IssuanceResult.fail("ZERO_MASK_REQUEST")
+
+        if req.requested_mask & CTRL_RESERVED:
+            return IssuanceResult.fail("RESERVED_BITS_REQUESTED")
+
+        if req.requested_mask & ACTION_RESERVED:
+            return IssuanceResult.fail("RESERVED_ACTION_BITS")
+
+        # ── Anti-replay check ───────────────────────────────────────────────────
+        if nonce_registry.seen(req.request_nonce):
+            return IssuanceResult.fail("NONCE_REPLAY")
+        nonce_registry.record(req.request_nonce)
+
+        # ── Requester identity check ────────────────────────────────────────────
+        if not identity_registry.valid(req.requester_raid):
+            return IssuanceResult.fail("UNKNOWN_REQUESTER_RAID")
+
+        # ── Authority ceiling check (issuer cannot grant what it doesn't have) ──
+        # This is the meet operation: granted = requested ∧ max
+        granted_mask = req.requested_mask & self.max_mask
+
+        if granted_mask == 0:
+            return IssuanceResult.fail("ISSUER_CANNOT_GRANT_REQUESTED_MASK")
+
+        if granted_mask != req.requested_mask:
+            # Partial grant — some requested bits not available
+            # Policy choice: deny or partial grant
+            if not self._partial_grant_allowed():
+                return IssuanceResult.fail("PARTIAL_GRANT_NOT_PERMITTED")
+
+        # ── Expiry constraint ───────────────────────────────────────────────────
+        now_hlc       = hlc_now()
+        max_expiry    = now_hlc + (self.max_expiry_sec * HLC_TICKS_PER_SECOND)
+        granted_expiry = min(req.requested_expiry, max_expiry)
+
+        if granted_expiry <= now_hlc:
+            return IssuanceResult.fail("REQUESTED_EXPIRY_IN_PAST")
+
+        # ── Constitutional ARA check: require short expiry for structural tokens ─
+        domain_bits  = (granted_mask >> 48) & 0xFFFF
+        action_bits  = (granted_mask >> 16) & 0xFFFFFFFF
+        is_structural = bool(action_bits & (
+            (ACTION_FREEZE | ACTION_BIND | ACTION_MINT | ACTION_BURN | ACTION_SETTLE) >> 16
+        ))
+        is_constitutional_domain = bool(domain_bits & 0x0020)  # D5 = rc
+
+        if is_constitutional_domain and is_structural:
+            # Constitutional structural tokens: max 60 seconds
+            const_max_expiry = now_hlc + (60 * HLC_TICKS_PER_SECOND)
+            if granted_expiry > const_max_expiry:
+                granted_expiry = const_max_expiry
+
+        # ── Build and sign token ────────────────────────────────────────────────
+        token = CapabilityToken(
+            issuer_raid      = self.issuer_raid,
+            subject_raid     = req.on_behalf_of,
+            acting_as_raid   = req.requester_raid,
+            ara_mask         = granted_mask,
+            expiry_hlc       = granted_expiry,
+            issued_at_hlc    = now_hlc,
+            nonce            = generate_nonce(16),
+            delegation_chain = [self.issuer_raid],
+            signature        = b""
+        )
+        token.signature = sign_token(token, self.sign_key)
+
+        # ── Issuance audit ──────────────────────────────────────────────────────
+        audit_stream.emit({
+            "event":           "TOKEN_ISSUED",
+            "issuer":          self.issuer_raid,
+            "subject":         req.on_behalf_of,
+            "acting_as":       req.requester_raid,
+            "granted_mask":    hex(granted_mask),
+            "requested_mask":  hex(req.requested_mask),
+            "expiry_hlc":      granted_expiry,
+            "justification":   req.justification,
+        })
+
+        return IssuanceResult.ok(token, granted_mask)
+```
+
+---
+
+## 2. Token Cache
+
+```python
+class TokenCache:
+    """
+    Verified token cache.
+    Key: (token_hash, port_raid)
+    Value: (GateResult, expires_at_hlc)
+
+    Thread-safe. O(1) lookup. LRU eviction.
+    """
+
+    def __init__(self, max_size: int = 10_000):
+        self._store: LRUDict[tuple, CacheEntry] = LRUDict(max_size)
+        self._lock  = RWLock()
+
+    def lookup(self, token: CapabilityToken, port_raid: str) -> Optional[GateResult]:
+        key = self._key(token, port_raid)
+        with self._lock.read():
+            entry = self._store.get(key)
+            if entry is None:
+                return None
+            if hlc_now() > entry.expires_at_hlc:
+                return None  # expired cache entry
+            return entry.result
+
+    def store(
+        self,
+        token:     CapabilityToken,
+        port_raid: str,
+        result:    GateResult
+    ) -> None:
+        key        = self._key(token, port_raid)
+        cache_expiry = min(
+            token.expiry_hlc,
+            hlc_now() + (60 * HLC_TICKS_PER_SECOND)  # max 60s cache TTL
+        )
+        with self._lock.write():
+            self._store[key] = CacheEntry(result, cache_expiry)
+
+    def invalidate_by_subject(self, subject_raid: str) -> int:
+        """Called on revocation event. Returns count invalidated."""
+        invalidated = 0
+        with self._lock.write():
+            for key in list(self._store.keys()):
+                entry = self._store[key]
+                if entry.subject_raid == subject_raid:
+                    del self._store[key]
+                    invalidated += 1
+        return invalidated
+
+    def invalidate_all(self) -> None:
+        """Called on freeze window change or cluster topology change."""
+        with self._lock.write():
+            self._store.clear()
+
+    @staticmethod
+    def _key(token: CapabilityToken, port_raid: str) -> tuple:
+        return (sha256(serialize_token(token)), port_raid)
+```
+
+---
+
+## 3. Token Refresh
+
+```python
+class TokenRefresher:
+    """
+    Proactive token refresh before expiry.
+    Avoids cliff-edge expiry gaps in hot paths.
+    """
+
+    REFRESH_THRESHOLD_SECONDS = 60  # refresh when < 60s remaining
+
+    def __init__(self, issuer: TokenIssuer):
+        self.issuer = issuer
+        self._pending: Dict[str, CapabilityToken] = {}
+
+    def maybe_refresh(self, token: CapabilityToken) -> CapabilityToken:
+        """
+        Check if token needs refresh. If yes, issue new token with same mask.
+        Returns current token if refresh not needed or failed.
+        """
+        remaining_sec = (token.expiry_hlc - hlc_now()) / HLC_TICKS_PER_SECOND
+
+        if remaining_sec > self.REFRESH_THRESHOLD_SECONDS:
+            return token  # No refresh needed
+
+        # Build refresh request
+        refresh_req = TokenRequest(
+            requester_raid   = token.acting_as_raid,
+            on_behalf_of     = token.subject_raid,
+            requested_mask   = token.ara_mask,
+            requested_expiry = hlc_now() + (300 * HLC_TICKS_PER_SECOND),
+            justification    = f"REFRESH:expiry_approaching:{token.expiry_hlc}",
+            request_nonce    = generate_nonce(16),
+        )
+
+        result = self.issuer.issue(refresh_req)
+
+        if result.ok:
+            # Invalidate cache for old token
+            token_cache.invalidate_by_subject(token.subject_raid)
+            return result.token
+        else:
+            # Refresh failed — return current token (may expire soon)
+            log_warning(f"Token refresh failed: {result.reason}. Expiry: {token.expiry_hlc}")
+            return token
+```
+
+---
+
+## 4. Token Revocation
+
+```python
+@dataclass
+class RevocationEvent:
+    revoked_subject_raid: str
+    revoked_mask:         int         # 0 = revoke all tokens for subject
+    reason:               str
+    revoked_at_hlc:       int
+    revoker_raid:         str
+    signature:            bytes
+
+
+class RevocationManager:
+
+    def __init__(self):
+        self._revocation_list: Dict[str, List[RevocationRecord]] = {}
+        self._subscribers: List[Callable] = []
+
+    # ── Lazy revocation (CRL-based) ─────────────────────────────────────────────
+
+    def revoke(self, event: RevocationEvent) -> None:
+        """Record revocation and notify subscribers."""
+        record = RevocationRecord(
+            subject_raid = event.revoked_subject_raid,
+            mask_filter  = event.revoked_mask,
+            revoked_at   = event.revoked_at_hlc,
+            reason       = event.reason
+        )
+        self._revocation_list.setdefault(event.revoked_subject_raid, []).append(record)
+
+        # Proactive: push to all cache holders
+        self._notify_subscribers(event)
+
+    def is_revoked(self, token: CapabilityToken) -> bool:
+        """
+        Check if token is revoked.
+        Called in enforce_gate Stage 4.
+        """
+        records = self._revocation_list.get(token.subject_raid, [])
+        for record in records:
+            # Revoked after issuance
+            if record.revoked_at > token.issued_at_hlc:
+                if record.mask_filter == 0:
+                    return True  # all tokens revoked
+                if (record.mask_filter & token.ara_mask) != 0:
+                    return True  # specific mask bits revoked
+        return False
+
+    # ── Proactive revocation (event push) ──────────────────────────────────────
+
+    def subscribe(self, callback: Callable[[RevocationEvent], None]) -> None:
+        self._subscribers.append(callback)
+
+    def _notify_subscribers(self, event: RevocationEvent) -> None:
+        for sub in self._subscribers:
+            try:
+                sub(event)
+            except Exception as e:
+                log_error(f"Revocation subscriber failed: {e}")
+
+    # ── Cache invalidation subscriber ───────────────────────────────────────────
+
+    @staticmethod
+    def cache_invalidation_subscriber(event: RevocationEvent) -> None:
+        """Wire this to RevocationManager.subscribe() at startup."""
+        token_cache.invalidate_by_subject(event.revoked_subject_raid)
+        log_info(f"Cache invalidated for revoked subject: {event.revoked_subject_raid}")
+```
+
+---
+
+## 5. Token Expiry GC
+
+```python
+class TokenExpiryGC:
+    """
+    Background garbage collector for expired token state.
+    Cleans: revocation list records, nonce registry, cache entries.
+    """
+
+    def run_cycle(self) -> GCReport:
+        now_hlc  = hlc_now()
+        # Clean expired revocation records (keep for audit retention period)
+        audit_retention_hlc = now_hlc - AUDIT_RETENTION_HLC
+
+        expired_records = 0
+        for subject, records in revocation_manager._revocation_list.items():
+            before = len(records)
+            revocation_manager._revocation_list[subject] = [
+                r for r in records if r.revoked_at > audit_retention_hlc
+            ]
+            expired_records += before - len(revocation_manager._revocation_list[subject])
+
+        # Clean nonce registry
+        expired_nonces = nonce_registry.gc_before(
+            now_hlc - (TOKEN_MAX_LIFETIME_SEC * HLC_TICKS_PER_SECOND)
+        )
+
+        return GCReport(
+            expired_revocation_records = expired_records,
+            expired_nonces             = expired_nonces,
+            gc_at_hlc                  = now_hlc
+        )
+```
+
+---
+
+## 6. Lifecycle State Machine
+
+```
+                 ┌──────────────┐
+                 │   REQUESTED  │
+                 └──────┬───────┘
+                        │ issuer.issue()
+                        ▼
+                 ┌──────────────┐
+             ┌──▶  ACTIVE       │──────────────────────┐
+             │   └──────┬───────┘                      │
+             │          │ hlc_now() > expiry_hlc        │ revoke()
+      refresh│          ▼                               │
+             │   ┌──────────────┐                ┌─────▼──────┐
+             └───│  NEAR_EXPIRY │                │  REVOKED   │
+                 └──────┬───────┘                └────────────┘
+                        │ hlc_now() > expiry_hlc
+                        ▼
+                 ┌──────────────┐
+                 │   EXPIRED    │
+                 └──────┬───────┘
+                        │ GC cycle
+                        ▼
+                 ┌──────────────┐
+                 │  ARCHIVED    │ (audit retention only)
+                 └──────────────┘
+```
+
+```python
+def token_state(token: CapabilityToken) -> TokenState:
+    now = hlc_now()
+    if revocation_manager.is_revoked(token):
+        return TokenState.REVOKED
+    if now > token.expiry_hlc:
+        return TokenState.EXPIRED
+    remaining_sec = (token.expiry_hlc - now) / HLC_TICKS_PER_SECOND
+    if remaining_sec < TokenRefresher.REFRESH_THRESHOLD_SECONDS:
+        return TokenState.NEAR_EXPIRY
+    return TokenState.ACTIVE
+```

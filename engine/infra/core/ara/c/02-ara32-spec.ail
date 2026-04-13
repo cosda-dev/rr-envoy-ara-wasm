@@ -1,0 +1,245 @@
+# ARA Greenpaper — 02: ARA-32 Specification
+# AR://authority.ara64.canon.v1 (legacy compatibility layer)
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## 1. Overview
+
+ARA-32 is the single-domain authority bitmask used in intra-engine and intra-cluster
+contexts where domain multiplexing is not required. It remains valid as a
+compatibility layer within ARA-64 (occupying the ACTION field).
+
+ARA-32 is a 32-bit unsigned integer:
+
+```
+|31........24|23........16|15.........8|7..........0|
+|  ACTION    |   SCOPE    |   LEVEL    |   FLAGS    |
+```
+
+---
+
+## 2. Layout
+
+```yaml
+ara32_layout:
+  total_bits: 32
+  fields:
+    action:
+      bits: "31-24"
+      width: 8
+      description: "Action rank code"
+    scope:
+      bits: "23-16"
+      width: 8
+      description: "Execution scope"
+    level:
+      bits: "15-8"
+      width: 8
+      description: "Structural severity level"
+    flags:
+      bits: "7-0"
+      width: 8
+      description: "Constraint modifiers (boolean)"
+```
+
+---
+
+## 3. Action Field (bits 31–24)
+
+Actions form a ranked escalation hierarchy. Each code is a rank indicator,
+not a cumulative union bit.
+
+```yaml
+action_codes:
+  0x01: VIEW      # read-only observation, no state access
+  0x02: READ      # read internal state (may include sensitive fields)
+  0x04: EXECUTE   # trigger deterministic computation
+  0x08: CREATE    # create child entity or resource
+  0x10: UPDATE    # mutate actor-local state
+  0x20: DELETE    # delete local entity or resource
+  0x40: STRUCT    # structural cluster-level mutation
+  0x80: RESERVED
+```
+
+Rank ordering (ascending authority):
+
+```
+VIEW(0x01) < READ(0x02) < EXECUTE(0x04) < CREATE(0x08)
+          < UPDATE(0x10) < DELETE(0x20) < STRUCT(0x40)
+```
+
+**Rule:** A token with ACTION=UPDATE authorizes UPDATE and all lower-ranked actions
+within the same scope and level. Evaluation uses numeric comparison, not bit union.
+
+---
+
+## 4. Scope Field (bits 23–16)
+
+```yaml
+scope_codes:
+  0x01: ACTOR       # current actor only
+  0x02: ENGINE      # within same engine instance
+  0x04: CLUSTER     # cross-engine within cluster
+  0x08: FEDERATION  # cross-cluster
+  0x10: GLOBAL      # unrestricted (CRD-only)
+```
+
+Rank ordering:
+
+```
+ACTOR(0x01) < ENGINE(0x02) < CLUSTER(0x04) < FEDERATION(0x08) < GLOBAL(0x10)
+```
+
+---
+
+## 5. Level Field (bits 15–8)
+
+```yaml
+level_codes:
+  0x01: LOCAL          # affects only local state
+  0x02: STRUCTURAL     # affects dependency graph
+  0x04: CONSTITUTIONAL # affects authority boundary (CRD-only)
+```
+
+Rank ordering:
+
+```
+LOCAL(0x01) < STRUCTURAL(0x02) < CONSTITUTIONAL(0x04)
+```
+
+---
+
+## 6. Flags Field (bits 7–0)
+
+Flags are independent boolean modifiers. They do not participate in the rank ordering.
+
+```yaml
+flag_bits:
+  0x01: REQUIRES_RAIC    # caller must present valid RAIC commit token
+  0x02: FREEZE_EXEMPT    # exempt from freeze-window rejection
+  0x04: NON_DELEGABLE    # this token may not be sub-delegated
+  0x08: AUDIT_REQUIRED   # all invocations must be logged to audit trail
+  0x10: TIME_BOUND       # token validity tied to HLC window
+  0x20: SINGLE_USE       # token consumed on first evaluation
+  0x40: SANDBOX_ONLY     # valid only in sandbox execution context
+  0x80: RESERVED
+```
+
+---
+
+## 7. Canonical String Format
+
+```
+ar-<action>.<scope>.<level>
+```
+
+Lowercase enforced. Dot-separated. No wildcards.
+
+Examples:
+
+```
+ar-view.actor.local
+ar-read.engine.local
+ar-update.engine.local
+ar-struct.cluster.structural
+ar-struct.federation.constitutional
+```
+
+---
+
+## 8. Encoding / Decoding Rules
+
+**Encoding:**
+
+```python
+def encode_ara32(action: int, scope: int, level: int, flags: int) -> int:
+    assert action in [0x01,0x02,0x04,0x08,0x10,0x20,0x40]
+    assert scope  in [0x01,0x02,0x04,0x08,0x10]
+    assert level  in [0x01,0x02,0x04]
+    assert 0x00 <= flags <= 0x7F
+    return (action << 24) | (scope << 16) | (level << 8) | flags
+```
+
+**Decoding:**
+
+```python
+def decode_ara32(mask: int) -> dict:
+    return {
+        "action": (mask >> 24) & 0xFF,
+        "scope":  (mask >> 16) & 0xFF,
+        "level":  (mask >> 8)  & 0xFF,
+        "flags":   mask        & 0xFF,
+    }
+```
+
+---
+
+## 9. Evaluation Algorithm
+
+```python
+ACTION_RANK = {0x01:1, 0x02:2, 0x04:3, 0x08:4, 0x10:5, 0x20:6, 0x40:7}
+SCOPE_RANK  = {0x01:1, 0x02:2, 0x04:3, 0x08:4, 0x10:5}
+LEVEL_RANK  = {0x01:1, 0x02:2, 0x04:3}
+
+def allow_ara32(caller: int, required: int) -> bool:
+    c = decode_ara32(caller)
+    r = decode_ara32(required)
+
+    if ACTION_RANK[c["action"]] < ACTION_RANK[r["action"]]:
+        return False
+    if SCOPE_RANK[c["scope"]] < SCOPE_RANK[r["scope"]]:
+        return False
+    if LEVEL_RANK[c["level"]] < LEVEL_RANK[r["level"]]:
+        return False
+    if r["flags"] & 0x01:  # REQUIRES_RAIC
+        if not raic_commit_present():
+            return False
+    return True
+```
+
+---
+
+## 10. Binary Serialization Example
+
+Token `ar-struct.cluster.structural` with REQUIRES_RAIC:
+
+```
+ACTION = 0x40  →  bits 31-24
+SCOPE  = 0x04  →  bits 23-16
+LEVEL  = 0x02  →  bits 15-8
+FLAGS  = 0x01  →  bits 7-0
+
+Binary: 0100_0000  0000_0100  0000_0010  0000_0001
+Hex:    0x40040201
+```
+
+Additional examples:
+
+| String canonical          | Hex mask   |
+|---------------------------|------------|
+| ar-view.actor.local       | 0x01010100 |
+| ar-read.actor.local       | 0x02010100 |
+| ar-update.engine.local    | 0x10020100 |
+| ar-delete.cluster.local   | 0x20040100 |
+| ar-struct.cluster.struct  | 0x40040200 |
+| ar-struct.cluster.struct  | 0x40040201 | (+ REQUIRES_RAIC)
+
+---
+
+## 11. Compatibility Note
+
+ARA-32 is embedded within ARA-64 as the ACTION field occupying bits 47–16 of the
+64-bit layout. ARA-32 tokens issued by legacy systems are valid ARA-64 tokens with
+DOMAIN=0x0001 (default: actor domain) and CONTROL=0x0000.
+
+Upgrade path:
+
+```python
+def ara32_to_ara64(mask32: int, domain: int = 0x0001) -> int:
+    control = 0x0000
+    return (domain << 48) | (mask32 << 16) | control
+```
+
+Note: This mapping is lossy for SCOPE and LEVEL fields which become CONTROL hints
+in ARA-64. Full migration should use explicit ARA-64 encoding (see `03-ara64-spec.ail`).

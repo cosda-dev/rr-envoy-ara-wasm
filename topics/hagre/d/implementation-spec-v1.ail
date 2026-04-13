@@ -1,0 +1,165 @@
+---
+id: "AIL://ha.know.topics.hagre.d.implementation_spec.v1"
+intent: DECLARE_DRAFT
+status: DRAFT
+type: implementation_spec
+topic: "hagre"
+author: "CTO"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-18"
+promote_to: "r"
+---
+
+# Hagre Implementation Spec (Draft)
+## Technical Specification for sql_adapter + embedding_pipeline
+
+---
+
+## 📦 Dependencies (Rust Cargo.toml)
+
+```toml
+[dependencies]
+sqlx = { version = "0.7", features = [
+  "runtime-tokio",
+  "postgres",
+  "uuid",
+  "chrono",
+  "macros"
+] }
+tokio = { version = "1", features = ["full"] }
+uuid = { version = "1" }
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+reqwest = { version = "0.11", features = ["json"] }
+futures = "0.3"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+[dev-dependencies]
+tokio-test = "0.4"
+```
+
+---
+
+## 🧬 Module Structure
+
+```bash
+ha:/e/hace/infra/core/sdm/hagre/
+├── Cargo.toml
+├── src/
+│   ├── lib.rs
+│   ├── error.rs          # Error types
+│   ├── types.rs          # Core data types (shard, vector, etc)
+│   ├── sql_adapter.rs    # PostgreSQL connection + pool
+│   ├── queries/
+│   │   ├── insert.rs     # INSERT operations
+│   │   ├── search.rs     # Vector search + context queries
+│   │   └── validate.rs   # Integrity checks
+│   ├── vector/
+│   │   ├── embedding.rs  # Embedding bridge (Python)
+│   │   ├── normalize.rs  # Vector operations
+│   │   └── chunking.rs   # Text chunking
+│   ├── pipeline/
+│   │   ├── ipo.rs        # Input/output models
+│   │   ├── peg.rs        # Gate + execution
+│   │   └── orch.rs       # Orchestration
+│   ├── authority/
+│   │   ├── ajo.rs        # AJO gate (stub for now)
+│   │   └── rc.rs         # Rule compliance (stub)
+│   └── tests/
+├── schema/
+│   ├── init.sql          # Table creation
+│   ├── indexes.sql       # Index definitions
+│   └── extensions.sql    # pgvector enable
+└── docker/
+    └── docker-compose.yaml
+```
+
+---
+
+## 🎯 Phase Breakdown (CTO Execution Order)
+
+### Phase 2A: SQL Adapter (HIGH PRIORITY)
+- [ ] Types definition (`types.rs`)
+- [ ] Error boundary (`error.rs`)
+- [ ] Connection pool setup (`sql_adapter.rs`)
+- [ ] Insert operation (`queries/insert.rs`)
+- [ ] Search operation (`queries/search.rs`)
+- [ ] Tests (unit + integration)
+
+### Phase 2B: Vector Pipeline (MEDIUM PRIORITY)
+- [ ] Chunking engine (`vector/chunking.rs`)
+- [ ] Embedding bridge (`vector/embedding.rs`)
+- [ ] Vector normalization (`vector/normalize.rs`)
+- [ ] Pipeline orchestration (`pipeline/orch.rs`)
+
+### Phase 2C: Authority + Gate (LOW PRIORITY for MVP)
+- [ ] AJO stub (`authority/ajo.rs`)
+- [ ] RC binding (`authority/rc.rs`)
+- [ ] PEG integration (`pipeline/peg.rs`)
+
+---
+
+## ⚙️ Critical Implementation Notes
+
+### sql_adapter.rs Architecture
+- **Pattern**: Builder + async pool management
+- **Safety**: No unwrap() in production code
+- **Compile-time checks**: Use sqlx::query!() macros (Postgres verified)
+- **Error handling**: Custom HagreError enum → propagate up
+
+### vector/embedding.rs Architecture
+- **Integration point**: REST endpoint to Python soul bridge
+- **Parallelization**: Use futures::join_all() for batch embedding
+- **Caching**: In-memory or Redis (future optimization)
+- **Model flexibility**: Pluggable embedding model via config
+
+### Performance Targets
+- Insert single shard: < 100ms
+- Vector search (top-10): < 50ms
+- Batch ingest (1000 shards): < 5s
+- Memory footprint: < 256MB for 10K shard indices
+
+---
+
+## 🧪 Testing Strategy
+
+```rust
+#[cfg(test)]
+mod tests {
+  use super::*;
+  
+  #[tokio::test]
+  async fn test_adapter_connection() { ... }
+  
+  #[tokio::test]
+  async fn test_insert_shard() { ... }
+  
+  #[tokio::test]
+  async fn test_vector_search() { ... }
+}
+```
+
+---
+
+## 📋 Checklist Before Promotion to r/
+
+- [ ] All tests passing (cargo test --all)
+- [ ] No clippy warnings (cargo clippy)
+- [ ] sqlx prepare verified (cargo sqlx prepare)
+- [ ] Schema creation script tested on real Postgres
+- [ ] Docker-compose builds + runs successfully
+- [ ] README.md complete with examples
+- [ ] Code reviewed by CSA
+
+---
+
+## 🎯 Next Steps After Promotion
+
+1. **Embedding pipeline tuning** (batch + parallel)
+2. **DIM integration** (validate dim_ref in PEG)
+3. **RC binding** (authority rules application)
+4. **Hacetral flow integration** (query from reasoning engine)

@@ -1,0 +1,82 @@
+---
+header:
+  id: QUICK://infra.io.quick.bridge.v1
+  intent: BIND_CVID_TO_TRANSPORT
+  status: CANON
+  alias: QIB
+  locale: vi-85
+  version: 1.0.0
+  authority_owner: CTO
+  depends_on:
+    - RC://cosda.identity.aide-engine.v1
+    - COMET://infra.io.quick.core.v1
+  sealed: true
+  updated_at: "2026-03-17"
+---
+
+# Quick Identity Bridge (QIB) — Canon v1
+
+## 1. Nguyen ly "Nguoi cam ho" (Bearer Principle)
+
+1. **Opaque Delivery:** QUICK nhan "hop den" (Opaque Blob) tu AIDE/QIDE va nhung vao header QUIC.
+2. **IO-Boundary Check:** QUICK chi kiem tra tinh hop le chu ky so truoc khi mo stream.
+3. **Identity Injection:** Moi `FnChannel` phai duoc dong dau bang CVID hien hanh.
+
+---
+
+## 2. Transport Parameters (QUIC Extension)
+
+```rust
+pub struct QuickIdentityHeader {
+    pub aid_hash: [u8; 32],
+    pub cvid_ticket: Vec<u8>,
+    pub rc_hash: [u8; 32],
+}
+```
+
+---
+
+## 3. Handover Flow (QIDE → QUICK)
+
+1. QIDE goi AIDE de lay `CVID_Ticket` moi nhat.
+2. QIDE goi `quick_bridge::prepare(ticket, target_rna)`.
+3. QUICK nhung ticket vao QUIC Transport Parameters va thuc hien 0-RTT.
+4. QuickNode nhan ticket, chuyen sang AIDE noi bo de verify; neu `Deny` thi dong ket noi.
+
+---
+
+## 4. Rule Lock (Boundary)
+
+```yaml
+rules:
+  - quick_is_transport_only: true
+  - quick_does_not_parse_ticket: true
+  - cvid_verify_before_stream: true
+  - no_semantic_leak: true
+```
+
+---
+
+## 5. Rust Concept
+
+```rust
+impl QuickIdentityBridge {
+    pub fn wrap_execution_context(
+        actor_id: ActorID,
+        context_ticket: Vec<u8>,
+    ) -> QuickIdentityHeader {
+        QuickIdentityHeader {
+            aid_hash: hash(actor_id),
+            cvid_ticket: context_ticket,
+            rc_hash: CURRENT_RC_HASH.get(),
+        }
+    }
+
+    pub fn validate_on_wire(header: &QuickIdentityHeader) -> bool {
+        AIDE::verify_ticket_integrity(&header.cvid_ticket)
+    }
+}
+```
+
+---
+**Status:** CANON

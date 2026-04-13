@@ -1,0 +1,199 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.ass-binding.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# ASS BINDING — Engineering Spec (ASS <-> SRS/Theme/ASO/Marda)
+
+## ASS Position in Surface Stack
+
+```
+DAGE / NKC / ACM
+      |
+SurfaceRuntime (authority gate)
+      |
+SRS (Surface Macro Engine)
+      |
+ASO (Authority Surface Objects)
+      |           |
+  AssetResolver   AuraSoundSwapper
+      |
+  public/         <- ASS layer
+  (images, styles, fonts, media, scripts)
+```
+
+## Binding 1: ASO <-> AssetResolver
+
+ASO declares asset needs in manifest. AssetResolver provides paths at runtime.
+
+```dart
+// Inside ASO widget (cosda_xyz.dart):
+class CosdaLogoWidget extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final resolver = ref.read(assetResolverProvider);
+    return Image.asset(resolver.resolve("img.logo.core"));
+  }
+}
+```
+
+## Binding 2: Theme <-> AssetResolver (CSS/Token injection)
+
+```dart
+// CosdaTheme binds to CSS tokens via AssetResolver
+class CosdaThemeImpl {
+  Future<void> injectWebTokens(AssetResolver resolver) async {
+    final cssPath = resolver.resolve("theme.cosda.tokens.css");
+    // Web: inject CSS variables into <head>
+    // Flutter: already handled by CosdaTokens.dart constants
+    WebBridge.injectCss(cssPath);
+  }
+}
+
+// ModernTheme uses ha:/ override:
+class ModernTheme implements CosdaTheme, CoreTheme {
+  Future<void> applyAssets(AssetResolver resolver) async {
+    final modernCss = resolver.resolve("theme.modern.css");  // ha:/ override
+    WebBridge.injectCss(modernCss);
+  }
+}
+```
+
+## Binding 3: SRS <-> AssetResolver (signal-driven asset swap)
+
+```dart
+// SRS Runtime calls AssetResolver when signal changes theme/authority
+class SrsRuntime {
+  final AssetResolver assetResolver;
+
+  void tick(SurfaceSignal signal) {
+    // Update authority level -> changes accessible assets
+    assetResolver.setAuthority(signal.authorityWeight);
+
+    final context = resolver.resolve(signal);
+    registry.assemble(context);
+    lifecycle.apply(context);
+
+    // If theme changed: reload CSS assets
+    if (context.themeChanged) {
+      _reloadThemeAssets(context.themeId);
+    }
+  }
+
+  void _reloadThemeAssets(String themeId) {
+    final css = assetResolver.tryResolve("theme.$themeId.css");
+    if (css != null) WebBridge.injectCss(css);
+  }
+}
+```
+
+## Binding 4: AuraSoundSwapper <-> AssetResolver
+
+```dart
+// AuraSoundSwapper resolves audio paths from ASS
+class AuraSoundSwapper {
+  final AssetResolver _resolver;
+  AuraSoundSwapper(this._resolver);
+
+  void play(String vibeEvent, {double intensity = 0.5}) {
+    final soundPath = _resolver.tryResolve("aura.$vibeEvent.sound");
+    if (soundPath == null) return;  // silent fallback
+
+    _audioEngine.play(
+      soundPath,
+      volume: intensity,
+      pitch:  1.0 + (intensity * 0.2),
+    );
+  }
+
+  // Play all sounds registered for a vibe type
+  void playVibe(String vibe) {
+    final assets = _resolver.vibeAssets
+        .where((a) => a.vibe == vibe);
+    for (final a in assets) {
+      _audioEngine.play(_resolver.resolve(a.id));
+    }
+  }
+}
+```
+
+## Binding 5: Marda <-> AssetResolver (thumbnail + preview)
+
+```dart
+// Marda uses ASS thumbnails to preview ASO before ingest
+class MardaManager {
+  final AssetResolver resolver;
+
+  Widget buildAsoPreview(String asoId) {
+    final thumbPath = resolver.tryResolve("thumb.marda.$asoId");
+    if (thumbPath != null) {
+      return Image.asset(thumbPath);
+    }
+    return _DefaultAsoPlaceholder();
+  }
+}
+```
+
+## Distributed Sync Flow
+
+```
+ar-teleport (ho:/ -> local)
+  -> public/cache/ (new cloud assets arrive)
+  -> AssetWatcher detects change
+  -> manifest reload triggered
+  -> assetResolverProvider invalidated
+  -> Riverpod rebuilds affected widgets
+  -> UI updates without restart
+
+ha:/ partner asset drop
+  -> public/ha_cache/ (partner override)
+  -> same watcher flow
+  -> ha:/ takes priority over ho:/ and t:/
+```
+
+## pubspec.yaml Integration
+
+```yaml
+# pubspec.yaml (Flutter)
+flutter:
+  assets:
+    - assets/images/
+    - assets/thumbnails/
+    - assets/fonts/
+    - assets/media/
+    - assets/manifests/
+    - assets/styles/    # for web/desktop CSS injection
+    - assets/scripts/   # for web bridge JS
+
+  fonts:
+    - family: CanonSans
+      fonts:
+        - asset: assets/fonts/canon-sans-regular.woff2
+        - asset: assets/fonts/canon-sans-bold.woff2
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/jetbrains-mono.woff2
+```
+
+## Hot-Reload Manifest
+
+```dart
+// In main.dart or providers:
+WidgetsBinding.instance.addPostFrameCallback((_) async {
+  final manifestJson = await rootBundle.loadString(
+    'assets/manifests/assets.manifest.ail');
+  final manifest = yamlToJson(manifestJson);
+
+  final resolver = ref.read(assetResolverProvider);
+  await resolver.loadManifest(manifest);
+
+  // Start watcher for hot-swap
+  AssetWatcher().start(() {
+    ref.invalidate(assetResolverProvider);
+  });
+});
+```

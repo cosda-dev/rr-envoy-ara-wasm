@@ -1,0 +1,704 @@
+---
+id: "AIL://ha.know.topics.sodina.r.arme-rust-spec.v1"
+intent: DECLARE_RUNTIME_SPEC
+status: DRAFT
+locale: vi-85
+version: "1.0.0"
+created: "2026-04-12"
+author: CSA
+topic: "sodina"
+target_crate: "sodina-core"
+target_engine: "ha:/e/cosda/sodina/arme/"
+promote_to: "ha:/e"
+---
+
+# ARME::sodina — Rust Implementation Spec v1.0
+
+## Mục tiêu
+
+Implement AOA Algebra thành Rust type system cho Sodina governance.
+Đây là **compile-time governance borrow checker** — vi phạm sovereignty
+được catch tại compile time, không phải runtime.
+
+---
+
+## I. Crate Structure
+
+```yaml
+crate:
+  name: "sodina-core"
+  edition: "2021"
+  rust_version: "1.75+"
+
+  modules:
+    - "charter.rs    — Constitution trait + SodinaCharter impl"
+    - "sovereign.rs  — Owner<C> / Sodino type"
+    - "authority.rs  — AuthorityToken<'a, C> / Sodina actor"
+    - "engine.rs     — Engine / Sodine — deterministic executor"
+    - "rights.rs     — ARA capability system"
+    - "directive.rs  — Directive, DirectiveClass, Scope"
+    - "cluster.rs    — Mada member binding"
+    - "error.rs      — GovernanceError"
+    - "lib.rs        — re-exports"
+
+  dependencies:
+    serde: {version: "1", features: ["derive"]}
+    thiserror: "1"
+    uuid: {version: "1", features: ["v4"]}
+    chrono: {version: "0.4", features: ["serde"]}
+```
+
+---
+
+## II. charter.rs
+
+```rust
+// charter.rs — Constitution trait
+
+use crate::directive::Directive;
+
+/// Constitution trait — defines valid state transitions.
+/// Implement this for each Sodina instance's charter.
+pub trait Constitution: Send + Sync + 'static {
+    /// The mutable state governed by this constitution.
+    type State: Send + Sync;
+
+    /// Validate whether a directive is permitted given current state.
+    /// Returns true if transition is constitutional.
+    fn validate_transition(
+        directive: &Directive,
+        state: &Self::State,
+    ) -> bool;
+
+    /// Charter version for audit trail.
+    fn charter_version() -> &'static str;
+
+    /// Allowed directive classes for this constitution.
+    fn allowed_classes() -> &'static [DirectiveClass];
+}
+
+use crate::directive::DirectiveClass;
+
+/// Default Sodina Charter implementation.
+/// Override with domain-specific constraints.
+pub struct SodinaCharter;
+
+/// State governed by SodinaCharter.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SodinaState {
+    pub charter_version: String,
+    pub member_clusters: Vec<ClusterRecord>,
+    pub emergency_flag: bool,
+    pub epoch: u64,
+    pub rcs: RootCharterSeal,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct ClusterRecord {
+    pub cluster_id: String,
+    pub domain: String,
+    pub charter_hash: String,   // SHA256 of ClusterCharter
+    pub status: ClusterStatus,
+    pub admitted_epoch: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum ClusterStatus {
+    Active,
+    Suspended,
+    Revoked,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RootCharterSeal {
+    pub id: uuid::Uuid,
+    pub hash: String,   // SHA256
+    pub sealed_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl Constitution for SodinaCharter {
+    type State = SodinaState;
+
+    fn validate_transition(directive: &Directive, state: &Self::State) -> bool {
+        // Emergency flag gating
+        if directive.class == DirectiveClass::EmergencyOverride
+            && !state.emergency_flag
+        {
+            return false;
+        }
+
+        // Constitutional amendments require specific class
+        if directive.class == DirectiveClass::ConstitutionalAmendment {
+            return directive.scope.is_full_sodina();
+        }
+
+        // Cluster operations must target existing cluster
+        if directive.class == DirectiveClass::ClusterMandateRevoke {
+            return state
+                .member_clusters
+                .iter()
+                .any(|c| c.cluster_id == directive.target_cluster_id());
+        }
+
+        true
+    }
+
+    fn charter_version() -> &'static str {
+        "sodina-charter-v1.0.0"
+    }
+
+    fn allowed_classes() -> &'static [DirectiveClass] {
+        &[
+            DirectiveClass::ClusterMandate,
+            DirectiveClass::ClusterMandateRevoke,
+            DirectiveClass::ConstitutionalAmendment,
+            DirectiveClass::EmergencyOverride,
+            DirectiveClass::MemberAdmission,
+            DirectiveClass::MemberRevocation,
+            DirectiveClass::PolicyUpdate,
+            DirectiveClass::TreatySign,
+        ]
+    }
+}
+```
+
+---
+
+## III. sovereign.rs
+
+```rust
+// sovereign.rs — Sodino: Sovereign Owner (unique Owner<C>)
+
+use crate::{
+    authority::AuthorityToken,
+    charter::Constitution,
+    directive::Directive,
+    engine::Engine,
+    error::GovernanceError,
+};
+use std::marker::PhantomData;
+
+/// Sodino — the sovereign owner set.
+/// Holds exclusive mutable access to Charter state.
+/// SINGLE owner per domain (Rust ownership enforced).
+pub struct Owner<C: Constitution> {
+    state: C::State,
+    _marker: PhantomData<C>,
+}
+
+impl<C: Constitution> Owner<C> {
+    /// Create new sovereign — only called during bootstrapping.
+    pub fn bootstrap(initial_state: C::State) -> Self {
+        Self {
+            state: initial_state,
+            _marker: PhantomData,
+        }
+    }
+
+    /// Delegate authority — produces scoped mutable borrow (AuthorityToken).
+    /// Equivalent to: Sodino grants mandate to Sodina.
+    /// Cannot delegate while emergency_override is running (borrow checker enforces).
+    pub fn delegate<'a>(&'a mut self) -> AuthorityToken<'a, C> {
+        AuthorityToken::new(&mut self.state)
+    }
+
+    /// Emergency override — Sodino directly acts via Sodine.
+    /// Automatically drops any existing authority token (exclusive borrow).
+    pub fn emergency_override(
+        &mut self,
+        directive: Directive,
+    ) -> Result<(), GovernanceError> {
+        let token = self.delegate();
+        let input = token.issue(directive)?;
+        Engine::execute::<C>(input)
+    }
+
+    /// Secession — transfers sovereign ownership to new domain.
+    /// Moves self — old Owner is invalid after this call.
+    /// Equivalent to: colony formation / sovereign transfer.
+    pub fn secede(self) -> Owner<C> {
+        // In real impl: validate secession vote, create new RCS
+        self
+    }
+
+    /// Read-only inspection of state (no authority needed).
+    pub fn inspect(&self) -> &C::State {
+        &self.state
+    }
+}
+```
+
+---
+
+## IV. authority.rs
+
+```rust
+// authority.rs — Sodina: AuthorityToken (scoped &mut borrow)
+
+use crate::{
+    charter::Constitution,
+    directive::Directive,
+    engine::EngineInput,
+    error::GovernanceError,
+};
+use std::marker::PhantomData;
+
+/// AuthorityToken — Sodina constitutional authority.
+/// Lifetime-bound: cannot outlive Owner.
+/// Cannot be cloned (no aliasing of &mut State).
+pub struct AuthorityToken<'a, C: Constitution> {
+    state: &'a mut C::State,
+    _marker: PhantomData<C>,
+}
+
+impl<'a, C: Constitution> AuthorityToken<'a, C> {
+    pub(crate) fn new(state: &'a mut C::State) -> Self {
+        Self {
+            state,
+            _marker: PhantomData,
+        }
+    }
+
+    /// Issue a directive — consumes token, produces EngineInput.
+    /// Validates directive class is allowed by Constitution.
+    pub fn issue(
+        self,
+        directive: Directive,
+    ) -> Result<EngineInput<'a, C>, GovernanceError> {
+        let allowed = C::allowed_classes();
+        if !allowed.contains(&directive.class) {
+            return Err(GovernanceError::DirectiveClassForbidden(
+                directive.class,
+            ));
+        }
+
+        Ok(EngineInput {
+            directive,
+            state: self.state,
+        })
+    }
+
+    /// Issue cluster mandate — scoped to specific cluster domain.
+    pub fn issue_cluster_mandate(
+        self,
+        cluster_id: String,
+        directive: Directive,
+    ) -> Result<ClusterMandate<'a, C>, GovernanceError> {
+        // Validate cluster exists and directive scope matches
+        // ... validation logic
+        Ok(ClusterMandate {
+            cluster_id,
+            directive,
+            state: self.state,
+            _marker: PhantomData,
+        })
+    }
+}
+
+/// ClusterMandate — scoped authority for a specific Mada cluster.
+/// Subset of AuthorityToken scope.
+pub struct ClusterMandate<'a, C: Constitution> {
+    pub cluster_id: String,
+    pub directive: Directive,
+    pub(crate) state: &'a mut C::State,
+    _marker: PhantomData<C>,
+}
+```
+
+---
+
+## V. engine.rs
+
+```rust
+// engine.rs — Sodine: Governance Engine (pure deterministic function)
+
+use crate::{
+    charter::Constitution,
+    directive::{Directive, DirectiveClass},
+    error::GovernanceError,
+};
+
+/// EngineInput — carries authority token's mutable borrow into Engine.
+pub struct EngineInput<'a, C: Constitution> {
+    pub directive: Directive,
+    pub(crate) state: &'a mut C::State,
+}
+
+/// Engine — zero-size struct, no state, pure function.
+/// Sodine: the governance compiler.
+pub struct Engine;
+
+impl Engine {
+    /// Execute a directive — deterministic, validates constitution first.
+    pub fn execute<C: Constitution>(
+        input: EngineInput<C>,
+    ) -> Result<(), GovernanceError> {
+        // Step 1: Constitutional validation
+        if !C::validate_transition(&input.directive, input.state) {
+            return Err(GovernanceError::ConstitutionViolation {
+                directive_class: input.directive.class,
+                reason: "validate_transition returned false".into(),
+            });
+        }
+
+        // Step 2: Apply state transition
+        apply_directive::<C>(input.directive, input.state)?;
+
+        Ok(())
+    }
+
+    /// Dry-run validation — does NOT mutate state.
+    pub fn validate<C: Constitution>(
+        directive: &Directive,
+        state: &C::State,
+    ) -> bool {
+        C::validate_transition(directive, state)
+    }
+}
+
+/// Apply directive to state — internal implementation.
+fn apply_directive<C: Constitution>(
+    directive: Directive,
+    state: &mut C::State,
+) -> Result<(), GovernanceError> {
+    // Dispatch based on directive class
+    // Each DirectiveClass has deterministic apply logic
+    // Implementation is Constitution-specific via trait
+    // Default: noop (Constitution impl handles actual mutation)
+    let _ = (directive, state);
+    Ok(())
+}
+```
+
+---
+
+## VI. rights.rs
+
+```rust
+// rights.rs — ARA: Actor Right Actions capability system
+
+use std::collections::HashSet;
+
+/// ARA right — atomic capability unit.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum Right {
+    // Governance rights
+    Vote,
+    Propose,
+    Veto,
+    // Execution rights
+    Execute,
+    Delegate,
+    Hook,
+    // Resource rights
+    OwnAsset,
+    ConsumeAep,
+    Trade,
+    // Constitutional rights (Sodino only)
+    Amend,
+    Override,
+    Secede,
+}
+
+/// Actor capability set — enforced at constitutional layer.
+#[derive(Debug, Clone)]
+pub struct CapabilitySet {
+    rights: HashSet<Right>,
+    actor_tier: ActorTier,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ActorTier {
+    A1Authority,  // Legal entity (Alliah, Alliab, Allio)
+    A2Agent,      // AI agent, robot (Alliag, Alliar)
+    A3Artifact,   // Software/Hardware (APE, CEP, AMO)
+}
+
+impl CapabilitySet {
+    /// Create A1 capability set (full rights minus constitutional).
+    pub fn a1_default() -> Self {
+        Self {
+            rights: HashSet::from([
+                Right::Vote,
+                Right::Propose,
+                Right::Execute,
+                Right::Delegate,
+                Right::OwnAsset,
+                Right::ConsumeAep,
+                Right::Trade,
+            ]),
+            actor_tier: ActorTier::A1Authority,
+        }
+    }
+
+    /// Create A2 capability set — subset of A1.
+    pub fn a2_from_parent(parent: &CapabilitySet) -> Self {
+        // A2 can only get Execute and Hook from parent
+        // Cannot inherit Delegate, Vote, Propose, OwnAsset
+        let inheritable = HashSet::from([Right::Execute, Right::Hook]);
+        Self {
+            rights: parent.rights.intersection(&inheritable).cloned().collect(),
+            actor_tier: ActorTier::A2Agent,
+        }
+    }
+
+    /// Create A3 capability set — only Execute.
+    pub fn a3_from_parent(parent: &CapabilitySet) -> Self {
+        let inheritable = HashSet::from([Right::Execute]);
+        Self {
+            rights: parent.rights.intersection(&inheritable).cloned().collect(),
+            actor_tier: ActorTier::A3Artifact,
+        }
+    }
+
+    /// Check if this actor has a specific right.
+    pub fn has(&self, right: &Right) -> bool {
+        self.rights.contains(right)
+    }
+
+    /// Verify: Cap(child) ⊆ Cap(parent) — AOA containment invariant.
+    pub fn is_contained_by(&self, parent: &CapabilitySet) -> bool {
+        self.rights.is_subset(&parent.rights)
+    }
+
+    /// ARA check: is this directive permitted for this capability set?
+    pub fn permits_directive(&self, class: &DirectiveClass) -> bool {
+        match class {
+            DirectiveClass::Vote => self.has(&Right::Vote),
+            DirectiveClass::Propose => self.has(&Right::Propose),
+            DirectiveClass::EmergencyOverride => self.has(&Right::Override),
+            DirectiveClass::ConstitutionalAmendment => self.has(&Right::Amend),
+            _ => self.has(&Right::Execute),
+        }
+    }
+}
+
+use crate::directive::DirectiveClass;
+```
+
+---
+
+## VII. directive.rs
+
+```rust
+// directive.rs — Directive, DirectiveClass, Scope
+
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub enum DirectiveClass {
+    ClusterMandate,
+    ClusterMandateRevoke,
+    ConstitutionalAmendment,
+    EmergencyOverride,
+    MemberAdmission,
+    MemberRevocation,
+    PolicyUpdate,
+    TreatySign,
+    Vote,
+    Propose,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Directive {
+    pub id: Uuid,
+    pub class: DirectiveClass,
+    pub scope: Scope,
+    pub payload: serde_json::Value,
+    pub issued_by: String,  // ActorId
+    pub issued_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl Directive {
+    pub fn target_cluster_id(&self) -> String {
+        self.payload
+            .get("cluster_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Scope {
+    pub domain: ScopeDomain,
+    pub cluster_id: Option<String>,
+    pub resource_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum ScopeDomain {
+    FullSodina,
+    ClusterOnly(String),
+    ResourceSubset,
+}
+
+impl Scope {
+    pub fn is_full_sodina(&self) -> bool {
+        matches!(self.domain, ScopeDomain::FullSodina)
+    }
+}
+```
+
+---
+
+## VIII. error.rs
+
+```rust
+// error.rs — GovernanceError
+
+use crate::directive::DirectiveClass;
+
+#[derive(Debug, thiserror::Error)]
+pub enum GovernanceError {
+    #[error("Constitution violation: {directive_class:?} — {reason}")]
+    ConstitutionViolation {
+        directive_class: DirectiveClass,
+        reason: String,
+    },
+
+    #[error("Directive class forbidden: {0:?}")]
+    DirectiveClassForbidden(DirectiveClass),
+
+    #[error("Insufficient authority: {0}")]
+    InsufficientAuthority(String),
+
+    #[error("Scope exceeded: {0}")]
+    ScopeExceeded(String),
+
+    #[error("Invalid directive: {0}")]
+    InvalidDirective(String),
+
+    #[error("Cluster not found: {0}")]
+    ClusterNotFound(String),
+
+    #[error("Emergency flag not set for override")]
+    EmergencyFlagNotSet,
+}
+```
+
+---
+
+## IX. lib.rs
+
+```rust
+// lib.rs — sodina-core public API
+
+pub mod charter;
+pub mod sovereign;
+pub mod authority;
+pub mod engine;
+pub mod rights;
+pub mod directive;
+pub mod cluster;
+pub mod error;
+
+// Re-exports for ergonomic use
+pub use charter::{Constitution, SodinaCharter, SodinaState};
+pub use sovereign::Owner;
+pub use authority::AuthorityToken;
+pub use engine::{Engine, EngineInput};
+pub use rights::{CapabilitySet, Right, ActorTier};
+pub use directive::{Directive, DirectiveClass, Scope, ScopeDomain};
+pub use error::GovernanceError;
+
+/// Sodina bootstrap — creates initial sovereign.
+/// Call once during system initialization.
+pub fn bootstrap_sodina(
+    initial_state: SodinaState,
+) -> Owner<SodinaCharter> {
+    Owner::bootstrap(initial_state)
+}
+```
+
+---
+
+## X. Usage Example
+
+```rust
+// Example: Sodina governance flow
+
+use sodina_core::*;
+
+fn main() -> Result<(), GovernanceError> {
+    // 1. Sodino: bootstrap sovereign
+    let initial_state = SodinaState {
+        charter_version: "1.0.0".into(),
+        member_clusters: vec![],
+        emergency_flag: false,
+        epoch: 0,
+        rcs: RootCharterSeal {
+            id: uuid::Uuid::new_v4(),
+            hash: "sha256_of_charter".into(),
+            sealed_at: chrono::Utc::now(),
+        },
+    };
+    let mut sodino = bootstrap_sodina(initial_state);
+
+    // 2. Sodino delegates to Sodina (authority token)
+    let token = sodino.delegate();
+
+    // 3. Sodina issues directive (admits Biza cluster)
+    let directive = Directive {
+        id: uuid::Uuid::new_v4(),
+        class: DirectiveClass::MemberAdmission,
+        scope: Scope {
+            domain: ScopeDomain::FullSodina,
+            cluster_id: Some("biza-vn".into()),
+            resource_ids: vec![],
+        },
+        payload: serde_json::json!({
+            "cluster_id": "biza-vn",
+            "domain": "business",
+            "charter_hash": "sha256_biza_charter"
+        }),
+        issued_by: "sodina-authority-actor".into(),
+        issued_at: chrono::Utc::now(),
+    };
+
+    let engine_input = token.issue(directive)?;
+
+    // 4. Sodine executes (deterministic)
+    Engine::execute::<SodinaCharter>(engine_input)?;
+
+    // 5. Borrow drops → Sodino regains exclusive ownership
+    println!("Biza cluster admitted. Epoch: {}", sodino.inspect().epoch);
+
+    Ok(())
+}
+```
+
+---
+
+## XI. Cargo.toml
+
+```toml
+[package]
+name = "sodina-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Sodina governance core — AOA algebra Rust implementation"
+license = "Cosda-Internal-1.0"
+authors = ["CSA <csa@cosda.org>"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
+
+[features]
+default = []
+cluster-runtime = []   # enable cluster execution
+arme-full = []         # enable full ARME integration
+```
+
+---
+
+*"ARME::aoa — Governance Borrow Checker"*
+*Promote to: ha:/e/cosda/sodina/arme/ sau CSA review*

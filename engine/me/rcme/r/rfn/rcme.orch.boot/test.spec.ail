@@ -1,0 +1,90 @@
+# rcme.orch.boot — r/ Runtime Test Specs
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.orch.boot.r.tests.v1.0
+  status: ACTIVE
+  date: 2026-03-10
+```
+
+## Test Cases
+
+```yaml
+test_suite: "rcme.orch.boot"
+
+cases:
+  TC001_happy_path:
+    desc: "Valid RC → full pipeline → COMPLETED"
+    input:
+      rc_ref: "valid_sealed_rc_hash"
+      execution_mode: SINGLE_BRANCH
+      energy_budget: 10000
+    expected:
+      status: COMPLETED
+      output_hash: "non_null"
+      alr_emitted: true
+
+  TC002_seal_invalid:
+    desc: "Tampered RC seal → ABORT at step 1"
+    input:
+      rc_ref: "tampered_rc_hash"
+    expected:
+      status: ABORTED
+      abort_reason: SEAL_INVALID
+      pipeline_stopped_at_step: 1
+
+  TC003_authority_denied:
+    desc: "RC với broken lineage → ABORT at step 2"
+    input:
+      rc_ref: "broken_lineage_rc_hash"
+    expected:
+      status: ABORTED
+      abort_reason: AUTHORITY_DENIED
+      pipeline_stopped_at_step: 2
+
+  TC004_energy_exhausted:
+    desc: "RC energy_limit < caller budget → ABORT at step 5"
+    input:
+      energy_budget: 100
+      rc_energy_limit: 50000
+    expected:
+      status: ABORTED
+      abort_reason: ENERGY_LIMIT
+
+  TC005_replay_determinism:
+    desc: "Same input → identical trace_hash"
+    runs: 3
+    expected:
+      all_trace_hashes_identical: true
+
+  TC006_multi_branch:
+    desc: "Multi-branch RC → topological sort → parallel execution"
+    input:
+      execution_mode: MULTI_BRANCH
+      branch_count: 3
+    expected:
+      status: COMPLETED
+      evidence_entries: 3    # Một ALR per branch + 1 composite
+
+  TC007_alr_always_emitted:
+    desc: "Kể cả khi ABORT — ALR vẫn phải emit"
+    input:
+      rc_ref: "tampered_rc_hash"
+    expected:
+      status: ABORTED
+      alr_emitted: true    # Critical — evidence không thể bị suppress
+```
+
+## Benchmark Targets
+
+```yaml
+benchmarks:
+  single_branch_e2e:
+    target_p50: "< 10ms"
+    target_p99: "< 50ms"
+    notes: "Với cache hit trên all lookups"
+
+  multi_branch_3_parallel:
+    target_p50: "< 30ms"
+    target_p99: "< 100ms"
+```

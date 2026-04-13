@@ -1,0 +1,47 @@
+﻿---
+header:
+  id: RC://rosa.hyda.desktop_scanner.developer.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: HI://Gatong
+  issued_by: CSA
+  updated_at: "2026-03-13"
+  location: ha:/.know/rosa/hace/hydas/desktop-scanner/d/01-developer-blueprint.ail
+  source_ref:
+    - "T:/docs/rosa/hyda/hace-desktop-scanner/Hace Desktop Scanner Architecture.html"
+---
+
+# Developer Blueprint — Hyda Desktop Scanner
+
+## Narrative
+
+Blueprint ưu tiên production-ready: core quét file bằng Rust, connector RAC bằng Rust,
+Python dùng cho phân tích/tri thức (Soul) khi cần, Dart hiển thị UI.
+Không dùng TS/Node cho core. TS chỉ có thể làm connector dạng sealed (nếu buộc phải có).
+Mọi kết nối ra ngoài đi qua RAC envelope và authority gate.
+
+## Technical
+
+```yaml
+modules:
+  rust_core:
+    - fs_scanner
+    - resource_index
+    - rac_publisher
+  python_soul:
+    - semantic_analyzer_optional
+  dart_surface:
+    - ui_dashboard
+    - preview_render
+connector:
+  protocol: RAC
+  transports:
+    - RAC/HTTP
+    - RAC/WS
+    - RAC/CLI
+security:
+  sealed_connector_required: true
+  authority_validation: mandatory
+```

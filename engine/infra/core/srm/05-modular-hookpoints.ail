@@ -1,0 +1,139 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.modular_hookpoints.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-05-HOOKS
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Modular Hookpoints
+
+## Thiết kế Hookpoint
+
+SRM định nghĩa 4 hookpoint chuẩn cho phép module bên ngoài tích hợp vào pipeline mà **không phá vỡ determinism**. Hookpoint không phải callback runtime động — chúng là **static dispatch points** được compile-time verified, inject qua trait bounds.
+
+Nguyên tắc cốt lõi:
+- Hookpoint chỉ nhận immutable reference vào SRM state — không được mutate
+- Hookpoint không được access OS, không được allocate heap động nếu no_std profile đang active
+- Hookpoint phải pure function (same input → same output, no side effects)
+- Failure trong hookpoint → toàn bộ operation abort, không partial commit
+
+## 4 Hookpoints Chuẩn
+
+### pre-validate
+
+Được gọi **trước** khi SRM validate proposal. Dùng để inject custom validation logic (ví dụ: policy layer từ ACME, domain-specific schema constraint).
+
+```rust
+pub trait PreValidateHook {
+    fn pre_validate(&self, proposal: &SrmUpdateProposal) -> HookResult;
+}
+```
+
+Input: immutable ref tới proposal  
+Output: `HookResult::Allow` hoặc `HookResult::Reject(reason)`  
+Nếu Reject → proposal không được phép tiếp tục vào BFT phase
+
+### post-commit
+
+Được gọi **sau** khi BFT commit thành công, trước khi SEALED. Dùng để notify downstream system (ACME audit log, external indexer).
+
+```rust
+pub trait PostCommitHook {
+    fn post_commit(&self, committed: &SrmCommitRecord) -> HookResult;
+}
+```
+
+Input: immutable ref tới committed record (không thay đổi được)  
+Hookpoint không được block commit — nếu hookpoint fail, commit vẫn sealed, nhưng failure được log
+
+### proof-export
+
+Được gọi khi một consumer request Merkle proof. Dùng để format proof theo standard cụ thể (RC canonical, JSON-LD, raw bytes).
+
+```rust
+pub trait ProofExportHook {
+    fn export_proof(&self, proof: &MerkleProof) -> ExportedProof;
+}
+```
+
+Pure transformation — không thay đổi SRM state
+
+### anchor-sync
+
+Được gọi sau mỗi epoch advance để sync global root tới external anchor (ACME ledger, Poly Ledger timestamp).
+
+```rust
+pub trait AnchorSyncHook {
+    fn sync_anchor(&self, epoch: u64, global_root: &[u8; 32]) -> HookResult;
+}
+```
+
+Nếu anchor-sync fail → epoch vẫn advance, nhưng failure được log và alert. Không rollback epoch vì sync failure.
+
+## Determinism Constraint
+
+Hookpoints không được phá vỡ determinism của SRM core. Cụ thể:
+- Không được đọc external mutable state trong pre-validate hoặc proof-export
+- Không được dùng OS clock (dùng epoch counter thay thế)
+- Không được spawn thread hoặc async task
+- Không được panic (phải return Result)
+
+Bất kỳ hookpoint implementation nào vi phạm → bị phát hiện tại integration test, không được deploy.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmHookPoint
+  fields:
+    hook_id:
+      type: string
+      label: "Định danh hookpoint"
+      values: [pre_validate, post_commit, proof_export, anchor_sync]
+    implementation_id:
+      type: string
+      label: "ID của implementation cụ thể được inject"
+      example: "acme.policy.validator.v2"
+    is_pure:
+      type: boolean
+      label: "Implementation có phải pure function không"
+      default: true
+    no_std_compatible:
+      type: boolean
+      label: "Tương thích no_std profile không"
+      default: true
+    failure_mode:
+      type: string
+      label: "Hành vi khi hookpoint fail"
+      values:
+        - ABORT_OPERATION    # pre_validate, proof_export
+        - LOG_AND_CONTINUE   # post_commit, anchor_sync
+    trait_bound:
+      type: string
+      label: "Tên trait Rust cần implement"
+      values:
+        - PreValidateHook
+        - PostCommitHook
+        - ProofExportHook
+        - AnchorSyncHook
+
+validation:
+  is_pure:
+    rule: "MUST be true for pre_validate and proof_export hooks"
+    failure: IMPURE_HOOK_REJECTED
+  no_std_compatible:
+    rule: "MUST be true when SRM runtime_profile is no_std_bare or no_std_alloc"
+    failure: STD_DEPENDENCY_IN_HOOK
+  failure_mode:
+    rule: "pre_validate MUST have ABORT_OPERATION"
+    failure: INVALID_FAILURE_MODE
+```

@@ -1,0 +1,918 @@
+---
+id: "AIL://ha.know.topics.haceptor.migration.roadmap.v1"
+intent: DECLARE_ROADMAP
+type: project_roadmap
+status: ACTIVE
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CGE (Gà Tổng) + CTO"
+classification: CSA
+target_audience: "CTO, Cogen, Development Team"
+depends_on:
+  - hyda-coda-system-architecture.ail
+  - mirror-sync-protocol-spec.ail
+  - double-check-emergency-protocol.ail
+---
+
+# Haceptor Migration Roadmap — Lộ trình Di trú Haceptor
+
+> **Status:** ACTIVE | **Date:** 2026-03-19 | **Duration:** 8-12 weeks
+>
+> This document outlines the step-by-step migration from the old monolithic Haceptor
+> structure to the new Hyda (Rosa) / Coda (Cosda) split architecture.
+
+---
+
+## 0. Pre-Migration Checklist
+
+```yaml
+Phase_0_Preparation:
+  duration: "1 week"
+  
+  Tasks:
+    - [ ] CTO reads architectural documents (you are here)
+    - [ ] Cogen reviews OpenClaw integration plan
+    - [ ] Set up new repos (Hyda on Rosa, Coda on Cosda)
+    - [ ] Plan database schema (MirrorFrame, EvidenceBatch, CommitLog)
+    - [ ] Brief Sodina on timeline + expected downtime
+    - [ ] Create test devices (VN region, 2x Windows XPS, 1x macOS)
+    - [ ] Backup all existing Haceptor code (git branch: legacy/pre-split)
+  
+  Blockers_to_Resolve:
+    - "Do we have OpenClaw integration already?" (CHECK: openclaw-haceptor-integration.ail)
+    - "Is Ant Tubes RAC ready?" (CHECK: rac-broadcast-protocol.ail)
+    - "Is Hagre (Postgres) provisioned?" (CHECK: infrastructure)
+    - "Do we have CSA signing infrastructure?" (CHECK: asc-signer module)
+```
+
+---
+
+## 1. Phase 1: Foundation (Weeks 1-2) — Xây dựng Nền tảng
+
+### 1.1 Hyda Foundation (Rosa/hace/Hyda/haceptor)
+
+```yaml
+Task_HYD-001_Create_Workspace:
+  assigned_to: "CTO + Rust Lead"
+  duration: "2 days"
+  deliverable: "Rosa/hace/Hyda/haceptor/ workspace with Cargo.toml"
+  
+  Steps:
+    1. Create folder structure:
+       Rosa/hace/Hyda/haceptor/
+       ├── Cargo.toml
+       ├── src/
+       ├── tests/
+       ├── Makefile
+       └── README.md
+    
+    2. Copy from legacy:
+       - Any existing RockDB code → storage/
+       - Any existing mouse/keyboard drivers → driver/
+       - Documentation → docs/
+    
+    3. Initialize Cargo workspace:
+       cargo init --name haceptor-hyda-local
+       # no_std compatible; minimal deps
+
+  Acceptance_Criteria:
+    - [x] Cargo build succeeds
+    - [x] Documentation clear for teammates
+    - [x] Git repo configured
+
+Task_HYD-002_Authority_Layer_Skeleton:
+  assigned_to: "Rust Lead"
+  duration: "3 days"
+  deliverable: "authority/ module with 3-filter pipeline stub"
+  
+  Steps:
+    1. Create authority/mod.rs (facade)
+    2. Create authority/filters.rs
+       - Filter 1: ASC signature validation (empty for now)
+       - Filter 2: Resource check (mock CPU/RAM)
+       - Filter 3: Skill affinity (mock installed_skills list)
+    3. Create authority/intent_validator.rs
+       - Parse IntentAtron (struct definition)
+       - Run 3-filter pipeline
+       - Return ACCEPT | DROP | POSTPONE
+    4. Create authority/local_policy.rs
+       - Load RMB from config file (mock for now)
+       - Store immutable policy struct
+  
+  Tests:
+    - Filter 1: Valid ASC sig → ACCEPT; invalid → DROP
+    - Filter 2: CPU >= 20% → ACCEPT; low → POSTPONE
+    - Filter 3: skill="ocr" installed → ACCEPT; not → DROP
+    - Combined: all pass → Execute
+
+  Acceptance_Criteria:
+    - [x] Tests pass
+    - [x] No panics on bad input
+    - [x] Clear error messages in logs
+
+Task_HYD-003_Actuator_Layer_Skeleton:
+  assigned_to: "Driver Lead"
+  duration: "3 days"
+  deliverable: "actuator/ module with mock mouse/keyboard"
+  
+  Steps:
+    1. Create actuator/guard.rs
+       - Detect destructive actions (keyword matching)
+       - Generate DoubleCheckRequest struct
+       - Placeholder for Sodina response (hard-coded "CONFIRM" for now)
+    2. Create actuator/mouse_control.rs
+       - Mock mouse movement (log instead of actual HID)
+       - Mock mouse click (log instead of actual HID)
+       - Add coordinate validation
+    3. Create actuator/keyboard_control.rs
+       - Mock key press (log instead of actual HID)
+       - Mock text input (buffered key sequence)
+    4. Create driver/platform_abstraction.rs
+       - Detect OS (Windows/macOS/Linux)
+       - Provide abstract trait MouseDriver
+
+  Acceptance_Criteria:
+    - [x] Can instantiate mock drivers
+    - [x] Calls logged (not panicked)
+    - [x] Tests mock scenario: "click login button"
+
+Task_HYD-004_CommitLog_Foundation:
+  assigned_to: "Data Lead"
+  duration: "2 days"
+  deliverable: "storage/commit_log.rs working with RockDB"
+  
+  Steps:
+    1. Define CommitLog schema (serialization to JSON)
+    2. Create storage/commit_log.rs
+       - Write CommitLogEntry to RockDB
+       - Read CommitLogEntry from RockDB
+       - Implement append-only guarantee (no delete/update)
+    3. Create storage/rockdb_handler.rs
+       - Open RockDB instance on /tmp/haceptor-hyda-${device_id}.db
+       - Implement basic open/close/write/read
+  
+  Tests:
+    - Write 100 entries → can read all back
+    - Append-only: cannot update old entry
+    - Survives restart (data persisted)
+
+  Acceptance_Criteria:
+    - [x] CommitLog writes survive process restart
+    - [x] Append-only enforced
+    - [x] JSON serialization round-trips
+```
+
+### 1.2 Coda Foundation (Cosda/hace/Coda/haceptor)
+
+```yaml
+Task_COD-001_Create_Workspace:
+  assigned_to: "CTO + Python Lead"
+  duration: "2 days"
+  deliverable: "Cosda/hace/Coda/haceptor/ workspace with venv + Makefile"
+  
+  Steps:
+    1. Create folder structure:
+       Cosda/hace/Coda/haceptor/
+       ├── environment.yml
+       ├── Makefile
+       ├── requirements.txt
+       ├── src/
+       ├── tests/
+       └── README.md
+    
+    2. Set up Python 3.11+ venv
+       python -m venv .venv
+       pip install -r requirements.txt
+    
+    3. Copy from legacy:
+       - Any existing LLM integration → brain/
+       - Any existing database code → storage/
+       - Documentation → docs/
+  
+  Acceptance_Criteria:
+    - [x] Python import succeeds
+    - [x] Venv can be activated
+    - [x] Makefile has build/test targets
+
+Task_COD-002_Intent_Reception_Layer:
+  assigned_to: "Python Lead"
+  duration: "3 days"
+  deliverable: "brain/, authority/ modules with Intent parsing"
+  
+  Steps:
+    1. Create brain/intent_parser.py
+       - Parse HI intent (string from Hace Studio)
+       - Extract action + params
+       - Validate syntax
+    2. Create authority/asc_signer.py
+       - Placeholder for ASC signing
+       - Will integrate with real CSA later
+       - For now: generate mock signature
+    3. Create authority/intent_atron.py
+       - Define IntentAtron dataclass
+       - Serialize to JSON/MessagePack
+       - Deserialize from wire format
+  
+  Tests:
+    - Parse intent: "scan_tax_documents" → action="scan_tax_documents"
+    - Wrap in IntentAtron → serialize → deserialize → original
+    - Invalid intent → raise ValueError
+
+  Acceptance_Criteria:
+    - [x] Tests pass
+    - [x] No hard dependencies on real CSI (yet)
+
+Task_COD-003_Broadcast_Layer:
+  assigned_to: "Network Lead"
+  duration: "3 days"
+  deliverable: "broadcast/ module with Ant Tubes adapter (mock RAC)"
+  
+  Steps:
+    1. Create broadcast/intent_broadcaster.py
+       - Take IntentAtron
+       - Calculate target nodes (region filter, role filter, skill filter)
+       - Publish topic: "haceptor.hyda.*.intent"
+    2. Create broadcast/ant_tube_publisher.py
+       - Adapter for RAC (Remote Actor Call)
+       - Mock for now: write to RabbitMQ OR JSON file
+       - Real: will use RAC protocol
+    3. Create broadcast/priority_encoder.py
+       - Encode NORMAL | HIGH | ASC_PRIORITY_MAX
+       - Pass to publisher
+
+  Tests:
+    - IntentAtron for region=VN → published to correct subject
+    - Priority levels encoded correctly
+    - Handles network errors gracefully
+
+  Acceptance_Criteria:
+    - [x] Can broadcast IntentAtron
+    - [x] Mock receiver can parse it back
+```
+
+---
+
+## 2. Phase 2: Connectivity & Sync (Weeks 3-4) — Kết nối & Đồng bộ
+
+### 2.1 RAC Bridge (Ant Tubes)
+
+```yaml
+Task_RAC-001_AntBus_Infrastructure:
+  assigned_to: "Network + Infra Lead"
+  duration: "5 days"
+  deliverable: "Working RAC pub/sub between Hyda and Coda"
+  
+  Decision_Point:
+    "What RAC backend? NATS JetStream? Redis Streams? Custom QUIC?"
+    → Assume NATS JetStream for now (scalable, ordered delivery)
+  
+  Steps:
+    1. Stand up NATS JetStream cluster
+       - 3 nodes (HA setup)
+       - Persistent storage enabled
+       - Custom middleware for authority-header preservation
+    
+    2. Implement Hyda subscriber (Rust):
+       - Connect to NATS
+       - Subscribe to "haceptor.hyda.{device_id}.intent"
+       - Deserialize IntentAtron
+       - Invoke 3-filter pipeline
+    
+    3. Implement Coda publisher (Python):
+       - Connect to NATS
+       - Publish to "haceptor.hyda.{target_device_id}.intent"
+       - Add authority header (ASC signature)
+    
+    4. Test ordering:
+       - Publish 10 intents in sequence
+       - Hyda receives in same order
+       - Verify causality
+
+  Acceptance_Criteria:
+    - [x] Message round-trip Coda → Hyda → Coda
+    - [x] At-least-once delivery
+    - [x] Authority metadata preserved
+    - [x] Can scale to 1000 devices
+
+Task_RAC-002_Mirror_Sync_Uplink:
+  assigned_to: "Sensor + Network Lead"
+  duration: "4 days"
+  deliverable: "Hyda can send screen frames + evidence to Coda"
+  
+  Steps:
+    1. Implement Hyda screen capture:
+       - Take screenshot (use pillow or native API)
+       - Compress to JPEG (quality 75)
+       - Timestamp it
+    
+    2. Implement Hyda mirror_sync_sender.rs:
+       - Create MirrorFrame struct
+       - Sign with AJO key (mock for now)
+       - Publish to "hyda.mirror.{device_id}.frame"
+       - Publish every 500ms (2 Hz)
+    
+    3. Implement Coda mirror_sync_receiver.py:
+       - Subscribe to "hyda.mirror.*.frame"
+       - Deserialize MirrorFrame
+       - Verify AJO signature (mock check for now)
+       - Buffer frame in circular buffer (max 100)
+       - Log frame metadata (timestamp, device, checksum)
+    
+    4. Implement ZE-Proof generator:
+       - Mock: hash-chain builder (see mirror-sync-protocol-spec.ail)
+       - Real: chain multiple hash values
+
+  Tests:
+    - Screenshot capture succeeds
+    - Frame can be serialized + deserialized
+    - Coda receives 120 frames → keeps last 100 (circular buffer works)
+    - Frame deduplication works (same frame_id dropped)
+
+  Acceptance_Criteria:
+    - [x] Real-time frame streaming works
+    - [x] Latency < 1 second per frame
+    - [x] No memory leaks (circular buffer capped)
+    - [x] Can inspect frames in Coda logs
+
+Task_RAC-003_Evidence_Bundle_Downlink:
+  assigned_to: "Data Lead"
+  duration: "3 days"
+  deliverable: "Hyda sends evidence to Coda; Coda stores in Hagre"
+  
+  Steps:
+    1. Implement Hyda evidence_bundler.rs:
+       - Collect CommitLogEntries (from last sync)
+       - Wrap in EvidenceBatch struct
+       - Sign with AJO key
+       - Publish to "hyda.mirror.{device_id}.evidence_batch"
+    
+    2. Implement Coda evidence_validator.py:
+       - Verify ZE-Proof (check hash chain)
+       - Verify AJO signature
+       - Deduplicate by batch_id
+    
+    3. Implement Coda hagre_client.py:
+       - Connect to Hagre (Postgres)
+       - Create schema for EvidenceBatch table
+       - Insert validated batches
+    
+    4. Implement database schema:
+       CREATE TABLE evidence_batches (
+         batch_id UUID PRIMARY KEY,
+         device_id TEXT,
+         timestamp_start TIMESTAMP,
+         timestamp_end TIMESTAMP,
+         evidence_count INT,
+         ze_proof TEXT,
+         signature TEXT,
+         received_at TIMESTAMP
+       );
+
+  Tests:
+    - Publish 10 evidence batches → all stored in Hagre
+    - Duplicate batch_id → second rejected (idempotent)
+    - Invalid signature → rejected
+
+  Acceptance_Criteria:
+    - [x] Evidence survives Hagre restart
+    - [x] Query by device_id works
+    - [x] Query by timestamp range works
+```
+
+---
+
+## 3. Phase 3: Skill Integration (Weeks 5-6) — Tích hợp Kỹ năng
+
+### 3.1 OpenClaw Skill Wrapping (AMO)
+
+```yaml
+Task_SKL-001_AMO_Manager:
+  assigned_to: "Driver Lead + Cogen"
+  duration: "5 days"
+  deliverable: "AMO (Authority Module Object) wrapping OpenClaw skills"
+  
+  Decision_Point:
+    "Use existing OpenClaw skills, or write custom?"
+    → Start with Peekaboo (screen capture) + basic mouse/keyboard
+    → Cogen can contribute new skills later
+  
+  Steps:
+    1. Review openclaw-haceptor-integration.ail
+       - Understand Peekaboo (vision + screen capture)
+       - Understand skill directory structure
+    
+    2. Implement Hyda skill/amo_manager.rs:
+       - Load OpenClaw skill metadata (SKILL.md)
+       - Parse tool definitions (JSON Schema)
+       - Instantiate Skill instance with metering
+    
+    3. Implement Hyda skill/skill_runner.rs:
+       - Invoke Skill.execute(params: dict)
+       - Collect result + resource metrics
+       - Write to CommitLog with metering data
+    
+    4. Implement Hyda skill/resource_metering.rs:
+       - Track CPU time, memory, disk I/O
+       - Enforce limits (hard fail if exceeded)
+       - Report in CommitLog and Evidence
+    
+    5. Integrate with actuator layer:
+       - Before calling skill, check destructiveness
+       - If destructive, trigger Double-Check
+       - After skill, write evidence
+  
+  Real_OpenClaw_Skills_to_Integrate:
+    - Peekaboo: Screen capture → vision LLM → element coords
+    - mouse: Move mouse to (x, y), click, drag
+    - keyboard: Type text, press keys
+    - file: Read/write files (with path restrictions)
+    - browser: Click links, fill forms (Playwright/Selenium)
+    - ocr: Extract text from image
+  
+  Acceptance_Criteria:
+    - [x] Can load and run Peekaboo skill
+    - [x] Can load and run mouse skill
+    - [x] Can load and run keyboard skill
+    - [x] Resource metering works (CPU/memory tracked)
+    - [x] CommitLog includes skill metrics
+
+Task_SKL-002_Double_Check_Integration:
+  assigned_to: "UX + Driver Lead"
+  duration: "4 days"
+  deliverable: "Double-Check requests sent to Sodina; responses processed"
+  
+  Steps:
+    1. Implement actuator/guard.rs refinement:
+       - Build comprehensive destructiveness registry
+       - Categorize skills: safe vs. risky
+       - For risky: generate DoubleCheckRequest
+    
+    2. Implement Hyda → Coda double-check request channel:
+       - Publish to "haceptor.double_check.{device_id}"
+       - Include screenshot frame_id reference
+       - Include 30-second timeout
+    
+    3. Implement Coda double-check receiver:
+       - Listen on "haceptor.double_check.*"
+       - Forward to Sodina via Hace Studio
+       - Wait for CONFIRM | ABORT | TIMEOUT
+    
+    4. Implement Hyda double-check response handler:
+       - Receive CONFIRM → execute skill
+       - Receive ABORT → drop intent, write log
+       - Timeout (30s) → auto-abort, write log
+
+  Tests:
+    - Destructive action (delete file) → triggers double-check
+    - Safe action (read file) → no double-check
+    - Sodina confirms → action executes
+    - Sodina aborts → action stops
+    - Timeout → auto-abort
+
+  Acceptance_Criteria:
+    - [x] E2E double-check flow works
+    - [x] Sodina can confirm/abort from mobile
+    - [x] Timeout enforcement works
+    - [x] Evidence includes confirmation status
+```
+
+---
+
+## 4. Phase 4: Emergency & Safety (Week 7) — Khẩn cấp & Bảo mật
+
+```yaml
+Task_EMG-001_Emergency_Broadcaster:
+  assigned_to: "Network + Safety Lead"
+  duration: "3 days"
+  deliverable: "Emergency Cut-off can freeze all Hyda nodes"
+  
+  Steps:
+    1. Implement Coda emergency_cut_off.py:
+       - Trigger: Sodina presses RED BUTTON in Hace Studio
+       - Verify ASC_PRIORITY_MAX authority
+       - Construct CASCADE_KILL packet
+       - Broadcast on "haceptor.rosa.emergency.kill"
+    
+    2. Implement Hyda emergency receiver (authority/ant_bus_subscriber.rs):
+       - Special listener for CASCADE_KILL subject
+       - No 3-filter check (ASC_PRIORITY_MAX bypasses)
+       - Immediate cleanup sequence
+    
+    3. Implement Hyda cleanup sequence (authority/cleanup.rs):
+       - Stop current task
+       - Release file handles
+       - Return mouse to center, release keys
+       - Write final CommitLog: "FROZEN by Emergency"
+       - Send ACK: "In SAFE_STATE"
+       - Enter LISTEN_ONLY mode
+    
+    4. Implement LISTEN_ONLY filter:
+       - Refuse all normal intents (SILENT_DROP)
+       - Accept only: HealthCheck, RESUME, Emergency renewal
+       - Block all actuator access
+       - Maintain heartbeat
+
+  Tests:
+    - Broadcast Emergency → all Hyda nodes go SAFE_STATE
+    - Hyda in LISTEN_ONLY → cannot execute normal intent
+    - RESUME command → exit LISTEN_ONLY
+    - Timeout 3600s → auto-exit LISTEN_ONLY
+    - ACK timeout → log as offline
+
+  Acceptance_Criteria:
+    - [x] Emergency propagation < 100ms
+    - [x] All Hyda nodes confirmed SAFE_STATE
+    - [x] LISTEN_ONLY enforcement bulletproof
+    - [x] Auto-unlock after 1 hour works
+    - [x] Sodina visible alerted in Hace Studio
+
+Task_EMG-002_SAFE_STATE_Audit:
+  assigned_to: "QA + Safety Lead"
+  duration: "2 days"
+  deliverable: "Sodina can inspect what happened before Emergency"
+  
+  Steps:
+    1. Implement evidence inspection in Hace Studio:
+       - Query Hagre: "Show evidence 5 minutes before Emergency"
+       - Display CommitLog entries
+       - Display ZE-Proofs (verify)
+       - Display screen frames (timeline)
+    
+    2. Implement recovery workflow:
+       - Sodina can RESUME with no changes
+       - Sodina can resubmit Intent (new broadcast_id)
+       - Sodina can escalate to CSA
+
+  Tests:
+    - Can reconstruct what Hyda was doing before Emergency
+    - ZE-Proofs verify correctly
+    - Screen frame timeline shows action sequence
+
+  Acceptance_Criteria:
+    - [x] Audit trail complete
+    - [x] No evidence spoofing possible
+    - [x] Recovery workflow clear to Sodina
+```
+
+---
+
+## 5. Phase 5: Testing & Hardening (Week 8) — Kiểm thử & Cứng hóa
+
+```yaml
+Task_TST-001_Integration_Tests:
+  assigned_to: "QA Lead"
+  duration: "5 days"
+  deliverable: "End-to-end test suite: Intent → Execution → Evidence"
+  
+  Scenarios:
+    1. "Simple OCR scan"
+       - Sodina requests: "Scan this document"
+       - Coda broadcasts IntentAtron
+       - Hyda picks up, runs Peekaboo + OCR
+       - Evidence stored in Hagre
+       - Sodina sees result in Hace Studio
+    
+    2. "Destructive action with confirmation"
+       - Sodina requests: "Delete file X"
+       - Coda broadcasts IntentAtron
+       - Hyda detects destructiveness
+       - Double-Check shown to Sodina
+       - Sodina confirms
+       - File deleted (with CommitLog)
+    
+    3. "Emergency freeze"
+       - Sodina triggers Emergency
+       - All Hyda nodes → SAFE_STATE
+       - No ongoing task disrupted
+       - Sodina resumes
+       - Task continues from checkpoint
+    
+    4. "Network failure recovery"
+       - Cut Hyda ↔ Coda connection
+       - Hyda buffers frames + evidence
+       - Network restored
+       - Hyda flushes buffer
+       - No evidence lost
+    
+    5. "Timeout on Double-Check"
+       - Destructive action triggered
+       - Double-Check shown
+       - 30s timeout expires
+       - Action auto-aborts
+       - CommitLog shows "TIMEOUT"
+  
+  Test_Tools:
+    - pytest (Coda tests)
+    - cargo test (Hyda tests)
+    - integration harness (full flow)
+    - load simulator (1000 devices)
+
+Task_TST-002_Security_Audit:
+  assigned_to: "Security + CSA Lead"
+  duration: "3 days"
+  deliverable: "Security review + threat model validation"
+  
+  Checklist:
+    - [ ] ASC signature verification cannot be bypassed
+    - [ ] RMB immutability enforced (no way to mutate locally)
+    - [ ] CommitLog append-only guaranteed
+    - [ ] ZE-Proof verification cryptographically sound
+    - [ ] Emergency Cut-off cannot be spoofed
+    - [ ] No replay attacks possible (frame_id, batch_id unique)
+    - [ ] AJO key rotation procedure documented
+    - [ ] No hardcoded secrets in code
+    - [ ] TLS 1.3+ enforced for RAC
+    - [ ] NATS JetStream ACL configured (per-device auth)
+
+  Deliverable:
+    - Security audit report (can run integ tests if needed)
+    - Remediation plan for any findings
+    - Security runbook for CSA
+
+Task_TST-003_Performance_Baseline:
+  assigned_to: "Perf Lead"
+  duration: "3 days"
+  deliverable: "Performance profile: latency, throughput, resource usage"
+  
+  Measurements:
+    - Intent broadcast → Hyda execution: < 500ms (p95)
+    - Screen frame capture → Coda receipt: < 300ms (p95)
+    - Evidence batch persistence: < 100ms (p95)
+    - Emergency Cut-off propagation: < 100ms (global)
+    - Resource usage (CPU, memory, disk) per device
+    - Hagre query latency (1M evidence records)
+  
+  Load_Profile:
+    - 10 devices (baseline)
+    - 100 devices (stress)
+    - 1000 devices (breaking point)
+  
+  Report:
+    - Bottlenecks identified
+    - Optimization recommendations
+    - Scaling limits documented
+```
+
+---
+
+## 6. Phase 6: Deployment & Cutover (Weeks 9-10) — Triển khai & Chuyển đổi
+
+```yaml
+Task_DEP-001_Staging_Deployment:
+  assigned_to: "DevOps + CTO"
+  duration: "3 days"
+  deliverable: "Staging environment mirrors production; integration testing complete"
+  
+  Steps:
+    1. Deploy to Staging:
+       - Hyda on AWS EC2 (Windows + macOS VMs)
+       - Coda on AWS ECS (Python + NATS JetStream)
+       - Hagre on RDS Postgres
+    
+    2. Run full integration test suite
+    
+    3. Conduct UAT with Sodina:
+       - Sodina uses Staging Hace Studio
+       - Completes 5-10 representative workflows
+       - Provides feedback
+    
+    4. Performance test (100 devices in Staging)
+    
+    5. Security audit (real ASC keys, real AJO seals)
+
+Task_DEP-002_User_Communication:
+  assigned_to: "PM + CSA"
+  duration: "2 days"
+  deliverable: "Sodina briefed; migration plan shared with team"
+  
+  Communication:
+    - "Why we're splitting Hyda/Coda (architecture clarity)"
+    - "What changes for Sodina" (none! same Hace Studio UI)
+    - "Downtime window" (e.g., Sunday 2-4am UTC)
+    - "What to do if Emergency happens"
+    - "How to inspect evidence"
+    - "Who to contact if issues"
+
+Task_DEP_003_Production_Migration:
+  assigned_to: "DevOps + On-call Lead"
+  duration: "4 hours"
+  deliverable: "Legacy Haceptor → new Hyda/Coda (with rollback plan)"
+  
+  Procedure:
+    1. Pre-cutover (1 day before):
+       - [ ] Back up all CommitLog data (current Haceptor)
+       - [ ] Snapshot Hagre database
+       - [ ] Verify Staging tests all pass
+       - [ ] Notify CSA + Sodina
+    
+    2. Cutover (start of maintenance window):
+       - [ ] Stop legacy Haceptor
+       - [ ] Migrate CommitLog data to new Hyda RockDB
+       - [ ] Verify data integrity
+       - [ ] Start new Hyda (all regions)
+       - [ ] Start new Coda (all clusters)
+       - [ ] Run health checks
+    
+    3. Validation (30 mins):
+       - [ ] Test simple intent (OCR scan)
+       - [ ] Test double-check (destructive action)
+       - [ ] Test emergency (verify can freeze)
+       - [ ] Test evidence (can query Hagre)
+    
+    4. Rollback (if issues):
+       - [ ] Stop new Hyda/Coda
+       - [ ] Restore Hagre snapshot
+       - [ ] Restore CommitLog from backup
+       - [ ] Start legacy Haceptor
+       - [ ] Notify Sodina, apologize 😅
+
+  Rollback_Test:
+    - Run in Staging a week before cutover
+    - Verify rollback takes < 10 mins
+    - Verify no data loss
+
+Task_DEP_004_Post_Cutover_Monitoring:
+  assigned_to: "SRE/On-call"
+  duration: "24 hours post-cutover"
+  deliverable: "All systems green; no unexpected errors"
+  
+  Monitoring:
+    - Error rates (RAC, Hagre, actuators)
+    - Latency (p50/p95/p99)
+    - Device heartbeat (all online?)
+    - Evidence ingestion (Hagre keeping up?)
+    - Storage usage (disk, memory)
+  
+  Alerts:
+    - [ ] Set up cloud watches
+    - [ ] Escalation to on-call SRE
+    - [ ] Page CSA if critical issue
+```
+
+---
+
+## 7. Phase 7: Handoff & Documentation (Week 11) — Bàn giao & Tài liệu
+
+```yaml
+Task_DOC-001_Runbook_Creation:
+  assigned_to: "CSA + Ops Lead"
+  duration: "3 days"
+  deliverable: "Day-2 operations runbook for CSA/SRE"
+  
+  Runbook_Topics:
+    1. How to handle offline Hyda node
+       - Diagnostics (check logs, network, battery)
+       - Recovery procedures
+       - Manual restart if needed
+    
+    2. How to handle stale mirror state
+       - Re-sync command (force Hyda to send new frame)
+       - Invalidate cached state in Coda
+    
+    3. How to handle corrupted CommitLog
+       - RockDB recovery procedures
+       - Evidence validation
+    
+    4. How to rotate AJO keys
+       - Schedule, procedure, testing
+    
+    5. How to investigate security breach
+       - Evidence inspection workflow
+       - Communication with Sodina
+       - Forensics (what can we determine?)
+    
+    6. Performance tuning
+       - Knobs for frame capture rate
+       - Knobs for evidence batch size
+       - Scaling horizontally
+    
+    7. Disaster recovery
+       - Full Hagre restore from backup
+       - Full Hyda node reimage
+       - Cross-region failover
+
+Task_DOC_002_Developer_Onboarding:
+  assigned_to: "Tech Lead"
+  duration: "2 days"
+  deliverable: "New developer can contribute in < 1 hour"
+  
+  Onboarding_Guide:
+    1. Clone repos (Rosa/Hyda, Cosda/Coda)
+    2. Set up environments (.venv for Coda, Cargo for Hyda)
+    3. Run tests locally
+    4. Deploy to Staging
+    5. Overview of architecture (1-pager visual)
+    6. Walkthrough of key modules (Ant Tubes, Double-Check, Emergency)
+    7. Debugging tips
+    8. Code review guidelines
+
+Task_DOC_003_Architecture_Retrospective:
+  assigned_to: "CTO + CGE"
+  duration: "1 day"
+  deliverable: "Review what worked, what can be improved"
+  
+  Discussion_Topics:
+    - Were the Hyda/Coda boundaries clear?
+    - Did RAC (Ant Tubes) scale well?
+    - Was Double-Check UX acceptable?
+    - What took longer than planned?
+    - What would you do differently next time?
+  
+  Output:
+    - Post-mortem document
+    - Improvement backlog for next phase
+    - Updated architecture docs (if needed)
+```
+
+---
+
+## 8. Post-Migration Backlog (Weeks 12+) — Công việc Tiếp theo
+
+```yaml
+Future_Enhancements:
+  - [ ] AI-powered intent enrichment (Coda warns before destructive action)
+  - [ ] Multi-device coordination (Hyda A + Hyda B working together)
+  - [ ] Skill marketplace (Cogen + community contribute skills)
+  - [ ] Privacy-preserving evidence (blur sensitive fields in screenshots)
+  - [ ] Offline Hyda mode (queue intents locally; sync when online)
+  - [ ] Hyda-to-Hyda direct communication (without Coda relay)
+  - [ ] Distributed evidence trail (blockchain-like proof of execution)
+  - [ ] Skill sandboxing (prevent skill escape attacks)
+  - [ ] Real-time collaboration (multiple Sodina instances)
+  - [ ] Advanced analytics (what tasks does Sodina run most?)
+
+Cogen_Contributions:
+  - [ ] Implement new OpenClaw skills
+  - [ ] Optimize vision LLM for UI element detection
+  - [ ] Create skill marketplace + rating system
+  - [ ] Build community skill library
+```
+
+---
+
+## 9. Risk Mitigation — Phòng ngừa Rủi ro
+
+```yaml
+Risk_1_Data_Loss:
+  scenario: "CommitLog or evidence lost during migration"
+  mitigation: "Full backup before cutover; incremental backups during"
+  detection: "Compare CommitLog count before/after; alert if mismatch"
+  severity: "CRITICAL"
+
+Risk_2_Authority_Bypass:
+  scenario: "Attacker forges ASC signature; Hyda executes rogue intent"
+  mitigation: "Security audit of ASC signing (phase 5); key rotation"
+  detection: "ZE-Proof verification fails; alert CSA"
+  severity: "CRITICAL"
+
+Risk_3_Emergency_Failure:
+  scenario: "Emergency Cut-off doesn't freeze some Hyda nodes"
+  mitigation: "Test Emergency with 1000 mock devices in Staging"
+  detection: "Node doesn't ACK CASCADE_KILL within 5s; mark OFFLINE"
+  severity: "HIGH"
+
+Risk_4_Performance_Regression:
+  scenario: "New Hyda/Coda architecture slower than legacy"
+  mitigation: "Baseline performance (phase 5); compare before/after"
+  detection: "Latency p95 > 1s; alert SRE"
+  severity: "MEDIUM"
+
+Risk_5_Double_Check_Frustration:
+  scenario: "Sodina annoyed by too many Double-Check confirmations"
+  mitigation: "Tune destructiveness registry; get Sodina feedback early"
+  detection: "Survey Sodina post-migration"
+  severity: "LOW" (UX issue, not safety)
+```
+
+---
+
+## 10. Success Criteria — Tiêu chí Thành công
+
+```yaml
+Definition_of_Done:
+  - [x] All integration tests pass
+  - [x] Security audit completed (no critical findings)
+  - [x] Performance baseline meets SLA
+  - [x] Sodina can use all features (no regression vs. legacy)
+  - [x] Emergency Cut-off tested and working
+  - [x] Evidence trail auditable and tamper-proof
+  - [x] Runbooks written and reviewed
+  - [x] Team trained (CTO, Cogen, SRE, CSA)
+  - [x] Documentation complete and accurate
+  - [x] Zero unplanned downtime during cutover
+  - [x] No critical incidents in first 24h post-cutover
+
+Metrics_to_Track:
+  - Intent latency (p50/p95/p99)
+  - Frame ingestion rate (frames/sec into Coda)
+  - Evidence persistence SLA (99.9% uptime)
+  - Emergency propagation latency
+  - Double-Check confirmation rate (how many destructive intents?)
+  - Device online rate (% of devices connected)
+  - Error rate (intents rejected/dropped)
+```
+
+---
+
+**END OF MIGRATION ROADMAP**

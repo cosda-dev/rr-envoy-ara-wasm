@@ -1,0 +1,995 @@
+---
+header:
+  id: SMF://ros.avs-ape-are.connection-spec.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  authority: CGE → CRD → CSA
+  sealed: false
+  class: AIL (Alliance Intent Language)
+  location: ha:/.know/d/infra/ros/avs-ape-are-connection-spec.v1.0.ail
+  version: "1.0.0"
+  issued_by: CSA
+  authorized_by: CGE
+  source_refs:
+    - AVS Spec v1.0 (Canon Appendix — CANON_LOCKED)
+    - ARE Core no_std spec (HRH + DNA + RFN)
+    - DNA Canon Spec v1.0 Embedded Edition
+    - RFN Canon Spec v1.0 Embedded Edition
+    - Hace Studio Ecosystem v1.0 (RDA + MDA)
+    - Hace Studio Overview v1.0
+    - Entity Ontology v1.0 (FEN/FEP/FEH)
+    - NEP Macro Particles spec
+    - NKC CANON 1.5.0 / DAGE v0.2.0
+    - ros-macro-engines-register.v1.0.clo
+---
+
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  AVS → APE → ARE: CONNECTION SPEC v1.0                      ║
+# ║  Authority Visual Surface · Actor Processing Engine         ║
+# ║  Actor Runtime Execute — Cơ chế kết nối canonical Era 5     ║
+# ╚══════════════════════════════════════════════════════════════╝
+
+---
+
+## I. ĐỊNH NGHĨA CANON — BA THỰC THỂ
+
+---
+
+### 1.1 AVS — Authority Visual Surface
+
+```yaml
+avs:
+  tên_đầy_đủ: Authority Visual Surface
+  bản_chất: |
+    AVS KHÔNG phải UI framework. KHÔNG phải Flutter app.
+    KHÔNG phải admin dashboard.
+    AVS = Authority Arbitration Surface —
+    lớp bề mặt duy nhất mà HI Intent được phép chạm vào hệ thống.
+
+  vai_trò_canon:
+    - "Render trạng thái Actor/Engine do ARE phát lên"
+    - "Thu nhận HI Intent (voice, gesture, text, touch)"
+    - "Đóng gói Intent thành AuthorityAssertionToken (AAT)"
+    - "Dispatch AAT → HRH (bắt buộc, không bypass)"
+    - "Render kết quả từ ARE trở lại cho HI"
+
+  avs_KHÔNG_làm:
+    - "Tạo ra Authority (chỉ tạo Assertion)"
+    - "Sửa TrustScore hoặc SealLevel"
+    - "Tự nâng EscalationLevel"
+    - "Giữ state authority qua session"
+    - "Gọi trực tiếp DNA hoặc RFN"
+    - "Tự commit ledger"
+
+  hai_chế_độ:
+    portal_mode:
+      dành_cho: RDA (Reality Distributed App)
+      ví_dụ: [Hace Studio, Hace Force, Studio Operator, Vendor AIA]
+      đặc_điểm:
+        - "Là Gateway domain-level"
+        - "Overlay có thể bật (Bio-confirm)"
+        - "Z-index privileged"
+        - "Strict_Royal profile hoạt động"
+        - "Hiển thị seal-chain đầy đủ"
+    binding_mode:
+      dành_cho: MDA (Micro Domain Actor)
+      ví_dụ: [Whisper sub-engine, Force action unit, RCO evaluator node]
+      đặc_điểm:
+        - "Surface Adapter — không phải Portal"
+        - "Render module state"
+        - "Expose SHook endpoints"
+        - "Bind authority context (Aconx)"
+        - "KHÔNG enforce trực tiếp"
+        - "KHÔNG tự popup"
+
+  fep_path: ha:/e/ru/engine/avs/
+  mother_id: MotherId::A
+  fem_or_nep: NEP
+  certification: L1
+```
+
+---
+
+### 1.2 APE — Actor Processing Engine
+
+```yaml
+ape:
+  tên_đầy_đủ: Actor Processing Engine
+  biệt_danh: ["APE", "Actor Processor", "Execution Processing Core"]
+  bản_chất: |
+    APE là lớp xử lý trung gian giữa AVS (Surface Intent)
+    và ARE (Runtime Execution).
+    APE nhận AAT đã được HRH validate,
+    phân rã Intent thành các mutation/execution thực thi cụ thể,
+    và dispatch xuống ARE substrate.
+
+  vai_trò_canon:
+    - "Nhận ValidatedIntent từ HRH (sau khi AAT pass)"
+    - "Phân rã Intent → Mutation[] + RfnDispatch[]"
+    - "Route đúng Actor/Engine trong ARE"
+    - "Quản lý lifecycle của Actor session"
+    - "Emit ExecutionEvent → NKC ATD transition"
+    - "Thu kết quả StepResult từ ARE → trả về HRH → AVS"
+
+  phân_tầng_actor:
+    rda_actor:
+      level: "Domain Actor"
+      ví_dụ: [Hace Studio, Hace Force, Vendor Platform]
+      authority_scope: "Domain-level intent, cross-module"
+      APE_role: "APE-Domain: phân rã domain Intent"
+    mda_actor:
+      level: "Micro Actor"
+      ví_dụ: [Hace Whisper, Store plugin, Shell module]
+      authority_scope: "Module-local operation"
+      APE_role: "APE-Module: xử lý module-scoped operation"
+
+  ape_bao_gồm:
+    intent_router: "Phân tích ValidatedIntent → xác định target Actor/Engine"
+    mutation_planner: "Lên kế hoạch mutation dựa trên ImpactLevel"
+    actor_session_mgr: "Quản lý AIA session context + TrustSnapshot"
+    execution_dispatcher: "Dispatch RfnContext đến ARE/RFN"
+    result_aggregator: "Thu StepResult[] → tổng hợp → trả HRH"
+
+  ape_KHÔNG_làm:
+    - "Kiểm tra TrustScore/SealLevel (HRH làm)"
+    - "Validate DNA legality (DNA làm)"
+    - "Execute trực tiếp logic (RFN làm)"
+    - "Render UI (AVS làm)"
+    - "Giữ canonical authority state"
+
+  fep_path: ha:/e/ru/engine/ape/
+  mother_id: MotherId::A
+  fem_or_nep: NEP
+  certification: L1
+  depends: [hrh, nkc, acm, dna, rfn]
+```
+
+---
+
+### 1.3 ARE — Actor Runtime Execute
+
+```yaml
+are:
+  tên_đầy_đủ: Actor Runtime Execute
+  bản_chất: |
+    ARE = Sovereign Execution Domain của ROS.
+    Nơi mọi mutation/execution thực sự xảy ra.
+    ARE không phải "text server". ARE là Reality Reactor Node.
+    Bao gồm: HRH (arbitration), DNA (mutation governance),
+    RFN (deterministic execution), NKC (kernel orchestration),
+    và toàn bộ refine substrate (haceto/hacetime/hasi/hacedle).
+
+  thành_phần_are:
+    hrh:
+      tên: Human Reality Hub (Authority Arbitration)
+      vai_trò: "Cổng kiểm soát duy nhất — validate AAT"
+      xử_lý: [TTL, Nonce, Escalation policy, Bio verification, Seal]
+    dna:
+      tên: Deterministic Mutation Authority
+      vai_trò: "Mutation governance — quyết định legality"
+      xử_lý: [TrustThreshold, EscalationMatch, CanonProtection, ImpactValidation]
+    rfn:
+      tên: Reality Function Node
+      vai_trò: "Deterministic execution unit — thực thi khi HRH+DNA approve"
+      xử_lý: [StaticDispatch, BoundedExecution, AuthorityIsolated, NoPanic]
+    nkc:
+      tên: Nano Kernel Core
+      vai_trò: "ATD orchestrator — Phase A→B→C→D→E"
+      xử_lý: [ExecState, DAGScheduling, PhaseTransition, EvidenceDispatch]
+    substrate:
+      haceto: "Async Nervous System (Tokio refined)"
+      hacetime: "Deterministic WASM sandbox"
+      hasi: "Authority-hardened syscall bridge"
+      hacedle: "Tensor inference forge (ARM-optimized)"
+      hacetral: "Neural DNA / model weights"
+
+  are_KHÔNG_làm:
+    - "Render UI (AVS làm)"
+    - "Route HI Intent (APE làm)"
+    - "Accept direct call từ AVS (phải qua HRH)"
+    - "Bypass NKC Phase sequence"
+    - "Tự define Authority"
+
+  are_fep: ha:/e/ru/core/are/
+  mother_id: MotherId::K
+  fem_or_nep: FEM
+  certification: L3
+```
+
+---
+
+## II. KIẾN TRÚC KẾT NỐI — TỔNG QUAN
+
+### 2.1 Layer Stack đầy đủ
+
+```
+╔═══════════════════════════════════════════════════════════════╗
+║  L7 — AVS LAYER (Authority Visual Surface)                    ║
+║  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐  ║
+║  │ Portal Mode │  │Binding Mode │  │  Surface Components  │  ║
+║  │   (RDA)     │  │   (MDA)     │  │ Drafter/Editor/Shell │  ║
+║  └──────┬──────┘  └──────┬──────┘  └──────────┬──────────┘  ║
+╠══════════╪═══════════════╪════════════════════╪══════════════╣
+║  L6 — INTENT BRIDGE (HI → AAT)                │              ║
+║  Intent Capture → AuthorityAssertionToken      │              ║
+╠════════════════════════════════════════════════╪══════════════╣
+║  L5 — HRH (Human Reality Hub — Authority Gate) │              ║
+║  TTL·Nonce·Bio·Seal·EscalationPolicy ──────────┘              ║
+╠═══════════════════════════════════════════════════════════════╣
+║  L4 — APE (Actor Processing Engine)                           ║
+║  ValidatedIntent → MutationPlan → RfnDispatch                 ║
+╠═══════════════════════════════════════════════════════════════╣
+║  L3 — DNA LAYER (Deterministic Mutation Authority)            ║
+║  ImpactLevel·TrustLegality·CanonProtection·EscalationEnforce  ║
+╠═══════════════════════════════════════════════════════════════╣
+║  L2 — ARE CORE (Actor Runtime Execute)                        ║
+║  ┌──────────────────────────────────────────────────────┐    ║
+║  │ NKC (Kernel Orchestrator — Phase A→B→C→D→E)          │    ║
+║  │   ├── ATD (State Machine — 7 states × 5 events)      │    ║
+║  │   ├── DAGE (DAG Scheduler — FlowHash canonical)       │    ║
+║  │   └── ACM (Authority Control — PermitToken)          │    ║
+║  │                                                       │    ║
+║  │ RFN (Reality Function Node — Static Dispatch)         │    ║
+║  └──────────────────────────────────────────────────────┘    ║
+╠═══════════════════════════════════════════════════════════════╣
+║  L1 — REFINE SUBSTRATE                                        ║
+║  HACETO · HACETIME · HASI · HACEDLE · HACETRAL               ║
+╠═══════════════════════════════════════════════════════════════╣
+║  L0 — STORAGE & EVIDENCE                                      ║
+║  SDME(_s_) · PLME · ESME                                     ║
+╚═══════════════════════════════════════════════════════════════╝
+```
+
+---
+
+### 2.2 Luồng chính — HI Intent → Reality
+
+```
+HIA (HI Actor)
+  │  voice/gesture/text
+  ▼
+AVS — Surface Layer
+  │  Thu nhận Intent, render state
+  │  Tạo AuthorityAssertionToken (AAT):
+  │  { subject_fid, artifact_id, hook_id,
+  │    trust_snapshot, bio_proof, nonce, ttl_ms, seal }
+  ▼
+───────────────── INTENT BRIDGE ──────────────────
+  │  POST /hrh/assert { AAT }
+  ▼
+HRH — Human Reality Hub
+  │  Validate: TTL? → Nonce unique? → EscalationPolicy?
+  │            Bio? → Seal Alue?
+  │  → REJECT (EXPIRED/TRUST_LOW/INVALID_SEAL/NONCE_REPLAY)
+  │  → ACCEPT: emit ValidatedIntent { hook_id, rfn_context }
+  ▼
+APE — Actor Processing Engine
+  │  Intent Router: xác định target Engine/Actor
+  │  Mutation Planner: build Mutation { impact_level }
+  │  Actor Session Mgr: bind AIA context + TrustSnapshot
+  │
+  ├─ [MDA route] → APE-Module → module-scoped operation
+  └─ [RDA route] → APE-Domain → cross-module operation
+  │
+  ▼
+DNA — Deterministic Mutation Authority
+  │  evaluate(token, mutation):
+  │    Minor  → trust ≥ 0.60, grade ≥ T1
+  │    Domain → trust ≥ 0.80, grade ≥ T3
+  │    Kernel → trust ≥ 0.90, grade ≥ T4
+  │    Canon  → ILLEGAL (Embedded: always reject)
+  │  → Err(TrustTooLow|GradeTooLow|CanonChangeForbidden)
+  │  → Ok → dispatch xuống RFN
+  ▼
+NKC — Nano Kernel Core (ATD Phase Orchestration)
+  │  receive(PermitToken) → ATD: Idle → Ready
+  │  tick() → ATD: Ready → Running
+  │  Dispatch ExecutionAdapter:
+  │    ├── Hacetime (Expert capsule)
+  │    ├── Hacedle (Tensor inference)
+  │    └── Native Rust (kernel operations)
+  ▼
+RFN — Reality Function Node
+  │  dispatch(rfn_id, rfn_context):
+  │    static match tree (no dynamic dispatch)
+  │    RfnResult::Success | Failure(u8)
+  │  ATD: Running → Completed | Failed
+  ▼
+NKC Phase E — Settlement
+  │  EvidenceDispatch → _s_ (SDME, async decoupled)
+  │  TicketFinalize → ESME (AoP accounting)
+  ▼
+HRH ← StepResult { ACCEPT commit_id | REJECT reason }
+  │
+  ▼
+APE ← ResultAggregator
+  │
+  ▼
+AVS ← RealityFeedback { status, integrity_hash, poly_ledger_ref }
+  │
+  ▼
+HIA — sees: [SEALED] | [REJECT reason] | state update
+```
+
+---
+
+### 2.3 HI Abort Path (Cancel Flow)
+
+```
+HIA abort signal
+  │
+  ▼
+AVS → emit CancelAAT { hook_id: "cancel", ttl_ms: 5000 }
+  │
+  ▼
+HRH → validate CancelAAT → emit CancelIntent
+  │
+  ▼
+APE → route CancelIntent → ACM (mid-execution revocation)
+  │
+  ▼
+ACM → emit CancelSignal → NKC.apply(Cancel event)
+  │
+  ▼
+ATD: Running → Cancelled
+Haceto: AtomicBool.store(true) → Hacedle interrupt
+  │
+  ▼
+AVS ← RealityFeedback { status: CANCELLED }
+```
+
+---
+
+## III. AUTHORITY ASSERTION TOKEN — SPEC ĐẦY ĐỦ
+
+```yaml
+AuthorityAssertionToken_spec:
+  version: "1.0"
+
+  fields:
+    token_id:
+      type: UUIDv7
+      note: "Globally unique, time-ordered"
+    subject_fid:
+      type: "[u8; 32]"
+      note: "FEH của Actor/Entity phát Intent"
+    artifact_id:
+      type: "[u8; 32]"
+      note: "FEH của artifact mutation target"
+    hook_id:
+      type: "u16 (embedded) | string (full)"
+      note: "Index vào SHook Registry"
+    trust_snapshot:
+      score: "f32 [0.0 - 1.0]"
+      grade: "u8 [T1=1, T2=2, T3=3, T4=4]"
+      captured_at: "Ahron (canonical timestamp từ TIME engine)"
+    bio_proof:
+      enclave_signature: "Vec<u8, N> (heapless)"
+      device_id_hash: "[u8; 32]"
+    nonce:
+      type: "[u8; 16] (Atrino — one-time neutrino)"
+      rule: "Không được tái sử dụng. HRH blacklist 5 phút."
+    ttl_ms:
+      type: u32
+      max: 30000
+      rule: "Nếu now > issued_at + ttl_ms → HRH auto-reject"
+    issued_at:
+      type: "Ahron (canonical)"
+    seal:
+      type: "Alue (one-time seal)"
+      rule: "Cannot cache. Cannot store in local storage."
+
+  invariants:
+    - "TTL ≤ 30 giây"
+    - "Nonce: use-once"
+    - "Token: no-cache, no-store"
+    - "Bio required: E2 (trust ≥ 0.80), E3 (trust ≥ 0.90)"
+    - "E4 (Canon change): không thực hiện qua mobile AVS"
+    - "Alue seal: one-time, không reuse"
+
+  avs_dispatch_contract:
+    endpoint: "POST /hrh/assert"
+    body: AuthorityAssertionToken
+    responses:
+      - "ACCEPT {commit_id}"
+      - "REJECT {reason_code}"
+      - "EXPIRED"
+      - "TRUST_LOW"
+      - "INVALID_SEAL"
+      - "NONCE_REPLAY"
+```
+
+---
+
+## IV. ESCALATION LADDER — CANON
+
+```yaml
+escalation_ladder:
+  version: "1.0"
+
+  levels:
+    E1_minor:
+      code: E1
+      name: Minor Operation
+      min_trust: 0.60
+      min_grade: T1
+      bio_required: false
+      ledger: false
+      AVS_mode: "Standard render — no overlay"
+      ví_dụ: ["read artifact", "query state", "local write"]
+
+    E2_domain:
+      code: E2
+      name: Domain Operation
+      min_trust: 0.80
+      min_grade: T3
+      bio_required: true
+      ledger: false
+      AVS_mode: "Bio-confirm overlay (RDA only)"
+      ví_dụ: ["publish artifact", "cross-module mutation", "seal content"]
+
+    E3_kernel:
+      code: E3
+      name: Kernel Operation
+      min_trust: 0.90
+      min_grade: T4
+      bio_required: true
+      dual_seal: true
+      ledger: false
+      AVS_mode: "Bio + Dual Seal overlay (RDA only, Strict_Royal)"
+      ví_dụ: ["modify kernel config", "revoke Actor", "engine lifecycle change"]
+
+    E4_canon:
+      code: E4
+      name: Canon Change
+      min_trust: MultiSig
+      min_grade: T4
+      bio_required: true
+      poly_ledger_commit: true
+      mobile_forbidden: true
+      AVS_mode: "Desktop-only, multi-party confirm"
+      ví_dụ: ["Canon spec change", "AGME MotherId mutation", "CRD seal"]
+
+  law:
+    - "AVS chỉ render UI tương ứng với escalation level do HRH chỉ định"
+    - "AVS KHÔNG được tự nâng escalation"
+    - "E4 KHÔNG thực hiện qua mobile AVS"
+    - "Overlay chỉ bật nếu HRH emit Escalation Signal hợp lệ"
+    - "MDA không tự trigger escalation — phải qua MDA → HRH → RDA → AVS"
+```
+
+---
+
+## V. SHook REGISTRY — SPEC
+
+```yaml
+shook_registry:
+  bản_chất: |
+    SHook Registry là authority-owned structure.
+    AVS chỉ đọc (read-only).
+    Registry chỉ được sửa bởi Canon-level authority (T3G + CRD).
+    SHook không có trong Registry → ARE từ chối render.
+
+  entry_schema:
+    hook_id: "string (human) | u16 (embedded)"
+    rfn_id: "RfnId { engine, macro_id, micro_id, feature_id }"
+    required_trust_score: float
+    required_seal_level: "T1 | T2 | T3 | T4"
+    escalation_level: "E1 | E2 | E3 | E4"
+    requires_bio: bool
+    impact_level: "Minor | Domain | Kernel | Canon"
+
+  ví_dụ:
+    - hook_id: "artifact.read"
+      rfn_id: "(3, 2, 1, 0)"
+      required_trust_score: 0.60
+      required_seal_level: T1
+      escalation_level: E1
+      requires_bio: false
+      impact_level: Minor
+
+    - hook_id: "artifact.publish"
+      rfn_id: "(3, 2, 1, 1)"
+      required_trust_score: 0.85
+      required_seal_level: T3
+      escalation_level: E2
+      requires_bio: true
+      impact_level: Domain
+
+    - hook_id: "engine.lifecycle.modify"
+      rfn_id: "(1, 1, 4, 1)"
+      required_trust_score: 0.95
+      required_seal_level: T4
+      escalation_level: E3
+      requires_bio: true
+      impact_level: Kernel
+
+    - hook_id: "canon.spec.change"
+      rfn_id: "(2, 1, 5, 1)"
+      required_trust_score: 1.0
+      required_seal_level: T4
+      escalation_level: E4
+      requires_bio: true
+      impact_level: Canon
+```
+
+---
+
+## VI. RFN IDENTIFIER MAP — ACTOR ENGINE DOMAIN
+
+```yaml
+rfn_engine_map:
+  note: "RfnId = { engine: u8, macro_id: u8, micro_id: u8, feature_id: u8 }"
+
+  engine_ids:
+    1: "k — Kernel (NKC + ATD + DAGE)"
+    2: "g — Governance (GOVE + AIDE)"
+    3: "s — Storage (SDME + PLME)"
+    4: "e — Economy (ESME)"
+    5: "a — Auth (ACM + AIDE)"
+    6: "d — DNA (AGME + RMU + AMO)"
+    7: "r — Refine (ARE substrate)"
+    8: "u — UI/AVS (WIME + FEPE + HIPS)"
+    9: "n — Network (COME + RACE)"
+
+  ví_dụ_rfn_paths:
+    "k.exec.phase.transition":  "(1, 1, 1, 1)"
+    "k.exec.dag.schedule":      "(1, 1, 2, 1)"
+    "g.gov.policy.evaluate":    "(2, 1, 1, 1)"
+    "g.gov.seal.apply":         "(2, 1, 2, 1)"
+    "s.store.artifact.write":   "(3, 2, 1, 1)"
+    "s.store.artifact.read":    "(3, 2, 1, 0)"
+    "s.ledger.commit":          "(3, 3, 1, 1)"
+    "a.auth.intent.validate":   "(5, 1, 1, 1)"
+    "a.auth.permit.issue":      "(5, 1, 2, 1)"
+    "a.auth.token.gate":        "(5, 1, 3, 1)"
+    "d.dna.amo.register":       "(6, 1, 1, 1)"
+    "d.dna.mutation.evaluate":  "(6, 1, 2, 1)"
+    "r.haceto.task.spawn":      "(7, 1, 1, 1)"
+    "r.hacetime.capsule.exec":  "(7, 2, 1, 1)"
+    "r.hacedle.inference.run":  "(7, 3, 1, 1)"
+```
+
+---
+
+## VII. PHÂN TÍCH CHI TIẾT — AVS → HRH
+
+### 7.1 Intent Capture (Surface)
+
+```yaml
+intent_capture:
+  input_modes:
+    voice: "STT → Haceto stream → ITCE (Hace Whisper)"
+    text: "Direct text → ITCE normalization"
+    gesture: "Flutter gesture → IntentEvent"
+    tap_macro: "Predefined hook trigger (fast-path)"
+
+  itce_role: |
+    ITCE (Intent to Command Engine) trong Hace Whisper
+    là lớp dịch thuật ngữ nghĩa:
+      Raw Voice/Text → AIL Intent format → AAT composition
+
+  aat_composition:
+    subject_fid: "Lấy từ AIA Passport (trust_profile.source)"
+    artifact_id: "FEH của target artifact"
+    hook_id: "Lookup SHook Registry → match intent semantic"
+    trust_snapshot: "Lấy từ TrustProfile của Actor session"
+    bio_proof: "Trigger nếu E2+ required"
+    nonce: "Atrino: generate one-time [u8; 16]"
+    seal: "Alue: one-time seal per AAT"
+
+  anti_patterns:
+    - "KHÔNG tái sử dụng nonce"
+    - "KHÔNG cache AAT"
+    - "KHÔNG tự gán TrustScore"
+    - "KHÔNG chọn EscalationLevel"
+```
+
+### 7.2 HRH Validation Chain
+
+```yaml
+hrh_validation:
+  pipeline_thứ_tự: |
+    1. TTL check: now ≤ issued_at + ttl_ms
+    2. Nonce check: not in NonceStore (5-min window)
+    3. Seal verify: Alue integrity
+    4. Bio verify (nếu required)
+    5. EscalationPolicy lookup: POLICY_TABLE[hook_id]
+    6. trust ≥ required_trust?
+    7. grade ≥ required_grade?
+    → ACCEPT: emit ValidatedIntent
+    → REJECT: emit RejectSignal { reason }
+
+  hrh_emit_sau_accept:
+    ValidatedIntent:
+      hook_id: "Confirmed hook_id từ AAT"
+      rfn_context:
+        artifact_id: "[u8; 32]"
+        payload_hash: "[u8; 32]"
+      escalation_level: "Confirmed E1-E4"
+      actor_session_id: "Bound session"
+```
+
+---
+
+## VIII. PHÂN TÍCH CHI TIẾT — APE (Actor Processing Engine)
+
+### 8.1 Intent Router
+
+```yaml
+intent_router:
+  logic: |
+    ValidatedIntent.hook_id
+      → lookup SHook Registry
+      → xác định: engine_id, impact_level, target Actor
+      → phân loại: MDA route | RDA route
+
+  mda_route:
+    trigger: "hook_id thuộc module-scoped operation"
+    flow: "APE-Module → DNA → RFN (module boundary)"
+    ví_dụ: ["whisper.context.inject", "store.plugin.query"]
+
+  rda_route:
+    trigger: "hook_id thuộc cross-module / domain operation"
+    flow: "APE-Domain → DNA → NKC → RFN"
+    ví_dụ: ["artifact.publish", "engine.lifecycle.modify"]
+```
+
+### 8.2 Actor Session Management
+
+```yaml
+actor_session:
+  aia_passport:
+    class: "hybrid | local | cloud"
+    trust_level: float
+    authority_constraints:
+      can_access: ["ha://d/tmp/", "ha://d/all/"]
+      cannot_access: ["ha://rc/", "ha://ate/keys/"]
+    max_authority_weight: 0.50
+
+  session_binding:
+    aconx: "Authority Context — bind Actor FID + Trust + Scope"
+    lease: "Session-scoped trust lease (không persistent)"
+    fallback:
+      on_low_confidence: "ESCALATE → re-request bio"
+      on_resource_exhaustion: "RAC (Remote Actor Call)"
+```
+
+### 8.3 Mutation Planner
+
+```yaml
+mutation_planner:
+  input: "ValidatedIntent + Actor TrustSnapshot"
+  output: "Mutation { artifact_id, mutation_type, impact_level }"
+
+  impact_classification:
+    heuristic: |
+      Dựa vào hook_id:
+        E1 hooks → Minor
+        E2 hooks → Domain
+        E3 hooks → Kernel
+        E4 hooks → Canon (APE không plan → forward to DNA reject)
+
+  mutation_type_map:
+    "artifact.create":  "Create"
+    "artifact.update":  "Update"
+    "artifact.delete":  "Delete"
+    "artifact.publish": "Update (domain)"
+    "engine.*.modify":  "Update (kernel)"
+    "canon.*":          "CanonChange → DNA always reject in embedded"
+```
+
+---
+
+## IX. PHÂN TÍCH CHI TIẾT — DNA → RFN
+
+### 9.1 DNA Evaluation Flow
+
+```yaml
+dna_evaluation:
+  inputs:
+    - AuthorityAssertionToken (từ HRH pass-through, không full token)
+    - Mutation { artifact_id, mutation_type, impact_level }
+
+  legality_matrix:
+    Minor:  "trust ≥ 0.60, grade ≥ T1 → Ok"
+    Domain: "trust ≥ 0.80, grade ≥ T3 → Ok"
+    Kernel: "trust ≥ 0.90, grade ≥ T4 → Ok"
+    Canon:  "→ Err(CanonChangeForbidden) ALWAYS"
+
+  outputs:
+    Ok: "Dispatch đến RFN"
+    Err(TrustTooLow): "→ HRH: TRUST_LOW"
+    Err(GradeTooLow): "→ HRH: GRADE_LOW"
+    Err(CanonChangeForbidden): "→ HRH: FORBIDDEN"
+
+  invariants:
+    - "DNA không commit"
+    - "DNA không execute"
+    - "DNA không render"
+    - "DNA không giữ state"
+    - "DNA là pure function (deterministic)"
+```
+
+### 9.2 RFN Dispatch
+
+```yaml
+rfn_dispatch:
+  input: "RfnContext { artifact_id: [u8;32], payload_hash: [u8;32] }"
+  note: "RFN KHÔNG nhận AAT. Chỉ nhận RfnContext."
+
+  dispatch_model: "Static match tree — no dynamic dispatch"
+  result: "RfnResult::Success | Failure(u8)"
+
+  error_codes:
+    0: Success
+    1: Unknown RfnId
+    2: Invalid Input
+    3: State Conflict
+    4: Internal Guard Triggered
+
+  invariants:
+    - "Pure function"
+    - "No side IO"
+    - "No randomness"
+    - "No global mutable state"
+    - "Bounded execution time"
+    - "No panic"
+    - "Authority-agnostic: không đọc TrustScore/Seal/Escalation"
+```
+
+---
+
+## X. PHÂN TÍCH CHI TIẾT — NKC Phase Execution
+
+```yaml
+nkc_are_execution:
+  trigger: "APE dispatch → NKC.receive(PermitToken)"
+
+  phase_sequence:
+    Phase_A_Reception:
+      nodes: [FapValidate, DagValidate]
+      output: Constitution (merged input)
+    Phase_B_Authority:
+      nodes: [AccessTicket, DIMPolicy, ChronosLease]
+      output: AuthorityContext
+      note: "KERNEL-TP-01 teleport gate giữa Phase B và D"
+    Phase_C_Resource:
+      nodes: [ResourceFeasible, EnergyQuota]
+      output: Priority
+    Phase_D_ExecutionPrep:
+      nodes: [Snapshot, RmbGate, ContextFreeze]
+      output: FrozenContext
+    Phase_E_Settlement:
+      nodes: [Reconcile, TicketFinalize, RepConstruct, EvidenceDispatch, Release]
+      output: "EvidenceEvent → _s_ (async, decoupled)"
+
+  atd_transitions:
+    "receive(PermitToken)": "Idle → Ready"
+    "tick()": "Ready → Running"
+    "StepResult::Ready": "Running → Completed"
+    "StepResult::Pending": "Running → Pending"
+    "Error": "Running → Failed"
+    "Cancel event": "* → Cancelled"
+
+  fuel_accounting:
+    hacetime_fuel: "FuelEvent → NKC → ACM.map_fuel_to_aop() → ESME"
+    token_gate: "TokenEvent → ACM.token_gate() → Permit/Mask/Reject"
+```
+
+---
+
+## XI. SECURITY SURFACE — AVS ANTI-PATTERNS
+
+```yaml
+avs_security:
+  anti_replay:
+    method: "Nonce store (5-phút window)"
+    rule: "Nonce reuse → blacklist session immediately"
+    implementation: "HRH NonceStore<N> (heapless, bounded)"
+
+  anti_mimicry:
+    requirements:
+      - "Device-bound branding hash (per AVS instance)"
+      - "Session-bound visual salt (per render session)"
+      - "Overlay watermark tied to subject_fid"
+
+  fractal_invariance_check:
+    violations_auto_disable:
+      - "AVS giữ state authority qua session"
+      - "AVS thay đổi kernel config"
+      - "AVS tự commit ledger"
+    response: "ARE auto-disable AVS instance"
+
+  simulation_mode:
+    purpose: "Kiểm thử an toàn không commit reality"
+    config:
+      reactor_commit: false
+      ledger_target: MLB_only
+      audit_trace: true
+    note: "HRH vẫn kiểm tra full AAT invariant trong simulation"
+
+  authority_routing_laws:
+    ARL1_non_origin: "AVS chỉ tạo Assertion, không tạo Action"
+    ARL2_no_mutation: "AVS không sửa TrustScore/SealLevel/Escalation"
+    ARL3_hrh_first: "Mọi enforce flow: RDA/MDA → HRH → AVS → HRH → Reactor"
+    ARL4_escalation_gate: "Overlay chỉ bật khi HRH emit Escalation Signal"
+```
+
+---
+
+## XII. MDA ROUTING — ĐẶC BIỆT
+
+```yaml
+mda_routing_special:
+  quy_tắc: |
+    MDA không tự trigger enforce.
+    MDA không tự popup.
+    MDA phải đi qua:
+      MDA → HRH → RDA → AVS Portal
+
+  lý_do: |
+    Fractal Invariance bảo toàn:
+      - Không bypass HRH
+      - Không tự nâng quyền
+      - Authority không bị merge ở surface level
+
+  ví_dụ_hace_whisper:
+    bước_1: "Whisper (MDA) nhận Voice Intent từ HIA"
+    bước_2: "Whisper ITCE dịch → AIL format"
+    bước_3: "Whisper emit IntentSignal → HRH (KHÔNG gọi trực tiếp APE)"
+    bước_4: "HRH kiểm tra Whisper Actor Trust + Scope"
+    bước_5: "HRH → RDA (Hace Studio) escalation nếu cần"
+    bước_6: "RDA → AVS Portal render Escalation UI"
+    bước_7: "HIA confirm → AAT → HRH → APE → DNA → RFN"
+
+  ví_dụ_hace_force:
+    bước_1: "Force (MDA) nhận build intent"
+    bước_2: "Force compose AAT { hook_id: 'artifact.publish' }"
+    bước_3: "Force → HRH.assert(AAT)"
+    bước_4: "HRH: escalation E2 → require Bio"
+    bước_5: "HRH → AVS Portal: render Bio-confirm overlay"
+    bước_6: "HIA bio-confirm → HRH accept → APE → DNA → NKC → RFN"
+    bước_7: "RealityFeedback → AVS: [SEALED] artifact_id | poly_ledger_ref"
+```
+
+---
+
+## XIII. FLUTTER/DART BINDING — AVS IMPLEMENTATION HINTS
+
+```yaml
+flutter_avs_hints:
+  state_hooks:
+    useAuthoritySeal: "Bind sealed status từ HRH response"
+    useTrustGrade: "Display current Actor TrustGrade (read-only)"
+    useAconxBinding: "Bind authority context vào widget tree"
+    useEscalationLevel: "Render UI tương ứng E1-E4"
+
+  forbidden_hooks:
+    useRawAction: "FORBIDDEN — bypass HRH"
+    useSelfEscalate: "FORBIDDEN — tự nâng level"
+    useCachedToken: "FORBIDDEN — cache AAT"
+
+  overlay_rule:
+    bật_khi: "HRH emit EscalationSignal E2+"
+    tắt_khi: "HRH respond ACCEPT/REJECT"
+    forbidden: "MDA tự bật overlay"
+
+  server_driven_ui:
+    cho_phép: true
+    điều_kiện:
+      - "UI artifact được Seal"
+      - "JSON được QIPE-normalized"
+      - "Không cho phép dynamic eval logic"
+      - "Có SIO signature + Ahron timestamp + Alue one-time seal"
+
+  pipe_protocol:
+    windows: "\\\\.\\pipe\\hace_avs"
+    unix: "/var/run/avs.sock"
+    format: "AuthorityAssertionToken (JSON hoặc CBOR)"
+    ipc: "dart:ffi → Named Pipe → Rust HRH"
+```
+
+---
+
+## XIV. ACTOR IDENTITY — FEN/FEP/FEH TRONG AVS
+
+```yaml
+actor_identity_in_avs:
+  entity_model:
+    FEN: "Tên logic của Actor (vd: aia.hace.whisper)"
+    FEP: "Path triển khai (vd: ha:/e/ru/engine/avs/mda/whisper/)"
+    FEH: "Hash định danh bất biến = H(Ontology)"
+
+  aat_subject_fid: |
+    subject_fid trong AAT = FEH của Actor.
+    FEH không đổi khi:
+      - nâng cấp version
+      - thêm capability
+      - đổi FEP (redeploy)
+    FEH đổi khi bản chất Ontology thay đổi.
+
+  trust_snapshot_binding: |
+    TrustSnapshot.score gắn với AIA Passport.
+    AIA Passport chứa:
+      trust_level: float
+      last_audit_epoch: u64
+      authority_constraints: { can_access[], cannot_access[] }
+    AVS đọc trust_level từ Actor session.
+    AVS KHÔNG ghi trust_level.
+
+  actor_classes:
+    HIA: "Human Intent Actor — Trust T4 native (bio-verified)"
+    RIA: "Rule Intent Actor — Trust T3 max (policy-bound)"
+    Local_AIA: "Local AI Actor — Trust T2 default, max 0.80"
+    Cloud_AIA: "Cloud AI Actor — Trust T1-T3, sandboxed"
+    CI: "Continuous Integration Actor — Trust T1-T2"
+```
+
+---
+
+## XV. TỔNG HỢP — CANON LOCK
+
+```yaml
+canon_lock_summary:
+  AVS_laws:
+    - "AVS chỉ tạo Assertion, không tạo Action"
+    - "AVS không sửa Trust/Seal/Escalation"
+    - "AVS không giữ authority state"
+    - "HRH-first routing: không có đường tắt"
+    - "Overlay: RDA only, E2+ only, HRH signal required"
+    - "MDA: phải đi qua MDA → HRH → RDA → AVS Portal"
+
+  APE_laws:
+    - "APE nhận ValidatedIntent từ HRH (sau AAT pass)"
+    - "APE phân rã Intent → Mutation → RfnDispatch"
+    - "APE không kiểm tra TrustScore (HRH đã làm)"
+    - "APE không execute logic (RFN làm)"
+    - "APE không render (AVS làm)"
+
+  ARE_laws:
+    - "ARE không nhận direct call từ AVS"
+    - "HRH là cổng duy nhất vào ARE"
+    - "DNA approve → RFN execute (separation tuyệt đối)"
+    - "NKC Phase A→B→C→D→E FROZEN"
+    - "Evidence: Phase E → _s_ async, decoupled"
+    - "No Canon change in embedded ARE"
+
+  fractal_invariants:
+    - "Mọi Intent bắt đầu từ HI (HIA)"
+    - "Mọi Assertion đi qua HRH"
+    - "Mọi Mutation được DNA evaluate"
+    - "Mọi Execution là RFN static dispatch"
+    - "Mọi Evidence được _s_ lưu (async)"
+    - "Mọi Settlement được ESME ghi nhận (AoP)"
+
+  stack_ngắn_gọn: |
+    HI Intent
+      → AVS (capture + AAT)
+      → HRH (validate + authority gate)
+      → APE (route + plan + dispatch)
+      → DNA (legality check)
+      → NKC (phase orchestration)
+      → RFN (deterministic execute)
+      → Evidence (_s_)
+      → Reality Feedback → AVS → HI
+
+  tuyên_ngôn: |
+    AVS = nơi HI Intent chạm vào thế giới.
+    APE = trí tuệ phân rã Intent thành hành động.
+    ARE = nơi hành động trở thành Thực tại có kỷ luật.
+
+    Không có AVS — HI không thể biểu đạt ý định.
+    Không có APE — Intent không biết mình là gì.
+    Không có ARE — Reality không thể bảo toàn kỷ luật.
+
+    Ba thực thể này tạo thành:
+    Sovereign Intent-to-Reality Pipeline của Era 5.
+```
+
+---
+# END: avs-ape-are-connection-spec.v1.0.ail
+# ha:/.know/d/infra/ros/avs-ape-are-connection-spec.v1.0.ail
+# Authority: CGE → CRD → CSA
+# Status: ACTIVE DRAFT — awaiting CRD seal

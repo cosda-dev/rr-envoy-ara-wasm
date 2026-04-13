@@ -1,0 +1,256 @@
+# PROFILE TAXONOMY: Target Profile Classification v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.profile.v1.0.0
+  intent: DEFINE_PROFILE_TAXONOMY
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+Profile Taxonomy định nghĩa các profile chuẩn cho target triple, giúp tooling phân biệt capability matrix rõ ràng.
+
+---
+
+## II. Triple Grammar
+
+### 2.1 Current Format
+
+```
+<arch>-are-<host>/<variant>
+```
+
+### 2.2 Recommended Format
+
+```
+<arch>-are-<host>-<profile>-<variant>
+```
+
+---
+
+## III. Profile Taxonomy
+
+```yaml
+profiles:
+  core:
+    meaning: Default
+    capabilities:
+      hasi:
+        rb: sealed
+        rac: attested
+        secure: software
+      atd:
+        memory: flat
+        unsafe_allowed: false
+    use_case: general_purpose
+    
+  audit:
+    meaning: Replay-only
+    capabilities:
+      hasi:
+        rb: sealed
+        rac: disabled
+        secure: software
+      hacetime:
+        verification: mandatory
+    use_case: audit_replay
+    
+  edge:
+    meaning: Constrained device
+    capabilities:
+      hasi:
+        rb: minimal
+        rac: local
+        secure: none
+      atd:
+        memory: bounded
+      haceto:
+        scheduler: none
+    use_case: iot_embedded
+    
+  net:
+    meaning: Connectivity optimized
+    capabilities:
+      hasi:
+        tube: federated
+        rac: policy_stack
+      haceto:
+        scheduler: network_aware
+    use_case: network_enforcement
+    
+  gov:
+    meaning: Governance hardened
+    capabilities:
+      hasi:
+        rb: sealed
+        rac: attested
+        secure: hardware
+      atd:
+        memory: enclave
+      hacetime:
+        verification: enhanced
+    use_case: governance_legal
+    
+  hpc:
+    meaning: High performance
+    capabilities:
+      atd:
+        memory: numa_aware
+        simd: required
+      haceto:
+        scheduler: deterministic_parallel
+    use_case: scientific_industrial
+    
+  ui:
+    meaning: Surface optimized
+    capabilities:
+      hasi:
+        moment: responsive
+      atd:
+        memory: bounded
+    use_case: user_interface
+```
+
+---
+
+## IV. Profile Examples
+
+### 4.1 Governance with SGX
+
+```
+x86_64-are-linux-gov-sgx
+```
+
+```yaml
+resolved:
+  arch: x86_64
+  host: linux
+  profile: gov
+  variant: sgx
+```
+
+### 4.2 Edge Device
+
+```
+aarch64-are-linux-edge
+```
+
+```yaml
+resolved:
+  arch: aarch64
+  host: linux
+  profile: edge
+  variant: none
+```
+
+### 4.3 Web UI
+
+```
+wasm32-are-web-ui
+```
+
+```yaml
+resolved:
+  arch: wasm32
+  host: web
+  profile: ui
+  variant: none
+```
+
+### 4.4 Audit Replay
+
+```
+wasm32-are-audit-core
+```
+
+```yaml
+resolved:
+  arch: wasm32
+  host: audit
+  profile: core
+  variant: none
+```
+
+---
+
+## V. Profile Constraints
+
+### 5.1 Audit Profile
+
+```yaml
+audit_constraints:
+  - rac_disabled: true
+  - rb_read_only: true
+  - hacetime_mandatory: true
+  - no_network_egress: true
+```
+
+### 5.2 Governance Profile
+
+```yaml
+gov_constraints:
+  - tee_required: true
+  - silicon_specific: true
+  - long_term_evidence_retention: true
+```
+
+### 5.3 Edge Profile
+
+```yaml
+edge_constraints:
+  - constrained_memory: true
+  - minimal_runtime: true
+  - no_std_linkage: true
+```
+
+---
+
+## VI. Profile Compatibility Matrix
+
+```yaml
+compatibility:
+  core:
+    hosts: [linux, windows, macos, web, bare]
+    variants: [gnu, musl, static, dynamic]
+    
+  audit:
+    hosts: [web, linux]
+    variants: [none]
+    
+  edge:
+    hosts: [bare, linux]
+    variants: [none, freertos, zephyr]
+    
+  net:
+    hosts: [linux, freebsd]
+    variants: [none]
+    
+  gov:
+    hosts: [linux]
+    variants: [sgx, sev, trustzone]
+    
+  hpc:
+    hosts: [linux]
+    variants: [none, numa]
+    
+  ui:
+    hosts: [web, android, ios]
+    variants: [none]
+```
+
+---
+
+## VII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.v1.0.0
+  enforced_by: Profile Taxonomy Authority
+  canon_status: CONFIRMED
+```

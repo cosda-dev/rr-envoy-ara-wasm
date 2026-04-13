@@ -1,0 +1,112 @@
+---
+id: "AIL://ha.know.topics.qpid.d.cvid-schema-registry.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+authority: "CTO"
+zone: d
+topic: "qpid"
+promote_to: c
+source: "D:/alfa/dec/qph2/QPID - CVID (Context Vectors ID).md"
+---
+
+# CVID-3S Schema Registry & Segmented Security — Draft
+
+> Draft v1.0 | CTO | 2026-03-17  
+> Focus: CVID Schema Registry, ADMT mapping, and segmented access control.
+
+---
+
+## 1. Schema Registry — Core Contract
+
+```yaml
+schema_entry:
+  schema_id: "CVID-LOGI-V1"
+  uri_prefix: "cvid://v1"
+  segment_delimiter: "-"
+  segments:
+    - name: "RealmContext"
+      admt_keys: ["RL", "CT"]
+      security: "Public"
+    - name: "TrustScore"
+      admt_keys: ["ATP"]
+      security: "Protected"
+    - name: "PayloadData"
+      admt_keys: ["TEMP", "PID"]
+      security: "Confidential"
+  hooks: ["onCVIDScan", "onRevealSegment", "onValidateATP"]
+```
+
+**English:** Schema defines order, security, and validation.  
+**VI:** Schema là “luật chơi”; string chỉ chứa **giá trị**.
+
+---
+
+## 2. ADMT Mapping — Compact Keys
+
+```yaml
+admt_example:
+  RL:   "Realm"
+  CT:   "Context"
+  ATP:  "Trust Score (0-100)"
+  TEMP: "Temperature (°C)"
+  PID:  "Payload ID"
+```
+
+**Rule:** ADMT keys MUST be stable across versions to keep decode deterministic.
+
+---
+
+## 3. Validation Logic
+
+```yaml
+validation_rules:
+  ATP:
+    range: [0, 100]
+    gate: "if ATP < policy.min_trust → reject"
+  TEMP:
+    range: [-40.0, 85.0]
+  PID:
+    pattern: "^[A-Z0-9_]{4,32}$"
+```
+
+**VI note:** Validation chạy trước khi bất kỳ segment nhạy cảm nào được reveal.
+
+---
+
+## 4. Segmented Access Control
+
+```yaml
+access_policy:
+  Public:
+    visible: ["RL", "CT"]
+    hooks: ["onCVIDScan"]
+  Protected:
+    visible: ["ATP"]
+    requires: ["AuthorityRole", "SegmentKey"]
+    hooks: ["onRevealSegment", "onValidateATP"]
+  Confidential:
+    visible: ["TEMP", "PID"]
+    requires: ["OwnerRole", "SegmentKey", "AuditConsent"]
+    hooks: ["onRevealSegment"]
+```
+
+---
+
+## 5. Canonical CVID-3S Example
+
+```yaml
+example:
+  raw_context:
+    realm: "Logistics"
+    context: "InTransit"
+    atp: 85
+    temp: 2.5
+    pid: "IPHONE_BATCH_XYZ"
+  cvid_string: "cvid://v1-LC:TR-ATP:085-PD:T2.5|P_XYZ"
+```
+
+**English:** Same string, different views by role.  
+**VI:** Public chỉ thấy `LC:TR`; Protected thấy `ATP:085`; Owner thấy toàn bộ.

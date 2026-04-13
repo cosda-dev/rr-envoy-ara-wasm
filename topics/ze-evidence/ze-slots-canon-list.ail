@@ -1,0 +1,363 @@
+---
+header:
+  id: RC://cosda.knowledge.topics.ze-evidence.slots-canon.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  authority: CSA/CRD
+  version: "era5-impl-v1.1"
+  created_at: "2026-04-01"
+  updated_at: "2026-04-01"
+  era: "5-CAFE"
+  supersedes: "ZE Slot Canon v2.0 (governance doc)"
+  source_of_truth: "ha:/e/rr/fem/ze-evidence/src/types.rs"
+  changelog: "v1.1 — add EnergyUnit 0x084A (AEPE integration)"
+
+metadata:
+  fractal_name: "ros.know.topics.ze-evidence.slots-canon"
+  lazy_type: "canonical_registry"
+  seal_pending: true
+---
+
+# ZE Slots Canon List — Era 5 v1.1
+## Nguon su that: types.rs implementation
+
+Day la bang phan loai slot CHINH THUC cho Era 5.
+Moi gia tri hex da duoc verify bang Rust test suite.
+
+---
+
+## I. SLOT RANGES
+
+```yaml
+slot_ranges:
+  SystemReserved:
+    start: "0x0000"
+    end:   "0x0FFF"
+    status: LOCKED
+    purpose: "Core system — KHONG phan bo them"
+
+  Application:
+    start: "0x1000"
+    end:   "0xEFFF"
+    status: ACTIVE
+    purpose: "Toan bo slot da phan bo (Sovereign, Actor, Advisor, Asset, Context, App)"
+
+  Experimental:
+    start: "0xF000"
+    end:   "0xFFFF"
+    status: EXPERIMENTAL
+    purpose: "Testing, R&D — KHONG dung production"
+```
+
+---
+
+## II. ALLOCATED SLOTS (Era 5 Canon)
+
+```yaml
+allocated_slots:
+
+  # =============================================
+  # SOVEREIGN — SystemReserved sub-range 0x001x
+  # =============================================
+  "0x0010":
+    name:      SovereignRoot
+    class:     Sovereign
+    ze_path:   Standard
+    exec_class: CONSENSUS_CRITICAL
+    proof_class: BLS12_381
+    use_case: "Khai bao sovereign root identity (Rosa node boot)"
+    retention: Infinite
+    jurisdiction: GLOBAL
+
+  "0x0011":
+    name:      SovereignJurisdiction
+    class:     Sovereign
+    ze_path:   Standard
+    exec_class: CONSENSUS_CRITICAL
+    proof_class: BLS12_381
+    use_case: "Khai bao jurisdictional boundary"
+    retention: Infinite
+
+  # =============================================
+  # ADVISOR — sub-range 0x05xA
+  # =============================================
+  "0x051A":
+    name:      AIAdvisor
+    class:     Advisor
+    ze_path:   Lite
+    exec_class: PASSIVE_PROOF
+    proof_class: NONE
+    authority_weight: 0
+    use_case: "AI-generated recommendation — khong co binding authority"
+    retention: "Years(1)"
+    note: "Khong duoc dung cho legal decisions"
+
+  "0x052A":
+    name:      HumanAdvisor
+    class:     Advisor
+    ze_path:   Lite
+    exec_class: PASSIVE_PROOF
+    proof_class: LITE_DET
+    authority_weight: low
+    use_case: "Certified expert opinion (luat su, bac si, ke toan)"
+    retention: "Years(7)"
+
+  "0x053A":
+    name:      OracleAdvisor
+    class:     Advisor
+    ze_path:   Lite
+    exec_class: PASSIVE_PROOF
+    proof_class: LITE_DET
+    use_case: "External data proof: gia ca, thoi tiet, tin tuc"
+    retention: "Years(3)"
+
+  # =============================================
+  # ACTOR — sub-range 0x07xA
+  # =============================================
+  "0x071A":
+    name:      HumanActor
+    class:     Actor
+    ze_path:   Standard
+    exec_class: ACTIVE_VALIDATION
+    proof_class: BLS12_381
+    authority_weight: high
+    use_case: "Human identity, KYC, biometric evidence"
+    retention: "Years(10)"
+    jurisdiction: PER_ACTOR
+
+  "0x072A":
+    name:      AIAActor
+    class:     Actor
+    ze_path:   Standard
+    exec_class: ACTIVE_VALIDATION
+    proof_class: BLS12_381
+    use_case: "AI Agent identity va delegation scope"
+    retention: "Years(7)"
+
+  "0x073A":
+    name:      AICActor
+    class:     Actor
+    ze_path:   Standard
+    exec_class: ACTIVE_VALIDATION
+    proof_class: BLS12_381
+    use_case: "Smart contract (AIC) identity"
+    retention: "Years(10)"
+
+  "0x074A":
+    name:      OrganizationActor
+    class:     Actor
+    ze_path:   Standard
+    exec_class: ACTIVE_VALIDATION
+    proof_class: BLS12_381
+    authority_weight: medium
+    use_case: "ADO / AJO / AO organization identity"
+    retention: "Years(10)"
+
+  # =============================================
+  # ASSET — sub-range 0x08xA
+  # =============================================
+  "0x081A":
+    name:      PhysicalAsset
+    class:     Asset
+    ze_path:   Standard
+    exec_class: STATE_TRANSITION
+    proof_class: BLS12_381
+    use_case: "Real estate, vehicle, commodity ownership"
+    retention: Infinite
+    jurisdiction: PER_JURISDICTION
+
+  "0x082A":
+    name:      DigitalAsset
+    class:     Asset
+    ze_path:   Standard
+    exec_class: STATE_TRANSITION
+    proof_class: BLS12_381
+    use_case: "Token, NFT, IP rights, software license"
+    retention: "Years(10)"
+
+  "0x083A":
+    name:      FinancialAsset
+    class:     Asset
+    ze_path:   Standard
+    exec_class: STATE_TRANSITION
+    proof_class: BLS12_381
+    use_case: "Fiat, deposit, bond, stock, derivative"
+    retention: "Years(10)"
+    regulatory_minimum: "Years(10) per most jurisdictions"
+
+  "0x084A":
+    name:      EnergyUnit
+    class:     Asset
+    ze_path:   Lite
+    exec_class: STATE_TRANSITION
+    proof_class: LITE_DET
+    use_case: "ATP energy reserve/transfer/topup/charge (AEPE operations)"
+    retention: "Years(7)"
+    added_at: "2026-04-01"
+    rationale: >
+      Energy (ATP) la tai nguyen co gia tri trong Cosda Ecosystem.
+      Slot rieng de phan biet voi FinancialAsset (0x083A):
+      energy co semantics no_std, fixed-point u64, authority-bound.
+      Tao boi CSA phuc vu AEPE <-> ZE integration.
+    operations_covered:
+      - "AEPE.balance()  -> Lite evidence (read)"
+      - "AEPE.topup()    -> Lite evidence (add)"
+      - "AEPE.reserve()  -> Lite evidence (lock pre-exec)"
+      - "AEPE.transfer() -> Lite evidence (charge post-exec)"
+    types_rs_action: "Them ZESlot::EnergyUnit { hex: 0x084A } va class() -> Asset"
+
+  # =============================================
+  # CONTEXT — sub-range 0x0CxA
+  # =============================================
+  "0x0C1A":
+    name:      SpaceTimeContext
+    class:     Context
+    ze_path:   Lite
+    exec_class: PASSIVE_PROOF
+    proof_class: LITE_DET
+    use_case: "GPS location, timestamp, geo-fence proof"
+    retention: "Years(3)"
+    anchor_optional: true
+
+  "0x0C2A":
+    name:      RelationshipContext
+    class:     Context
+    ze_path:   Lite
+    exec_class: PASSIVE_PROOF
+    proof_class: LITE_DET
+    use_case: "Employment, family, contractual relationship"
+    retention: "Years(7)"
+
+  "0x0C3A":
+    name:      EnvironmentalContext
+    class:     Context
+    ze_path:   Lite
+    exec_class: AGGREGATABLE
+    proof_class: LITE_DET
+    use_case: "IoT sensor data, weather, air quality, traffic"
+    retention: "Years(1)"
+    note: "AGGREGATABLE — phu hop voi Nova IVC stream folding"
+
+  # =============================================
+  # APPLICATION — 0xE001
+  # =============================================
+  "0xE001":
+    name:      CompositeTransaction
+    class:     Application
+    ze_path:   Standard
+    exec_class: STATE_TRANSITION
+    proof_class: RECURSIVE_AGG
+    use_case: "Composite multi-ZE atomic transaction"
+    retention: "Years(10)"
+    note: "LUON Standard path. Chua ZEComposedEvidence { count, root_hash, member_hashes }"
+    always_legal_finality: true
+```
+
+---
+
+## III. SLOT CLASS SUMMARY
+
+```yaml
+slot_class_summary:
+  Sovereign:
+    count: 2
+    slots: [0x0010, 0x0011]
+    default_path: Standard
+    default_retention: Infinite
+
+  Advisor:
+    count: 3
+    slots: [0x051A, 0x052A, 0x053A]
+    default_path: Lite
+    authority_binding: false
+
+  Actor:
+    count: 4
+    slots: [0x071A, 0x072A, 0x073A, 0x074A]
+    default_path: Standard
+    authority_binding: true
+
+  Asset:
+    count: 4                # v1.1: +1 EnergyUnit
+    slots: [0x081A, 0x082A, 0x083A, 0x084A]
+    default_path: Standard
+    note: "EnergyUnit (0x084A) dung Lite path — exception trong Asset class"
+
+  Context:
+    count: 3
+    slots: [0x0C1A, 0x0C2A, 0x0C3A]
+    default_path: Lite
+    anchor_optional: true
+
+  Application:
+    count: 1
+    slots: [0xE001]
+    default_path: Standard
+    legal_finality: always_required
+
+  total_allocated: 17       # v1.1: 16 -> 17
+  total_range: 65536
+  utilization: "0.026%"
+```
+
+---
+
+## IV. SLOT NAMING PATTERN
+
+```yaml
+naming_pattern:
+  format: "0x[ClassByte][SubIndex]A"
+  suffix: "0xA — Era 5 canonical marker"
+  class_bytes:
+    "0x00": "Sovereign (SystemReserved sub-range)"
+    "0x05": "Advisor"
+    "0x07": "Actor"
+    "0x08": "Asset"
+    "0x0C": "Context"
+    "0xE0": "Application (CompositeTransaction)"
+  sub_index: "0x1=first, 0x2=second, 0x3=third, 0x4=fourth..."
+  next_available:
+    Actor:   "0x075A (slot 5)"
+    Asset:   "0x085A (slot 5)"   # v1.1 updated: 0x084A taken by EnergyUnit
+    Context: "0x0C4A (slot 4)"
+    Advisor: "0x054A (slot 4)"
+```
+
+---
+
+## V. GOVERNANCE INVARIANTS
+
+```yaml
+slot_invariants:
+  invariant_1: "Same slot PHAI co cung verification semantics tren moi node"
+  invariant_2: "Same slot PHAI dung cung circuit schema"
+  invariant_3: "Slot mapping PHAI deterministic across all nodes"
+  invariant_4: "exec_class KHONG DUOC thay doi sau khi allocated"
+  invariant_5: "Hex value KHONG DUOC thay doi — breaking change tuyet doi cam"
+
+  deprecation_process:
+    notice_period: "6 thang"
+    transition: "Slot -> Tombstoned state (khong delete)"
+    approval: "CRD + CSA consensus"
+
+  new_slot_process:
+    submit: "CRD registry proposal"
+    review: "CSA technical review"
+    notice: "30 ngay"
+    implementation: "types.rs update + test suite"
+
+  v1_1_changelog:
+    added:
+      "0x084A":
+        name: EnergyUnit
+        reason: "AEPE integration — energy ops can ZE evidence rieng"
+        approved_by: "CSA"
+        date: "2026-04-01"
+        types_rs_pending: true
+```
+
+---
+
+*Nguon su that: types.rs | CSA/CRD | 2026-04-01 | Era 5-CAFE v1.1*
+*"Slot khong chi la ma so — do la DNA cua bang chung"*

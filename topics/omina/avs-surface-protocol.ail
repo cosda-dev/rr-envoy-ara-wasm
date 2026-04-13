@@ -1,0 +1,74 @@
+---
+header:
+  id: RC://hace.avs.surface.protocol.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  author: CRD
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-28
+  scope:
+    - avs-surface
+    - multi-profile
+    - ros-infra-v2
+---
+
+# AVS Surface Protocol (CRD Canon)
+
+## Narrative
+
+AVS la **Authority Surface**.
+AVS khong chua logic thuc thi.
+AVS chi resolve -> mount -> render.
+
+Multi-profile rule: 80% shared, 20% platform-specific.
+
+## Technical
+
+```yaml
+entity:
+  name: MultiProfileSurfaceRouter
+  intent: RENDER_EXPERIENCE
+  fields:
+    rfn:
+      type: string
+      label: "Reality Feature Name"
+
+    platform:
+      type: string
+      label: "win/web/app"
+
+    user_context:
+      type: bytes
+      label: "Context nguoi dung"
+
+contracts:
+  resolve_surface:
+    input:
+      - rfn
+      - platform
+      - user_context
+
+    process:
+      - map_rfn_to_surface_config
+      - select_platform_profile
+      - load_extensions
+      - build_render_tree
+
+    output:
+      - render_tree
+      - surface_state_id
+
+    constraints:
+      - SHARED_RATIO >= 0.8
+      - PLATFORM_SPLIT <= 0.2
+      - NO_EXECUTION_LOGIC
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - AVS renders only, no direct execution
+  - profile selection is deterministic (rfn + platform)
+```

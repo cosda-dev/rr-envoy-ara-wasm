@@ -1,0 +1,184 @@
+﻿---
+id: "AIL://ha.know.topics.me-arch.d.fan-schema.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+topic: "me-arch"
+locale: vi-85
+created: "2026-03-31"
+authority: "CSA"
+source: "infra2: AA Infra - FAN Schema and Execution"
+---
+
+# FAN Schema — Feature Artifact Name + EFC/EFA/FEH
+
+FAN = "Dinh danh hanh vi thuc tai co the thuc thi".
+Khac voi API endpoint thuong — FAN la don vi phap ly co hash + authority + proof.
+
+---
+
+## I. FAN MODEL CANON
+
+```yaml
+fan:
+  full: "Feature Artifact Name"
+  definition: "Dinh danh hanh vi thuc tai co the thuc thi (executable)"
+  identity: "Deterministic — cung input + logic + output = cung FAN hash"
+
+  fields:
+    rfn:
+      type: string
+      format: "domain.action.subaction"
+      example: "workspace.open_file"
+      human_readable: true
+    feh:
+      type: hash
+      format: "feh://domain.action.vX"
+      example: "feh://ws.open_file.v1"
+      deterministic: true
+    san:
+      type: list
+      content: "Sub-atom composition (Atrino/Aton/Algo/...)"
+      example: ["Aconx", "Ahron", "Algo"]
+    nep_ref:
+      type: list
+      content: "Execution unit references"
+      example: ["nep://fs.read", "nep://auth.verify"]
+    amo_ref:
+      type: list
+      content: "AMO dependency references"
+      example: ["amo://core.workspace", "amo://editor"]
+    rc_ref:
+      type: string
+      content: "RC Frame binding"
+      example: "RC-C::workspace.open"
+
+  rust_type: |
+    pub struct Fan {
+        pub rfn: &'static str,
+        pub feh: FehHash,
+        pub san: &'static [SubAtom],
+        pub nep_ref: &'static [NepRef],
+        pub amo_ref: &'static [AmoRef],
+        pub rc_ref: &'static str,
+    }
+```
+
+---
+
+## II. EFC — Engine Feature Code
+
+```yaml
+efc:
+  full: "Engine Feature Code"
+  style: "HS-code styled (hierarchical)"
+  description: "Ma hoa tinh nang theo phan cap tuong tu ma HS thuong mai"
+
+  format: "{domain}.{category}.{subcategory}.{version}"
+  example: "ME.ORCH.SCHEDULER.v1"
+
+  hierarchy:
+    L1: "Domain (ME, APE, NEP, CEP, FAM, FEM)"
+    L2: "Category (ORCH, CORE, IO, DNA, X)"
+    L3: "Subcategory (SCHEDULER, VERIFY, STREAM, ...)"
+    L4: "Version"
+
+  usage:
+    - "Dinh danh feature trong registry"
+    - "FAH computation input"
+    - "Scheduler filter_by_FAH_match"
+```
+
+---
+
+## III. EFA — Execution Flow (IPO chuẩn)
+
+```yaml
+efa:
+  full: "Execution Flow for Artifact"
+  model: "IPO (Input -> Process -> Output)"
+
+  input:
+    source: "Surface | CLI | RAC"
+    format: "FAN + context + actor_rna"
+    trust_level: "untrusted (raw)"
+    validation: "Schema check + actor RNA verify"
+
+  process:
+    step1: "Parse FAN -> resolve FEH"
+    step2: "ARA check: actor co quyen thuc thi FAN nay?"
+    step3: "RC check: dieu kien RC Frame thoa man?"
+    step4: "me_orch.select_fem(FAN) -> FEM instance"
+    step5: "hacetime.execute(FEM, input) -> result"
+    step6: "ZE proof = blake3(result + context)"
+
+  output:
+    alr:
+      status: "ACCEPTED | REJECTED"
+      artifacts: "list of output artifacts"
+      ze_proof: "ZE evidence bytes"
+      astc_hash: "hash(astc)"
+    commit: "Poly Ledger -> immutable"
+
+  peg_model:
+    port: "io:/event | rac:/input | :3618 (RWJ Root Gate)"
+    execute: "me_orch.dispatch(FAN) -> FEM pipeline"
+    gate: "ALR + ZE -> PLB anchor"
+```
+
+---
+
+## IV. FEH — Feature Execute Hash
+
+```yaml
+feh:
+  full: "Feature Execute Hash"
+  formula: "FEH = f(input, RFN/AFN, output)"
+  purpose: "Dinh danh tung execution instance — replay guarantee"
+
+  computation:
+    input: "canonical JSON of {input_bytes, rfn, output_bytes}"
+    algorithm: "SHA256 (RFC 8785 canonical)"
+    uniqueness: "cung input + logic + output => cung FEH"
+
+  vs_fah:
+    fah: "Static — dinh danh chung loai ME (load-time check)"
+    feh: "Dynamic — dinh danh tung lan execute (run-time)"
+
+  stored_in:
+    - "ALR (Authority Ledger Record)"
+    - "ZE evidence"
+    - "Poly Ledger block"
+```
+
+---
+
+## V. FAN DAG (Dependency Graph)
+
+```yaml
+fan_dag:
+  description: "FAN actions co the co dependency —
+                Scheduler xay dung DAG truoc khi dispatch"
+
+  node_types:
+    - FAN       # action node
+    - FEM       # executor node
+    - CAP       # compiled artifact
+    - NAP       # nano artifact particle
+    - SDB       # sandbase dataset
+
+  edge_types:
+    depends_on: "FAN A phai chay truoc FAN B"
+    compatible_with: "FEM X co the chay FAN Y"
+    optimized_for: "FEM X toi uu cho attribute Z"
+
+  scheduler_rules:
+    parallel: "Khi khong co dependency edge"
+    ordered: "Khi co depends_on edge"
+    deterministic: "Moi quyet dinh dispatch phai replay duoc 100%"
+
+  example:
+    FAN_identity_verify:
+      depends_on: ["FEM.rust.crypto", "CAP.face_model.v2", "SDB.user_profile"]
+    FEM_rust_crypto:
+      optimized_for: ["high_perf", "low_energy"]
+```

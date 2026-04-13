@@ -1,0 +1,76 @@
+# DAG Logic — Modular Architecture (Plugin / Module / Adapter)
+
+```yaml
+header:
+  id: OLYM://infra.core.dag.modular-arch.v1.0.0
+  type: canon_spec
+  intent: DECLARE_DAG_MODULAR_ARCH
+  status: DRAFT
+  version: 1.0.0
+  parent: OLYM://infra.core.dag.v1.0.0
+  write_authority: [CSA, CRD, CTO]
+  created: 2026-03-25
+  author: CTO
+```
+
+---
+
+## I. Version Timeline (DAGE 2.1.x)
+
+```yaml
+2.1.1: Audit & Metrics (metrics_vector, metrics_summary)
+2.1.2: Hook System (HookManager, 2-phase commit, rollback)
+2.1.3: Modularization (Plugin / Module / Adapter framework)
+2.1.4: Pact Integrity (pact hash, quarantine, governance hook)
+2.1.5+: Hook fixes (priority, isolation, async reconcile)
+```
+
+---
+
+## II. Type Definitions
+
+```yaml
+types:
+  Plugin:
+    role: "execute narrow task at hook"
+    example: "ProofMetricsEmbedder.aip"
+  Module:
+    role: "domain-level bundle of plugins"
+    example: "module.flash.v2"
+  Adapter:
+    role: "bridge to external system"
+    example: "adapter.air.http.v1"
+```
+
+---
+
+## III. Lifecycle
+
+```text
+Registration → Validation → Canary → Execution → Metrics → Versioned Promotion
+```
+
+---
+
+## IV. Security Rules
+
+- Sandbox default-deny
+- Canonical JSON input
+- Manifest approval required
+- Deterministic replay → same hash guaranteed
+
+---
+
+## V. Pact & Quarantine (2.1.4)
+
+- Canonical Pact Hash = MPB + CPB + Pact Policy
+- GovernanceHook có quyền veto/quarantine
+- MPB lifecycle machine + telemetry
+
+---
+
+## VI. Hook Points (2.1.2)
+
+```yaml
+hook_points: [onIngest, onValidate, onExecute, onBundle, onRelay]
+```

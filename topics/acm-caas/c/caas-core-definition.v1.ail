@@ -1,0 +1,437 @@
+---
+header:
+  id: CAAS://v1.core-definition.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+  date: 2026-03-27
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  sources:
+    - "T:/docs/work/acm-ecosystem-nkc.ail (ACM 2.1.1 + 3.0.0)"
+    - "ha:/k/topics/acm-caas/d/acm-caas-overview.v1.ail"
+    - "ha:/k/topics/acm-caas/x/acm-caas-extract.v1.ail"
+    - "ha:/k/topics/acm-v3/c/acm-v3-core-definition.ail"
+    - "ha:/k/topics/nkc/c/csa-nkc-core-definition.ail"
+  cross_ref:
+    - ACM://v3.core-definition.canon.v1
+    - ACM://v3.nkc-phase-integration.canon.v1
+    - CAAS://v1.aox-module-registry.canon.v1
+    - CAAS://v1.trust-model.canon.v1
+---
+
+# ACM-CaaS v1.0 — Core Definition Canon
+## Consensus as a Service | AoX Marketplace | Phase B Integration
+
+> **Ý chí CSA:** CaaS không phải là consensus engine riêng biệt.
+> CaaS là "Chợ Module Thẩm quyền" — nơi các loại authority
+> chuyên biệt (Space, Finance, Location, Human, Energy, Rule)
+> được đóng gói thành service, plugged vào ACM v3 tại Phase B.
+> Mỗi module là một lens khác nhau để nhìn vào cùng một câu hỏi:
+> "Actor này có đủ thẩm quyền thực tế không?"
+
+---
+
+## I. Định nghĩa CaaS
+
+```yaml
+caas_definition:
+  full_name: "Consensus as a Service"
+  abbr:      "CaaS"
+  version:   "1.0.0"
+  origin:    "ACM Ecosystem 2.1.1 → 3.0.0 (AoX Marketplace section)"
+
+  what_caas_is:
+    - "AoX Marketplace: nơi authority modules được đăng ký và sử dụng"
+    - "Plugin architecture: mỗi AoX module = 1 consensus service"
+    - "Phase B integration: modules chạy trong ACM Authority Composition Gate"
+    - "Deterministic: không randomness, mọi module phải idempotent"
+
+  what_caas_is_NOT:
+    - "Không phải consensus engine độc lập (ACME mới là engine)"
+    - "Không phải thay thế NKC/AAGA (vẫn phải qua AAGA trước)"
+    - "Không phải blockchain voting (không có distributed ledger riêng)"
+    - "Không phải AI decision (deterministic rules only)"
+    - "Không được bypass ACM hooks hoặc NKC phase gates"
+
+  ecosystem_position: >
+    ACM v3 gọi CaaS modules như sub-services trong Phase B.
+    CaaS cung cấp "specialized verdict" từng domain.
+    ACM tổng hợp multi-domain verdict → final AcmVerdict.
+    Không có CaaS → ACM vẫn hoạt động (fallback to base scope matrix).
+    Có CaaS → ACM enriched với real-world authority signals.
+```
+
+---
+
+## II. Vị trí trong ACM v3 Stack
+
+```
+ROSA Layer 3:  NKC (AAGA gate — non-bypassable)
+                         ↓
+ROSA Layer 4:  Authority (ACE/HKCS/ARM)
+                         ↓
+ROSA Layer 5:  ACM v3 (Governance)
+               ├── Phase A: Intent Validation
+               ├── Phase B: Authority Composition Gate ← CaaS CHẠY Ở ĐÂY
+               │              ├── A-03 community_consensus_require
+               │              │     → calls AoX modules via CaaS registry
+               │              ├── AoS: Authority of Share    (pre_vote hook)
+               │              ├── AoF: Authority of Finance  (on_finalize hook)
+               │              ├── AoL: Authority of Location (on_voting hook)
+               │              ├── AoH: Authority of Human    (on_voting hook)
+               │              ├── AoE: Authority of Energy   (on_finalize hook)
+               │              └── AoR: Authority of Rule     (on_proposal hook)
+               ├── Phase C: Execution
+               ├── Phase D: Post-Execution
+               └── Phase E: Evidence Settlement ← CaaS không emit evidence
+                              (ACM emit, CaaS chỉ supply evidence_hint)
+```
+
+---
+
+## III. AoX — Authority of X Concept
+
+```yaml
+aox_concept:
+  full_name: "Authority of X"
+  abbr: AoX
+  origin: "ACM 2.1.1 canonical specification"
+
+  philosophy: >
+    "X" là bất kỳ dimension thực tế nào có thể đo lường và xác thực.
+    Authority không chỉ là "quyền trừu tượng" — nó phải gắn với
+    thực tế vật lý và xã hội cụ thể.
+    AoS = bạn có không gian/đất → AoF = bạn có tài chính → AoL = bạn ở đây
+    → AoH = bạn là người → AoE = bạn có năng lượng → AoR = bạn tuân thủ luật.
+
+  core_principle: >
+    "Reality-first authority: thẩm quyền xuất phát từ thực tại vật lý,
+    không phải từ token hay vote abstract."
+    (ACM 3.0.0 Core Principle, source: docs/work/acm-ecosystem-nkc.ail)
+
+  six_modules:
+    AoS: "Authority of Share/Space"
+    AoF: "Authority of Finance"
+    AoL: "Authority of Location"
+    AoH: "Authority of Human"
+    AoE: "Authority of Energy"
+    AoR: "Authority of Rule"
+
+  extensibility:
+    rule: "AoX có thể mở rộng: AoT (Technology), AoO (Ownership), v.v."
+    mechanism: "Partner đăng ký AoX module mới trong CaaS Registry"
+    gate: "CSA approve trước khi module vào production registry"
+```
+
+---
+
+## IV. CaaS Registry Architecture
+
+```yaml
+caas_registry:
+  name: "AoX Module Registry"
+  path: "ha:/e/rr/infra/acm/registry/"
+  type: "In-memory + PLB-backed (immutable registry)"
+
+  module_entry_schema:
+    module_id:      "String — unique (e.g., 'AoS', 'AoF', 'com.partner.AoT')"
+    module_name:    "Human-readable name"
+    version:        "Semver (e.g., 1.0.0)"
+    aox_type:       "AoS | AoF | AoL | AoH | AoE | AoR | custom"
+    hook_binding:   "pre_vote | on_voting | on_finalize | on_proposal"
+    authority_role: "WEIGHTER | SENSOR | VALIDATOR | EXECUTOR"
+    scope_branches: "List<ScopeBranch> — which branches this module activates"
+    deterministic:  "bool — MUST be true"
+    timeout_ms:     "u64 — max 50ms (ACM hook timeout)"
+    feh:            "[u8; 32] — BLAKE3 integrity hash"
+    seal_state:     "SEALED | UNSEALED"
+    owner:          "Actor QID (partner or system)"
+
+  registration_flow:
+    1: "Partner develop AoX module (implements CaasModuleTrait)"
+    2: "CSA review: determinism + timeout + authority scope"
+    3: "NKC trial (cargo test --features std_stub)"
+    4: "CSA AR_SEAL → FAH compute"
+    5: "Deploy ha:/caw/caas/<module_id>.ae"
+    6: "Register trong AoX Module Registry"
+    7: "PLB record (immutable registration proof)"
+
+  invariants:
+    REG-01: "module_id phải unique trong registry"
+    REG-02: "feh phải match artifact tại ha:/caw/caas/*.ae"
+    REG-03: "deterministic = false → REJECT registration"
+    REG-04: "timeout_ms > 50 → REJECT (ACM hook limit)"
+    REG-05: "Không partner nào override system AoX modules (AoS..AoR)"
+```
+
+---
+
+## V. IPO Contract của CaaS
+
+```yaml
+caas_ipo:
+  law: >
+    CaaS module là IpoContract implementor.
+    Input → Process → Output — deterministic, bounded, sealed.
+
+  input:
+    CaasModuleInput:
+      acm_context:
+        actor_id:        "QID từ AuthorizedAction"
+        scope_branch:    "PA | PD | PL | CA | CD | CL"
+        authority_level: "f32 — từ NKC/ACE"
+        lease_id:        "LeaseID từ NKC"
+      operation:
+        type:   "read | write | governance | trade | exec"
+        target: "Resource hoặc domain"
+      nkc_phase: "B (always — CaaS chỉ chạy ở Phase B)"
+      module_params:
+        desc: "Module-specific parameters (e.g., AoL receives GPS coords)"
+        type: "Map<String, Value>"
+
+  process:
+    constraints:
+      - "Deterministic: cùng input → cùng output"
+      - "No wall clock, no random, no external state read mid-eval"
+      - "Timeout ≤ 50ms"
+      - "No direct PLB/DAGE calls (ACM handles evidence)"
+      - "No ACM hook bypass"
+
+  output:
+    CaasModuleOutput:
+      decision:       "allow | deny | modify | weight"
+      weight:         "f32 — 0.0-1.0 (dùng cho WEIGHTER role)"
+      evidence_hint:
+        module_id:    "Which module produced this"
+        hook_id:      "Which hook was fired"
+        trace_hash:   "[u8; 32] — reproducible trace"
+        reason:       "Human-readable reason"
+      verdict_class:  "STRONG | WEAK | ABSTAIN"
+        desc: >
+          STRONG = module tự tin về verdict (high confidence)
+          WEAK   = module có verdict nhưng uncertain
+          ABSTAIN = module không có data, skip
+```
+
+---
+
+## VI. ACM v3 Integration Contract
+
+```yaml
+acm_integration:
+  trigger: "A-03 hook (community_consensus_require) trong Phase B"
+  activation: "scope_branch in [CA, CD] AND operation cần consensus"
+
+  caas_invocation_flow:
+    1: "ACM A-03 hook fire"
+    2: "ACM xác định CaaS modules cần invoke (từ scope + operation type)"
+    3: "ACM build CaasModuleInput từ AcmContext"
+    4: "ACM parallel invoke các modules theo hook binding"
+    5: "ACM aggregate CaasModuleOutput → final verdict"
+    6: "ACM resume Phase B với enriched AcmContext"
+    7: "evidence_hint từ mỗi module → Phase E EvidenceBundle"
+
+  invocation_rules:
+    parallel: "Modules trong cùng hook có thể invoke parallel"
+    sequential: "pre_vote → on_voting → on_proposal → on_finalize (thứ tự)"
+    timeout: "50ms per module, 200ms total chain"
+    fail_closed: "Module timeout → ABSTAIN (không fail execution)"
+
+  aggregation_algorithm:
+    weighted_majority:
+      calc: "Σ(module.weight × module.decision_score) / Σ(module.weight)"
+      threshold: 0.5   # > 0.5 → allow, ≤ 0.5 → deny
+    strong_veto:
+      rule: "Bất kỳ STRONG deny → immediate deny (no override)"
+    abstain_handling:
+      rule: "ABSTAIN không tính vào weighted_majority"
+      min_active: 1   # ít nhất 1 module phải có verdict (không all-abstain)
+
+  evidence_integration:
+    timing: "Phase E"
+    acm_role: "Collect evidence_hints từ tất cả modules → EvidenceBundle"
+    caas_role: "Supply evidence_hint only — KHÔNG emit PLB trực tiếp"
+    invariant: "CaaS không bao giờ write PLB trực tiếp"
+```
+
+---
+
+## VII. Control Loop 3 Bước (ACM + CaaS)
+
+```yaml
+control_loop_3_steps:
+  source: "ACM 2.1.1 + 3.0.0 — 'Control Loop 3 Bước' section"
+
+  step_1_detect:
+    name: "DETECT — Phát hiện Intent"
+    actors: [NKC, AAGA, ACM_Phase_A]
+    action: >
+      NKC nhận KernelEvent → AAGA Received → MatrixChecked.
+      ACM Phase A hooks fire: revocation check, constitutional check.
+      Scope branch được xác định sơ bộ.
+
+  step_2_evaluate:
+    name: "EVALUATE — Đánh giá Thẩm quyền"
+    actors: [NKC, ACM_Phase_B, CaaS]
+    action: >
+      NKC LeaseBound → ExecGuarded.
+      ACM Phase B hooks fire (K-06, K-02, J-03, F-02).
+      CaaS modules invoke via A-03 (nếu CA/CD scope).
+      Multi-dimensional authority verdict assembled.
+
+  step_3_execute_and_settle:
+    name: "EXECUTE & SETTLE — Thực thi và Quyết toán"
+    actors: [NKC, ACM_Phase_C_D_E, PLB]
+    action: >
+      NKC Mutating → Completed.
+      ACM Phase C/D hooks: rate limit, output filter, governance log.
+      ACM Phase E: evidence_hints từ CaaS → EvidenceBundle → PLB.
+      Immutable audit record stored.
+
+  high_value_workflow:
+    desc: "Workflow giao dịch cao giá trị (from ACM 2.1.1)"
+    steps:
+      1: "Intent capture (REH — Reality Event Horizon)"
+      2: "Authority verification (RAD — Reality Accretion Disk)"
+      3: "Multi-AoX consensus (CaaS Phase B)"
+      4: "Execution in RMB (Reality Micro Blackhole)"
+      5: "Verdict crystallization (RSC — Reality Singularity Core)"
+      6: "Evidence settlement (PLB via Phase E)"
+```
+
+---
+
+## VIII. S-B3R Framework (Actor Delegation trong CaaS)
+
+```yaml
+sb3r_framework:
+  name: "S-B3R — Share, Benefit, Burden, Responsibility, Reputation"
+  source: "ACM 2.1.1 S-B3R Framework section"
+  role_in_caas: >
+    S-B3R định nghĩa cách một Actor uỷ quyền CaaS module cho Actor khác.
+    Delegation không bypass CaaS — delegate phải pass cùng AoX checks.
+
+  pillars:
+    S_Share:
+      vi: "Chia sẻ"
+      desc: "Actor chia sẻ quyền truy cập AoX module với delegate"
+      caas_impl: "Delegate lease carry AoX scope from delegator"
+
+    B3R_Benefit:
+      vi: "Lợi ích"
+      desc: "Delegate hưởng benefit từ AoX module khi delegator grant"
+      caas_impl: "Delegate's CaaS invocation carries delegator AoX weight"
+
+    B3R_Burden:
+      vi: "Gánh nặng"
+      desc: "Delegate chịu burden (cost, tax, compliance) của delegation"
+      caas_impl: "A-tax applies to delegate's CaaS-gated operations"
+
+    B3R_Responsibility:
+      vi: "Trách nhiệm"
+      desc: "Delegator vẫn chịu trách nhiệm cho delegate's actions"
+      caas_impl: "Evidence bundle links delegate → delegator"
+
+    B3R_Reputation:
+      vi: "Uy tín"
+      desc: "AoR module check reputation (TrustScore)"
+      caas_impl: "TrustScore ảnh hưởng đến AoR verdict weight"
+
+  delegation_invariant:
+    rule: "Delegate's scope ⊆ Delegator's scope (không escalate)"
+    enforce: "CaaS registry: delegate_lease.scope ⊆ delegator_lease.scope"
+    source: "NKC INV-NK-02 (Lease Binding Immutable)"
+```
+
+---
+
+## IX. Boundaries & Invariants
+
+```yaml
+caas_invariants:
+
+  CAAS-INV-01:
+    rule: "CaaS module KHÔNG bypass NKC AAGA"
+    meaning: "Module chỉ nhận AcmContext AFTER NKC Completed state"
+    enforce: "ACM chỉ invoke CaaS sau Phase B bắt đầu"
+
+  CAAS-INV-02:
+    rule: "CaaS module KHÔNG bypass ACM hooks"
+    meaning: "Module output → aggregated bởi ACM, không direct execute"
+    enforce: "CaaS trait sealed: không expose execute() trực tiếp"
+
+  CAAS-INV-03:
+    rule: "CaaS module PHẢI deterministic"
+    meaning: "Cùng input → cùng output trong mọi hoàn cảnh"
+    enforce: "NKC trial determinism test (×1000 replay)"
+
+  CAAS-INV-04:
+    rule: "CaaS module KHÔNG emit PLB trực tiếp"
+    meaning: "Chỉ supply evidence_hint → ACM emit Phase E"
+    enforce: "Sealed trait: không có PLB write method"
+
+  CAAS-INV-05:
+    rule: "CaaS module timeout ≤ 50ms"
+    meaning: "Module quá 50ms → ABSTAIN (fail-open cho module, not system)"
+    enforce: "ACM hook timeout policy (ACM DET timing budget)"
+
+  CAAS-INV-06:
+    rule: "Partner CaaS module không override system AoS..AoR"
+    meaning: "Partner chỉ extend, không replace core 6 modules"
+    enforce: "Registry: system modules = immutable, weight capped"
+
+  CAAS-INV-07:
+    rule: "CaaS chỉ activate tại Phase B — không Phase C/D/E"
+    meaning: "CaaS verdict là input cho Phase B gate, không post-execution"
+    enforce: "ACM phase_check: nkc_phase == B before invoke"
+
+  CAAS-INV-08:
+    rule: "STRONG deny từ bất kỳ module nào = immediate AcmVerdict deny"
+    meaning: "Veto power của critical AoX module (e.g., AoR compliance fail)"
+    enforce: "Aggregation algorithm: STRONG deny short-circuit"
+```
+
+---
+
+## X. GLO — Glossary ACM-CaaS
+
+```yaml
+glossary:
+  CaaS:     "Consensus as a Service — AoX marketplace cho authority modules"
+  AoX:      "Authority of X — pluggable authority module"
+  AoS:      "Authority of Share/Space — territorial/spatial authority"
+  AoF:      "Authority of Finance — monetary authority (ALR control)"
+  AoL:      "Authority of Location — GPS/geofence verification"
+  AoH:      "Authority of Human — HI validation (HACE biometric)"
+  AoE:      "Authority of Energy — energy gate control"
+  AoR:      "Authority of Rule — legal compliance check"
+  WEIGHTER: "Module role: assign weight (0-1) cho authority dimension"
+  SENSOR:   "Module role: validate physical reality signal"
+  VALIDATOR: "Module role: binary allow/deny từ rule check"
+  EXECUTOR: "Module role: trigger side effect (e.g., deduct energy fee)"
+  TrustScore: "Composite metric: f(ALR_Count, Level_Weight, AoR_Pass, AoE_Fault, Time_Decay)"
+  ALR:      "Alfa Ledger Record — legal reality anchor"
+  AAGA:     "Atomic Authorization Gate Automaton (NKC core)"
+  evidence_hint: "CaaS output → ACM Phase E evidence (không phải PLB write)"
+  S-B3R:    "Share-Benefit-Burden-Responsibility-Reputation delegation framework"
+  STRONG:   "High-confidence verdict — has veto power"
+  WEAK:     "Uncertain verdict — participates in weighted majority"
+  ABSTAIN:  "No data — excluded from aggregation"
+```
+
+---
+
+```yaml
+footer:
+  id: CAAS://v1.core-definition.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-27
+  source_summary: >
+    Tổng hợp từ ACM 2.1.1 (AoX Marketplace section) +
+    ACM 3.0.0 (CaaS + Control Loop) trong docs/work/acm-ecosystem-nkc.ail,
+    aligned với ACM v3 canon đã sealed.
+```

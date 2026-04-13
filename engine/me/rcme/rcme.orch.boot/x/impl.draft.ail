@@ -1,0 +1,131 @@
+# rcme.orch.boot — Implementation Draft
+# Dành cho Alliance Cogen — CHƯA REVIEWED bởi CSA
+
+```yaml
+status: DRAFT
+owner: "Allia Cogen (pending assignment)"
+submit_to: "CSA review queue"
+target_canon: "../c/"
+```
+
+---
+
+## DRAFT: FSM + Pipeline Skeleton (Rust no_std)
+
+```rust
+// x/impl.draft — rcme.orch.boot
+// DRAFT — chưa được CSA approve
+// Cogen: implement logic tại đây, submit để CSA review
+
+#![no_std]
+
+use rcme_core::{
+    RcArtifactRef, AuthorityToken, BootResult,
+    AbortReason, ExecutionFrame, AlrRecord,
+};
+
+/// RCME Orchestrator Boot — 9-step canonical pipeline
+pub struct OrchBoot;
+
+#[derive(Debug, PartialEq)]
+pub enum FsmState {
+    Idle,
+    Loading,
+    AuthorityValidated,
+    BoundaryChecked,
+    ScaPassed,
+    EnergyAllocated,
+    Executing,
+    Completed,
+    Sealed,
+}
+
+pub struct BootInput {
+    pub rc_artifact_ref: [u8; 32],      // Hash256
+    pub execution_mode: ExecutionMode,
+    pub caller_atk: AuthorityToken,
+    pub tpo_input: Option<&'static [u8]>, // sealed bytes
+}
+
+#[derive(Debug)]
+pub enum ExecutionMode {
+    SingleBranch,
+    MultiBranch,
+}
+
+impl OrchBoot {
+    /// Entry point — thực thi 9-step pipeline
+    /// TODO (Cogen): implement từng step theo blueprint.ail
+    pub fn execute(input: BootInput) -> BootResult {
+        let mut state = FsmState::Idle;
+
+        // Step 1: Load
+        // TODO: RCME.Load() — verify seal sơ bộ
+        state = FsmState::Loading;
+
+        // Step 2: AuthorityValidate
+        // TODO: verify lineage → RC-L1, AoP scope, sig chain
+        // CRITICAL: authority_context phải immutable sau bước này
+        state = FsmState::AuthorityValidated;
+
+        // Step 3: BoundaryCheck
+        // TODO: validate schema.json, jurisdiction
+        state = FsmState::BoundaryChecked;
+
+        // Step 4: SCA
+        // TODO: Static Complexity Analyzer
+        state = FsmState::ScaPassed;
+
+        // Step 5: AllocateEnergy
+        // TODO: lock AEP budget từ RC manifest
+        state = FsmState::EnergyAllocated;
+
+        // Step 6: BuildExecFrame
+        // TODO: bind frame_context, authority_context (immutable), tpo_input
+        let _frame = ExecutionFrame::placeholder();
+
+        // Step 7: RCVM.Execute
+        // TODO: dispatch bytecode xuống RCVM
+        state = FsmState::Executing;
+
+        // Step 8: EnergyFinalize
+        // TODO: verify energy_used <= budget
+
+        // Step 9: SealEvidence
+        // TODO: seal + emit ALR → Poly Ledger
+        // CRITICAL: phải emit ALR dù success hay fail
+        state = FsmState::Sealed;
+
+        BootResult::placeholder_completed()
+    }
+}
+```
+
+---
+
+## TODO List cho Cogen
+
+```yaml
+todo:
+  p0_critical:
+    - "Implement RCME.Load() với RCO seal verification"
+    - "Implement AuthorityValidate() — lineage check tới RC-L1"
+    - "Implement SCA với complexity class enforcement"
+    - "Implement RCVM dispatch"
+    - "Implement ALR emission (cả success + fail path)"
+  
+  p1_important:
+    - "Implement energy tracking chính xác"
+    - "Implement MULTI_BRANCH mode với isolated RCVM instances"
+    - "Implement abort handlers đầy đủ"
+  
+  p2_nice:
+    - "Implement pre_boot / post_seal hooks"
+    - "Implement health check trước boot"
+
+references:
+  - "c/blueprint.ail §III Process Pipeline"
+  - "ha:/.hace/rc/240/RCME-RCVM-SPEC-v1.0.ail §I.3"
+  - "ha:/.hace/rc/240/RCME-V2-SPEC.md §IV FSM"
+  - "ha:/.hace/rc/240/RC-INTEGRATION-SPEC-v1.0.ail §II"
+```

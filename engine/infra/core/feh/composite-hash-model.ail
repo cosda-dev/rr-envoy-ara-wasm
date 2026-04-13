@@ -1,0 +1,134 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.feh.composite_hash_model.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: FEH-CANON-01-COMPOSITE
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# FEH — Composite Hash Model
+
+## Tại sao Composite Hash?
+
+FEH không phải hash đơn giản của binary. FEH là **composite hash** của 3 thành phần độc lập, mỗi thành phần capture một khía cạnh khác nhau của functional existence:
+
+| Component | Capture | Mục đích |
+|-----------|---------|---------|
+| `schema_bytes` | Nội dung contract (I/O spec, features) | Đảm bảo functional equivalence |
+| `shard_root` | Governance state tại epoch | Buộc FEH phản ánh BFT-confirmed state |
+| `epoch_le_u64` | Temporal anchor | Chống replay, chống staleness |
+
+## Hash Construction Detail
+
+```
+Step 1: Serialize schema_bytes
+  - Canonical serialization (RFC 8785 cho JSON, RFC 8949 cho CBOR)
+  - No whitespace variation, no key ordering variation
+  - Output: deterministic byte slice
+
+Step 2: Load shard_root
+  - Fetch từ SRM Layer 2 (Shard & Merkle)
+  - MUST be SEALED state (BFT certificate đã issue)
+  - Output: 32-byte Merkle root
+
+Step 3: Encode epoch
+  - u64 little-endian encoding
+  - Output: 8-byte slice
+
+Step 4: Concatenate
+  - concat(schema_bytes || shard_root_bytes || epoch_bytes)
+  - Output: variable-length byte slice
+
+Step 5: SHA3-256
+  - Apply SHA3-256 (Keccak variant)
+  - Output: [u8; 32] = FEH value
+```
+
+## Composite Hash trong Versioning
+
+Khi schema thay đổi (new field, type change), `schema_bytes` thay đổi → FEH thay đổi. Điều này có nghĩa:
+
+- Engine cũ bind vào FEH cũ → vẫn valid cho đến khi FEH expire
+- Engine mới phải bind vào FEH mới → đã pass SRM BFT update
+- **Không có silent schema change** — mọi thay đổi đều tạo FEH mới
+
+## Composite Stack FEH
+
+Khi Composite Stack (Multi-With Apply!) thực thi, stack FEH được derive từ tất cả step FEH:
+
+```
+stack_FEH = SHA3_256(
+    FEH_step_1 || FEH_step_2 || ... || FEH_step_N || nonce
+)
+```
+
+Stack FEH được log vào Evidence record và là proof rằng toàn bộ pipeline fulfill đúng composite contract.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: FehCompositeInput
+  fields:
+    schema_bytes_canonical:
+      type: bytes
+      label: "Schema bytes sau canonical serialization"
+    schema_serialization_format:
+      type: string
+      label: "Định dạng canonical serialization"
+      values: [RFC8785_JSON, RFC8949_CBOR]
+    shard_root:
+      type: bytes32
+      label: "Merkle root của SRM shard (SEALED state)"
+    shard_epoch:
+      type: u64
+      label: "Epoch tại thời điểm shard_root được seal"
+    epoch_encoding:
+      type: string
+      label: "Encoding của epoch trong hash input"
+      default: "little_endian_u64"
+      values: [little_endian_u64]
+    concat_order:
+      type: string
+      label: "Thứ tự concatenation"
+      default: "schema_bytes || shard_root || epoch_le"
+    hash_algorithm:
+      type: string
+      label: "Hash algorithm"
+      default: "SHA3-256"
+      values: [SHA3-256]
+    resulting_feh:
+      type: bytes32
+      label: "FEH output (32 bytes)"
+
+cross_links:
+  srm_shard:
+    doc: "t:/hace/.know/infra/core/srm/04-sharding-merkle.ail"
+    relationship: "shard_root loaded from SRM Shard layer"
+  feh_binding:
+    doc: "t:/hace/.know/infra/core/srm/03-feh-binding-layer.ail"
+    relationship: "FEH computed here is validated by SRM FEH Binding Layer"
+
+validation:
+  schema_serialization_format:
+    rule: "MUST use RFC8785_JSON or RFC8949_CBOR — no non-canonical format"
+    failure: NON_CANONICAL_SCHEMA_SERIALIZATION
+  shard_root:
+    rule: "MUST be from SEALED shard — not PROPOSED or COMMITTED"
+    failure: UNSEALED_SHARD_ROOT_IN_FEH
+  hash_algorithm:
+    rule: "MUST be SHA3-256 — no substitution"
+    failure: WRONG_HASH_ALGORITHM
+  concat_order:
+    rule: "MUST follow schema_bytes || shard_root || epoch_le exactly"
+    failure: WRONG_CONCAT_ORDER
+```

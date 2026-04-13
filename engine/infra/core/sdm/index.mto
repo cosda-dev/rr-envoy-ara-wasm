@@ -1,0 +1,173 @@
+id: OLYM://infra.core.sdm.index.mto.v1.0.0
+type: mapping_table_object
+intent: INDEX_SDM_KNOWLEDGE
+status: ACTIVE
+version: 1.0.0
+parent: OLYM://infra.core.sdm.v1.0.0
+locale: vi-85 / en-core
+created: 2026-03-22
+author: CSA
+sync_source: ha:/engine/hace/infra/core/sdm/
+write_authority: [CSA, CTO]
+
+---
+
+domain: sdm
+full_name: Sovereign Data Module
+path: infra/core/sdm/
+role: persistent storage layer cho Cosda Runtime
+tier_count: 4
+scale_range: nano → unia
+
+---
+
+modules:
+
+  flat:
+    crate: flatbase-core
+    version: "0.1.0"
+    runtime: no_std
+    backend: binary slab (kv file)
+    scale: [nano, micro]
+    features: [default]
+    key_files:
+      - src/lib.rs:    entry, module declarations
+      - src/slab.rs:   binary layout reader/writer
+      - src/backend.rs: FileBackend trait + FileError
+      - src/config.rs:  BackendConfig + BackendFactory + map_backend()
+    deps: [atd, sdm-file-core]
+    status: ACTIVE
+
+  rock:
+    crate: rockbase-core
+    version: "0.1.0"
+    runtime: no_std (rocksdb optional)
+    backend: RocksDB via StorageProvider fn-ptr
+    scale: [micro, mini]
+    features: [default, std, rocksdb]
+    key_files:
+      - src/lib.rs:    entry
+      - src/spi.rs:    StorageProvider + AuthorityId + Error + ReadFn/WriteFn
+      - src/smoke.rs:  smoke_roundtrip() no_std test
+      - src/adapters/: RocksDB adapter (feature=rocksdb)
+    deps: [atd, rocksdb(opt)]
+    authority: AuthorityId on every StorageProvider
+    status: ACTIVE
+
+  sand:
+    crate: sandbase-core
+    version: "0.1.0"
+    runtime: no_std / std (feature-gated)
+    backend: multi (flat / sqlite / mysql / mongo / postgre)
+    scale: [mini, mega]
+    features: [default, std, flat, local, sqlite, mysql, mongo, postgre]
+    key_files:
+      - src/lib.rs:     entry, feature cfg
+      - src/qca.rs:     QCA v2.0 encode/decode (no_std fixed buffer)
+      - src/adapter.rs: backend trait
+      - src/adapters/:  per-backend impls
+      - src/runtime.rs: std runtime helpers (feature=std)
+    deps: [atd, flatbase(opt), rusqlite(opt), sdm-file-core(opt)]
+    qca_format: "qca:/<px(2B)>-<qx>"
+    status: ACTIVE
+
+  hagre:
+    crate: hagre
+    version: "0.1.0"
+    runtime: std + async (tokio)
+    backend: PostgreSQL + pgvector IVFFLAT
+    scale: [mega, macro, unia]
+    role: RMB.Storage.Engine (Reality Memory Bank), Era 5
+    features: [full async, vector search, embedding pipeline]
+    key_files:
+      - src/lib.rs:              public API + HagreError
+      - src/types.rs:            RealityShard, SearchResult, SearchRequest, ShardStats
+      - src/sql_adapter.rs:      HagreAdapter (sqlx pool, CRUD ops)
+      - src/error.rs:            error boundary
+      - src/queries/insert.rs:   insert_shard, insert_batch
+      - src/queries/search.rs:   search_vector (pgvector <=> operator)
+      - src/queries/validate.rs: dimension check, dedup
+      - src/vector/chunking.rs:  512-token text chunker
+      - src/vector/embedding.rs: EmbeddingBridge (HTTP → Python)
+      - src/vector/normalize.rs: L2 unit norm
+      - src/vector/embed_pipeline/: production pipeline (8 modules)
+      - src/pipeline/ipo.rs:     InputData / ProcessData / OutputData
+      - src/pipeline/peg.rs:     ExecutionGate trait + DefaultGate
+      - src/pipeline/orch.rs:    PipelineOrchestrator
+      - src/authority/ajo.rs:    AJOGate (stub)
+      - src/authority/rc.rs:     RCValidator rc_d/rc_k (stub)
+      - schema/init.sql:         reality_shards table + pgvector
+      - schema/indexes.sql:      IVFFLAT index
+      - schema/extensions.sql:   CREATE EXTENSION vector
+    embed_pipeline_modules:
+      - batch_queue.rs:       HACETO async batching (32 items / 100ms)
+      - embedding_client.rs:  EmbeddingClient trait + HttpEmbedClient
+      - dim_router.rs:        384/768/1536 → table routing
+      - embed_metrics.rs:     HACETIME lock-free atomics (6 counters)
+      - backpressure.rs:      CAS depth guard (320 slots, adaptive 32→64)
+      - soul_embed_bridge.rs: Phase 2 ATD pool skeleton
+      - orchestrator.rs:      EmbeddingPipeline coordinator
+    authority_layer:
+      ajo: AJOGate (actor_id check, Phase 2 → RC bind)
+      rc:  RCValidator { rc_d: domain, rc_k: vector_dim }
+    performance:
+      single_insert: <100ms
+      batch_1k: <5s
+      vector_search_top10: <50ms
+      embedding: 10-50ms (HTTP bridge)
+    test_count: 17 (11 unit + 6 integration)
+    phase: 1_MVP_complete
+    status: ACTIVE
+
+---
+
+knowledge_files:
+
+  - path: sdm/readme.ail
+    type: readme
+    intent: SDM domain overview + tier model + file index
+
+  - path: sdm/c/overview.ail
+    type: canon_overview
+    intent: full SDM canon — 4 modules, QCA, RealityShard, embed pipeline, authority, roadmap
+
+  - path: sdm/c/sdm-hagre-canon.ail
+    type: canon_spec
+    intent: Hagre deep-dive — module structure, types, SQL schema, API, IPO/PEG, authority stubs, test coverage, roadmap
+
+  - path: sdm/c/sdm-base-layers-canon.ail
+    type: canon_spec
+    intent: flat + rock + sand — layout, SPI, QCA codec, feature matrix, shared patterns, dep map
+
+  - path: sdm/index.mto
+    type: mapping_table_object
+    intent: file này — machine-readable index of SDM knowledge
+
+---
+
+cross_references:
+  atd:          ha:/k/engine/infra/refine/atd (dependency của flat/rock/sand)
+  sdm_file_core: ha:/engine/rr/infra/core/sdm/file (shared file backend)
+  dim:          ha:/k/engine/infra/core/dim (DIM snapshot, hagre.dim_ref)
+  rc:           ha:/k/engine/infra/core/rc (RC ruleset, RCValidator binding)
+  haceto:       ha:/k/engine/infra/refine/haceto (HACETO batching pattern)
+  hacetime:     ha:/k/engine/infra/refine/ (HACETIME metering pattern)
+  rac:          ha:/k/engine/infra/core/rac (RAC embed client pattern)
+  soul_link:    ha:/k/engine/infra/core/soul (Phase 2 ATD pool)
+  pl:           ha:/k/engine/infra/core/ (Poly Ledger anchor, future)
+
+---
+
+status_summary:
+  ACTIVE: [flat, rock, sand, hagre]
+  PHASE_1_COMPLETE: [hagre/embed_pipeline]
+  PHASE_2_TODO:
+    - hagre: soul_link ATD pool binding
+    - hagre: DIM integration
+    - hagre: RC full binding
+    - sand: mysql/mongo/postgre impl
+    - rock: AJO authority binding
+    - flat: authority injection via BackendFactory
+    - all: PL anchor integration
+  MISSING_IN_KNOW_BEFORE_SYNC:
+    - sdm/ (entire domain — newly created)

@@ -1,0 +1,88 @@
+---
+header:
+  id: KNOW://sb3r.data.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+---
+
+# S-B3R — Data Schema
+
+## SB3R Delta Event (core record)
+```json
+{
+  "event_id":       "string (UUID)",
+  "source_entity":  "string (entity_id)",
+  "event_type":     "action | violation | milestone | transfer",
+  "dimension":      "B | R | Rp | Rt",
+  "base_value":     0.0,
+  "timestamp":      0,
+  "settled":        false,
+  "disputed":       false
+}
+```
+
+## SB3R Propagation Record
+```json
+{
+  "origin_event_id":  "string",
+  "target_entity":    "string",
+  "depth":            0,
+  "base_value":       0.0,
+  "decay_factor":     0.5,
+  "risk_amplifier":   1.5,
+  "applied_value":    0.0,
+  "direction":        "up | down",
+  "timestamp":        0
+}
+```
+
+## SB3R Snapshot (monthly summary per entity)
+```json
+{
+  "entity_id":      "string",
+  "period":         "2025-01",
+  "total_B":        0.0,
+  "total_R":        0.0,
+  "total_Rp":       0.0,
+  "total_Rt":       0.0,
+  "net_sb3r":       0.0,
+  "event_count":    0
+}
+```
+
+## Immunity Record
+```json
+{
+  "entity_id":     "string",
+  "window_start":  0,
+  "window_end":    0,
+  "triggered_by":  "string (Alliha HID)",
+  "deferred_R":    []
+}
+```
+
+## Indexes (Poly Ledger)
+- PRIMARY: event_id
+- INDEX: source_entity + timestamp
+- INDEX: target_entity + dimension
+- INDEX: period + entity_id (snapshot)
+
+entity:
+  name: SB3R_Data
+  fields:
+    event_id:
+      type: string
+      label: "ID sự kiện"
+    dimension:
+      type: string
+      label: "Chiều (B/R/Rp/Rt)"
+    base_value:
+      type: float
+      label: "Giá trị gốc"
+    applied_value:
+      type: float
+      label: "Giá trị sau decay"
+    settled:
+      type: boolean
+      label: "Đã quyết toán"

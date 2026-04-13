@@ -1,0 +1,105 @@
+# schema.json — I/O Law cho rcme.sdm.hot_cache
+
+{
+  "$schema": "https://cosda.era5/rcme/schema/v1",
+  "rfn_id": "RFN://rcme.sdm.hot_cache.v1",
+  "schema_version": "1.0.0",
+
+  "input": {
+    "type": "object",
+    "required": ["operation", "execution_epoch", "constitution_hash"],
+    "properties": {
+      "operation": {
+        "type": "string",
+        "enum": ["WARM", "READ", "WRITE", "INVALIDATE", "SNAPSHOT", "FLUSH"],
+        "description": "Loại thao tác với hot cache"
+      },
+      "constitution_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash từ rcme.l1.constitution — chỉ verified RCs mới được cache"
+      },
+      "execution_epoch": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "cache_key": {
+        "type": "string",
+        "maxLength": 256,
+        "pattern": "^[a-z0-9._/:-]+$",
+        "description": "Key để READ/WRITE/INVALIDATE — null với WARM/FLUSH/SNAPSHOT"
+      },
+      "cache_value": {
+        "type": "object",
+        "description": "Giá trị cache cho WRITE operation",
+        "properties": {
+          "content_hash": { "type": "string", "format": "blake3-hex-64" },
+          "content_type": {
+            "type": "string",
+            "enum": ["RC_FRAME", "DIM_SNAPSHOT", "AUTHORITY_CONTEXT", "EXECUTION_PLAN", "BRANCH_OUTPUT"]
+          },
+          "ttl_epochs": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "sealed_payload": { "type": "string", "format": "base64" }
+        },
+        "required": ["content_hash", "content_type", "ttl_epochs", "sealed_payload"]
+      },
+      "warm_rc_ids": {
+        "type": "array",
+        "items": { "type": "string", "format": "blake3-hex-64" },
+        "maxItems": 64,
+        "description": "List RC IDs cần warm vào cache — chỉ dùng với WARM operation"
+      }
+    },
+    "additionalProperties": false
+  },
+
+  "output": {
+    "type": "object",
+    "required": ["cache_result", "evidence_hash"],
+    "properties": {
+      "cache_result": {
+        "type": "string",
+        "enum": ["HIT", "MISS", "WRITTEN", "INVALIDATED", "WARMED", "SNAPSHOTTED", "FLUSHED", "ERROR"]
+      },
+      "cache_value": {
+        "type": "object",
+        "description": "Giá trị trả về với READ HIT",
+        "properties": {
+          "content_hash": { "type": "string", "format": "blake3-hex-64" },
+          "content_type": { "type": "string" },
+          "sealed_payload": { "type": "string", "format": "base64" },
+          "cache_age_epochs": { "type": "integer" }
+        }
+      },
+      "dim_snapshot_hash": {
+        "type": "string",
+        "format": "blake3-hex-64",
+        "description": "Hash của DIM snapshot — chỉ với SNAPSHOT operation"
+      },
+      "warm_stats": {
+        "type": "object",
+        "properties": {
+          "warmed_count": { "type": "integer" },
+          "failed_count": { "type": "integer" },
+          "total_bytes": { "type": "integer" }
+        },
+        "description": "Stats của WARM operation"
+      },
+      "evidence_hash": {
+        "type": "string",
+        "format": "blake3-hex-64"
+      }
+    },
+    "additionalProperties": false
+  },
+
+  "boundary": {
+    "cache_only_verified_rcs": "Chỉ RC trong verified_rc_ids từ constitution được cache",
+    "no_raw_bytecode_in_value": "sealed_payload là bắt buộc — không cache plaintext bytecode",
+    "no_private_key_cache": "Tuyệt đối không cache private key hay ATK raw",
+    "max_entry_size_bytes": 65536,
+    "max_total_cache_bytes": 268435456,
+    "eviction": "LRU deterministic — không random eviction",
+    "note": "SDM = State/DIM Memory — không phải generic object store"
+  }
+}

@@ -1,0 +1,347 @@
+---
+header:
+  id: ACM://v3.acme-interface.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 3.0.0
+  date: 2026-03-26
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  cross_ref:
+    - ACM://v3.core-definition.canon.v1
+    - ACM://v3.hook-registry.canon.v1
+    - ACM://v3.nkc-phase-integration.canon.v1
+    - ACM://v3.scope-matrix.canon.v1
+---
+
+# ACM v3.0 — ACME Interface Contract Canon
+## ACM ↔ ACME Hard Separation | Consensus Interface | Traceability
+
+> **Ý chí CSA:** ACM và ACME là hai cơ quan riêng biệt —
+> không phải một. Governance engine (ACME) quyết định "nên làm gì"
+> qua consensus. Enforcement engine (ACM) xác nhận "có được làm không"
+> qua hooks. Hai cái này phối hợp nhưng KHÔNG merge.
+> ACME không bypass ACM. ACM không substitute ACME.
+
+---
+
+## I. Hard Separation Principle
+
+```yaml
+hard_separation:
+
+  law: >
+    ACM và ACME là hai Layer riêng trong ROSA stack.
+    Mọi interface phải rõ ràng và traced.
+    ACME outputs KHÔNG được inject trực tiếp vào execution.
+    ACM PHẢI validate mọi ACME output trước khi proceed.
+
+  roles:
+    ACM:
+      layer:    "ROSA Layer 5 — Governance enforcement"
+      answers:  "Có được làm không? (authority + policy compliance)"
+      enforces: "32 hook points + scope boundary + deterministic rules"
+      input:    "AuthorizedAction từ NKC"
+      output:   "AcmVerdict { proceed|block|modify }"
+
+    ACME:
+      layer:    "ROSA Layer 7 — Consensus"
+      answers:  "Chúng ta nên làm gì? (collective decision)"
+      enforces: "Quorum algorithm + voting rules + consensus log"
+      input:    "ConsensusProposal từ Actors (N AO)"
+      output:   "ConsensusDecision { approved|denied + phase_metadata }"
+
+  invariants:
+    SEP-01:
+      rule: "ACME output KHÔNG trực tiếp execute — phải qua ACM"
+      enforce: "ConsensusDecision → ACM A-03 hook → Phase B resume"
+
+    SEP-02:
+      rule: "ACM không thực hiện consensus — defer sang ACME"
+      enforce: "ACM chỉ check traceability của ACME decision, không re-run consensus"
+
+    SEP-03:
+      rule: "ACME quyết định KHÔNG bypass ACM hooks"
+      enforce: "Kể cả sau ACME approve, F-02 + J-03 hooks vẫn fire"
+      source: "g/01-governance-notes.md"
+
+    SEP-04:
+      rule: "ACME outputs phải carry traceability để ACM verify"
+      enforce: "ConsensusDecision.phase_metadata phải có đủ để replay"
+      source: "x/01-acme-extraction-notes.md"
+```
+
+---
+
+## II. Interface Contract (ACM → ACME)
+
+```yaml
+acm_to_acme_request:
+  trigger: "A-03 hook output = require_acme"
+  condition: "scope_branch in [CA, CD] AND operation.type = mutate"
+
+  ConsensusRequest:
+    type: "ACM_CONSENSUS_REQUEST"
+    fields:
+      request_id:       "UUID — stable tracking ID"
+      action_id:        "From AuthorizedAction.action_id"
+      actor_id:         "Requesting actor"
+      scope_branch:     "CA | CD"
+      operation:
+        type:           "create|update|delete|governance|trade"
+        target:         "What is being changed"
+        proposed_value: "What the change would be"
+      acm_context:
+        authority_level: "From AuthorizedAction"
+        lease_id:        "Bound lease"
+        scope_objects:   "From Scope.objects"
+      phase_metadata:
+        nkc_phase:      "B"
+        aaga_state:     "LeaseBound"
+        hooks_fired_so_far: "[K-06, K-02, J-03, J-04, F-02, F-03]"
+      deadline_ms:      30000   # 30s timeout
+
+  routing:
+    CA_scope: "→ ACME full quorum (N AO majority)"
+    CD_scope: "→ ACME domain quorum (domain participants majority)"
+```
+
+---
+
+## III. Interface Contract (ACME → ACM)
+
+```yaml
+acme_to_acm_response:
+
+  ConsensusDecision:
+    type: "ACME_CONSENSUS_DECISION"
+    fields:
+      request_id:       "Echoes ACM request_id"
+      decision:         "approved | denied"
+      quorum:
+        participants:   "N — number of AOs voted"
+        approve_count:  "n — votes for"
+        deny_count:     "m — votes against"
+        threshold:      "Quorum threshold used (e.g., majority)"
+      reason:           "Human-readable decision reason"
+      phase_metadata:
+        consensus_round: "Round number"
+        consensus_time:  "Timestamp of consensus"
+        acme_version:    "ACME engine version"
+        traceable_log:   "Hash of full voting log"
+      signatures:
+        - "Each participating AO signature on decision"
+      expires_at:       "Timestamp — decision valid until"
+
+  traceability_requirement:
+    rule: "traceable_log phải đủ để ACM verify decision offline"
+    verify: "ACM hash(voting_log) == ConsensusDecision.traceable_log"
+    replay: "ACM không re-run consensus, chỉ verify hash"
+```
+
+---
+
+## IV. ACM Validation của ACME Decision (A-03 resume)
+
+```yaml
+acm_acme_validation:
+  trigger: "ConsensusDecision nhận về sau A-03 pause"
+
+  validation_steps:
+    step_1_traceability:
+      check: "ConsensusDecision.traceable_log hash valid"
+      on_fail: "Block (tampered consensus)"
+
+    step_2_quorum_verify:
+      check: "quorum.approve_count > quorum.threshold"
+      on_fail: "Block (quorum not met)"
+
+    step_3_signature_verify:
+      check: "All participant signatures valid (Ed25519)"
+      on_fail: "Block (signature invalid)"
+
+    step_4_expiry_check:
+      check: "ConsensusDecision.expires_at > now"
+      on_fail: "Block (decision expired)"
+
+    step_5_scope_match:
+      check: "Decision scope matches original request scope"
+      on_fail: "Block (scope mismatch — possible replay attack)"
+
+  on_all_pass:
+    action: "Resume Phase B — scope_branch confirmed"
+    annotation: "AcmContext.consensus_token = ConsensusDecision.request_id"
+    continue: "Phase B remaining hooks fire normally"
+
+  on_any_fail:
+    action: "AcmVerdict = BLOCK"
+    reason: "ACME_VALIDATION_FAILED"
+    evidence: "Records specific validation failure"
+
+  on_timeout_30s:
+    action: "AcmVerdict = proceed với CA_WARNING"
+    annotation: "AcmContext.consensus_status = TIMEOUT"
+    note: "System prefers liveness over strict consensus in timeout case"
+```
+
+---
+
+## V. ACME Output Traceability (ACME → Evidence)
+
+```yaml
+acme_traceability:
+
+  requirement: >
+    Mọi ACME output ảnh hưởng đến execution phải:
+    1. Traceable qua evidence_id
+    2. Included trong EvidenceBundle
+    3. Bound vào PLB tại Phase E
+
+  evidence_enrichment:
+    trigger: "A-08 evidence_scope_annotate (Phase E)"
+    adds_to_evidence:
+      acme_decision_id:   "ConsensusDecision.request_id"
+      acme_verdict:       "approved|denied|timeout"
+      consensus_hash:     "traceable_log hash"
+      quorum_summary:     "N participants, n/m vote"
+
+  plb_binding:
+    evidence_id: "PLB://evidence.<evidence_id>"
+    acme_ref:    "ACME://consensus.<request_id>"
+    link:        "Evidence → ACME decision (bidirectional)"
+
+  audit_path:
+    for_actor: "PLB.evidence_id → AcmVerdict → acme_decision_id → ACME log"
+    for_compliance: "Search PLB by actor_id → all verdicts + ACME decisions"
+    offline_verify: "Replay evidence_bundle → reproduce verdict (DET-03)"
+```
+
+---
+
+## VI. Governance Separation — Runtime Module Lifecycle
+
+```yaml
+governance_module_lifecycle:
+  source: "g/01-governance-notes.md"
+
+  delist_mechanism:
+    who: "Runtime governance (ACME + ACM combined action)"
+    trigger: "Module fails performance threshold OR security violation"
+
+    acme_role:
+      action: "Issue ConsensusDecision { decision: delist, target: module_id }"
+      requires: "CA scope quorum"
+
+    acm_role:
+      action: "Validate ACME delist decision → enforce via hooks"
+      enforcement:
+        K-08: "Add module_id to revocation list"
+        K-02: "Reject any seal operation for module_id"
+      result: "Module SealStatus = REVOKED"
+
+    separation_preserved:
+      acme: "Decides WHETHER to delist (consensus)"
+      acm:  "Validates HOW delist is enforced (hooks)"
+      rule: "ACME không trực tiếp modify SealStatus — phải qua ACM K-08"
+
+  re-list_mechanism:
+    requires: "New CA quorum + CSA approval + NKC trial"
+    flow: "ACME re-list decision → ACM validate → CSA AR_SEAL → re-deploy"
+```
+
+---
+
+## VII. Interface Error Handling
+
+```yaml
+interface_errors:
+
+  request_lost:
+    scenario: "ConsensusRequest không reach ACME"
+    detection: "ACM timeout sau 30s"
+    action: "Retry × 2, then proceed với CA_WARNING"
+
+  response_tampered:
+    scenario: "ConsensusDecision.traceable_log mismatch"
+    detection: "Step 1 validation fail"
+    action: "Block + emit DAGE security.acme_tamper event"
+
+  stale_decision:
+    scenario: "ConsensusDecision.expires_at < now"
+    detection: "Step 4 expiry check fail"
+    action: "Block + re-request fresh consensus"
+
+  scope_replay_attack:
+    scenario: "Actor reuses old ConsensusDecision cho operation khác"
+    detection: "Step 5 scope_match fail"
+    action: "Block + escalate security incident"
+
+  acme_unavailable:
+    scenario: "ACME layer unreachable"
+    detection: "Network timeout"
+    action: "CA/CD operations proceed với DEGRADED_MODE + CAWarning"
+    note: "System liveness takes priority — consensus failure không block critical ops"
+```
+
+---
+
+## VIII. NKC Invariants áp dụng cho ACME Interface
+
+```yaml
+nkc_invariants_acme:
+
+  INV-ACME-01:
+    rule: "ConsensusDecision không được carry lease_id modification"
+    source: "NKC INV-NK-02 (Lease Binding Immutable)"
+    enforce: "ACM validation step_5 reject nếu ACME tries to modify lease"
+
+  INV-ACME-02:
+    rule: "ACME decision phải traceable (reproducible)"
+    source: "NKC INV-NK-03 (Deterministic Replay)"
+    enforce: "traceable_log hash validation (step_1)"
+
+  INV-ACME-03:
+    rule: "ACME approved KHÔNG skip AAGA — NKC đã process rồi"
+    source: "NKC INV-NK-01"
+    enforce: "ConsensusDecision chỉ resume Phase B, không restart AAGA"
+
+  INV-ACME-04:
+    rule: "Hook hooks vẫn fire sau ACME approve (F-02, J-03 etc)"
+    source: "SEP-03"
+    enforce: "Hook dispatcher không short-circuit sau ACME approve"
+```
+
+---
+
+## IX. GLO — Glossary ACM ↔ ACME Interface
+
+```yaml
+glossary:
+  ConsensusRequest:   "ACM → ACME: yêu cầu consensus cho CA/CD operation"
+  ConsensusDecision:  "ACME → ACM: kết quả consensus với traceability"
+  traceable_log:      "Hash của voting log — cho phép ACM verify offline"
+  quorum:             "Số AO cần thiết cho consensus (majority)"
+  CA_WARNING:         "Annotation khi ACME timeout — operation proceeds"
+  DEGRADED_MODE:      "ACME unavailable — CA/CD ops proceed với warning"
+  delist:             "Remove module từ ecosystem via consensus"
+  re-list:            "Restore module sau delist + fix"
+  phase_metadata:     "NKC phase state tại thời điểm request"
+  consensus_token:    "Reference ID binding execution sang ACME decision"
+```
+
+---
+
+```yaml
+footer:
+  id: ACM://v3.acme-interface.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-26
+  sources:
+    - "T:/hace/.know/topics/acm-v3/g/01-governance-notes.md"
+    - "T:/hace/.know/topics/acm-v3/x/01-acme-extraction-notes.md"
+    - "T:/hace/.know/topics/acm-v3/d/01-acm-ecosystem-core-overview.md"
+    - "T:/hace/.know/topics/acm-v3/d/02-nkc-phase-alignment.md"
+```

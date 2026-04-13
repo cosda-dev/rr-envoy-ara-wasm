@@ -1,0 +1,240 @@
+# RFN: rcme.sdm.hot_cache — Blueprint Specification (Canon)
+
+```yaml
+header:
+  id: "RFN://rcme.sdm.hot_cache.blueprint.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  authority: "CSA"
+```
+
+---
+
+## I. FUNDAMENTAL INTENTION (FI)
+
+> **rcme.sdm.hot_cache** là bộ nhớ siêu tốc của RCME — lưu trữ RC artifacts đã validate,
+> ExecutionFrames đã build, và delta_buffers đang in-flight.
+> Mục tiêu: tránh re-validate + re-build các RC thường xuyên được gọi,
+> đồng thời đảm bảo cache entries luôn consistent với Poly Ledger state.
+
+**Hot Cache là optimization layer — không phải authority layer. Cache KHÔNG thay thế validation.**
+
+---
+
+## II. CACHE ARCHITECTURE
+
+```yaml
+cache_structure:
+  
+  layer_1_rc_artifact_cache:
+    name: "RC Artifact Cache"
+    key: "rc_id (Hash256)"
+    value:
+      loaded_rc: "LoadedRc struct"
+      seal_verified_at_epoch: "uint64"
+      authority_clearance: "AuthorityClearance (sealed)"
+    ttl: "1 epoch (tối đa)"
+    max_entries: 256
+    eviction: "LRU + TTL-first"
+    invalidation_trigger:
+      - "Seal status thay đổi trên Poly Ledger"
+      - "RC-M suspend AoP của issuer"
+      - "Epoch boundary"
+    
+    cache_hit_benefit: "Skip RCME.Load() + SealVerify (save ~30ms)"
+  
+  layer_2_frame_cache:
+    name: "ExecutionFrame Cache"
+    key: "Hash(rc_id || tpo_input_hash || authority_context_hash)"
+    value:
+      execution_frame: "ExecutionFrame (fully built)"
+      built_at_epoch: "uint64"
+    ttl: "Cùng epoch với RC Artifact Cache entry"
+    max_entries: 128
+    eviction: "LRU"
+    invalidation_trigger:
+      - "rc_id cache entry invalidated"
+      - "authority_context thay đổi"
+    
+    cache_hit_benefit: "Skip BuildExecFrame() steps 1-6 (save ~20ms)"
+  
+  layer_3_delta_buffer:
+    name: "In-flight Delta Buffer"
+    key: "execution_instance_id (unique per RCME.Execute call)"
+    value:
+      delta_buffer: "List<StateMutation> (staged, uncommitted)"
+      executing_rc_id: "Hash256"
+      started_at_epoch: "uint64"
+    ttl: "Duration of single execution (auto-purge on Completed/Aborted)"
+    isolation: "PER EXECUTION INSTANCE — không shared"
+    
+    lifecycle:
+      created: "Tại step 6 BuildExecFrame"
+      filled:  "Trong RCVM execution (DELTA_SET / DELTA_DELETE opcodes)"
+      committed: "Khi RCME.Completed → apply delta"
+      purged: "Sau commit hoặc abort — LUÔN purge"
+    
+    note: "Delta buffer KHÔNG được persist. Purge ngay sau execution."
+```
+
+---
+
+## III. IPO SPECIFICATION
+
+```yaml
+ipo:
+  input_get:
+    operation: "GET"
+    key_type: "rc_id | frame_key | execution_instance_id"
+    required: true
+
+  input_set:
+    operation: "SET"
+    entry:
+      key: "Hash256"
+      value: "CacheEntry"
+      ttl: "uint64 (epochs)"
+    required: true
+
+  input_invalidate:
+    operation: "INVALIDATE"
+    trigger:
+      type: "SealEvent | EpochBoundary | RcmSuspend"
+      rc_id: "Hash256 | null (null = invalidate all)"
+    required: false
+
+  process:
+    get_flow:
+      1: "Lookup key trong cache"
+      2: "Check TTL — nếu expired → MISS + evict"
+      3: "Check seal consistency với Poly Ledger snapshot"
+      4: "Return HIT hoặc MISS"
+    
+    set_flow:
+      1: "Verify entry có seal valid"
+      2: "Check cache capacity"
+      3: "Evict nếu full (LRU)"
+      4: "Insert với TTL"
+    
+    invalidation_flow:
+      1: "Receive invalidation event"
+      2: "Mark entries INVALID (không xóa ngay)"
+      3: "Purge invalid entries trong background"
+      4: "Cascade: invalidate dependent frame cache entries"
+    
+    consistency_guarantee:
+      rule: "Cache hit chỉ valid nếu seal_verified_at_epoch ≥ current_epoch - 1"
+      on_stale: "Return MISS — force re-validate"
+
+  output:
+    cache_result:
+      type: "CacheResult"
+      fields:
+        status: "HIT | MISS | INVALID | ERROR"
+        entry: "CacheEntry | null"
+        hit_layer: "L1 | L2 | L3 | null"
+        latency_us: "uint64 (microseconds)"
+```
+
+---
+
+## IV. BOUNDARY
+
+```yaml
+boundary:
+  MUST:
+    - "TTL enforcement — không serve stale entry"
+    - "Seal consistency check trước khi HIT"
+    - "Delta buffer isolated per execution instance"
+    - "Purge delta buffer sau mỗi execution (dù success hay fail)"
+    - "Cascade invalidation khi RC artifact cache bị invalidate"
+  
+  MUST_NOT:
+    - "Cache thay thế validation (cache HIT không bỏ qua l1.constitution)"
+    - "Share delta buffer giữa execution instances"
+    - "Persist delta buffer sang epoch khác"
+    - "Serve cache entry khi seal đã bị revoke/suspended"
+    - "Tăng TTL vượt 1 epoch cho RC artifact cache"
+    - "Cache clearance khi authority_context thay đổi"
+  
+  CACHE_IS_NOT_AUTHORITY:
+    principle: >
+      Cache HIT có nghĩa là: "RC này đã được validate gần đây".
+      Cache HIT KHÔNG có nghĩa: "RC này được authorized để execute ngay".
+      rcme.orch.boot vẫn phải check authority_context hiện tại.
+  
+  ON_VIOLATION: "NULLIFICATION + purge toàn bộ cache"
+```
+
+---
+
+## V. PERFORMANCE TARGETS
+
+```yaml
+performance:
+  cache_hit_latency: "<1ms (P99)"
+  cache_miss_latency: "<2ms (P99, overhead only)"
+  invalidation_latency: "<5ms (P99, cascade)"
+  
+  hit_rate_target:
+    rc_artifact_cache: ">80% (warm system)"
+    frame_cache: ">60% (warm system)"
+  
+  memory_budget:
+    rc_artifact_cache: "64MB max"
+    frame_cache: "32MB max"
+    delta_buffer: "16MB max (per instance)"
+    total: "~128MB"
+```
+
+---
+
+## VI. AUTHORITY SCOPE
+
+```yaml
+authority:
+  mode: "none"
+  note: >
+    Hot Cache không cần authority scope riêng —
+    là internal service của RCME, không expose ra ngoài.
+    Được gọi chỉ bởi rcme.orch.boot trong cùng execution context.
+```
+
+---
+
+## VII. COGEN IMPLEMENTATION NOTES
+
+```yaml
+cogen_notes:
+  implement_in: "/x/impl.draft.ail"
+  language_target: "Rust (no_std + alloc)"
+  compile_target: "rcme-sdm-hot-cache.wasm"
+  
+  data_structure_hints:
+    rc_artifact_cache: "HashMap<Hash256, (LoadedRc, u64)> với LRU eviction"
+    frame_cache: "HashMap<Hash256, ExecutionFrame> với LRU"
+    delta_buffer: "Vec<StateMutation> per execution instance"
+    
+  critical_constraints:
+    - "Thread-safe — RCME có thể gọi từ parallel branches"
+    - "Delta buffer LUÔN purge sau execution"
+    - "Seal consistency check — không serve khi seal expired"
+    - "Bounded memory — enforce max_entries hard limit"
+  
+  reference_specs:
+    - "RCME-RCVM-SPEC-v1.0.ail §I.3 ipo/input (rco_loader)"
+    - "RCME-V2-SPEC.md §III.3 Branch State Isolation"
+    - "RC-INTEGRATION-SPEC-v1.0.ail §II Pipeline (step 1, 6)"
+  
+  review_checklist:
+    - "[ ] 3-layer cache architecture đúng"
+    - "[ ] TTL enforcement chính xác"
+    - "[ ] Delta buffer isolation per instance"
+    - "[ ] Purge delta buffer sau mỗi execution"
+    - "[ ] Cascade invalidation"
+    - "[ ] Thread-safe"
+    - "[ ] Memory bounds enforced"
+    - "[ ] Cache không bypass validation"
+```

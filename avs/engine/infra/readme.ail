@@ -1,0 +1,231 @@
+# INFRA/AVS: Surface Export Layer
+
+```yaml
+header:
+  id: OLYM://infra.avs.v2.0.0
+  intent: DEFINE_AVS_EXPORT
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+AVS (Abstract Visualization Surface) là layer cuối cùng trong pipeline, chịu trách nhiệm export Execution Blueprint thành các format consumable bởi CLI, IDE, và build systems.
+
+---
+
+## II. Position in Pipeline
+
+```
+kernel → [AVS] → External Surfaces
+```
+
+Input: `execution_blueprint`
+Output: `json_config`, `lockfile`, `human_summary`
+
+---
+
+## III. Export Process
+
+```yaml
+avs_export:
+  input: execution_blueprint
+  outputs:
+    - json_config
+    - lockfile
+    - human_summary
+```
+
+---
+
+## IV. Output Formats
+
+### 4.1 JSON Config
+
+```yaml
+json_config:
+  path: sysroot/.are/config.json
+  content:
+    triple: string
+    capabilities: {}
+    runtime_flags: {}
+    bindings: {}
+  purpose: machine-readable configuration
+```
+
+### 4.2 Lockfile
+
+```yaml
+lockfile:
+  path: target.are.lock
+  content:
+    sealed: true
+    triple: string
+    dna_hash: sha3
+    blueprint_hash: sha3
+    created_at: iso8601
+  purpose: reproducibility guarantee
+```
+
+### 4.3 Human Summary
+
+```yaml
+human_summary:
+  path: stdout
+  content:
+    target: string
+    class: string
+    capabilities_summary: string
+    sysroot_path: path
+  purpose: user-facing information
+```
+
+---
+
+## V. Lockfile Format
+
+```yaml
+target.are.lock:
+  header:
+    magic: "ARE_LOCK_V2"
+    version: "2.0.0"
+  
+  identity:
+    triple: "x86_64-are-linux-governed-hardened"
+    class: governed
+  
+  seals:
+    dna:
+      hash: sha3-256
+      value: "..."
+    blueprint:
+      hash: sha3-256
+      value: "..."
+  
+  metadata:
+    created_at: iso8601
+    created_by: string
+    pipeline_version: "2.0.0"
+  
+  verification:
+    deterministic: true
+    reproducible: true
+    attestation_ready: true
+```
+
+---
+
+## VI. Surface Types
+
+```yaml
+surface_types:
+  cli:
+    output: human_summary + lockfile
+    format: text + yaml
+  
+  ide:
+    output: json_config + lockfile
+    format: json
+  
+  build_system:
+    output: json_config + lockfile
+    format: json + lockfile
+  
+  ci_cd:
+    output: lockfile + attestation
+    format: yaml + signature
+```
+
+---
+
+## VII. Export Pipeline
+
+```yaml
+export_pipeline:
+  stages:
+    - validate_blueprint:
+        check: frozen and hash_valid
+    
+    - generate_outputs:
+        - json_config
+        - lockfile
+        - human_summary
+    
+    - write_files:
+        atomic: true
+        backup_existing: true
+    
+    - report:
+        stdout: human_summary
+        stderr: errors (if any)
+```
+
+---
+
+## VIII. Human Summary Format
+
+```
+╔══════════════════════════════════════════════════════════════╗
+║  ARE Target: x86_64-are-linux-governed-hardened              ║
+╠══════════════════════════════════════════════════════════════╣
+║  Class:      governed                                        ║
+║  Profile:    governed                                        ║
+║  Variant:    hardened                                        ║
+╠══════════════════════════════════════════════════════════════╣
+║  Capabilities:                                               ║
+║    HASI:     rb=full, rac=enforced, secure=mTLS             ║
+║    HACETO:   scheduler=preemptive                           ║
+║    ATD:      memory=enclave, unsafe=false                   ║
+║    HACETIME: verification=enforced                          ║
+╠══════════════════════════════════════════════════════════════╣
+║  Sysroot:    /path/to/sysroot                               ║
+║  DNA Hash:   0xabc123...                                    ║
+║  BP Hash:    0xdef456...                                    ║
+╚══════════════════════════════════════════════════════════════╝
+```
+
+---
+
+## IX. Error Handling
+
+```yaml
+error_handling:
+  blueprint_not_frozen:
+    code: AVS_001
+    message: "Blueprint must be frozen before export"
+  
+  hash_mismatch:
+    code: AVS_002
+    message: "Blueprint hash verification failed"
+  
+  write_failed:
+    code: AVS_003
+    message: "Cannot write to {path}"
+  
+  surface_unsupported:
+    code: AVS_004
+    message: "Unsupported surface type: {type}"
+```
+
+---
+
+## X. Implementation Notes
+
+- Pure export: không modify blueprint
+- Atomic writes: all-or-nothing file writes
+- Backup: preserve existing files
+- Multiple surfaces: có thể export cho nhiều surfaces cùng lúc
+
+---
+
+## XI. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.v2.0.0
+  enforced_by: AVS Export Engine
+```

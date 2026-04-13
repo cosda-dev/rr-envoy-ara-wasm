@@ -1,0 +1,108 @@
+# STEL — Execution Buffer (Big-tech Dina Landing Zone)
+
+```yaml
+header:
+  id: OLYM://infra.core.stel.v1.0.0
+  type: canon_spec
+  intent: DEFINE_STEL_DOMAIN
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.v2.0.0
+  created: 2026-03-22
+  author: CSA
+  cge_directive: Stel = Execution Buffer cho Big-tech Dina partners
+  synced_from: ha:/engine/hace/infra/stel/
+  write_authority: [CSA, CRD, CGE, CTO]
+```
+
+---
+
+## I. STEL = The Execution Buffer
+
+**STEL (Standard Template Execution Landing)** là "vùng đệm thực thi" — nơi Big-tech Dina partners hạ cánh an toàn mà không chạm trực tiếp vào `rr` core.
+
+```
+rr/infra/core/    ← IMMUTABLE ROOT
+      ↓
+hace/infra/        ← STRATEGY LAYER (Hace refine)
+      ↓
+hace/infra/stel/   ← EXECUTION BUFFER (Dina landing zone)
+      ↓
+<partner>/infra/   ← PARTNER IMPLEMENTATION
+```
+
+---
+
+## II. STEL Structure
+
+```yaml
+stel_dirs:
+  core/:      core contract stubs for partner bind
+  dna/:       DNA template (trait/struct/type scaffolding)
+  io/:        I/O adapter templates
+  refine/:    refine hooks (haceto/hasi/hace_io adapters)
+  sdk/:       SDK scaffolding for partner
+  stub/:      default no-op stubs (partners override)
+  template/:  copy templates
+  structure/: directory layout guides
+source: ha:/engine/hace/infra/stel/
+```
+
+---
+
+## III. Partner Rules
+
+```yaml
+partner_tiers:
+  rr:     immutable root — defines contracts + hookpoints
+  hace:   strategy — refines rr, cannot replace
+  dina:   landing in stel/ — extends/overrides via hooks
+  cogen:  consumes hook contracts only
+
+stel_rules:
+  - Partner copies from stel/, không từ rr root trực tiếp
+  - stel templates = scaffold, không phải canon replacement
+  - Mọi partner impl phải consume rr-core-macros
+  - Partners extend via x/{plg,adt,hok} — không thêm hookpoint mới
+
+macro_template: >
+  Tất cả stel templates đã bao gồm rr-core-macros annotations.
+  define_ape! + #[authority_gate] + #[rac_export] + emit_apa!
+  được pre-wired trong mọi template file.
+```
+
+---
+
+## IV. Distinction: rr core vs stel
+
+```yaml
+rr/infra/core/:
+  type: Constitution (bất biến)
+  owner: rr only
+  immutable: true
+
+hace/infra/stel/:
+  type: Landing Zone Kit (toolkit)
+  owner: [hace, dina partners]
+  mutable: true (extend only)
+  does_not_replace: rr contracts
+
+analogy: >
+  rr/core = Hiến pháp
+  hace strategy = Luật cụ thể hóa
+  stel = Bộ công cụ triển khai
+  partner/infra = Thực thi thực tế
+```
+
+---
+
+## V. Cross-refs
+
+```yaml
+cross_refs:
+  rr_root:    ha:/engine/rr/infra/core/c/manifest.ail
+  macros:     ha:/k/engine/infra/core/macros/c/royal-macros-canon.ail
+  trust:      ha:/k/engine/infra/core/trust/
+  runtime:    ha:/k/engine/infra/core/runtime/
+  hace_stel:  ha:/engine/hace/infra/stel/
+```

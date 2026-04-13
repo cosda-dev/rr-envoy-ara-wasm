@@ -1,0 +1,169 @@
+﻿# c/layout-contract.ail
+# COSDA SURFACE FACTORY — Layout Contract (Fractal Invariance)
+
+header:
+  id: COSDA://surface.layout.contract.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+
+# =============================================================================
+# UniShell v2 — Final Layout Topology (image-aligned)
+# =============================================================================
+#
+# +----------------------------------------------------------+
+# |              NAVBAR (tabs + authority row)               |
+# +----+---------+------------------------+-----------------+
+# | AB | LEFTBAR |      MAIN STAGE        |   ALLIA TALKS   |
+# |    |  (tree) |    (content/nodes)     |   (chat panel)  |
+# +----+---------+------------------------+-----------------+
+# |                   BOTTOMBAR                             |
+# +----------------------------------------------------------+
+#                                        [OVERLAY / float]
+#
+# AB = Activity Bar (44px icon strip)
+# LEFTBAR = 220px workspace tree (resizable via MultiSplitView)
+# ALLIA TALKS = 300px right split (toggleable)
+
+layout:
+  shell: UniShellV3
+  flutter_file: "lib/core/layout/uni_shell_v3.dart"
+
+  regions:
+    activity_bar:
+      width_px: 44
+      pattern: "VS Code icon strip"
+      icons: [explorer, search, nodes, receptor, allia, authority, settings]
+      resizable: false
+
+    leftbar:
+      default_width_px: 220
+      min_width_px: 140
+      max_width_px: 480
+      resizable: true
+      resize_handle: "MultiSplitView drag handle — glow cyan khi drag"
+
+    stage:
+      flex: true
+      modes: [overview, node_map, receptor, console]
+      has_timeline_strip: true
+      has_mode_strip: true
+
+    allia_talks:
+      default_width_px: 300
+      min_width_px: 220
+      max_width_px: 480
+      toggleable: true
+      toggle_via: [activity_bar_allia, mode_strip_allia]
+      resizable: true
+
+    bottombar:
+      height_px: 24
+      resizable: false
+      is_drop_zone: true
+
+    overlay:
+      position: "floats above all regions"
+      components: [EnforceButton, AuraWidget, AlertOverlay]
+      enforce_position: "bottom-right of stage, shifts with allia"
+
+# =============================================================================
+# RESPONSIVE BREAKPOINTS
+# =============================================================================
+
+responsive:
+  compact:
+    max_width_px: 900
+    leftbar: drawer_mode
+    activity_bar: hidden
+    allia: hidden
+    timeline_node_size: 22
+
+  medium:
+    min_width_px: 900
+    max_width_px: 1280
+    leftbar_width: 180
+    activity_bar: visible
+    allia: collapsed_by_default
+    timeline_node_size: 26
+
+  expanded:
+    min_width_px: 1280
+    leftbar_width: 220
+    activity_bar: visible
+    allia: visible_by_default
+    timeline_node_size: 32
+
+# =============================================================================
+# MULTI-SPLIT ENGINE
+# =============================================================================
+
+multi_split:
+  engine: "MultiSplitView (custom — no external package)"
+  flutter_file: "lib/components/layout/multi_split_view.dart"
+  supports:
+    horizontal_split: true  # leftbar | stage | allia
+    vertical_split: true    # top | bottom within stage
+    three_pane: true        # leading | center | trailing
+
+  handle_behavior:
+    cursor: SystemMouseCursors.resizeColumn
+    width_active: 4
+    width_idle: 1
+    color_active: "#00E5FF"  # hi cyan glow
+    color_idle: "#2A3558"
+
+# =============================================================================
+# AI AUTO LAYOUT ENGINE
+# =============================================================================
+
+auto_layout_engine:
+  name: UniAutoLayoutEngine
+  flutter_file: "lib/components/layout/auto_layout_engine.dart"
+
+  signal_inputs:
+    activeModule: "editor / node_map / console / network"
+    focusIntensity: "0.0 — 1.0"
+    executionDepth: "DAGE depth (0-5)"
+    authorityWeight: "0.0 — 1.0 (HI = 1.0)"
+    screenWidth: "pixels"
+
+  decision_outputs:
+    leftRatio: "fraction of total width for leftbar"
+    stageFocus: "expansion factor for stage"
+    showNodeMap: "boolean"
+    showTimeline: "boolean"
+
+  rules:
+    authority_expansion:
+      condition: "authorityWeight > 0.8"
+      effect: "leftRatio = 0.35 (expanded)"
+    execution_focus:
+      condition: "executionDepth > 3"
+      effect: "stageFocus = 1.0 (full)"
+    node_visibility:
+      condition: "activeModule == network OR executionDepth > 2"
+      effect: "showNodeMap = true"
+    timeline_visibility:
+      condition: "executionDepth > 1"
+      effect: "showTimeline = true"
+    focus_mode:
+      condition: "focusIntensity > 0.9"
+      effect: "collapse leftbar, hide nodeMap, timeline only"
+
+# =============================================================================
+# SURFACE HOOK TYPES
+# =============================================================================
+
+hooks:
+  adt: { prefix: "adt-", role: "data transform hook — normalize signal input" }
+  plg: { prefix: "plg-", role: "plugin hook — override layout decision" }
+  wid: { prefix: "wid-", role: "widget hint — tell engine how component wants to render" }
+  lay: { prefix: "lay-", role: "layout override — force region size/visibility" }
+  btn: { prefix: "btn-", role: "action trigger — expand/activate on user action" }
+
+  registered:
+    adt-focus-normalizer:   { type: adt, role: "normalize focus signal 0-1" }
+    plg-focus-boost:        { type: plg, role: "override layout on high focus" }
+    lay-compact-mode:       { type: lay, role: "shrink leftbar on small screen" }
+    wid-timeline-auto:      { type: wid, role: "auto enable timeline on execution" }
+    btn-enforce-trigger:    { type: btn, role: "expand console when enforce triggered" }

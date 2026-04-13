@@ -1,0 +1,84 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.exp.ai-auto-layout.v1
+  intent: EXPERIMENT
+  status: RESEARCH
+  locale: vi-85
+```
+
+# AI AUTO LAYOUT ENGINE — Research Spec
+
+## Concept
+
+```
+Signal Layer (doc runtime) 
+  -> Decision Layer (scoring)
+    -> Layout Layer (apply positions)
+      -> Hook Layer (extensions: adt/plg/wid/lay/btn)
+```
+
+## Signal Sources
+
+```yaml
+signals:
+  execution_state:
+    - which stage is running (DAGE pipeline)
+    - failure rate
+    - throughput
+  authority_state:
+    - current user level (hi/policy/node/system)
+    - recent actions
+  interaction_state:
+    - which region has focus
+    - drag history
+    - frequently accessed nodes
+  time_state:
+    - time of day
+    - session duration
+```
+
+## Layout Strategies
+
+```yaml
+strategies:
+  focus_mode:
+    trigger: "single stage running, user not switching tabs"
+    action: "expand stage to 80%, collapse leftbar"
+
+  audit_mode:
+    trigger: "pipeline failed, authority = hi"
+    action: "show console fullscreen, highlight failed stage"
+
+  knowledge_mode:
+    trigger: "user frequently accesses .know files"
+    action: "show knowledge_tray (200px), expand leftbar"
+
+  rest_mode:
+    trigger: "no activity for 30s"
+    action: "dim overlays, reduce animation intensity"
+```
+
+## Surface Hooks (Plugin Slots)
+
+```yaml
+surface_hooks:
+  adt- (adapter): "Bridge to APE/ROS — inject data into surface"
+  plg- (plugin):  "Feature plugins (e.g. plg-git, plg-terminal)"
+  wid- (widget):  "Custom widget slots injected into stage"
+  lay- (layout):  "Layout override strategies"
+  btn- (button):  "Custom action buttons in header/toolbar"
+
+hook_contract:
+  registration: "SurfaceRuntime.registerHook(hookId, handler)"
+  isolation: "Hooks cannot access other hooks' state"
+  authority: "Each hook has a required AuthorityLevel"
+```
+
+## Implementation Path
+
+```
+Phase 1: Manual layout (current — done)
+Phase 2: User-saved layouts (layoutProvider persistence)
+Phase 3: Rule-based auto layout (strategy pattern)
+Phase 4: AI-scored layout (signal weighting + ML)
+```

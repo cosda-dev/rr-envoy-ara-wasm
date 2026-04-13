@@ -1,0 +1,208 @@
+﻿---
+id: "AIL://ha.know.topics.ape.c.ape-lifecycle-stages.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+promoted: "2026-03-22"
+source_ref:
+  - "https://chatgpt.com/share/69bf4841-80f8-800a-9cee-189263a8ad20"
+  - "ha:/.know/topics/ape/c/ape-runtime-execution.ail"
+  - "ha:/.know/topics/ape/c/ape-evolution-protocol.ail"
+---
+
+# APE Lifecycle Stages â€” Deep Dive
+
+## Narrative
+
+TÃ i liá»‡u nÃ y mÃ´ táº£ chi tiáº¿t tá»«ng giai Ä‘oáº¡n vÃ²ng Ä‘á»i cá»§a APE,
+tá»« khá»Ÿi táº¡o Ä‘áº¿n seal (Ä‘Ã³ng gÃ³i phiÃªn báº£n), bao gá»“m cáº£ tráº¡ng thÃ¡i
+lá»—i vÃ  cÆ¡ cháº¿ recovery.
+
+APE lifecycle gá»“m **2 chu ká»³ lá»“ng nhau**:
+- **Execution Cycle**: init â†’ bind â†’ execute â†’ observe â†’ refine â†’ seal
+- **Evolution Cycle**: bÃªn trong refine, khi Alliag phÃ¡t hiá»‡n cáº§n nÃ¢ng cáº¥p
+
+---
+
+## Technical
+
+```yaml
+ape_lifecycle:
+  version: "1.0"
+  cycle_type: "dual_nested"
+
+  # === EXECUTION LIFECYCLE ===
+  execution_lifecycle:
+    description: "Chu ká»³ thá»±c thi cÆ¡ báº£n cá»§a má»—i APE instance"
+
+    stage_init:
+      name: "init"
+      description: "Khá»Ÿi táº¡o APE instance"
+      actions:
+        - "Load manifest.ail"
+        - "Verify APE integrity (FAH check)"
+        - "Allocate resource trong RMB (Reactor Micro Blackhole)"
+        - "Set authority context tá»« ARA"
+      output: "APE instance ready"
+      error:
+        condition: "FAH mismatch hoáº·c authority deny"
+        action: "REJECT + alert HI"
+
+    stage_bind:
+      name: "bind"
+      description: "LiÃªn káº¿t Alliag vá»›i Alliat vÃ  Knowledge"
+      actions:
+        - "Load Alliag (agent engine)"
+        - "Mount Alliat tools (Python/Rust/Wasm)"
+        - "Inject Knowledge (RC prompt + resources)"
+        - "Load Skills (CVID vectors)"
+      output: "Bound APE â€” sáºµn sÃ ng nháº­n task"
+      error:
+        condition: "Tool missing hoáº·c RC invalid"
+        action: "Partial bind + warn, hoáº·c REJECT náº¿u critical"
+
+    stage_execute:
+      name: "execute"
+      description: "Alliag nháº­n task, Ä‘iá»u phá»‘i Alliat thá»±c thi"
+      substeps:
+        - "Alliag interpret intent/task"
+        - "Select appropriate Alliat tool"
+        - "Execute tool vá»›i input"
+        - "Collect raw output"
+      ipo:
+        input: "Task (tá»« RAC call / Hyda / HI)"
+        process: "Alliag reasoning â†’ Alliat execution"
+        output: "Raw result"
+      error:
+        condition: "Tool crash / timeout / exception"
+        action: "Capture error â†’ trigger observe stage"
+
+    stage_observe:
+      name: "observe"
+      description: "Alliag quan sÃ¡t vÃ  Ä‘Ã¡nh giÃ¡ káº¿t quáº£"
+      evaluation:
+        correctness: "Káº¿t quáº£ cÃ³ Ä‘Ãºng objective khÃ´ng?"
+        efficiency: "CÃ³ Ä‘áº¡t performance threshold khÃ´ng?"
+        compliance: "CÃ³ tuÃ¢n thá»§ RC binding khÃ´ng?"
+      output: "ObservationReport{status, quality_score, issues[]}"
+      branches:
+        success: "â†’ seal (náº¿u khÃ´ng cáº§n refine)"
+        needs_refine: "â†’ audit (náº¿u phÃ¡t hiá»‡n váº¥n Ä‘á»)"
+
+    stage_audit:
+      name: "audit"
+      description: "Alliag phÃ¢n tÃ­ch sÃ¢u nguyÃªn nhÃ¢n váº¥n Ä‘á»"
+      analysis:
+        - "Root cause cá»§a lá»—i / inefficiency"
+        - "Tool code cÃ³ cáº§n sá»­a khÃ´ng?"
+        - "RC prompt cÃ³ cáº§n update khÃ´ng?"
+        - "Skill gap nÃ o cáº§n bá»• sung?"
+      output: "AuditFinding{root_cause, refinement_plan}"
+      authority_check:
+        question: "Refinement plan cÃ³ trong autonomous_allowed khÃ´ng?"
+        if_yes: "â†’ refine tá»± Ä‘á»™ng"
+        if_no: "â†’ request HI approval"
+
+    stage_refine:
+      name: "refine"
+      description: "Alliag thá»±c hiá»‡n cáº£i thiá»‡n (trong giá»›i háº¡n authority)"
+      refinement_targets:
+        alliat_code:
+          allowed: "Fix bug, optimize logic"
+          forbidden: "Thay Ä‘á»•i authority boundary"
+        rc_prompt:
+          allowed: "ThÃªm edge case handling"
+          forbidden: "Thay Ä‘á»•i core governance rule"
+        skills:
+          allowed: "Add new task-pattern, update embeddings"
+          forbidden: "XÃ³a skill cá»§a APE khÃ¡c"
+      output: "Refined APE components"
+      trigger_evolution: "Náº¿u refine táº¡o ra version má»›i â†’ Evolution Cycle"
+
+    stage_seal:
+      name: "seal"
+      description: "ÄÃ³ng gÃ³i phiÃªn báº£n, cáº­p nháº­t hash"
+      actions:
+        - "Compute new FAH = hash(input, FAN, output)"
+        - "Update Skills (CVID vector)"
+        - "Record audit log"
+        - "Commit to Poly Ledger (náº¿u significant change)"
+        - "Release RMB resources"
+      output: "Sealed APE version vá»›i FAH má»›i"
+      node_hash_update: "Náº¿u Skills hoáº·c Alliat thay Ä‘á»•i â†’ RNA node_hash má»›i"
+
+  # === EVOLUTION LIFECYCLE (nested trong refine) ===
+  evolution_lifecycle:
+    description: "Triggered khi refine táº¡o ra major version change"
+    trigger_condition: "Major Alliat rewrite hoáº·c new Skill category"
+
+    version_bump:
+      minor: "Bug fix, skill addition (v1.0 â†’ v1.1)"
+      major: "Alliat rewrite, new capability (v1.x â†’ v2.0)"
+
+    hi_approval_required:
+      major_version: true
+      new_authority_scope: true
+      rc_core_change: true
+
+    autonomous_ok:
+      minor_version: true
+      skill_update: true
+      bug_fix: true
+
+  # === STATE MACHINE ===
+  state_machine:
+    states:
+      UNINITIALIZED: "ChÆ°a init"
+      READY: "ÄÃ£ bind, chá» task"
+      EXECUTING: "Äang execute"
+      OBSERVING: "Äang observe"
+      AUDITING: "Äang audit"
+      REFINING: "Äang refine"
+      SEALED: "ÄÃ£ seal version"
+      ERROR: "Lá»—i nghiÃªm trá»ng, cáº§n HI"
+
+    transitions:
+      - from: UNINITIALIZED
+        to: READY
+        trigger: "init + bind success"
+      - from: READY
+        to: EXECUTING
+        trigger: "task received"
+      - from: EXECUTING
+        to: OBSERVING
+        trigger: "execution complete"
+      - from: OBSERVING
+        to: SEALED
+        trigger: "quality OK"
+      - from: OBSERVING
+        to: AUDITING
+        trigger: "quality issue detected"
+      - from: AUDITING
+        to: REFINING
+        trigger: "refinement plan approved"
+      - from: REFINING
+        to: SEALED
+        trigger: "refinement complete"
+      - from: [EXECUTING, AUDITING, REFINING]
+        to: ERROR
+        trigger: "authority violation / critical failure"
+
+  # === RESOURCE CONTAINMENT ===
+  resource_containment:
+    model: "RMB (Reactor Micro Blackhole)"
+    description: |
+      Rosa thay 'sandbox' báº±ng RMB â€” resource gravitational container.
+      Má»i resource vÃ  effect cá»§a APE bá»‹ 'hÃºt' vÃ o execution well cá»§a RMB.
+    guarantees:
+      - "APE khÃ´ng thá»ƒ truy cáº­p resource ngoÃ i boundary"
+      - "Memory isolation giá»¯a cÃ¡c APE instance"
+      - "Resource release sau seal"
+```
+
+

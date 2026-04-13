@@ -1,0 +1,127 @@
+# =============================================================================
+# ROS Infra Core – Machine Index (YAML)
+# ail://ros/infra-core/catalog/v1.0/index.yaml
+# Canon: ARE Canon v1.0 | locale: vi-85
+# =============================================================================
+
+ail_index:
+  id: "ail://ros/infra-core/catalog/v1.0/index.yaml"
+  canon_ref: "ARE Canon v1.0"
+  format: "yaml-machine-index"
+
+# ─── Crate Registry ──────────────────────────────────────────────────────────
+crates:
+  - name: atd
+    layer: 0
+    no_std: true
+    modules: [atd::mem, atd::sync, atd::time, atd::panic, atd::prelude, atd::num, atd::hash]
+    core_traits: [Deterministic, EnergyMetered, AuthorityBound, EvidenceProducer, Replayable]
+    core_types: [RegionId, LogicalTime, EnergyUnits, AuthorityError]
+
+  - name: hasi
+    layer: 1
+    no_std: true
+    modules: [hasi::rb, hasi::rac, hasi::moment, hasi::tube]
+    core_types: [AuthorityToken, ResourceId, ResourceQuota, ActorId, CallEnvelope, TubeId, TubeFrame, Moment]
+
+  - name: haceto
+    layer: 2
+    no_std: true
+    core_types: [Task, TaskState, RoundRobinScheduler, ExecutionContext, EnergyBudget, EnergyMeter, EnergyError, AnomalyEvent]
+
+  - name: hacetime
+    layer: 3
+    no_std: true
+    core_types: [PreEvidence, ExecEvidence, PostEvidence, EvidenceChain, AuthorityLogRecord]
+
+  - name: are
+    layer: 4
+    no_std: true
+    core_types: [AuthorityRuntimeEnvironment, AreState, SealBoundary, AreIdentity, AreVariant]
+    core_traits: [AreTransitionPolicy]
+
+# ─── Root Invariant Registry ─────────────────────────────────────────────────
+root_invariants:
+  sovereignty: [no_external_syscall, no_host_dependency, all_io_through_hasi]
+  authority: [zero_ambient_authority, every_action_requires_token, authority_is_attenuable_only, authority_escalation_forbidden]
+  determinism: [same_input_same_output, logical_time_only, deterministic_scheduler, no_nondeterministic_sources]
+  evidence: [every_error_produces_evidence, every_state_transition_logged, evidence_chain_complete, evidence_signed]
+  replay: [replay_produces_identical_alr, schedule_observable]
+
+# ─── ARE State Machine ────────────────────────────────────────────────────────
+are_states: [BOOT, ACTIVE, SUSPEND, QUARANTINE, TERMINATE]
+are_transitions:
+  - from: BOOT        to: ACTIVE      requires: [seal_verified, manifest_verified, wasm_validated]
+  - from: ACTIVE      to: SUSPEND     requires: [rcm_decision, evidence_produced]
+  - from: ACTIVE      to: QUARANTINE  requires: [anomaly_emitted, evidence_produced, rcm_decision]
+  - from: SUSPEND     to: ACTIVE      requires: [rcm_decision, context_refreshed]
+  - from: QUARANTINE  to: TERMINATE   requires: [rcm_final_decision, clean_commit_or_evidence_of_failure]
+  - from: ANY         to: QUARANTINE  trigger: "any_root_invariant_violation"
+
+# ─── Authority Tier Registry ──────────────────────────────────────────────────
+authority_tiers:
+  - tier: hi    label: "Highest – RCM, Seal authority"
+  - tier: sw    label: "Software – application actors"
+  - tier: hw    label: "Hardware – device actors"
+  - tier: os    label: "OS – host interface actors"
+tier_law:
+  lower_tier_cannot_escalate: true
+  attenuation_only: true
+  cross_tier_requires_bridge: true
+
+# ─── Compliance Checklist IDs ─────────────────────────────────────────────────
+compliance_checks:
+  atd:      [ATD-01, ATD-02, ATD-03, ATD-04]
+  hasi:     [HASI-01, HASI-02, HASI-03, HASI-04]
+  haceto:   [HCT-01, HCT-02, HCT-03, HCT-04]
+  hacetime: [HCM-01, HCM-02, HCM-03, HCM-04]
+  are:      [ARE-01, ARE-02, ARE-03, ARE-04]
+
+# ─── Determinism Risk IDs ─────────────────────────────────────────────────────
+determinism_risks:
+  - id: DR-001  severity: CRITICAL  topic: "wall-clock access"
+  - id: DR-002  severity: HIGH      topic: "float nondeterminism"
+  - id: DR-003  severity: HIGH      topic: "HashMap iteration order"
+  - id: DR-004  severity: CRITICAL  topic: "nonce reuse / replay"
+  - id: DR-005  severity: CRITICAL  topic: "external entropy in WASM"
+  - id: DR-006  severity: CRITICAL  topic: "shared memory between AREs"
+  - id: DR-007  severity: HIGH      topic: "async runtime nondeterminism"
+  - id: DR-008  severity: CRITICAL  topic: "cloud-generated seal"
+
+# ─── Macro Registry ───────────────────────────────────────────────────────────
+macros:
+  - name: emit_anomaly!       deterministic: true  side_effect: evidence_generation    tier: ALL
+  - name: require_token!      deterministic: true  side_effect: authority_check_log    tier: ALL
+  - name: meter_energy!       deterministic: true  side_effect: energy_budget_charge   tier: ALL
+  - name: log_transition!     deterministic: true  side_effect: alr_entry              tier: ALL
+  - name: assert_deterministic! deterministic: true side_effect: abort_on_violation    tier: ALL
+  - name: sign_evidence!      deterministic: true  side_effect: ed25519_sign           tier: hi
+  - name: panic! (atd)        deterministic: true  side_effect: evidence_plus_quarantine tier: ALL
+  - name: unreachable! (atd)  deterministic: true  side_effect: abort_with_evidence    tier: ALL
+
+# ─── Forbidden std modules ────────────────────────────────────────────────────
+std_forbidden:
+  - std::thread
+  - std::time::SystemTime
+  - std::fs
+  - std::net
+  - std::env
+  - std::process
+  - std::sync::Mutex       # use atd::sync
+  - std::io                # use hasi
+
+std_conditional:
+  - module: alloc::*       condition: "ARE grant required"
+  - module: std::hash      condition: "deterministic only, seeded from manifest_hash"
+  - module: std::sync::atomic condition: "atd internal only"
+
+# ─── Canon Alignment ──────────────────────────────────────────────────────────
+canon_alignment:
+  root_invariants_preserved: true
+  authority_law_preserved: true
+  determinism_law_preserved: true
+  evidence_structure_preserved: true
+  cross_tier_escalation_impossible: true
+  replay_drift_impossible: true
+  cloud_enforcement_absent: true
+  seal_in_local_domain_only: true

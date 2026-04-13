@@ -1,0 +1,146 @@
+# ARME Blueprint — Rust Implementation
+# Copied from: t:/hace/.know/me/arme/arme-blueprint.ail · CSA · Era 5
+
+```yaml
+header:
+  id: ROS://arme.blueprint.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  layer: authority_governance
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: infra/core/ara/e/arme-blueprint.ail
+  promoted_at: "2026-03-03"
+
+blueprint:
+  name: ARME_Implementation
+  language: rust
+  profiles: [evaluator_core, wasm_sandbox, bytecode_vm, bytecode_compiler]
+  crate_layout:
+    - arme/lib.rs
+    - arme/model.rs
+    - arme/context.rs
+    - arme/evaluator.rs
+    - arme/merge.rs
+    - arme/hash.rs
+    - arme_wasm/lib.rs
+    - arme_vm/model.rs
+    - arme_vm/vm.rs
+    - arme_compiler/ast.rs
+    - arme_compiler/compiler.rs
+    - arme_compiler/validate.rs
+```
+
+---
+
+## Layer 1 — Evaluator Core (IPO)
+
+```rust
+pub struct ViewEnvelope {
+    pub readable_fields: BTreeSet<String>,
+    pub writable_intents: BTreeSet<String>,
+    pub masked_fields: BTreeSet<String>,
+    pub policy_hash: String,
+}
+
+impl ArmeEvaluator {
+    // IPO: INPUT=policy+ctx, PROCESS=eval, OUTPUT=ViewEnvelope
+    pub fn evaluate(policy: &Policy, ctx: &EvalContext) -> Result<ViewEnvelope> {
+        let mut allow_read = BTreeSet::new();
+        let mut allow_write = BTreeSet::new();
+        let mut deny_read = BTreeSet::new();
+        let mut deny_write = BTreeSet::new();
+
+        for rule in &policy.rules {
+            if Self::match_condition(&rule.when, ctx)? {
+                if let Some(allow) = &rule.allow { merge_allow(...); }
+                if let Some(deny)  = &rule.deny  { merge_deny(...); }
+            }
+        }
+        // Deny override
+        for r in deny_read  { allow_read.remove(&r); }
+        for w in deny_write { allow_write.remove(&w); }
+
+        Ok(ViewEnvelope { readable_fields: allow_read, writable_intents: allow_write,
+            masked_fields: BTreeSet::new(),
+            policy_hash: canonical_policy_hash(policy, ctx)? })
+    }
+}
+```
+
+---
+
+## Layer 2 — WASM Sandbox (no_std)
+
+```yaml
+wasm_profile:
+  isolation: required
+  fuel_metering: true
+  max_fuel_per_eval: 10000
+  memory_cap_pages: 64
+  no_wasi: true
+  no_clock: true
+  no_randomness: true
+```
+
+---
+
+## Layer 3 — Bytecode VM
+
+```rust
+pub enum Op {
+    PushTrue=0x01, PushFalse=0x02,
+    CheckRole=0x10, CheckFieldEq=0x11, CheckFieldIn=0x12,
+    And=0x20, Or=0x21, Not=0x22,
+    AllowRead=0x30, AllowWrite=0x31, DenyRead=0x32, DenyWrite=0x33,
+    IfTrue=0x40, EndRule=0x41, Halt=0xFF,
+}
+```
+
+```yaml
+vm_determinism:
+  no_heap_alloc_during_exec: true
+  no_recursion: true
+  fixed_instruction_width: 5
+  bounded_stack: true
+  no_backward_jump: true
+  no_external_calls: true
+```
+
+---
+
+## Layer 4 — Bytecode Compiler
+
+```rust
+impl Compiler {
+    pub fn compile(mut self, policy: &Policy) -> Program {
+        for rule in &policy.rules { self.compile_rule(rule); }
+        self.emit(Op::Halt, 0);
+        Program { const_pool: self.const_pool, instructions: self.code }
+    }
+}
+```
+
+---
+
+## Integration Contract — ArmeGate
+
+```rust
+impl ArmeGate {
+    pub fn pre_check(policy: &Policy, ctx: &EvalContext) -> Result<ViewEnvelope> {
+        ArmeEvaluator::evaluate(policy, ctx)
+    }
+    pub fn post_check(policy: &Policy, ctx: &EvalContext) -> Result<ViewEnvelope> {
+        ArmeEvaluator::evaluate(policy, ctx)
+    }
+    pub fn authorize_fuel(policy: &Policy, ctx: &EvalContext) -> Result<bool> {
+        let envelope = ArmeEvaluator::evaluate(policy, ctx)?;
+        Ok(envelope.writable_intents.contains("consume_fuel"))
+    }
+}
+```
+
+---
+
+*Source: infra/core/ara/e/arme-blueprint.ail · CSA · Era 5*

@@ -1,0 +1,961 @@
+---
+id: "AIL://ha.know.topics.haceptor.identifier-systems.v1"
+intent: DECLARE_BINDING
+type: identification_and_resolution_system
+status: CANONICAL
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CSA + CGE"
+classification: CORE—ALLIA
+depends_on:
+  - fap-rrp-mapping.ail
+  - macro-engine-registry.ail
+  - haceptor-rna-registry.ail
+  - haceptor-ara-manifest.ail
+---
+
+# Haceptor Identifier Systems Integration — FAP/RRP/FID/AID/QIDE/RNA
+
+> **Status:** CANONICAL | **Date:** 2026-03-19  
+> **Vision:** Unified semantic addressing for Haceptor's distributed execution layer.  
+> Integrates Era 5 identifier systems (FAP, RRP, FID, QIDE) with Haceptor's RNA registry
+> and ARA governance.
+
+---
+
+## Part 1: Identifier System Overview — The Five Layers
+
+Haceptor's addressing uses **five complementary identifier layers**, each serving distinct purposes:
+
+```yaml
+Layer_1_Semantic_Paths:
+  system: "FAP (Feature Artifact Path) ↔ RRP (Reality Resource Path)"
+  purpose: "Logical.to.physical mapping for code/data artifacts"
+  example: "ha:/rosa/kernel/v2 → t:/hace/rosa/kernel/bins"
+  resolution: "Compile-time dispatch (no runtime overhead)"
+  authority: "CRD (Constitutional Rules Domain)"
+  immutability: "FAP is stable across code changes (unlike content hash)"
+
+Layer_2_Functional_Slots:
+  system: "FID (Functional ID) ↔ AID (Authority/Actor ID)"
+  purpose: "Immutable engine slots vs. runtime-upgradeable actors"
+  example: "FID:K-001 (Vector Validator) → AID:rosa:validator:v1.2"
+  resolution: "FID lookup → find current AID → dispatch to AID"
+  immutability: "FID is eternal; AID can be replaced without re-linking"
+  benefit: "Hot-swapping (upgrade algorithm without full rebuild)"
+
+Layer_3_Actor_Classification:
+  system: "AFC/AFN/AFH (Allia Feature Code/Name/Hash)"
+  purpose: "Classify actors/features like international HS Code"
+  example: "AFC:30.11 → Tax Processing Engine; weight=100; cost=$0.05"
+  resolution: "AFC lookup → find metadata (name, weight, cost)"
+  pattern: "Hierarchical: AFC:30 > 30.1 > 30.11 > 30.11.001"
+  authority: "CSA defines; indexed by QIDE"
+
+Layer_4_Location_Addressing:
+  system: "QPA (Queryable Place Address) ↔ ALC (Allia Location Code)"
+  purpose: "Physical location naming (UNLOCODE-styled)"
+  example: "QPA:vn.prod.ha.001 ≈ UNLOCODE:SGSIN (Singapore) in Era 5"
+  resolution: "QPA → regional gateway → device roster"
+  immutability: "ALC is stable; QPA can be assigned to different physical locations"
+
+Layer_5_Node_Identity:
+  system: "RNA (Rosa Node Address) + FID registry"
+  purpose: "Immutable device/node identification for remote execution"
+  example: "rna://FID:rosa:xps13.001 → [london-uk, 192.168.1.50:3618]"
+  resolution: "RNA → RNA Resolver → {IP, port, device_info}"
+  immutability: "RNA/FID tied to physical device; never reassigned"
+  lifecycle: "Pairing → FID granted → persistent identity for 7+ years"
+```
+
+---
+
+## Part 2: FAP/RRP — Semantic Path Resolution
+
+### 2.1 FAP Schema (Feature Artifact Path)
+
+```yaml
+fap_structure:
+  # FAP is always in form: scheme://namespace/path[/subpath]
+  
+  scheme_options:
+    - "ha:/"    # HACE core system
+    - "ho:/"    # Helio cloud surface
+    - "co:/"    # Comet network
+    - "go:/"    # Government Olympia
+  
+  examples_with_resolution:
+    
+    example_1_rosa_kernel:
+      fap: "ha:/rosa/kernel/v2"
+      rrp_windows: "t:/hace/rosa/kernel/bins"
+      rrp_linux: "/mnt/t/hace/rosa/kernel/bins"
+      resolution_order:
+        - "Check local cache (< 1ms)"
+        - "If miss, query RRP mapping table (ha:/rosa/kernel/*)"
+        - "First rule match wins"
+      immutability: "FAP stable; RRP may update to newer binary path"
+      use_case: "Hyda kernel bootstrap; compile-time dispatch"
+    
+    example_2_haceptor_skills:
+      fap: "ha:/partners/openclaw/skills/peekaboo"
+      rrp: "t:/hace/partners/openclaw/skills/peekaboo/*.so"
+      resolution: "OpenClaw skill wrapper location"
+      use_case: "AMO skill loading at Hyda bootstrap"
+    
+    example_3_helio_knowledge:
+      fap: "ho:/k/tax_processing_rc"
+      rrp: "t:/helio/knowledge/tax_processing_rc.ail"
+      resolution: "Fetch RC document from Helio cloud"
+      use_case: "Coda fetches current RC from cloud at startup"
+    
+    example_4_olympia_constitution:
+      fap: "go:/c/haceptor/constitution"
+      rrp: "t:/gopia/olym/c/haceptor/constitution.ail"
+      resolution: "Constitutional document (immutable)"
+      use_case: "CSA references during policy audit"
+
+fap_resolution_algorithm:
+  step_1_parse:
+    "Input: 'ha:/rosa/kernel/v2'"
+    "Extract: scheme('ha'), namespace('rosa'), path('kernel'), version('v2')"
+  
+  step_2_lookup_cache:
+    "Look up in Hyda's local FAP cache (LRU, 10K entries, 1hr TTL)"
+    "If hit: return cached RRP; done in < 1ms"
+    "If miss: proceed to step 3"
+  
+  step_3_query_mapping_table:
+    "Query ha:/rosa/kernel/* mapping rules"
+    "Rules ordered by specificity (longest match first)"
+    "Example rules (in priority order):"
+    "  1. ha:/rosa/kernel/v2/* → /mnt/t/hace/rosa/kernel/v2/bins"
+    "  2. ha:/rosa/kernel/* → /mnt/t/hace/rosa/kernel/current/bins"
+    "  3. ha:/* → /mnt/t/hace/*"
+  
+  step_4_first_match_wins:
+    "Apply first matching rule; return RRP"
+    "For v2: use rule 1 → /mnt/t/hace/rosa/kernel/v2/bins"
+  
+  step_5_cache_and_return:
+    "Cache result (FAP → RRP mapping) for 1 hour"
+    "Return RRP to caller for loading"
+  
+  failure_mode:
+    "If no rule matches: return error (FAP not registered)"
+    "Hyda logs error; escalates to CSA"
+    "User sees: 'FAP not found: ha:/rosa/kernel/v2; contact CSA'"
+```
+
+### 2.2 RRP Multi-Plane Architecture
+
+```yaml
+rrp_planes:
+  explanation: "RRP can point to different physical locations based on execution context"
+  
+  plane_1_windows_local:
+    rrp: "t:/hace/rosa/kernel/bins"
+    context: "Sodina's Windows laptop (XPS 13)"
+    driver: "Windows filesystem"
+    latency: "0ms (local disk)"
+  
+  plane_2_linux_wsl:
+    rrp: "/mnt/t/hace/rosa/kernel/bins"
+    context: "WSL2 container on Sodina's laptop"
+    driver: "Linux filesystem (mounted Windows drive)"
+    latency: "5-10ms (inter-VM bridge)"
+  
+  plane_3_cloud_helio:
+    rrp: "s3://helio-prod/hace/rosa/kernel/bins"
+    context: "Remote Helio node in VN region"
+    driver: "S3-compatible object storage"
+    latency: "50-100ms (network roundtrip)"
+  
+  plane_4_github_source:
+    rrp: "https://github.com/hugaalfatech/rosa/tree/main/kernel"
+    context: "Source code repository"
+    driver: "GitHub HTTPS API"
+    latency: "100-200ms (network roundtrip)"
+
+resolution_context_selection:
+  "When Hyda needs FAP→RRP, it chooses plane based on:"
+  "  1. Execution context (local? remote? cloud?)"
+  "  2. Asset type (compiled binary? source code? config?)"
+  "  3. Latency constraints (Hyda prefers <100ms, prefers local)"
+  "  4. Resource availability (is plane online?)"
+  
+  algorithm:
+    "Query: resolve_fap('ha:/rosa/kernel/v2', context=local_hyda)"
+    "Logic:"
+    "  if context==local:"
+    "    return 't:/hace/rosa/kernel/v2/bins'  # Plane 1 (lowest latency)"
+    "  elif context==wsl:"
+    "    return '/mnt/t/hace/rosa/kernel/v2/bins'  # Plane 2"
+    "  elif context==remote_rosa:"
+    "    return 's3://helio-prod/hace/rosa/kernel/v2/bins'  # Plane 3"
+```
+
+---
+
+## Part 3: FID/AID — Functional Slots & Runtime Upgrades
+
+### 3.1 FID (Functional ID) — Immutable Engine Slots
+
+```yaml
+fid_concept:
+  definition: "Immutable position in the Reality Reactor kernel"
+  philosophy: "FID = throne (never changes); AID = king (can be replaced)"
+  
+  contrast_with_content_hash:
+    content_hash:
+      "Before: algorithm_v1 = hash:abc123"
+      "Update: algorithm_v2 (100x faster) = hash:xyz789"
+      "Result: ALL references must update from abc123 → xyz789"
+      "Cost: System-wide re-linking; potential downtime"
+    
+    fid:
+      "Before: FID:K-001 = algorithm_v1 (hash:abc123)"
+      "Update: FID:K-001 = algorithm_v2 (hash:xyz789)"
+      "Result: FID:K-001 stays same; internal reference updates"
+      "Cost: Zero re-linking; smooth upgrade"
+
+fid_structure:
+  fid_id: "FID:K-001"
+  current_aid: "AID:rosa:validator:v1.2"
+  purpose: "Vector Validation Engine (immutable slot)"
+  
+  properties:
+    - "FID is never retired (except via RFC amendment)"
+    - "FID always points to exactly one AID (current implementation)"
+    - "FID can hotswap AID without affecting callers"
+    - "FID resolution cost: O(1) lookup in FID→AID table"
+
+example_fid_registry:
+  # Immutable slots in Haceptor's kernel
+  
+  FID:K-001:
+    name: "Vector Validator Engine"
+    role: "Validates intent vectors for conformity"
+    current_aid: "AID:rosa:validator:v1.2"
+    previous_aids: ["AID:rosa:validator:v1.1", "AID:rosa:validator:v1.0"]
+    upgrade_history:
+      - {date: "2026-03-15", old_aid: "v1.0", new_aid: "v1.1", reason: "perf"}
+      - {date: "2026-03-18", old_aid: "v1.1", new_aid: "v1.2", reason: "security"}
+  
+  FID:K-002:
+    name: "Pattern Matcher Engine"
+    role: "Matches intent against RC patterns"
+    current_aid: "AID:rosa:matcher:v2.0"
+    previous_aids: ["AID:rosa:matcher:v1.9"]
+  
+  FID:K-003:
+    name: "Quantum Ledger Hook"
+    role: "Appends evidence to Poly Ledger"
+    current_aid: "AID:cosda:ledger:v1.3"
+    note: "Cosda-resident (cloud-based)"
+  
+  FID:K-004:
+    name: "Entropy Scanner"
+    role: "High-speed binary pattern analysis"
+    current_aid: "AID:rosa:entropy:v1.0"
+  
+  FID:K-005:
+    name: "Synthesis Arbiter"
+    role: "Final decision aggregation"
+    current_aid: "AID:rosa:arbiter:v1.1"
+```
+
+### 3.2 AID (Authority/Actor ID) — Runtime Upgradeable
+
+```yaml
+aid_concept:
+  definition: "Concrete implementation instance (upgradeable)"
+  lifecycle: "Created once; can be updated without changing AID name"
+  format: "AID:location:purpose:version"
+  
+  example_aid: "AID:rosa:validator:v1.2"
+  parsing:
+    location: "rosa"      # Where does it run? (rosa, cosda, helio, etc.)
+    purpose: "validator"  # What is its function?
+    version: "v1.2"       # Implementation version
+  
+  properties:
+    - "AID points to specific executable/binary/wasm"
+    - "AID includes version to prevent accidental re-linking"
+    - "AID can be replaced by FID upgrade"
+    - "AID resolution cost: O(1) + load time"
+
+aid_lookup_flow:
+  step_1_caller_finds_fid:
+    "Hyda code: call_engine(FID:K-001)"
+  
+  step_2_resolve_fid_to_aid:
+    "Query: FID_REGISTRY[FID:K-001] = AID:rosa:validator:v1.2"
+  
+  step_3_resolve_aid_to_binary:
+    "Query: AID_REGISTRY[AID:rosa:validator:v1.2]"
+    "Result: {path: 't:/hace/rosa/kernel/validator/v1.2/validator.so', hash: 'xyz789'}"
+  
+  step_4_load_binary:
+    "dlopen('t:/hace/rosa/kernel/validator/v1.2/validator.so')"
+    "Verify checksum == 'xyz789'"
+    "Get function pointers"
+  
+  step_5_dispatch:
+    "Call abi_validate_intent(&intent_data)"
+
+benefit_of_aid_split:
+  scenario_before_aid:
+    "Caller code hardcodes: call hash:abc123"
+    "Update arrives: hash xyz789 is faster"
+    "Action: Patch all callers (registry, config, hardcoded refs)"
+    "Risk: Forgot one reference? Silent bug or crash"
+  
+  scenario_with_aid:
+    "Caller code hardcodes: FID:K-001"
+    "FID:K-001 points to current AID (v1.2)"
+    "Update arrives: AID upgraded to v1.3"
+    "Action: Update FID_REGISTRY[FID:K-001] = AID:rosa:validator:v1.3"
+    "Callers: All automatically use v1.3 next time they call"
+    "Risk: Zero (FID stays same; no re-linking)"
+```
+
+---
+
+## Part 4: AFC/AFN/AFH — Actor Feature Classification
+
+### 4.1 AFC (Allia Feature Code) — HS Code Style
+
+```yaml
+afc_system:
+  inspiration: "UN HS Code (Harmonized Commodity Description)"
+  purpose: "Classify features/actors/capabilities hierarchically"
+  pattern: "AFC:30.11.004 = Tax Processing, SpecialDocs, HighSecurity"
+  authority: "CSA maintains official AFC hierarchy"
+  usage: "Billing, resource allocation, access control"
+
+afc_hierarchy_example:
+  # Hierarchical classification like HS Code
+  
+  AFC_30:
+    section: "Tax & Finance"
+    description: "Revenue-impacting operations"
+    weight: 10
+    cost_per_unit: "$0.50"
+    
+    AFC_30_1:
+      subsection: "Document Processing"
+      description: "Scanning, OCR, extraction"
+      weight: 1
+      cost_per_unit: "$0.10"
+      
+      AFC_30_1_1:
+        detail: "Tax Document Scanning"
+        description: "Scan tax forms (1040, 1040-NR, etc.)"
+        weight: 1
+        cost_per_unit: "$0.05"
+        latency_sla: "p95 < 500ms"
+      
+      AFC_30_1_2:
+        detail: "Tax Document OCR"
+        description: "Extract text via OCR"
+        weight: 2
+        cost_per_unit: "$0.10"
+        latency_sla: "p95 < 2000ms"
+      
+      AFC_30_1_3:
+        detail: "Tax Form Parsing"
+        description: "Parse structured forms"
+        weight: 1
+        cost_per_unit: "$0.05"
+    
+    AFC_30_2:
+      subsection: "Calculation & Compliance"
+      description: "Tax computation, filing"
+      weight: 5
+      cost_per_unit: "$0.50"
+
+afc_resolution_algorithm:
+  input: "AFC:30.11.004"
+  
+  step_1_validate:
+    "Check AFC format: AFC:NN.NN.NNN"
+    "Lookup in AFC_REGISTRY"
+    "If not found: error (undefined AFC)"
+  
+  step_2_fetch_metadata:
+    "Query: AFC_INFO[30.11.004]"
+    "Result:"
+    "  section: 'Tax & Finance > Document Processing > Scanning'"
+    "  weight: 1"
+    "  cost_per_unit: '$0.05'"
+    "  latency_sla: 'p95 < 500ms'"
+  
+  step_3_apply_weight_calculation:
+    "If Sodina runs 100 tax scans:"
+    "  total_cost = 100 * $0.05 = $5.00"
+    "  resource_units = 100 * 1 = 100 units"
+  
+  step_4_check_authorization:
+    "Is user authorized for AFC:30.11.004?"
+    "Query: ARA_POLICY[user=Sodina, afc=30.11.004]"
+    "If no: deny (insufficient ARA rights)"
+    "If yes: proceed with metering"
+
+afc_integration_with_rc:
+  rc_example:
+    "RC:tax_processing:v2.0.0"
+    "├─ allowed_skills: [AFC:30.1.1, AFC:30.1.2, AFC:30.1.3]"
+    "├─ forbidden_skills: [AFC:40.* (Finance)]"
+    "├─ cost_limit: 100 AFCs per hour"
+    "└─ enforce_latency: p95 < 500ms"
+
+afc_vs_ara_rights:
+  ara:
+    "WHO can do what? (actor rights)"
+    "Example: Sodina has RX (read-execute) on tax processing"
+  
+  afc:
+    "WHAT can be done? (feature classification)"
+    "Example: Feature AFC:30.11.004 is low-cost ($0.05)"
+  
+  together:
+    "If Sodina has RX rights AND AFC:30.11.004 is allowed by RC"
+    "Then: Can execute; charge $0.05"
+```
+
+---
+
+## Part 5: QPA/ALC — Location Addressing
+
+### 5.1 QPA (Queryable Place Address)
+
+```yaml
+qpa_concept:
+  definition: "UNLOCODE-inspired location code for distributed Haceptor"
+  format: "QPA:REGION.CLUSTER.INSTANCE.DEVICE"
+  purpose: "Route Intents to correct regional/local Hyda nodes"
+  immutability: "QPA assigned to location; can be reassigned to different physical servers"
+
+qpa_format_breakdown:
+  example: "QPA:vn.prod.ha.001"
+  
+  components:
+    region: "vn"    # Vietnam (like UN LOCODE country)
+    cluster: "prod" # Production (vs. staging, dev, test)
+    purpose: "ha"   # HACE (vs. ho/Helio, co/Comet, go/Olympia)
+    instance: "001" # Instance number (001-999)
+  
+  expanded_examples:
+    vn_prod_hace_001: "Vietnam, Production, HACE cluster, instance 1"
+    us_prod_comet_001: "USA, Production, Comet cluster, instance 1"
+    eu_staging_ha_001: "EU, Staging, HACE cluster, instance 1"
+
+qpa_resolution_algorithm:
+  step_1_coda_receives_intent:
+    "Sodina sends: 'Scan tax documents'"
+    "Coda analyzes: this needs HACER devices in VN region"
+  
+  step_2_determine_target_qpa:
+    "Query region mapping"
+    "Decision: Use all QPA:vn.prod.ha.* (broadcast to VN cluster)"
+  
+  step_3_resolve_qpa_to_devices:
+    "Lookup QPA registry:"
+    "  QPA:vn.prod.ha.001 → RNA:FID:rosa:vn.office.dev.001, IP 10.1.2.3:3618"
+    "  QPA:vn.prod.ha.002 → RNA:FID:rosa:vn.office.dev.002, IP 10.1.2.4:3618"
+    "  QPA:vn.prod.ha.003 → RNA:FID:rosa:vn.office.dev.003, IP 10.1.2.5:3618"
+  
+  step_4_broadcast_intent:
+    "Send IntentAtron to all resolved devices"
+    "Devices matching scope execute independently"
+  
+  step_5_aggregate_results:
+    "Wait for all devices to respond (or timeout)"
+    "Collect results → Coda displays to Sodina"
+
+qpa_vs_rna:
+  qpa:
+    "Logical location identifier (region, cluster, purpose)"
+    "Can be reassigned (move app to different server)"
+    "Used for Intent routing decisions"
+    "Example: QPA:vn.prod.ha.001"
+  
+  rna:
+    "Physical device identifier (immutable)"
+    "Tied to specific device; never reassigned"
+    "Used for addressing individual devices"
+    "Example: RNA:FID:rosa:vn.office.dev.001"
+  
+  relationship:
+    "QPA→RNA is 1:many (one QPA location can have multiple RNA devices)"
+    "Or 1:1 (one device per location)"
+    "Depends on clustering strategy"
+```
+
+### 5.2 ALC (Allia Location Code) — UNLOCODE Variant
+
+```yaml
+alc_concept:
+  definition: "UNLOCODE-styled location coding for Haceptor"
+  inspiration: "UN/LOCODE (https://unece.org/cefact/unlocode)"
+  format: "ALC:CC.Town/Sub.Zone"
+  purpose: "Human-readable geographic addressing"
+  immutability: "ALC typically permanent (geography doesn't change)"
+  examples:
+    - "ALC:VN.Hanoi.Northern.Zone01"      # Hanoi, North Zone, Zone 1
+    - "ALC:VN.HCMC.Southern.Zone02"       # Ho Chi Minh City, South, Zone 2
+    - "ALC:US.NYC.Manhattan.Zone01"       # New York, Manhattan, Zone 1
+    - "ALC:SG.Singapore.Central.Zone01"   # Singapore central zone
+
+alc_to_qpa_mapping:
+  layer_1_geography_to_cluster:
+    ALC: "ALC:VN.Hanoi.Northern.Zone01"
+    maps_to_qpa: "QPA:vn.prod.ha.*"  # All Hanoi devices in VN prod cluster
+  
+  layer_2_qpa_to_devices:
+    QPA: "QPA:vn.prod.ha.001, vn.prod.ha.002, ..."
+    maps_to_rna: [
+      "RNA:FID:rosa:vn.hanoi.01",
+      "RNA:FID:rosa:vn.hanoi.02",
+      ...
+    ]
+  
+  resolution_example:
+    intent_goal: "Scan documents in Hanoi office"
+    sodina_says: "Send to ALC:VN.Hanoi.Northern.Zone01"
+    coda_resolves: "ALC → look up QPA list → broadcast to all RNA"
+
+alc_use_in_intent:
+  haceptor_intent_example:
+    {
+      intent_id: "batch-2026-03-19-001",
+      goal: "scan_tax_documents",
+      target_location: "ALC:VN.Hanoi.Northern.Zone01",
+      context: {
+        resource_budget: "$100 (for scanning)"
+      }
+    }
+  
+  coda_translation:
+    "Step 1: Resolve ALC → QPA list"
+    "Step 2: Resolve QPA → RNA list"
+    "Step 3: Broadcast IntentAtron to all RNA"
+    "Step 4: Each Hyda in that region receives Intent"
+    "Step 5: Devices matching location filter execute"
+```
+
+---
+
+## Part 6: QIDE — Macro Engine for Universal Resolution
+
+### 6.1 QIDE Architecture (Queryable ID Engine)
+
+```yaml
+qide_definition:
+  name: "Queryable ID Engine"
+  path: "ha:/e/me/qide/"
+  role: "Universal resolver for all identifier systems"
+  authority: "CSA maintains QIDE registry"
+  
+  responsibilities:
+    - "Resolve any ID type (FAP, FID, AFC, QPA, RNA, ALC)"
+    - "Maintain master registries"
+    - "Cache frequently used lookups"
+    - "Handle failover (local → regional → cloud)"
+
+qide_as_central_hub:
+  architecture: |
+    
+    Hyda Instance (Rosa)
+    │
+    ├─ Need to know: Where is skill "peekaboo"?
+    ├─ Query: QIDE.resolver(AFC:30.11.001) → {path, cost, latency_sla}
+    │
+    ├─ Need to know: What's at FID:K-001?
+    ├─ Query: QIDE.resolver(FID:K-001) → {current_AID, binary_path}
+    │
+    ├─ Need to know: Devices in VN region?
+    ├─ Query: QIDE.resolver(QPA:vn.prod.ha.*) → {[RNA1, RNA2, RNA3]}
+    │
+    └─ All 1000+ Hyda nodes → QIDE simultaneously
+       (QIDE handles load via caching + multi-tier)
+
+qide_multi_tier_resolution:
+  tier_1_local_cache:
+    storage: "Hyda's RockDB cache"
+    ttl: "1 hour"
+    latency: "< 1ms"
+    hit_rate_target: "95% (for frequently accessed IDs)"
+    miss_fallback: "Query Tier 2"
+  
+  tier_2_regional_qide_server:
+    location: "Regional gateway (e.g., hanoi.prod.haceptor.allia)"
+    storage: "In-memory redis + persistent registry"
+    latency: "10-50ms"
+    hit_rate_target: "99%"
+    miss_fallback: "Query Tier 3"
+  
+  tier_3_cloud_qide_service:
+    location: "Cosda cloud (ha:/e/me/qide/)"
+    storage: "Poly Ledger + Hagre databases"
+    latency: "100-500ms"
+    hit_rate_target: "100% (authoritative)"
+    miss_fallback: "ID not found (error)"
+
+qide_registry_types:
+  registry_1_fap_rrp:
+    storage: "FAP→RRP mapping table (hash)"
+    entries: "1000+ FAP rules"
+    update_freq: "Weekly (on RFC amendments)"
+    hyda_usage: "Kernel bootstrap, skill loading"
+  
+  registry_2_fid_aid:
+    storage: "FID→AID mapping (immutable slots)"
+    entries: "50+ core FIDs (K-001 through K-NNN)"
+    update_freq: "Rare (only on new engine slots)"
+    hyda_usage: "Engine dispatch, hot-swapping"
+  
+  registry_3_afc_metadata:
+    storage: "AFC→{name, weight, cost, sla, dependencies}"
+    entries: "10000+ AFC codes (hierarchical)"
+    update_freq: "Monthly (new features, pricing changes)"
+    hyda_usage: "Cost calculation, resource metering"
+  
+  registry_4_qpa_rna:
+    storage: "QPA→{[RNA1, RNA2, ...]} mapping"
+    entries: "1000+ locations × 10 devices = 10000+ entries"
+    update_freq: "Real-time (heartbeat updates)"
+    hyda_usage: "Intent routing, broadcast scope"
+  
+  registry_5_alc_qpa:
+    storage: "ALC→{[QPA1, QPA2, ...]} mapping"
+    entries: "100+ geographic locations"
+    update_freq: "Monthly (new offices)"
+    hyda_usage: "Geographic broadcast, compliance"
+
+qide_query_interface:
+  query_1_resolve_fap_to_rrp:
+    method: "QIDE.resolve_fap(fap_string) → rrp_result"
+    example: "QIDE.resolve_fap('ha:/rosa/kernel/v2') → 't:/hace/rosa/kernel/v2/bins'"
+    latency: "< 1ms (cached)"
+    caller: "Hyda kernel bootloader"
+  
+  query_2_resolve_fid_to_aid:
+    method: "QIDE.resolve_fid(fid_id) → aid_id"
+    example: "QIDE.resolve_fid(FID:K-001) → AID:rosa:validator:v1.2"
+    latency: "< 1ms (cached)"
+    caller: "Hyda engine dispatcher"
+  
+  query_3_resolve_afc_to_metadata:
+    method: "QIDE.resolve_afc(afc_code) → {name, weight, cost, sla}"
+    example: "QIDE.resolve_afc(AFC:30.11.004) → {name: 'Tax Scan', cost: $0.05, sla_p95: 500ms}"
+    latency: "< 5ms (might require regional query)"
+    caller: "Hyda cost calculator, RC enforcer"
+  
+  query_4_resolve_qpa_to_devices:
+    method: "QIDE.resolve_qpa(qpa_pattern) → [rna_list]"
+    example: "QIDE.resolve_qpa('QPA:vn.prod.ha.*') → [RNA:FID:rosa:vn.01, RNA:FID:rosa:vn.02, ...]"
+    latency: "10-50ms (regional cache)"
+    caller: "Coda intent broadcaster"
+  
+  query_5_resolve_alc_to_qpa:
+    method: "QIDE.resolve_alc(alc_code) → [qpa_list]"
+    example: "QIDE.resolve_alc('ALC:VN.Hanoi.Northern.Zone01') → [QPA:vn.prod.ha.001, ...]"
+    latency: "< 5ms (static mapping)"
+    caller: "Coda geographic router"
+
+qide_caching_strategy:
+  hyda_side_caching:
+    "Each Hyda maintains local FAP/FID/AFC cache"
+    "Update on startup and weekly"
+    "Reduce QIDE query load by 95%"
+  
+  regional_qide_caching:
+    "Regional server maintains hot registries (FAP, FID, AFC)"
+    "Real-time sync for QPA/RNA (device heartbeats)"
+    "Serve 1000+ Hyda queries/sec from regional server"
+  
+  cloud_qide_authority:
+    "Authoritative source for all registries"
+    "Append-only audit trail (RFC amendments)"
+    "Replicated for disaster recovery"
+```
+
+### 6.2 QIDE Update Flow (RFC Amendment)
+
+```yaml
+qide_update_scenario:
+  example: "CSA adds new AFC code for Machine Learning tasks"
+  
+  step_1_csa_proposes:
+    "CSA writes: AFC:50.01 = Machine Learning Processing"
+    "  - Cost: $1.00 per unit"
+    "  - Weight: 5"
+    "  - Dependencies: COGME engine"
+    "  - SLA: p95 < 5000ms"
+    "Submits to Poly Ledger as RFC amendment"
+  
+  step_2_approval:
+    "CGE reviews: Is this consistent with Constitution?"
+    "CEO reviews: Is this operationally sound?"
+    "Both approve → Status = APPROVED"
+  
+  step_3_publication:
+    "QIDE publishes update event: 'AFC registry updated, new codes: [50.01]'"
+    "Broadcast via Ant Tubes to all Hyda instances"
+  
+  step_4_propagation:
+    "Regional QIDE servers fetch update from cloud (within 5 minutes)"
+    "Local Hyda cache invalidates entries (RFC amendment invalidates caches)"
+    "Next query to QIDE for AFC code: fetch fresh from regional server"
+  
+  step_5_verification:
+    "Hyda broadcasts ACK: 'Received AFC:50.01 update'"
+    "Coda tracks ACK rate (goal: 99% within 10 minutes)"
+    "If <90% ACK: CSS alert (possible devices offline)"
+
+qide_conflict_resolution:
+  scenario_old_hyda_has_stale_cache:
+    "Device A: has cached AFC:30.11.001 = {cost: $0.05, old_weight}"
+    "Device B: has fresh AFC:30.11.001 = {cost: $0.06, new_weight}"
+    "Intent broadcasts to both devices"
+    "Device A calculates cost using old cache; Device B uses new cache"
+    "Result: Inconsistent billing"
+    "Prevention: Hash-based cache invalidation on Poly Ledger amendment"
+```
+
+---
+
+## Part 7: Full Resolution Flow — From Intent to Execution
+
+### 7.1 End-to-End Resolution Example
+
+```
+SCENARIO: Sodina wants to "scan tax documents in VN office"
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+[Sodina's Intent]
+  goal: "scan_tax_documents"
+  target_location: "ALC:VN.Hanoi.Northern.Zone01"
+  time: "2026-03-19T14:32:15Z"
+
+         │
+         ▼ (HTTPS)
+[Coda Cognitive Layer]
+  ├─ Parse intent
+  ├─ Query QIDE: resolve_alc("ALC:VN.Hanoi.Northern.Zone01")
+  │  Result: [QPA:vn.prod.ha.001, QPA:vn.prod.ha.002, QPA:vn.prod.ha.003]
+  │
+  ├─ For each QPA, resolve to RNA devices:
+  │  QIDE.resolve_qpa("QPA:vn.prod.ha.001")
+  │  Result: RNA:FID:rosa:vn.hanoi.01 (10.1.2.3:3618)
+  │         RNA:FID:rosa:vn.hanoi.02 (10.1.2.4:3618)
+  │
+  ├─ Determine RC binding:
+  │  QIDE.resolve_afc("AFC:30.11.001") # tax scanning
+  │  Result: {cost: $0.05, weight: 1, rc: rc://tax_processing:v2.0.0}
+  │
+  ├─ Create IntentAtron:
+  │  {
+  │    intent_id: "scan-2026-03-19-001",
+  │    goal: "scan_tax_documents",
+  │    target_location: "ALC:VN.Hanoi.Northern.Zone01",
+  │    target_qpa: ["QPA:vn.prod.ha.001", ...],
+  │    target_rna: ["RNA:FID:rosa:vn.hanoi.01", ...],
+  │    afc_code: "AFC:30.11.001",
+  │    cost_estimate: "$0.10 × 2 devices = $0.20",
+  │    rc_binding: "rc://tax_processing:v2.0.0"
+  │  }
+  │
+  └─ Broadcast via Ant Tubes
+         │
+         ▼ (Ant Tubes gossip protocol)
+[Multiple Rosa Nodes (Hyda) Listening]
+
+  [Hyda Node 1: VN.Hanoi.1]
+    ├─ Receive IntentAtron broadcast
+    ├─ [Filter 1: ARA] Check Sodina has RX rights on tax_processing ✓
+    ├─ [Filter 2: RC] Validate AFC:30.11.001 satisfies RC constraints ✓
+    │  └─ Query QIDE.resolve_afc(AFC:30.11.001)
+    │     → {cost: $0.05, max_duration: 300s, max_disk: 500MB}
+    ├─ [Filter 3: Constraints] Check resource availability ✓
+    │  └─ Disk available > 500MB ✓
+    │  └─ Not over concurrent limit ✓
+    │
+    ├─ EXECUTE:
+    │  ├─ Resolve skill path: QIDE.resolve_afc(AFC:30.11.001)
+    │  │  → Find skill "peekaboo" (screenshot capability)
+    │  ├─ Resolve skill binary: QIDE.resolve_fap("ha:/partners/openclaw/skills/peekaboo")
+    │  │  → Load from t:/hace/partners/openclaw/skills/peekaboo/peekaboo.so
+    │  ├─ Execute skill with metering
+    │  ├─ Generate CommitLog entry
+    │  ├─ Generate ZE-Proof (hash chain)
+    │
+    └─ Send result → Coda
+
+  [Hyda Node 2: VN.Hanoi.2]
+    └─ Same flow in parallel
+         │
+         │ (Evidence Bundle)
+         ▼
+[Coda Receives Results]
+  ├─ Collect results from both Hyda nodes
+  ├─ Aggregate: "2 devices scanned; 47 documents found"
+  ├─ Calculate billing: 2 devices × $0.05 per scan = $0.10
+  ├─ Store evidence:
+  │  └─ Query QIDE.resolve_fid(FID:K-003) → AID:cosda:ledger:v1.3
+  │  └─ Append to Poly Ledger
+  │
+  └─ Notify Sodina in Hace Studio
+       "Scan complete: 47 documents, cost $0.10"
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+KEY QIDE QUERIES EXECUTED:
+1. resolve_alc("ALC:VN.Hanoi...") → QPA list
+2. resolve_qpa("QPA:vn.prod.ha.001") → RNA list
+3. resolve_afc("AFC:30.11.001") → {cost, rc, sla}
+4. resolve_fap("ha:/partners/openclaw/skills/peekaboo") → binary path
+5. resolve_fid("FID:K-003") → ledger executor AID
+
+Total latency: ~500ms (acceptable for Sodina)
+```
+
+---
+
+## Part 8: Integration with Haceptor Systems
+
+### 8.1 Integration with ARA (Authority Rights)
+
+```yaml
+ara_with_identifiers:
+  principle: "ARA grants rights; QIDE resolves what those rights grant access to"
+  
+  example_ara_policy:
+    actor: "Sodina (HI)"
+    rights: "RX"  # Read + Execute
+    on_resource: "AFC:30.11.001"  # Tax scanning feature
+    
+    expanded:
+      "Sodina can READ the AFC:30.11.001 metadata (via QIDE.resolve_afc)"
+      "Sodina can EXECUTE AFC:30.11.001 on any Hyda (via Intent broadcast)"
+      "But FC:40.* (Finance operations) is forbidden (ARA policy))
+  
+  check_flow:
+    "Intent arrives at Hyda"
+    "Hyda checks: Does Sodina have RX on AFC:30.11.001?"
+    "Query ARA_POLICY[actor=Sodina, afc=AFC:30.11.001]"
+    "If yes: pass Filter 1; proceed to Filter 2"
+```
+
+### 8.2 Integration with RC (Rule Contracts)
+
+```yaml
+rc_with_identifiers:
+  principle: "RC defines bounds; QIDE resolves those bounds"
+  
+  example_rc_clause:
+    "rc://tax_processing:v2.0.0"
+    constraints:
+      allowed_afc: [AFC:30.11.001, AFC:30.11.002, AFC:30.11.003]
+      forbidden_afc: [AFC:40.*, AFC:50.*]
+      max_cost: "$10.00 per hour"
+  
+  check_flow:
+    "Intent arrives with AFC:30.11.001"
+    "Hyda checks: Is AFC:30.11.001 ∈ RC.allowed_afc?"
+    "Query QIDE.resolve_afc(AFC:30.11.001)"
+    "Query RC_BINDING[Intent.rc_hash]"
+    "If AFC is in allowed list: pass Filter 2; proceed to metering"
+```
+
+### 8.3 Integration with RNA Registry
+
+```yaml
+rna_with_identifiers:
+  principle: "RNA resolves devices; QPA resolves locations; QIDE routes Intents"
+  
+  flow:
+    "Intent targets: ALC:VN.Hanoi.Northern.Zone01"
+    "Step 1: QIDE.resolve_alc(...) → [QPA:vn.prod.ha.001, ...]"
+    "Step 2: QIDE.resolve_qpa(...) → [RNA:FID:rosa:vn.hanoi.01, ...]"
+    "Step 3: RNA_RESOLVER[RNA:FID:rosa:vn.hanoi.01] → {IP: 10.1.2.3, port: 3618}"
+    "Step 4: Broadcast IntentAtron to 10.1.2.3:3618"
+    "Step 5: Device receives; executes if filters pass"
+
+rna_registry_integration:
+  "RNA registry maintains: FID↔device mapping"
+  "QIDE maintains: ALC↔QPA↔RNA mapping"
+  "Together they enable permanent addressing + dynamic IP resolution"
+```
+
+---
+
+## Part 9: Implementation Checklist for CTO
+
+```yaml
+phase_1_identifiers_integration:
+  tasks:
+    - [ ] Implement FAP→RRP resolver in Hyda bootloader
+    - [ ] Cache FAP results locally (1hr TTL, 10K entry LRU)
+    - [ ] Implement FID→AID hotswap mechanism
+    - [ ] Test FID upgrade without re-linking
+    
+phase_2_qide_multi_tier:
+  tasks:
+    - [ ] Deploy regional QIDE servers (VN, US, EU, AP)
+    - [ ] Implement Tier 1 cache (Hyda local)
+    - [ ] Implement Tier 2 query (regional QIDE)
+    - [ ] Implement Tier 3 fallback (cloud QIDE)
+    - [ ] Benchmark: p99 latency < 100ms for cached queries
+    
+phase_3_afc_billing:
+  tasks:
+    - [ ] Define AFC hierarchy (50+ base AFCs)
+    - [ ] Implement AFC→metadata resolution
+    - [ ] Integrate with cost calculator
+    - [ ] Track billing per-AFC per-user per-day
+    
+phase_4_location_addressing:
+  tasks:
+    - [ ] Design ALC schema (geographic hierarchy)
+    - [ ] Implement ALC→QPA mapping
+    - [ ] Integrate with Hyda broadcasting
+    - [ ] Test: Intent broadcast to region resolves correctly
+    
+phase_5_full_integration_tests:
+  tasks:
+    - [ ] Intent receipt → FAP resolution → skill loading
+    - [ ] AFC resolution → cost calculation → billing
+    - [ ] ALC resolution → device broadcast → execution
+    - [ ] FID upgrade → all nodes switch to new AID
+    - [ ] Load test: 1000 concurrent QIDE queries
+    
+success_criteria:
+  - [ ] FAP→RRP resolution < 1ms (p95, cached)
+  - [ ] FID upgrade zero-downtime hot-swap
+  - [ ] AFC cost billing accurate to 0.1%
+  - [ ] ALC geographic broadcast 95%+ device participation
+  - [ ] QIDE p99 latency < 100ms even at peak load
+```
+
+---
+
+## Conclusion: The Unified Identifier Tapestry
+
+Haceptor's power comes from **unified, composable identifier systems**:
+
+- **FAP/RRP** — Semantic-to-physical (code routing)
+- **FID/AID** — Immutable slots + runtime upgrades (engine architecture)
+- **AFC/AFN/AFH** — Feature classification (billing, governance)
+- **QPA/ALC** — Location addressing (geographic distribution)
+- **RNA** — Device identity (permanent traceability)
+- **QIDE** — Universal resolver (centralized but distributed)
+
+Together, they enable **deterministic, auditable, composable remote execution** at global scale.
+
+---
+
+**END OF HACEPTOR IDENTIFIER SYSTEMS INTEGRATION**

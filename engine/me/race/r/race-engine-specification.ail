@@ -1,0 +1,1298 @@
+---
+id: AIL://hace.k.engine.me.race.engine-specification.v1
+intent: SPECIFY_ENGINE
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RACE Engine Technical Specification"
+  vi: "Đặc tả kỹ thuật RACE Engine"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+    - "ha:/k/engine/infra/core/rac/c/rac-core-infra-canon.ail"
+---
+
+# RACE Engine - Comprehensive Technical Reference
+
+## Table of Contents
+
+1. Component Specifications
+2. API Contract
+3. Data Structures
+4. Determinism Guarantees
+5. Error Handling
+6. Implementation Checklist
+7. Performance & Scaling
+8. Test Coverage Requirements
+
+---
+
+## 1. Component Specifications
+
+### 1.0 COMET module map (RAC/RAB/RAM/RAX)
+
+RACE implements the COMET layer as an internal modular stack:
+
+```text
+RAC (protocol adapter / envelope operations)
+  ↓
+RAB (actor binding: capability + authority)
+  ↓
+RAM (address resolution: actor/node/zone)
+  ↓
+RAX (exchange: fabric selection + transport binding)
+```
+
+Key rule: **COMET transports intent/events; Kernel executes.**
+
+### 1.1 Macro Orchestrator (Tier 0)
+
+**Responsibility**: Execute sequential, conditional, and looping macro scripts
+
+```yaml
+Interface:
+  input: "MacroScript (textual program with steps)"
+  output: "ExecutionResult with state changes"
+
+MacroScript Format:
+  description: |
+    YAML-based DSL for expressing RAC call workflows.
+    Supports: sequences, conditionals, loops, error handling.
+  
+  example: |
+    name: "multi_hop_payment"
+    steps:
+      - name: "initiate"
+        operation: build_envelope
+        params: {actor_id: "finance", scope: "payments.execute"}
+        outputs: {envelope, call_id}
+      
+      - name: "dispatch"
+        operation: dispatch
+        params: {envelope: $.initiate.envelope}
+        outputs: {return_envelope}
+      
+      - name: "verify"
+        operation: verify_return
+        params: {
+          return_bytes: $.dispatch.return_envelope,
+          call_id: $.initiate.call_id
+        }
+      
+      - name: "commit"
+        condition: "$.verify.status == 'OK'"
+        operation: ledger_commit
+        params: {call_id: $.initiate.call_id}
+
+Execution Model:
+  type: "Sequential with branching"
+  state_machine: |
+    [READY] → [STEP_1] → [STEP_2] → ... → [COMPLETED] or [ERROR]
+  
+  error_handling: |
+    If step N fails:
+    1. Evaluate error handlers (if_error_then)
+    2. Optionally rollback (compensate previous steps)
+    3. Continue to next step or terminate
+  
+  idempotency: |
+    Each step records its own idempotency guard
+    (call_id prevents duplicate execution on gateway)
+```
+
+### 1.2 RAC Envelope Builder (Tier 1)
+
+**Responsibility**: Build canonical envelope with all metadata
+
+#### 1.2.1 RC Resolver
+
+```yaml
+Interface:
+  input: "rc_id: string (e.g., 'invoice.approval')"
+  output: "RcSpecification"
+
+RcSpecification Structure:
+  rc_id: string
+  description: string
+  input_schema: JSONSchema
+  output_schema: JSONSchema
+  required_authority: Scope
+  fee_base_minor_units: integer
+  fee_multiplier_bps: integer        # basis points, e.g. 10000 = 1.0x
+  rc_t_profile_id: string
+  timeout_ms: integer
+  retry_policy: RetryPolicy
+
+Determinism Properties:
+  lookup_determinism: "Same rc_id always returns same spec"
+  caching: "Cache results for session duration"
+  immutability: "RC specs treated as immutable once published"
+```
+
+#### 1.2.2 Authority Binder
+
+```yaml
+Interface:
+  input: "actor_id, requested_scope, current_authority"
+  output: "narrowed_authority_bytes"
+
+Narrowing Algorithm:
+  step_1: "Validate actor_id exists and has identity key"
+  step_2: "Lookup actor's current authority level"
+  step_3: "Check if requested_scope ⊆ current_authority"
+  step_4: "Compute intersection: narrowed = requested ∩ current"
+  step_5: "Serialize narrowed authority to bytes"
+  step_6: "Return canonical bytes (deterministic order)"
+
+Authority Narrowing Example:
+  | Hop | Actor Authority | Requested Scope | Result |
+  |-----|---|---|---|
+  | SRV | finance.* | payments.execute | payments.execute (narrowed) |
+  | G1  | finance.* | payments.execute | payments.verify (further narrowed) |
+  | G2  | finance.* | payments.verify | payments.settle (final) |
+
+Determinism:
+  encoding: "Consistent scope serialization (no dict ordering)"
+  idempotent: "Same inputs always produce same bytes"
+
+Security:
+  expansion_guard: "Reject if scope expands (hard fail)"
+  immutability: "Once bound, authority cannot be rebound"
+```
+
+#### 1.2.3 RC-T (Transport Profile) Resolver
+
+```yaml
+Interface:
+  input: "rc_id, rc_t_profile_id"
+  output: "profile_hash (32 bytes)"
+
+RC-T Profile:
+  definition: "Transport layer configuration (protocol, security, timeout)"
+  
+  fields:
+    protocol: enum [mcp, http, grpc, direct]
+    security_level: enum [tls12, tls13, none]
+    timeout_ms: integer
+    retry_policy: {max_retries, backoff_ms}
+    qos_class: enum [high, normal, low]
+    fee_multiplier_bps: integer      # basis points; avoid floats in any fee-critical path
+
+Determinism:
+  hash_computation: "SHA256(canonical_encoding(profile))"
+  immutability: "Once resolved and hashed, cannot change"
+
+Semantics:
+  fc_t_hash_purpose: "Included in envelope signature"
+  tampering_detection: "Any RC-T change breaks signature"
+```
+
+#### 1.2.4 Federation Planner
+
+```yaml
+Interface:
+  input: "rc_id, target_actor, federation_flag"
+  output: "federation_path (list of hops) or None"
+
+Federation Path Sealing:
+  algorithm: |
+    IF federation_flag == false:
+        federation_path = None
+    ELSE:
+        federation_path = COMPUTE_ROUTING(target_actor)
+        FOR EACH hop IN federation_path:
+            hop.merkle_leaf = SHA256(
+                hop.gateway_id || 
+                hop.authority_scope || 
+                hop.fee_amount ||
+                rc_t_hash
+            )
+        merkle_root = MERKLE_TREE_ROOT(hop.merkle_leaf for all hops)
+        
+        RETURN {
+            path: federation_path,
+            merkle_root: merkle_root
+        }
+  
+  merkle_immutability: |
+    - Merkle root computed BEFORE envelope signature
+    - Any path modification → merkle changes → signature invalid
+    - Gateway validates path via merkle proof (cannot rewrite)
+
+Fee Computation:
+  formula: |
+    FOR EACH hop_i IN path:
+        base_fee_i = LOOKUP_FEE_TIER(hop_i.gateway_id)
+        multiplier_bps_i = rc_t.fee_multiplier_bps
+        priority_bps_i = request.priority_bps  (10000 for normal)
+        hop_fee_minor = base_fee_i * multiplier_bps_i * priority_bps_i / 10000 / 10000
+        cumulative_fee_minor += hop_fee_minor
+  
+  determinism: |
+    - No floating-point in critical path (use fixed-point or integers)
+    - Same inputs → same fee across runtimes
+    - Test vectors validate fee computation matches Rust
+
+Determinism:
+  routing: "Deterministic routing (no variation)"
+  merkle: "Merkle tree computation deterministic"
+  fee: "Fee accumulation deterministic"
+```
+
+#### 1.2.5 Canonical Encoder
+
+```yaml
+Interface:
+  input: "envelope_components (call_id, authority, payload, ...)"
+  output: "bytes (exactly N bytes, always)"
+
+Envelope Byte Structure:
+  description: |
+    Byte-level field ordering (matches Rust reference exactly)
+  
+  layout:
+    offset_0_15: "call_id (16 bytes)"
+    offset_16_31: "correlation_id (16 bytes)"
+    offset_32_63: "rc_hash (32 bytes, SHA256)"
+    offset_64_95: "schema_hash (32 bytes, authority narrowing rules hash)"
+    offset_96_127: "profile_hash (32 bytes, RC-T hash)"
+    offset_128: "federation_flag (1 byte, 0x00 or 0x01)"
+    offset_129_160: "federation_merkle_root (32 bytes, IF flag==0x01)"
+    offset_161_168: "authority_length (8 bytes, little-endian)"
+    offset_169_onwards: "authority_bytes (variable)"
+    offset_N: "payload_length (8 bytes, little-endian)"
+    offset_N+8_onwards: "payload_bytes (variable)"
+  
+  encoding_rules:
+    little_endian: "All integers serialize as little-endian"
+    no_floating_point: "Fees serialized as integers in minor units"
+    no_dict_ordering: "Use explicit field order (not language dict)"
+    field_order: "Fixed and non-negotiable (see layout above)"
+    padding: "No padding between fields"
+
+---
+
+## 2. COMET subsystem specifications (RAC/RAB/RAM/RAX)
+
+This section defines RACE’s internal COMET-facing contracts. These are engine contracts (not wire format).
+
+### 2.1 RAC (Protocol Adapter)
+
+Responsibilities:
+- accept intent/event/stream requests from APE
+- build canonical envelope bytes (via Tier 1 + Tier 2)
+- present a carrier-agnostic dispatch API
+
+Non-goals:
+- execute business logic
+- interpret payload semantics in transport/adapters
+
+### 2.2 RAB (Actor Binding)
+
+Responsibilities:
+- bind `actor_id` + capability + requested scope into a deterministic binding
+- enforce monotonic authority narrowing before dispatch
+
+Outputs:
+- canonical `authority_bytes` included in the signed envelope
+
+### 2.3 RAM (Address Resolution)
+
+Responsibilities:
+- resolve `actor://...`, `node://...`, `zone://...` to routable targets
+- provide deterministic resolution under a given policy snapshot
+
+Notes:
+- RAM may be backed by local tables, discovery services, or policy bundles.
+- RAM outputs MUST NOT leak into canonical signed bytes unless explicitly specified by canon.
+
+### 2.4 RAX (Exchange / Fabric)
+
+Responsibilities:
+- select exchange fabric: local bus / p2p / cluster / global
+- provide transport binding (MCP, HTTP, direct, etc.) as a carrier-only channel
+- manage delivery semantics (timeout, retries) with ledger-based deduplication
+
+Plugin model:
+- **Transport plugin**: implements byte movement + ACK semantics
+- **Adapter plugin**: maps canonical bytes ↔ transport message framing (e.g. base64 in JSON-RPC)
+
+Canon constraint:
+- transport framing MUST NOT modify canonical envelope bytes.
+
+Determinism Enforcement:
+  test_vectors: |
+    For each test input:
+    - Compute envelope_bytes in Python
+    - Compute envelope_bytes in Rust
+    - Compare: must be byte-identical
+    - If differ: investigation and fix required
+  
+  ci_validation: |
+    On every commit:
+    - Run test vectors across Python/Rust/Wasm
+    - Block merge if any divergence detected
+    - Track determinism test coverage metrics
+
+Example Encoding (Python):
+
+    def encode_canonical_envelope(
+        call_id: bytes,
+        correlation_id: bytes,
+        rc_hash: bytes,
+        schema_hash: bytes,
+        profile_hash: bytes,
+        federation_flag: int,
+        federation_merkle: Optional[bytes],
+        authority_bytes: bytes,
+        payload_bytes: bytes,
+    ) -> bytes:
+        """Encode envelope exactly matching Rust."""
+        
+        envelope = bytearray()
+        
+        # Fields 1-3: Hashes (deterministic)
+        envelope.extend(call_id[:16])
+        envelope.extend(correlation_id[:16])
+        envelope.extend(rc_hash[:32])
+        envelope.extend(schema_hash[:32])
+        envelope.extend(profile_hash[:32])
+        
+        # Field 4: Federation flag
+        envelope.append(federation_flag & 0xFF)
+        
+        # Field 5: Federation merkle (conditional)
+        if federation_flag == 0x01:
+            envelope.extend(federation_merkle[:32])
+        
+        # Field 6: Authority length + bytes
+        auth_len = len(authority_bytes)
+        envelope.extend(auth_len.to_bytes(8, byteorder='little'))
+        envelope.extend(authority_bytes)
+        
+        # Field 7: Payload length + bytes
+        payload_len = len(payload_bytes)
+        envelope.extend(payload_len.to_bytes(8, byteorder='little'))
+        envelope.extend(payload_bytes)
+        
+        return bytes(envelope)
+    
+    # Test against Rust (in CI):
+    def test_canonical_encoding():
+        test_vector = {
+            "call_id": "0x550e8400...",
+            "rc_id": "invoice.approval",
+            "authority": "finance.review",
+            "payload": {"invoice_id": "12345", ...},
+            "expected_envelope": "0x...",  # Rust output
+        }
+        
+        computed = encode_canonical_envelope(...)
+        assert computed == bytes.fromhex(test_vector["expected_envelope"])
+```
+
+### 1.3 RAC Signer (Tier 2)
+
+**Responsibility**: Create cryptographic signature over canonical envelope
+
+```yaml
+Interface:
+  input: "envelope_bytes, private_key"
+  output: "signature (64 bytes)"
+
+Algorithm:
+  primary: "Ed25519 (deterministic, RFC 8032)"
+  secondary: "secp256k1 (if actor policy requires)"
+  
+  ed25519_signature:
+    curve: "Edwards25519"
+    hash_function: "SHA512 (per RFC 8032)"
+    signature_size: "64 bytes"
+    determinism: "Same envelope + key always produces same signature"
+  
+  key_formatting:
+    private_key_storage: "32 bytes (seed)"
+    public_key_derivation: "Deterministic from private (no randomness)"
+
+Keyring Abstraction:
+  description: "Pluggable key custody interface"
+  
+  implementations:
+    file_based:
+      location: "~/.race/keys/{actor_id}.pem"
+      security: "File permissions 0600"
+      startup: "Passphrase-protected"
+    
+    hsm_based:
+      location: "HSM (e.g., Thales Luna, Yubi)"
+      api: "PKCS#11"
+      benefit: "Key never leaves HSM"
+      signing: "Request HSM to sign (deterministic)"
+    
+    in_memory:
+      usage: "Dev/test only"
+      warning: "Never use in production"
+  
+  interface:
+    "keyring.sign(envelope_bytes) -> signature"
+    "keyring.get_public_key(actor_id) -> bytes"
+
+Determinism:
+  edge_case_1: |
+    If HSM firmware updates:
+    → Verify signatures still deterministic
+    → Regression test vectors
+  
+  monitoring: |
+    Shadow execution: randomly sample 0.1% of calls
+    - Compute signature twice
+    - Verify bit-for-bit identical
+    - Log any divergence
+```
+
+### 1.4 Call Dispatcher (Tier 3)
+
+**Responsibility**: Send signed envelope to RAC Gateway
+
+```yaml
+Interface:
+  input: "SignedEnvelope, target_gateway, timeout_ms"
+  output: "RacReturn (or timeout/error)"
+
+Carrier Binding (MCP Default):
+  protocol: "Model Context Protocol (JSON-RPC 2.0)"
+  
+  request_format:
+    {
+      "jsonrpc": "2.0",
+      "method": "rac:dispatch",
+      "params": {
+        "envelope": "<base64-encoded-bytes>",
+        "call_id": "<hex-string>",
+        "timeout_ms": 5000
+      },
+      "id": 12345
+    }
+  
+  response_format:
+    {
+      "jsonrpc": "2.0",
+      "result": {
+        "envelope": "<base64-encoded-return>",
+        "status": "executed|rejected|timeout",
+        "cumulative_fee": 147
+      },
+      "id": 12345
+    }
+
+Fallback Carriers:
+  - "HTTP POST /rac/dispatch (if MCP unavailable)"
+  - "gRPC (if HTTP not available)"
+  - "Direct socket (development only)"
+
+Timeout Handling:
+  per_hop_timeout: "timeout_ms per network round-trip"
+  
+  strategy:
+    step_1: "Start timer"
+    step_2: "Send envelope to gateway"
+    step_3: "Wait for response"
+    step_4: "If timeout:"
+    step_5a:  "  - Return TimeoutError to caller"
+    step_5b:  "  - Caller can retry (ledger prevents double-execute at gateway)"
+  
+  backoff_policy:
+    attempt_1: "timeout_ms (e.g., 5000)"
+    attempt_2: "timeout_ms × 1.5 (e.g., 7500)"
+    attempt_3: "timeout_ms × 2.0 (e.g., 10000)"
+    max_attempts: 3
+    total_time_limit: 30000 ms
+
+Network Resilience:
+  retry_logic: |
+    Retries are SAFE because:
+    1. Call ID is deterministic (same call → same call_id)
+    2. Gateway has idempotency ledger
+    3. Duplicate call_id → gateway returns cached result
+    4. No double-execution on gateway
+  
+  circuit_breaker:
+    pattern: "If gateway unavailable for > 5 min"
+    action: "Fail fast without retry"
+    monitoring: "Alert ops team"
+
+Determinism:
+  envelope_serialization: "Consistent base64 encoding"
+  timeout_handling: "No jitter in timeout (fixed per attempt)"
+```
+
+### 1.5 Return Verifier (Tier 4)
+
+**Responsibility**: Validate return envelope signature and fee proof
+
+```yaml
+Interface:
+  input: "return_envelope_bytes, call_id, expected_merkle_root"
+  output: "VerificationResult (OK | SIGNATURE_FAILED | FEE_MISMATCH | ...)"
+
+Verification Steps:
+  step_1_parse:
+    operation: "Deserialize return envelope"
+    fields: [call_id, result_payload, cumulative_fee, fee_proof, signature]
+  
+  step_2_signature:
+    operation: "Verify signature using gateway/client public key"
+    check: "Ed25519 signature valid over return_envelope bytes"
+    failure: "SIGNATURE_INVALID → reject"
+  
+  step_3_call_id_match:
+    operation: "Verify return.call_id == outbound.call_id"
+    failure: "CALL_ID_MISMATCH → reject"
+  
+  step_4_merkle_validation:
+    operation: "If expected_merkle_root provided"
+    check: "Verify fee_proof.merkle_root == expected_merkle_root"
+    reason: "Proves path wasn't tampered with"
+    failure: "MERKLE_MISMATCH → reject"
+  
+  step_5_fee_validation:
+    operation: "Verify fee_proof.cumulative_fee matches expected"
+    formula: |
+      expected_fee = SUM(
+          base_fee_i × rc_t.multiplier × priority_i
+          for each hop i
+      )
+    check: "fee_proof.cumulative_fee == expected_fee"
+    failure: "FEE_MISMATCH → reject"
+    reason: "Prevents fee inflation attacks"
+  
+  step_6_hop_count:
+    operation: "Verify fee_proof.hop_count matches federation path length"
+    check: "len(federation_path) == fee_proof.hop_count"
+    failure: "HOP_COUNT_MISMATCH → reject"
+    reason: "Detects path shortcutting"
+
+Determinism:
+  all_checks_deterministic: "Same envelope bytes produce same result"
+  cryptographic_operations: "Ed25519 verification deterministic"
+
+Error Reporting:
+  error_codes:
+    SIGNATURE_INVALID: "Gateway/client signature does not verify"
+    CALL_ID_MISMATCH: "Return call_id != request call_id"
+    MERKLE_MISMATCH: "Merkle root in return != expected"
+    FEE_MISMATCH: "Cumulative fee incorrect"
+    HOP_COUNT_MISMATCH: "Fee proof hop count != path length"
+    REPLAY_DETECTED: "Call already processed (in idempotency ledger)"
+```
+
+### 1.6 Idempotency Ledger Manager (Tier 5)
+
+**Responsibility**: Track call lifecycle and prevent duplicates
+
+```yaml
+Interface:
+  input: "call_id, call_metadata, status"
+  output: "ledger entry persisted"
+
+Ledger Schemas:
+
+  outbound_ledger:
+    primary_key: "(actor_id, call_id)"
+    fields:
+      actor_id: string
+      call_id: bytes(16)
+      correlation_id: bytes(16)
+      timestamp: timestamp
+      status: enum [PENDING, COMMITTED, REJECTED]
+      result_hash: hash(32)  # Optional if COMMITTED
+      cumulative_fee: float  # Optional if COMMITTED
+      error_message: string  # Optional if REJECTED
+    
+    purpose: "Prevent sending identical call twice"
+    
+    query_semantics: |
+      "Have we (actor_id) already sent this call_id?"
+      If yes and status==COMMITTED: return cached result
+      If yes and status==PENDING: retry or fast-fail (depends on policy)
+      If no: proceed with normal flow
+
+  inbound_ledger:
+    primary_key: "(to_actor, call_id)"
+    fields:
+      to_actor: string
+      call_id: bytes(16)
+      from_actor: string
+      result_hash: hash(32)
+      cumulative_fee: float
+      timestamp: timestamp
+      merkle_root: Optional[hash(32)]  # For federated calls
+    
+    purpose: "Detect duplicate requests at gateway"
+    
+    semantics: |
+      "Has our gateway already processed this call_id?"
+      If yes: return cached result (no double-execution)
+      If no: process normally
+
+  federation_ledger:
+    primary_key: "(call_id, next_gateway_id)"
+    fields:
+      call_id: bytes(16)
+      next_gateway_id: string
+      merkle_root: bytes(32)
+      verified: bool
+      timestamp: timestamp
+    
+    purpose: "Prevent infinite loops in federation"
+    
+    semantics: |
+      "Has this call_id already been forwarded to this gateway?"
+      If yes: reject (prevents loops)
+      If no: allow forwarding
+
+Persistence Requirements:
+  database: "PostgreSQL 13+ or SQLite 3.40+"
+  
+  write_ahead_log:
+    purpose: "Crash recovery - ensure durability"
+    implementation: "WAL mode for SQLite or standard WAL for PostgreSQL"
+    guarantee: "Ledger entry persists even if server crashes"
+  
+  transactions:
+    isolation_level: "SERIALIZABLE"
+    reason: "Prevent race conditions on concurrent calls with same call_id"
+    example: |
+      Two identical calls arrive simultaneously
+      Both check ledger (both see: no entry)
+      One commits first
+      Second must detect duplicate and return cached result
+      (Serializable isolation guarantees this)
+
+Garbage Collection Policy:
+  retention_period: "90 days minimum"
+  
+  rationale: |
+    Prevents replay attacks:
+    - Actor generates call_id = H(actor || scope || intent || nonce)
+    - If nonce reused after 90 days: caller at risk of replay
+    - Ledger retention >= max_retry_period
+  
+  cleanup: |
+    - Archive to cold storage after retention
+    - Periodic vacuum to reclaim disk space
+    - Monitor ledger growth (can grow large)
+
+Determinism:
+  ledger_entries: "Deterministic encoding (consistent field order)"
+  timestamp_recording: "Recorded at commit time (no variation)"
+  idempotent_writes: "Writing same entry twice is safe (CAS semantics)"
+```
+
+---
+
+## 2. API Contract
+
+### 2.1 Python API Surface
+
+```python
+from race.engine import RACEngine
+from race.types import (
+    SignedEnvelope, RACReturn, VerificationResult,
+    RACError, TimeoutError, PolicyViolation
+)
+
+# Initialization
+engine = RACEngine(
+    keyring="hsm://localhost:5696",  # Or "file://~/.race/keys"
+    ledger_uri="postgresql://ledger-db:5432/race",
+    carrier_binding="mcp://mcp-router:9999",
+    determinism_mode="strict",  # strict | permissive
+    test_mode=False
+)
+
+# Main API methods
+envelope: SignedEnvelope = engine.build_envelope(
+    actor_id="finance-server-01",
+    scope="payments.process",
+    rc_id="payment.transfer",
+    intent={"amount": 1000, "currency": "USD"},
+    call_id=None,  # Optional: if not provided, computed deterministically
+    nonce=None,  # Optional: if not provided, derived from intent
+    federation=False,
+    federation_path=None,
+)
+# Returns: SignedEnvelope with {call_id, envelope_bytes, signature, metadata}
+
+return_envelope: RACReturn = engine.dispatch(
+    envelope=envelope,
+    timeout_ms=5000,
+    retry_count=3,
+)
+# Returns: RACReturn with {call_id, result_payload, cumulative_fee, signature}
+
+verified: VerificationResult = engine.verify_return(
+    return_bytes=return_envelope.bytes(),
+    call_id=envelope.call_id,
+    expected_merkle_root=None,  # Provided if federation=True
+)
+# Returns: VerificationResult with {status, fee_valid, signature_valid}
+
+# Low-level methods
+call_id = engine.compute_call_id(
+    actor_id="finance-server-01",
+    scope="payments.process",
+    intent_hash=b"...",
+    nonce=b"..."
+)
+# Returns: 16-byte call_id (deterministic)
+
+canonical_bytes = engine.encode_envelope(
+    call_id=b"...",
+    correlation_id=b"...",
+    rc_hash=b"...",
+    # ... other fields
+)
+# Returns: byte-for-byte canonical envelope
+
+signature = engine.sign_envelope(canonical_bytes)
+# Returns: 64-byte Ed25519 signature
+
+# Error handling
+try:
+    result = engine.dispatch(envelope)
+except TimeoutError as e:
+    print(f"Gateway timeout: {e}")
+    # Caller can retry - ledger prevents double-execution
+except PolicyViolation as e:
+    print(f"Policy violation: {e}")
+    # Cannot retry - authorization failed
+except RACError as e:
+    print(f"RAC error: {e}")
+    # Handle generically
+```
+
+### 2.2 Rust API Surface
+
+```rust
+use race::engine::{RACEngine, Config};
+use race::types::{SignedEnvelope, RACReturn, CallId};
+
+pub trait RACEngine: Send + Sync {
+    
+    async fn build_envelope(
+        &self,
+        actor_id: &ActorId,
+        scope: &Scope,
+        rc_id: &RcId,
+        intent: &[u8],
+        federation: bool,
+        call_id: Option<&CallId>,
+        nonce: Option<&[u8; 16]>,
+    ) -> Result<SignedEnvelope, RACError>;
+    
+    async fn dispatch(
+        &self,
+        envelope: &SignedEnvelope,
+        timeout: Duration,
+        retry_count: u32,
+    ) -> Result<RACReturn, RACError>;
+    
+    fn verify_return(
+        &self,
+        return_bytes: &[u8],
+        call_id: &CallId,
+        expected_merkle_root: Option<&Hash>,
+    ) -> Result<VerificationResult, RACError>;
+    
+    // Determinism validation
+    fn determinism_check(&self) -> Result<DeterminismReport, RACError>;
+}
+
+// Example usage
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let config = Config::new()
+        .keyring("hsm://localhost:5696")
+        .ledger("postgresql://...")
+        .carrier("mcp://...");
+    
+    let engine = RACEngine::new(config).await?;
+    
+    let actor_id = ActorId::from("finance-server-01");
+    let scope = Scope::from("payments.process");
+    let rc_id = RcId::from("payment.transfer");
+    
+    let envelope = engine.build_envelope(
+        &actor_id,
+        &scope,
+        &rc_id,
+        b"intent-data",
+        false,  // no federation
+        None,   // compute call_id
+        None,   // compute nonce
+    ).await?;
+    
+    let return_envelope = engine.dispatch(
+        &envelope,
+        Duration::from_millis(5000),
+        3,  // retry count
+    ).await?;
+    
+    let verified = engine.verify_return(
+        &return_envelope.to_bytes(),
+        &envelope.call_id(),
+        None,
+    )?;
+    
+    Ok(())
+}
+```
+
+---
+
+## 3. Data Structures
+
+### Envelope Structure (Wire Format)
+
+```yaml
+SignedEnvelope:
+  composition: "All components needed to verify call"
+  
+  call_id:
+    type: "bytes(16)"
+    source: "SHA256(actor_id || scope || intent_hash || nonce)[0..16]"
+    determinism: "Same inputs always produce same call_id"
+    purpose: "Idempotency key for ledger"
+  
+  correlation_id:
+    type: "bytes(16)"
+    source: "UUID or deterministic session ID"
+    purpose: "Link request/response in logging"
+  
+  rc_hash:
+    type: "hash(32)"
+    computation: "SHA256(canonical_rc_spec)"
+    purpose: "Immutable reference to RC specification"
+  
+  schema_hash:
+    type: "hash(32)"
+    computation: "SHA256(authority_narrowing_rules)"
+    purpose: "Ensure authority schema unchanged"
+  
+  profile_hash:
+    type: "hash(32)"
+    computation: "SHA256(canonical_rc_t_profile)"
+    purpose: "Immutable reference to transport profile"
+  
+  federation_flag:
+    type: "byte(1)"
+    values: [0x00, 0x01]
+    0x00: "Single hop (no federation)"
+    0x01: "Multi-hop federation with merkle sealing"
+  
+  federation_merkle:
+    type: "hash(32) | None"
+    presence: "Only if federation_flag == 0x01"
+    computation: "Merkle root over all hops"
+    purpose: "Prevents path tampering"
+  
+  authority_bytes:
+    type: "variable uint8 array"
+    encoding: "[length: u64_le][data: bytes]"
+    content: "Serialized narrowed authority scope"
+  
+  payload_bytes:
+    type: "variable uint8 array"
+    encoding: "[length: u64_le][data: bytes]"
+    content: "Intent/input for RC execution"
+  
+  signature:
+    type: "bytes(64)"
+    algorithm: "Ed25519 (RFC 8032)"
+    covers: "All envelope fields (including merkle)"
+    determinism: "Same envelope + key always same signature"
+```
+
+---
+
+## 4. Determinism Guarantees
+
+### Determinism Testing Matrix
+
+```
+┌─────────────────┬─────────┬──────┬──────┬──────┐
+│ Operation       │ Python  │ Rust │ Wasm │ Dart │
+├─────────────────┼─────────┼──────┼──────┼──────┤
+│ Call ID         │ ✓ (tv)  │ ✓    │ ✓    │ ✓    │
+│ Envelope        │ ✓ (tv)  │ ✓    │ ✓    │ -    │
+│ Authority Bind  │ ✓ (tv)  │ ✓    │ ✓    │ -    │
+│ Signature       │ ✓ (tv)  │ ✓    │ ✓    │ -    │
+│ Fee Computation │ ✓ (tv)  │ ✓    │ ✓    │ -    │
+│ Return Verify   │ ✓ (tv)  │ ✓    │ ✓    │ ✓    │
+└─────────────────┴─────────┴──────┴──────┴──────┘
+
+Legend:
+  ✓ = Implemented
+  ✓ (tv) = Tested against Rust via test vectors
+  - = Not applicable (e.g., Dart cannot sign)
+```
+
+### Test Vector Coverage
+
+```yaml
+Categories:
+  single_hop: &test_count 15
+    - normal_call
+    - authority_narrowing
+    - large_payload
+    - empty_payload
+    - maximum_nonce
+    - call_id_derivative
+  
+  multi_hop_federation: &test_count 20
+    - 2_hop_simple
+    - 3_hop_chain
+    - merkle_verification
+    - fee_accumulation
+    - authority_cascading
+  
+  error_scenarios: &test_count 10
+    - invalid_signature
+    - authority_expansion
+    - merkle_tampering
+    - fee_mismatch
+  
+  cross_runtime:
+    - python_vs_rust: validate>30 test vectors
+    - rust_vs_wasm: validate>20 test vectors
+    - python_vs_wasm: validate>20 test vectors
+
+total_vectors: "> 100"
+coverage_goal: "100% of execution paths"
+
+vector_format:
+  input:
+    actor_id: string
+    scope: string
+    rc_id: string
+    intent: JSON
+    nonce: hex_string
+    federation: bool
+    federation_path: [...]
+  
+  expected_output:
+    call_id: hex_string
+    canonical_envelope: hex_string
+    signature: hex_string
+    cumulative_fee: integer
+    expected_errors: [...]
+```
+
+---
+
+## 5. Error Handling
+
+### Error Taxonomy
+
+```yaml
+Hard Failures (No Retry):
+  - PolicyViolation: Authority expansion, RC not found
+  - SignatureFailed: Invalid signature
+  - AuthenticationFailed: Actor not found or blocked
+  - MerkleTampering: Path modified after sealing
+  - FeeInvalid: Cumulative fee doesn't match proof
+
+Soft Failures (Can Retry):
+  - TimeoutError: No response within timeout_ms
+  - NetworkError: Cannot reach gateway
+  - TemporaryUnavailable: Gateway temporarily down
+
+Transient Failures (Automatic Retry):
+  - TransportError: Carrier malfunction (auto-retry with backoff)
+  - PartialFailure: Some hops succeeded, some failed
+```
+
+### Error Reporting
+
+```python
+class RACError(Exception):
+    error_code: str
+    message: str
+    severity: str  # critical | error | warning | info
+    context: dict  # Additional debugging info
+    timestamp: datetime
+    call_id Optional[bytes]
+    
+    def __str__(self):
+        return f"[{self.error_code}] {self.message}"
+```
+
+---
+
+## 6. Implementation Checklist
+
+```yaml
+Core Components:
+  - [ ] Macro Orchestrator
+        - [ ] YAML DSL parser
+        - [ ] Step executor with state machine
+        - [ ] Error handler and rollback
+  
+  - [ ] RC Resolver
+        - [ ] RC registry (database or service)
+        - [ ] Spec validation
+        - [ ] Caching layer
+  
+  - [ ] Authority Binder
+        - [ ] Scope narrowing logic
+        - [ ] Authority serialization
+        - [ ] Policy validation
+  
+  - [ ] RC-T Resolver
+        - [ ] Profile lookup
+        - [ ] Hash computation
+        - [ ] Immutability enforcement
+  
+  - [ ] Federation Planner
+        - [ ] Routing algorithm
+        - [ ] Merkle tree construction
+        - [ ] Fee pre-computation
+  
+  - [ ] Canonical Encoder
+        - [ ] Byte-level encoding (matching Rust)
+        - [ ] Field ordering
+        - [ ] No floating-point
+  
+  - [ ] RAC Signer
+        - [ ] Ed25519 signing
+        - [ ] Keyring abstraction (HSM/file/in-memory)
+        - [ ] Determinism validation
+  
+  - [ ] Call Dispatcher
+        - [ ] MCP binding
+        - [ ] Timeout handling
+        - [ ] Retry with backoff
+  
+  - [ ] Return Verifier
+        - [ ] Signature verification
+        - [ ] Fee validation
+        - [ ] Merkle proof validation
+  
+  - [ ] Idempotency Ledger Manager
+        - [ ] Outbound ledger
+        - [ ] Inbound ledger
+        - [ ] Federation ledger
+        - [ ] WAL (crash recovery)
+        - [ ] GC policy
+
+Testing:
+  - [ ] Unit tests (> 80% coverage)
+  - [ ] Integration tests (macro → gateway)
+  - [ ] Determinism test vectors (> 100)
+  - [ ] Cross-runtime validation (Python/Rust/Wasm)
+  - [ ] Load testing (1000 calls/sec)
+  - [ ] Chaos engineering (network partition, crashes)
+  - [ ] Security audit
+  - [ ] Fuzzing (canonical encoding, signature verification)
+
+Documentation:
+  - [ ] API reference (complete)
+  - [ ] Examples (> 5 scenarios)
+  - [ ] Deployment guide
+  - [ ] Troubleshooting guide
+  - [ ] Architecture diagrams
+  - [ ] Determinism specification
+
+Operations:
+  - [ ] Monitoring (latency, errors, determinism drift)
+  - [ ] Alerting (policy violations, signature failures)
+  - [ ] Incident runbooks
+  - [ ] Performance dashboard
+  - [ ] Log aggregation (ELK or similar)
+```
+
+---
+
+## 7. Performance & Scaling
+
+### Latency Budget
+
+```yaml
+Single Hop Call:
+  build_envelope: 1 ms (RC resolver cache hit)
+  sign_envelope: 5 ms (Ed25519)
+  dispatch: 50 ms (network RTT to gateway)
+  gateway_processing: 10 ms (signature verify, fee compute)
+  return_verification: 2 ms (signature verify)
+  ledger_write: 3 ms (WAL)
+  
+  total: ~70 ms (P50)
+  P95: ~150 ms (network variance)
+  P99: ~500 ms (worst case)
+
+Multi-Hop Federation (3 hops):
+  build_envelope: 2 ms (merkle tree computation)
+  sign: 5 ms
+  hop_1_roundtrip: 50 ms
+  hop_2_roundtrip: 50 ms
+  hop_3_roundtrip: 50 ms
+  return_verification: 2 ms
+  ledger_write: 3 ms
+  
+  total: ~160 ms (P50)
+  P95: ~300 ms
+  P99: ~1000 ms
+```
+
+### Throughput
+
+```yaml
+Single machine (Rust):
+  envelope_ops_per_sec: 10,000  (signature creation)
+  dispatch_per_sec: 1,000  (network-limited)
+  
+Cluster (10 machines):
+  aggregate_throughput: 10,000 calls/sec
+  
+Scaling Model:
+  - Ledger is write-heavy (1 entry per call)
+  - Recommend PostgreSQL replication
+  - Use connection pooling (PgBouncer)
+  - Archive old ledger entries (> 90 days) to cold storage
+```
+
+### Memory Usage
+
+```yaml
+Per Active Call:
+  envelope_buffer: ~5 KB (average)
+  ledger_entry: ~500 bytes
+  state_machine: ~1 KB
+  
+  total: ~6.5 KB per concurrent call
+  
+If 1000 concurrent calls:
+  ~6.5 MB overhead (acceptable)
+  
+If 100,000 concurrent calls:
+  ~650 MB (manageable with 16 GB server)
+```
+
+---
+
+## 8. Test Coverage Requirements  
+
+### Category: Determinism
+
+```
+test_call_id_determinism:
+  input_parameters: [actor_id, scope, intent_hash, nonce]
+  test_vectors: 10
+  assertion: "Same input → same call_id across Python/Rust/Wasm"
+  coverage: 100%
+
+test_envelope_encoding_determinism:
+  inputs: [Full envelope with all fields]
+  test_vectors: 20
+  assertion: "canonical_bytes identical across runtimes"
+  coverage: 100%
+
+test_signature_determinism:
+  inputs: [Envelope bytes, private key]
+  test_vectors: 15
+  assertion: "Same signature across runtimes"
+  coverage: 100%
+
+test_fee_computation_determinism:
+  inputs: [Federation path, RC-T profile, priority]
+  test_vectors: 25
+  assertion: "Fee computation identical"
+  coverage: 100%
+```
+
+### Category: Security
+
+```
+test_authority_expansion_rejection:
+  assertion: "Cannot expand authority across hops"
+  test_cases: 5
+
+test_signature_tampering_detected:
+  assertion: "Any envelope modification breaks signature"
+  test_cases: 10
+
+test_merkle_path_validation:
+  assertion: "Path tampering detected via merkle proof"
+  test_cases: 8
+
+test_replay_prevention:
+  assertion: "Duplicate call_id rejected by ledger"
+  test_cases: 5
+
+test_fee_proof_validation:
+  assertion: "Fee inflation detected"
+  test_cases: 10
+```
+
+### Category: Correctness
+
+```
+test_single_hop_workflow:
+  steps: [build → sign → dispatch → verify]
+  assertions: [signature_valid, call_id_match, fee_correct]
+  test_cases: 10
+
+test_multi_hop_workflow:
+  steps: [build_federation → merkle_seal → … → verify]
+  assertions: [path_sealed, fees_accumulated, authority_narrowed]
+  test_cases: 15
+
+test_idempotent_retry:
+  scenario: [dispatch → crash → restart → ledger_recovery]
+  assertion: "No double-execution"
+  test_cases: 5
+
+test_error_handling:
+  scenarios: [timeout, network_error, policy_violation, ...]
+  assertion: "Correct error code and message"
+  test_cases: 20
+```
+
+---
+
+**Specification Status**: Complete Reference  
+**Last Updated**: Era 5, 2026  
+**Maintainer**: RACE Technical Specification Team
+
+---
+
+## Appendix: Locale Translations
+
+**Tiếng Việt Glossary**:
+
+| English | Tiếng Việt |
+|---------|-----------|
+| Envelope | Bì thư / Luồng dữ liệu ký |
+| Signature | Chữ ký |
+| Authority | Quyền hạn |
+| Narrowing | Thu hẹp / Giới hạn |
+| Determinism | Tính xác định / Tính dự báo được |
+| Ledger | Sổ cái |
+| Idempotency | Tính lỗi tương (thực thi 1 lần mặc dù gọi nhiều lần) |
+| Federation | Liên kết / Nối liền |
+| Merkle | Cây Merkle |
+| Call ID | Mã lệnh / ID gọi |
+| Gateway | Cổng |
+| Carrier | Vận chuyển viên |
+| RC (Reality Contract) | Hợp đồng thực tế |
+| RC-T (RC Transport) | Hồ sơ vận chuyển |
+

@@ -1,0 +1,482 @@
+---
+# 🛡️ RCN Header Validator — Rust Implementation Spec
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-rcn-validator"
+  version: "1.0.0"
+  status: "IMPLEMENTATION SPEC"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-rcn-spec"
+  seal: "CSA-INFRA-V2-VALIDATOR-2026-0220"
+  target_file: "ros/infra/target/seal/validator.rs"
+  depends_on:
+    - "infra/core/dage"
+    - "infra/core/sdme"
+    - "infra/loader/royal"
+
+---
+
+## I. Vị trí và Vai trò
+
+```
+ros/infra/target/seal/
+├── mod.rs
+├── seal.rs          → Đúc chữ ký
+├── package.rs       → Đóng gói .royal
+└── validator.rs     ← FILE NÀY — Kiểm tra header trước khi seal
+```
+
+**validator.rs** là bước kiểm tra cuối cùng **TRƯỚC KHI** `seal.rs` ký.
+Nó đảm bảo artifact đủ điều kiện nhận Royal Seal.
+
+---
+
+## II. Rust Implementation
+
+```rust
+//! # RCN Header Validator
+//! 
+//! Kiểm tra tính hợp lệ của Royal Container Header
+//! trước khi target/seal tiến hành ký.
+//!
+//! Path: ros/infra/target/seal/validator.rs
+//! 
+//! ## Invariants
+//! - no_std compatible
+//! - No heap allocation trong hot path
+//! - Tất cả check đều là HARD FAIL — không soft warning
+
+#![no_std]
+
+use crate::types::{RoyalMagic, RoyalHeader, ArtifactType, RealmId};
+use crate::error::ValidatorError;
+
+/// Magic bytes bắt buộc cho mọi .royal container
+pub const ROYAL_MAGIC: [u8; 8] = *b"HACE-RYL";
+
+/// Version protocol hiện tại
+pub const PROTOCOL_VERSION: u16 = 0x0001;
+
+/// Kết quả validate — chỉ có PASS hoặc FAIL (không có warning)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ValidatorVerdict {
+    Pass,
+    Fail(ValidatorError),
+}
+
+/// RCN Header Validator
+/// 
+/// Chạy tất cả checks theo thứ tự xác định.
+/// Fail ở bất kỳ check nào → HARD STOP.
+pub struct RcnHeaderValidator;
+
+impl RcnHeaderValidator {
+
+    /// Validate toàn bộ header — entry point chính
+    ///
+    /// Thứ tự checks là FROZEN và không được đảo lộn.
+    pub fn validate(
+        magic: &RoyalMagic,
+        header: &RoyalHeader,
+        payload: &[u8],
+        evidence_bytes: &[u8],
+    ) -> ValidatorVerdict {
+        
+        // Check 1: Magic bytes
+        if let Fail(e) = Self::check_magic(&magic.magic) {
+            return Fail(e);
+        }
+        
+        // Check 2: Protocol version
+        if let Fail(e) = Self::check_version(magic.version) {
+            return Fail(e);
+        }
+        
+        // Check 3: ArtifactType trong dải hợp lệ
+        if let Fail(e) = Self::check_artifact_type(header.artifact_type) {
+            return Fail(e);
+        }
+        
+        // Check 4: Realm ID hợp lệ
+        if let Fail(e) = Self::check_realm(header.realm_id) {
+            return Fail(e);
+        }
+        
+        // Check 5: schema_id không phải zero
+        if let Fail(e) = Self::check_schema_id(&header.schema_id) {
+            return Fail(e);
+        }
+        
+        // Check 6: actor_aid_hash không phải zero
+        if let Fail(e) = Self::check_aid_hash(&header.actor_aid_hash) {
+            return Fail(e);
+        }
+        
+        // Check 7: payload_hash khớp với payload thực tế
+        if let Fail(e) = Self::check_payload_hash(payload, &header.payload_hash) {
+            return Fail(e);
+        }
+        
+        // Check 8: evidence_root khớp với evidence bytes
+        if let Fail(e) = Self::check_evidence_root(evidence_bytes, &header.evidence_root) {
+            return Fail(e);
+        }
+        
+        // Check 9: Dual-Seal required cho overlap realm
+        if let Fail(e) = Self::check_dual_seal_requirement(header.realm_id, &magic.flags) {
+            return Fail(e);
+        }
+        
+        ValidatorVerdict::Pass
+    }
+
+    // ─── Individual Checks ───────────────────────────────────────────
+
+    /// Check 1: Magic bytes phải là "HACE-RYL"
+    fn check_magic(magic: &[u8; 8]) -> ValidatorVerdict {
+        if magic != &ROYAL_MAGIC {
+            return Fail(ValidatorError::MagicMismatch {
+                expected: ROYAL_MAGIC,
+                found: *magic,
+            });
+        }
+        Pass
+    }
+
+    /// Check 2: Version phải là PROTOCOL_VERSION
+    fn check_version(version: u16) -> ValidatorVerdict {
+        if version != PROTOCOL_VERSION {
+            return Fail(ValidatorError::UnsupportedVersion {
+                expected: PROTOCOL_VERSION,
+                found: version,
+            });
+        }
+        Pass
+    }
+
+    /// Check 3: artifact_type phải trong dải hợp lệ (0x0001..=0x0006)
+    fn check_artifact_type(artifact_type: u16) -> ValidatorVerdict {
+        match artifact_type {
+            0x0001..=0x0006 => Pass,
+            _ => Fail(ValidatorError::InvalidArtifactType(artifact_type)),
+        }
+    }
+
+    /// Check 4: realm_id phải là ha(0x01), ho(0x02), hoặc overlap(0x03)
+    fn check_realm(realm_id: u16) -> ValidatorVerdict {
+        match realm_id {
+            0x0001 | 0x0002 | 0x0003 => Pass,
+            _ => Fail(ValidatorError::InvalidRealmId(realm_id)),
+        }
+    }
+
+    /// Check 5: schema_id không phải toàn zero
+    fn check_schema_id(schema_id: &[u8; 32]) -> ValidatorVerdict {
+        if schema_id == &[0u8; 32] {
+            return Fail(ValidatorError::EmptySchemaId);
+        }
+        Pass
+    }
+
+    /// Check 6: actor_aid_hash không phải toàn zero
+    fn check_aid_hash(aid_hash: &[u8; 32]) -> ValidatorVerdict {
+        if aid_hash == &[0u8; 32] {
+            return Fail(ValidatorError::EmptyAidHash);
+        }
+        Pass
+    }
+
+    /// Check 7: SHA256(payload) phải khớp header.payload_hash
+    ///
+    /// Sử dụng HashEngine trait để tránh hard-coupling với crypto crate.
+    fn check_payload_hash(payload: &[u8], expected_hash: &[u8; 32]) -> ValidatorVerdict {
+        // Hash engine được inject từ NKC — không hard-couple crypto
+        let computed = compute_sha256(payload);
+        if &computed != expected_hash {
+            return Fail(ValidatorError::PayloadHashMismatch {
+                expected: *expected_hash,
+                computed,
+            });
+        }
+        Pass
+    }
+
+    /// Check 8: Merkle(evidence_bytes) phải khớp header.evidence_root
+    fn check_evidence_root(evidence_bytes: &[u8], expected_root: &[u8; 32]) -> ValidatorVerdict {
+        let computed = compute_merkle_root(evidence_bytes);
+        if &computed != expected_root {
+            return Fail(ValidatorError::EvidenceRootMismatch {
+                expected: *expected_root,
+                computed,
+            });
+        }
+        Pass
+    }
+
+    /// Check 9: Overlap realm (0x03) PHẢI có DUAL_SEAL_FLAG set
+    fn check_dual_seal_requirement(realm_id: u16, flags: &u16) -> ValidatorVerdict {
+        const OVERLAP_REALM: u16 = 0x0003;
+        const DUAL_SEAL_FLAG: u16 = 0x0001;
+        
+        if realm_id == OVERLAP_REALM && (flags & DUAL_SEAL_FLAG) == 0 {
+            return Fail(ValidatorError::DualSealRequired);
+        }
+        Pass
+    }
+}
+
+// ─── ValidatorError ──────────────────────────────────────────────────
+
+/// Taxonomy lỗi của validator — mỗi lỗi có hard-fail code
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ValidatorError {
+    /// Magic bytes không khớp "HACE-RYL"
+    MagicMismatch { expected: [u8; 8], found: [u8; 8] },
+    
+    /// Version protocol không được hỗ trợ
+    UnsupportedVersion { expected: u16, found: u16 },
+    
+    /// artifact_type không trong dải 0x0001..=0x0006
+    InvalidArtifactType(u16),
+    
+    /// realm_id không phải ha/ho/overlap
+    InvalidRealmId(u16),
+    
+    /// schema_id là toàn zero — không hợp lệ
+    EmptySchemaId,
+    
+    /// actor_aid_hash là toàn zero — không hợp lệ
+    EmptyAidHash,
+    
+    /// Payload hash không khớp với nội dung thực tế
+    PayloadHashMismatch { expected: [u8; 32], computed: [u8; 32] },
+    
+    /// Evidence root không khớp với Merkle proof
+    EvidenceRootMismatch { expected: [u8; 32], computed: [u8; 32] },
+    
+    /// Overlap realm cần Dual-Seal nhưng flag chưa được set
+    DualSealRequired,
+}
+
+impl ValidatorError {
+    /// Map sang Hard Drop code để ghi vào DAGE event
+    pub fn to_hard_drop_code(&self) -> &'static str {
+        match self {
+            Self::MagicMismatch { .. }        => "ROYAL_MAGIC",
+            Self::UnsupportedVersion { .. }   => "ROYAL_VERSION",
+            Self::InvalidArtifactType(_)      => "ROYAL_ARTIFACT_TYPE",
+            Self::InvalidRealmId(_)           => "ROYAL_REALM",
+            Self::EmptySchemaId               => "ROYAL_SCHEMA_EMPTY",
+            Self::EmptyAidHash                => "ROYAL_AID_EMPTY",
+            Self::PayloadHashMismatch { .. }  => "ROYAL_PAYLOAD",
+            Self::EvidenceRootMismatch { .. } => "ROYAL_EVIDENCE",
+            Self::DualSealRequired            => "ROYAL_DUAL_SEAL",
+        }
+    }
+}
+
+// ─── Hash helpers (injected — không hard-couple) ─────────────────────
+
+/// Placeholder — trong production được inject từ NKC HashEngine trait
+#[inline]
+fn compute_sha256(data: &[u8]) -> [u8; 32] {
+    // Được thay thế bởi HashEngine implementation
+    // Không hard-couple với bất kỳ crypto crate cụ thể nào
+    let _ = data;
+    [0u8; 32] // stub
+}
+
+/// Placeholder — Merkle root computation
+#[inline]  
+fn compute_merkle_root(data: &[u8]) -> [u8; 32] {
+    // Được thay thế bởi EvidenceBundle Merkle implementation
+    let _ = data;
+    [0u8; 32] // stub
+}
+
+// ─── Tests ───────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_magic_valid() {
+        assert_eq!(
+            RcnHeaderValidator::check_magic(&ROYAL_MAGIC),
+            ValidatorVerdict::Pass
+        );
+    }
+
+    #[test]
+    fn test_magic_invalid() {
+        let bad_magic = *b"FAKE-RYL";
+        assert!(matches!(
+            RcnHeaderValidator::check_magic(&bad_magic),
+            ValidatorVerdict::Fail(ValidatorError::MagicMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn test_version_valid() {
+        assert_eq!(
+            RcnHeaderValidator::check_version(0x0001),
+            ValidatorVerdict::Pass
+        );
+    }
+
+    #[test]
+    fn test_version_invalid() {
+        assert!(matches!(
+            RcnHeaderValidator::check_version(0x0002),
+            ValidatorVerdict::Fail(ValidatorError::UnsupportedVersion { .. })
+        ));
+    }
+
+    #[test]
+    fn test_artifact_type_valid_range() {
+        for t in 0x0001u16..=0x0006u16 {
+            assert_eq!(
+                RcnHeaderValidator::check_artifact_type(t),
+                ValidatorVerdict::Pass,
+                "Type {:#06x} should be valid", t
+            );
+        }
+    }
+
+    #[test]
+    fn test_artifact_type_invalid() {
+        assert!(matches!(
+            RcnHeaderValidator::check_artifact_type(0x0000),
+            ValidatorVerdict::Fail(ValidatorError::InvalidArtifactType(0x0000))
+        ));
+        assert!(matches!(
+            RcnHeaderValidator::check_artifact_type(0x00FF),
+            ValidatorVerdict::Fail(ValidatorError::InvalidArtifactType(0x00FF))
+        ));
+    }
+
+    #[test]
+    fn test_realm_valid() {
+        assert_eq!(RcnHeaderValidator::check_realm(0x0001), ValidatorVerdict::Pass);
+        assert_eq!(RcnHeaderValidator::check_realm(0x0002), ValidatorVerdict::Pass);
+        assert_eq!(RcnHeaderValidator::check_realm(0x0003), ValidatorVerdict::Pass);
+    }
+
+    #[test]
+    fn test_realm_invalid() {
+        assert!(matches!(
+            RcnHeaderValidator::check_realm(0x0004),
+            ValidatorVerdict::Fail(ValidatorError::InvalidRealmId(0x0004))
+        ));
+    }
+
+    #[test]
+    fn test_overlap_realm_requires_dual_seal() {
+        let overlap_realm = 0x0003u16;
+        let no_dual_seal_flags = 0x0000u16;
+        let dual_seal_flags = 0x0001u16;
+        
+        // Không có dual seal flag → FAIL
+        assert!(matches!(
+            RcnHeaderValidator::check_dual_seal_requirement(overlap_realm, &no_dual_seal_flags),
+            ValidatorVerdict::Fail(ValidatorError::DualSealRequired)
+        ));
+        
+        // Có dual seal flag → PASS
+        assert_eq!(
+            RcnHeaderValidator::check_dual_seal_requirement(overlap_realm, &dual_seal_flags),
+            ValidatorVerdict::Pass
+        );
+    }
+
+    #[test]
+    fn test_ha_realm_no_dual_seal_needed() {
+        let ha_realm = 0x0001u16;
+        let no_flags = 0x0000u16;
+        
+        // ha realm không cần dual seal
+        assert_eq!(
+            RcnHeaderValidator::check_dual_seal_requirement(ha_realm, &no_flags),
+            ValidatorVerdict::Pass
+        );
+    }
+
+    #[test]
+    fn test_empty_schema_id_rejected() {
+        assert!(matches!(
+            RcnHeaderValidator::check_schema_id(&[0u8; 32]),
+            ValidatorVerdict::Fail(ValidatorError::EmptySchemaId)
+        ));
+    }
+
+    #[test]
+    fn test_empty_aid_hash_rejected() {
+        assert!(matches!(
+            RcnHeaderValidator::check_aid_hash(&[0u8; 32]),
+            ValidatorVerdict::Fail(ValidatorError::EmptyAidHash)
+        ));
+    }
+    
+    #[test]
+    fn test_hard_drop_codes_exist() {
+        // Mọi ValidatorError đều có hard drop code
+        let errors = [
+            ValidatorError::MagicMismatch { expected: [0u8; 8], found: [1u8; 8] },
+            ValidatorError::UnsupportedVersion { expected: 1, found: 2 },
+            ValidatorError::InvalidArtifactType(0),
+            ValidatorError::InvalidRealmId(0),
+            ValidatorError::EmptySchemaId,
+            ValidatorError::EmptyAidHash,
+            ValidatorError::PayloadHashMismatch { expected: [0u8; 32], computed: [1u8; 32] },
+            ValidatorError::EvidenceRootMismatch { expected: [0u8; 32], computed: [1u8; 32] },
+            ValidatorError::DualSealRequired,
+        ];
+        
+        for e in &errors {
+            assert!(!e.to_hard_drop_code().is_empty());
+        }
+    }
+}
+```
+
+---
+
+## III. Integration Notes
+
+```yaml
+integration:
+  where_to_call:
+    file: "ros/infra/target/seal/seal.rs"
+    before: "Trước bước ký Ed25519"
+    code: |
+      let verdict = RcnHeaderValidator::validate(
+          &magic, &header, &payload, &evidence_bytes
+      );
+      if let ValidatorVerdict::Fail(e) = verdict {
+          dage.emit_hard_drop(e.to_hard_drop_code());
+          return Err(SealError::ValidationFailed(e));
+      }
+      // Tiếp tục ký...
+  
+  loader_vs_validator:
+    validator: "Dùng trước Seal — kiểm tra artifact ĐI VÀO xưởng"
+    loader: "Dùng khi Load — kiểm tra artifact ĐI RA từ kho"
+    relationship: "Cùng logic — validator là subset của loader pipeline"
+  
+  hash_injection:
+    pattern: "HashEngine trait (DAGE pattern)"
+    reason: "Không hard-couple với crypto crate cụ thể"
+    injection_point: "NKC hoặc test harness inject implementation"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/rcn-validator`
+**Target File:** `ros/infra/target/seal/validator.rs`
+**Status:** IMPLEMENTATION SPEC — Ready to code
+

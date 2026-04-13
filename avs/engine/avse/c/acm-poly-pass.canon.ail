@@ -1,0 +1,119 @@
+# AVSE ACM + Poly Pass-Through — Canon v1
+
+```yaml
+header:
+  id: ME://avse.acm-poly.pass.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: ME://avse.canon.v1
+  source: CRD://avs.avse.acm-poly.binding.v1
+```
+
+## I. Narrative (VI)
+
+```
+ACM + Poly Pass-Through = "Tem thẩm quyền + Bằng chứng tạm thời"
+
+Truoc khi ACM Engine va Poly Ledger that su san sang,
+chung ta KHONG bi khoa, nhung van giu du lieu can thiet de:
+  - Audit sau khi engine that hoat dong
+  - Upgrade plug-compatible (thay the ma khong thay doi interface)
+
+Pass-through mode:
+  ACM  -> luon ALLOW (stamp metadata, khong block)
+  Poly -> emit to stdout/log (khong commit thuc su)
+
+Upgrade path (khi engine that san sang):
+  ACMPass  -> ACME (real verdict: ALLOW/DENY/CONDITIONAL)
+  PolyPass -> PolyLedger (commit + consensus + anchor)
+Interface khong thay doi -> zero migration cost
+```
+
+## II. Data Contracts
+
+```yaml
+entities:
+
+  AcmTicket:
+    fields:
+      subject:  { type: string, desc: "QID of caller (actor)" }
+      resource: { type: string, desc: "SRFN being accessed" }
+      action:   { type: string, desc: "mount | batch | plugin_load | policy_check" }
+      verdict:  { type: string, desc: "ALLOW (pass) | DENY (future)" }
+      trace_id: { type: string, desc: "acm-{timestamp_ms} — correlation ID" }
+      weight:   { type: f32,    desc: "authority_weight at issue time" }
+
+  PolyEnvelope:
+    fields:
+      event:     { type: string, desc: "srfn_mounted | plugin_installed | batch_ok" }
+      payload:   { type: string, desc: "execution result snapshot" }
+      acm:       { type: AcmTicket }
+      timestamp: { type: u64,    desc: "epoch ms" }
+      version:   { type: string, desc: "poly-pass-v1 -> upgrade to poly-ledger-v2" }
+```
+
+## III. Call Flow (full pipeline)
+
+```yaml
+flow:
+  1: "AVSEEngine.handle(input, ctx)"
+  2: "AcmGate.validate(ctx, input)   [real authority check — AVSE-003]"
+  3: "ACMPass.issue(actor, srfn, action, weight)  [stamp]"
+  4: "AVSEBridge.execute()  -> ARS Runtime"
+  5: "DageEmitter.emit_execution()   [DAGE evidence — AVSE-004]"
+  6: "PolyPass.emit(event, result, acm_ticket)  [ledger envelope]"
+  7: "Return AVSEOutput::Success { data, evidence_id, trace_id }"
+```
+
+## IV. Upgrade Path (plug-compatible)
+
+```yaml
+upgrade:
+  current:
+    acm:  "AcmPass  — always ALLOW, stamp only"
+    poly: "PolyPass — emit to log/stdout only"
+
+  future:
+    acm:  "ACME Engine  — real policy verdict (ALLOW/DENY/CONDITIONAL)"
+    poly: "PolyLedger   — commit + ASC consensus + O-zone anchor"
+
+  migration_cost: "ZERO — same trait/struct interface"
+  dart_change:    "NONE — Flutter uses AvseSurface.instance.call() unchanged"
+  rust_change:    "replace AcmPass/PolyPass impl, keep callers identical"
+```
+
+## V. NKC Rules
+
+```yaml
+nkc_rules:
+  APT-001: "AcmTicket.verdict = ALLOW in pass-through — never block execution"
+  APT-002: "AcmTicket must be issued for EVERY execution (even PolicyDenied)"
+  APT-003: "PolyEnvelope must be emitted for EVERY execution"
+  APT-004: "trace_id must be unique per call (acm-{timestamp_ms})"
+  APT-005: "Pass-through structs must remain interface-compatible with future engines"
+  APT-006: "PolicyDenied from AcmGate still emits PolyEnvelope with verdict=DENY"
+```
+
+## VI. What This Unlocks
+
+```yaml
+unlocks:
+  audit_trail_ready:
+    desc: "Every execution has AcmTicket + PolyEnvelope in logs"
+    benefit: "When real engines connect, historical data is already structured"
+
+  authority_context_attached:
+    desc: "actor + weight + resource + action always carried in envelope"
+    benefit: "Replay-safe audit without re-running"
+
+  ledger_ready_pipeline:
+    desc: "PolyEnvelope structure matches future PolyLedger block format"
+    benefit: "Zero-cost upgrade when Poly Engine is ready"
+
+  deploy_unblocked:
+    desc: "System runs fully now — no engine dependency"
+    benefit: "T3C can build and test without ACM/Poly engines"
+```

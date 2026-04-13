@@ -1,0 +1,190 @@
+# AUTHORITY IR SPECIFICATION (AIR)
+## Đặc tả Intermediate Representation cho thẩm quyền
+
+```yaml
+header:
+  id: RC://arme.air.authority-ir-spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.air.spec"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/air"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "authority-boundary-law.clo"
+    - "seal-integrity-law.clo"
+  knowledge:
+    - "me/arme/mod/abc/abc-compile-algorithm.ail"
+    - "me/arme/mod/ats/authority-type-system.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**AIR (Authority Intermediate Representation)** là IR chuẩn hóa đứng giữa ABC/ATS compile-time verification và ARE (Authority Runtime Environment) execution. AIR là **canonical form** của mọi authority-verified computation.
+
+Pipeline:
+```
+AIL Source → ABC Proof → ATS Type Check → AIR Emit → ARE Execute
+```
+
+AIR không phải bytecode assembly thô. AIR là **governance-aware IR** với authority context được baked vào mọi instruction.
+
+---
+
+## 📐 AIR ARCHITECTURE
+
+```yaml
+air_architecture:
+  design_principles:
+    - "Authority-first: mọi instruction đều có authority context"
+    - "Deterministic: same source → same AIR always"
+    - "Verifiable: proof tree embedded as metadata"
+    - "Minimal: chỉ các opcode cần thiết cho authority governance"
+
+  instruction_format:
+    layout: "opcode | actor_ctx | target_ctx | params | proof_ref"
+    fields:
+      opcode:
+        type: uint8
+        description: "Instruction opcode"
+      actor_ctx:
+        type: actor_id
+        description: "Actor thực hiện instruction"
+      target_ctx:
+        type: actor_id | null
+        description: "Target actor (nếu có)"
+      params:
+        type: bytes
+        description: "Instruction-specific parameters"
+      proof_ref:
+        type: proof_id
+        description: "Reference đến ABC proof"
+      lifetime_bound:
+        type: lifetime_interval
+        description: "Lifetime constraint"
+```
+
+---
+
+## 📐 AIR GRAPH NODES
+
+```yaml
+air_graph:
+  node_types:
+    AuthorityNode:
+      description: "Node đại diện cho authority assertion"
+      fields:
+        actor: actor_ref
+        authority_type: ATS_type
+        lifetime: lifetime_interval
+        proof: proof_ref
+      connects_to: ["DelegationNode", "OwnershipNode", "RealmMaskNode"]
+
+    DelegationNode:
+      description: "Node đại diện delegation"
+      fields:
+        delegation_id: string
+        from_actor: actor_ref
+        to_actor: actor_ref
+        scope: authority_mask
+        ttl: duration
+        mode: delegation_mode
+      connects_to: ["AuthorityNode", "OwnershipNode"]
+
+    OwnershipNode:
+      description: "Node đại diện ownership chain"
+      fields:
+        owner: actor_ref
+        owned: actor_ref
+        proof: proof_ref
+      root: true
+
+    RealmMaskNode:
+      description: "Node kiểm tra realm compatibility"
+      fields:
+        actor: actor_ref
+        required_realm: realm_id
+        actor_realm_vector: vector_64
+      validates: "required_realm ∈ actor_realm_vector"
+
+    SB3RNode:
+      description: "Node verify S-B3R invariant"
+      fields:
+        proof_ref: proof_id
+        benefit_valid: bool
+        risk_valid: bool
+        responsibility_valid: bool
+        reputation_anchored: bool
+      gate: "Must be satisfied before execution"
+
+    ExecutionNode:
+      description: "Node thực thi action sau khi tất cả checks pass"
+      fields:
+        action: ara_action
+        actor: actor_ref
+        target: actor_ref
+        params: bytes
+      depends_on: ["AuthorityNode", "RealmMaskNode", "SB3RNode"]
+
+    LedgerNode:
+      description: "Node commit to Poly-Ledger"
+      fields:
+        action_ref: execution_node_id
+        ledger_anchor: ledger_ref
+        timestamp: timestamp
+      always_follows: "ExecutionNode"
+```
+
+---
+
+## 📐 AIR BINARY FORMAT
+
+```yaml
+air_binary_format:
+  header:
+    magic: "0x41495200"  # "AIR\0"
+    version: uint16       # AIR spec version
+    actor_ctx: actor_id   # Executing actor
+    proof_root: sha256    # Root hash of proof tree
+    instruction_count: uint32
+
+  instruction_encoding:
+    size: "variable (4 to 64 bytes)"
+    opcode: "1 byte"
+    flags: "1 byte"
+    payload_len: "2 bytes"
+    payload: "0-60 bytes"
+
+  determinism:
+    rule: "Same proof tree → same binary encoding"
+    normalization:
+      - "Instructions ordered by proof tree DFS"
+      - "Params serialized canonical (CBOR RFC 8949)"
+      - "Actor IDs as fixed-width canonical form"
+    hash: "SHA256(entire instruction stream)"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  role: "AIR là bridge giữa formal verification và execution"
+  immutability: "AIR không được modify sau seal"
+  verification: "ARE phải verify AIR signature trước khi execute"
+  principle: "Từ proof đến execution — không có bước nào không kiểm chứng"
+```
+
+---
+
+**END: arme/mod/air/authority-ir-spec.ail v1.0.0**

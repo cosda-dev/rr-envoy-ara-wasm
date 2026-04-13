@@ -1,0 +1,89 @@
+---
+id: "AIL://ha.know.topics.hasi.x.hasi-capability-matrix.v1"
+intent: DECLARE_SCHEMA
+type: extension
+status: DRAFT
+topic: "hasi"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-16"
+author: "CTO"
+source: "T:/docs/infra/ARE toolchain architecture.html"
+promote_to: c
+---
+
+# HASI Capability Matrix (Extends)
+
+## 1. Capability Model
+
+```yaml
+capability_model:
+  hasi:
+    rb:     {mode: [none, readonly, sealed, full]}
+    rac:    {mode: [none, outbound, attested, full]}
+    secure: {mode: [none, software, hardware]}
+    moment: {mode: [logical, host_normalized, enclave]}
+    tube:   {mode: [none, local, network, federated]}
+```
+
+---
+
+## 2. Target Profiles (Examples)
+
+```yaml
+profile_matrix:
+  core:
+    hasi: {rb: full, rac: full, secure: software, moment: host_normalized, tube: network}
+  ui:
+    hasi: {rb: readonly, rac: outbound, secure: software, moment: host_normalized, tube: local}
+  edge:
+    hasi: {rb: full, rac: full, secure: software, moment: logical, tube: network}
+  gov:
+    hasi: {rb: sealed, rac: attested, secure: hardware, moment: enclave, tube: federated}
+  audit:
+    hasi: {rb: readonly, rac: none, secure: software, moment: logical, tube: none}
+```
+
+---
+
+## 3. Target Triples (Samples)
+
+```yaml
+wasm32-are-web:
+  capabilities:
+    - hasi::rb (read-only)
+    - hasi::rac (outbound only)
+    - hasi::moment (browser normalized)
+  restrictions:
+    - no direct filesystem
+    - no raw sockets
+
+x86_64-are-linux-tee:
+  capabilities:
+    - hasi::secure (hardware crypto)
+    - hasi::rac (attested channels)
+  restrictions:
+    - no syscalls from enclave
+    - attestation required
+
+wasm32-are-bare:
+  capabilities:
+    - hasi::moment (CPU cycle counter)
+  restrictions:
+    - no dynamic loading
+    - single-threaded
+```
+
+---
+
+## 4. Validation Rules
+
+```yaml
+validation_rules:
+  - name: audit_disables_network
+    rule: if profile == "audit" then hasi.rac == "none"
+  - name: web_memory_limit
+    rule: if host == "web" then atd.memory == "bounded"
+  - name: bare_no_scheduler
+    rule: if host == "bare" then haceto.scheduler == "none"
+```

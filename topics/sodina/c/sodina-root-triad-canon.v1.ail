@@ -1,0 +1,246 @@
+---
+id: "AIL://ha.know.topics.sodina.c.root-triad.v1"
+intent: DECLARE_SCHEMA
+status: CANON
+locale: vi-85
+version: "1.0.0"
+created: "2026-04-12"
+authority: CSA
+seal: pending
+---
+
+# Sodina Root Triad — Canon Specification v1.0
+
+## Tổng quan (Overview)
+
+Sodina là Root Polity của Cosda Ecosystem. Mọi thực thể chủ quyền
+đều phải thỏa mãn **Fractal Invariance**: tồn tại dưới dạng triad O-A-E
+với tên chuẩn hóa theo suffix `-o / -a / -e`.
+
+```yaml
+root_triad:
+  polity: Sodina
+  members:
+    sodino:
+      suffix: "-o"
+      role: "Sovereign Owner Set"
+      vi: "Tập hợp chủ sở hữu tối thượng"
+      nature: "Will / Constitutional Will Holders"
+    sodina:
+      suffix: "-a"
+      role: "Constitutional Authority Actor"
+      vi: "Thẩm quyền hiến định"
+      nature: "Law / Charter Executor"
+    sodine:
+      suffix: "-e"
+      role: "Governance Engine"
+      vi: "Máy biên dịch quản trị"
+      nature: "Mechanism / Deterministic Compiler"
+```
+
+---
+
+## I. Sodino — Sovereign Owner Set
+
+```yaml
+sodino:
+  definition: |
+    Tập hợp các thực thể nắm giữ chủ quyền tối thượng của Sodina.
+    Tương đương Rust: unique Owner<State> — chỉ có một owner tại một thời điểm.
+
+  composition:
+    members:
+      - citizen_rosizen: "Công dân Rosizen đủ điều kiện"
+      - charter_holders: "Các thực thể nắm giữ charter seal"
+    quorum: "Constitutional majority (>0.67 of voting weight)"
+
+  rights:
+    - appoint_sodina: "Bổ nhiệm / cách chức Constitutional Authority"
+    - amend_charter: "Sửa đổi Charter₀ (với quorum)"
+    - emergency_recall: "Thu hồi quyền lực khẩn cấp"
+    - secession_vote: "Biểu quyết tách ra / colony formation"
+
+  constraints:
+    - "Không thể delegate toàn bộ sovereignty (chỉ delegate authority)"
+    - "Không thể có 2 Sodino sets đồng thời trong 1 domain"
+    - "Mọi quyết định đi qua ACM consensus"
+
+  rust_analog:
+    type: "Owner<SodinaConstitution>"
+    guarantee: "Single owner, exclusive mutable access to Charter state"
+    move_semantics: "Secession = move ownership to new Sodino"
+```
+
+---
+
+## II. Sodina — Constitutional Authority Actor
+
+```yaml
+sodina_authority:
+  definition: |
+    Thẩm quyền hiến định — phát lệnh (directive) trong phạm vi Charter₀.
+    Tương đương Rust: scoped &mut borrow từ Sodino owner.
+
+  oae_position:
+    in_triad: "A (Authority)"
+    receives_from: "Sodino (mandate)"
+    delegates_to: "Cluster -a actors (Biza, Fina, Econa…)"
+
+  mandate_algebra:
+    issue_directive: "Sodina.issue(directive: Directive) → EngineInput"
+    scope_rule: "directive.scope ⊆ Charter₀.allowed_scopes"
+    lifetime_rule: "mandate.lifetime ≤ sodino.term"
+
+  authority_types:
+    constitutional_mandate:
+      vi: "Lệnh hiến định"
+      scope: "Toàn Sodina"
+      requires: "Sodino approval"
+    cluster_mandate:
+      vi: "Lệnh cluster"
+      scope: "Một Mada cluster cụ thể"
+      requires: "Sodina self-authority"
+    emergency_override:
+      vi: "Lệnh khẩn cấp"
+      scope: "Vượt qua cluster authority"
+      requires: "Sodino emergency_flag = true"
+
+  constraints:
+    - "Không thể clone mandate (no aliasing &mut)"
+    - "Không thể issue directive ngoài Charter₀"
+    - "Emergency override phải đi qua Sodine engine"
+
+  rust_analog:
+    type: "AuthorityToken<'a, SodinaConstitution>"
+    lifetime: "'a bounded by Sodino borrow scope"
+    guarantee: "Cannot duplicate, cannot outlive Owner"
+```
+
+---
+
+## III. Sodine — Governance Engine
+
+```yaml
+sodine:
+  definition: |
+    Máy biên dịch hiến pháp — chuyển đổi directive thành execution plan.
+    Deterministic, stateless, pure function.
+    Tương đương Rust: Engine::execute<C>(input: EngineInput<C>) → Result.
+
+  properties:
+    stateless: true
+    deterministic: true
+    pure_function: true
+    owns_state: false
+
+  execution_flow:
+    step_1:
+      input: "EngineInput { directive, &mut state }"
+      action: "Validate directive against Constitution"
+    step_2:
+      action: "Compile directive → governance plan"
+    step_3:
+      output: "Apply plan to state OR return GovernanceError"
+
+  validation_rules:
+    - "C::validate_transition(directive, state) == true"
+    - "directive.scope ⊆ Charter₀.allowed_scopes"
+    - "actor.rights permits this directive class"
+
+  cannot:
+    - "Mutate state without authority token"
+    - "Create new authority"
+    - "Bypass constitution validation"
+    - "Persist state across invocations"
+
+  rust_analog:
+    type: "Engine (zero-size struct, no state)"
+    fn: "fn execute<C: Constitution>(input: EngineInput<C>) -> Result<(), GovernanceError>"
+    guarantee: "Deterministic, no side effects beyond state mutation via input"
+```
+
+---
+
+## IV. Triad Interaction Flow
+
+```yaml
+interaction_flow:
+  normal_operation:
+    sequence:
+      1: "Sodino holds exclusive Charter state"
+      2: "Sodino.delegate() → AuthorityToken (scoped &mut)"
+      3: "AuthorityToken.issue(directive) → EngineInput"
+      4: "Sodine::execute(EngineInput) → validate + apply"
+      5: "State updated, token drops, Sodino regains full control"
+
+  cluster_delegation:
+    sequence:
+      1: "Sodina issues cluster_mandate to Biza-a / Fina-a / …"
+      2: "Cluster -a operates within mandate scope"
+      3: "Cluster -e executes deterministically"
+      4: "Results anchored to Poly Ledger"
+
+  emergency_override:
+    sequence:
+      1: "Sodino sets emergency_flag = true"
+      2: "Sodina drops cluster mandate (old &mut dropped)"
+      3: "Sodina.emergency_override(directive) → direct Sodine"
+      4: "No parallel mutable borrow possible"
+      5: "Override complete, emergency_flag cleared"
+
+  secession:
+    sequence:
+      1: "Sodino votes secession (quorum)"
+      2: "Charter state moved to new Sodino set (Rust: move semantics)"
+      3: "Old Sodina loses all authority"
+      4: "New independent Sodina formed with new RCS"
+```
+
+---
+
+## V. Formal Definition
+
+```yaml
+formal:
+  sodina_polity:
+    notation: "S = ⟨Sodino, Sodina, Sodine, Charter₀, Members⟩"
+    where:
+      Sodino: "Sovereign owner set (unique)"
+      Sodina: "Constitutional authority (scoped mandate)"
+      Sodine: "Governance engine (deterministic)"
+      Charter₀: "Sealed constitution (immutable after ratification)"
+      Members: "{ Mᵢ | Charterᵢ ⊆ Charter₀ }"
+
+  invariants:
+    - "∃! Sodino per authority domain"
+    - "Auth(Sodina) ⊆ Charter₀"
+    - "∀ Mᵢ: Charterᵢ ⊆ Charter₀"
+    - "Sodine: S → S (deterministic state transform)"
+    - "No authority without Sodino legitimization"
+```
+
+---
+
+## VI. Naming Convention
+
+```yaml
+naming_convention:
+  rule: "Polity P → P-o (owner), P-a (authority), P-e (engine)"
+
+  examples:
+    sodina: {o: sodino, a: sodina, e: sodine}
+    biza:   {o: bizo,   a: biza,   e: bize}
+    fina:   {o: fino,   a: fina,   e: fine}
+    econa:  {o: econo,  a: econa,  e: econe}
+    techa:  {o: techo,  a: techa,  e: teche}
+    arua:   {o: aruo,   a: arua,   e: arue}
+    coda:   {o: codo,   a: coda,   e: code}
+    rosa:   {o: roso,   a: rosa,   e: rose}
+
+  invariance: "Fractal self-similarity at all scales"
+```
+
+---
+
+*Seal pending CSA+CGE review*
+*"Sodino = Will, Sodina = Law, Sodine = Mechanism"*

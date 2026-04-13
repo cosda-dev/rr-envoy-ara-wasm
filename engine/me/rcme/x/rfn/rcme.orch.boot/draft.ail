@@ -1,0 +1,73 @@
+# x/rfn/rcme.orch.boot — Draft Zone
+# AIA Cogen workspace — chờ CSA review
+
+```yaml
+header:
+  id: "RFN://rcme.orch.boot.x.draft.v1"
+  status: DRAFT
+  zone: x/  # extends — KHÔNG deploy trực tiếp
+  locale: vi-85
+  note: "Mọi nội dung tại x/ là đề xuất — cần CSA review → promote to c/"
+```
+
+---
+
+## Draft Hook Slots
+
+### hok/ — Observer Hooks
+
+```yaml
+hook_slots_available:
+  
+  on_state_enter_hook:
+    interface: "fn on_rcme_state_enter(state: RCMEState, ctx: ObserverCtx) -> ()"
+    purpose: "Log hoặc metric khi RCME vào state mới"
+    constraint: "KHÔNG thể modify state hoặc delay transition"
+    example_impl: "x/rfn/rcme.orch.boot/hok/telemetry.hook"
+  
+  on_state_exit_hook:
+    interface: "fn on_rcme_state_exit(state: RCMEState, ctx: ObserverCtx) -> ()"
+    purpose: "Cleanup observer state khi RCME rời state"
+    constraint: "KHÔNG thể delay"
+  
+  on_error_hook:
+    interface: "fn on_rcme_error(reason: AbortReason, ctx: ObserverCtx) -> ()"
+    purpose: "Alert / log khi execution abort"
+    constraint: "KHÔNG thể suppress error"
+```
+
+### plg/ — Plugin Slots
+
+```yaml
+plugin_slots_available:
+  
+  dryrun_plugin:
+    interface: "trait DryRunPlugin { fn simulate(...) -> SimResult }"
+    purpose: "Chạy execution trong simulation mode — không emit ALR thật"
+    activation: "execution_request.mode = DRY_RUN"
+  
+  audit_logger_plugin:
+    interface: "trait AuditLogPlugin { fn record(...) -> () }"
+    purpose: "Custom audit trail format (ngoài standard ALR)"
+    constraint: "KHÔNG thể suppress standard ALR"
+```
+
+---
+
+## Draft Implementation Notes (Cogen)
+
+```
+TODO: Implement telemetry.hook
+- Subscribe to: on_state_enter, on_state_exit
+- Emit OpenTelemetry spans
+- Tag với composite_rc_id, epoch
+
+TODO: Implement dryrun.plg
+- Mirror full pipeline logic
+- Return SimResult (không actual commit)
+- Useful cho AIA Cogen testing
+```
+
+---
+
+*x/ zone — draft only — CSA review required before promote*

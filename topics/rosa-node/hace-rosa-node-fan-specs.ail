@@ -1,0 +1,449 @@
+﻿---
+header:
+  id: RC://cosda.topics.rosa-node.fan-specs.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  updated_at: "2026-04-01"
+  audience: ["CTO", "T3C"]
+  sealed: false
+---
+
+# Rosa Node — FAM FAN Specs (Detail)
+## Feature Artifact Names + IPO per FAM
+
+---
+
+## FAM-01: hace-rosa-famir (FEM Router)
+
+```yaml
+fan_list:
+  - fan: "fem:resolve-huri"
+    ipo:
+      input: "raw_request (ha://fan/path + payload + metadata)"
+      process: "HuriResolver.resolve() -> HURI struct"
+      output: "Huri { fan, path, query }"
+      
+  - fan: "fem:match-feature"
+    ipo:
+      input: "HURI"
+      process: "FeatureRegistry.match_feature()"
+      output: "FeatureRoute { amo_id, authority_required }"
+      
+  - fan: "fem:verify-authority"
+    ipo:
+      input: "AstcContext + FeatureRoute + metadata"
+      process: "AuthorityGate.verify() — ASC weight check"
+      output: "Ok(()) | Err(HI weight too low)"
+      
+  - fan: "fem:dispatch-feature"
+    ipo:
+      input: "FeatureRoute + UnifiedRequest + AstcContext"
+      process: "FeatureDispatcher.execute(handler)"
+      output: "UnifiedResponse { status, payload }"
+      
+  - fan: "fem:load-from-dna"
+    ipo:
+      input: "dna_path (directory with manifest.ail)"
+      process: "DynamicLoader.scan() -> Vec<FeatureRoute>"
+      output: "FemRouter with dynamic routes registered"
+
+hookpoints:
+  - "None internal — delegates to registered handlers"
+  
+depends: []
+```
+
+---
+
+## FAM-02: hace-rosa-io (RACE/IO)
+
+```yaml
+fan_list:
+  - fan: "race:envelope-build"
+    ipo:
+      input: "intent + target_ram + payload"
+      process: "Build RacEnvelope with signed intent"
+      output: "RacEnvelope { header, body, signature }"
+      
+  - fan: "race:remote-dispatch"
+    ipo:
+      input: "RacEnvelope + transport"
+      process: "RAX (Quick/QUIC) dispatch to target node"
+      output: "dispatch_result"
+      
+  - fan: "race:return-verify"
+    ipo:
+      input: "remote result + original envelope"
+      process: "Verify ZE proof from remote FAMI"
+      output: "VerifiedResult | Err"
+      
+  - fan: "io:raxi-fastpath"
+    ipo:
+      input: "local_target (rna == local.rna)"
+      process: "RAXI (UDS/SHM) — bypass Quick transport"
+      output: "execution_result (nanosecond latency)"
+    status: "PLANNED"
+
+hookpoints:
+  - "HP_IO_GATE (CESI inject — before send)"
+  
+depends: ["identity", "comet/quick"]
+```
+
+---
+
+## FAM-03: hace-rosa-rada (Orchestrator)
+
+```yaml
+fan_list:
+  - fan: "rada:orchestrate-intent"
+    ipo:
+      input: "Intent + context"
+      process: "router_bridge -> map to FAMI handler"
+      output: "ExecutionPlan"
+      
+  - fan: "rada:rc-plan"
+    ipo:
+      input: "Intent + DimSnapshot"
+      process: "rc_plan.rs -> compile RC -> verdict"
+      output: "RcVerdict { Allow | Deny | RequireAction }"
+      
+  - fan: "rada:astc-gate"
+    ipo:
+      input: "request + AscWeights"
+      process: "astc_gate.rs -> authority check"
+      output: "Ok | Err(authority_denied)"
+      
+  - fan: "rada:emit-alr"
+    ipo:
+      input: "ExecutionResult + ZeProof"
+      process: "alr_emit.rs -> AlrBuilder -> commit"
+      output: "AlrEntry { status, output, ze_proof }"
+
+hookpoints:
+  - "HP_EXEC_BOUNDARY (via CESI on execute_step)"
+  
+depends: ["famir", "royda", "rc", "dim"]
+```
+
+---
+
+## FAM-04: hace-rosa-royda (Reality Executor)
+
+```yaml
+fan_list:
+  - fan: "royda:create-reactor"
+    ipo:
+      input: "RealityContext + ExecutionPlan"
+      process: "RoydaRuntime::create_reactor()"
+      output: "ReactorInstance { reactor_id, reality_context, plan }"
+      
+  - fan: "royda:execute-plan"
+    ipo:
+      input: "ReactorInstance + ExecutionGraph + EngineRegistry"
+      process: "runtime.execute_graph() — ACU pool + topo sort"
+      output: "RoydaExecution { outcome, artifacts }"
+      
+  - fan: "royda:acu-schedule"
+    ipo:
+      input: "ExecutionGraph nodes + energy_cap"
+      process: "Scheduler.enqueue() + AcuPool.acquire()"
+      output: "Ordered execution with energy accounting"
+      
+  - fan: "royda:ze-slot-sign"
+    ipo:
+      input: "module_hash + input_bytes + output_bytes"
+      process: "ze_slot_d1a() — blake3 hash chain"
+      output: "ZeProof { trace_id, input_hash, output_hash }"
+      
+  - fan: "royda:commit-reality"
+    ipo:
+      input: "ExecutionOutcome"
+      process: "runtime.commit() -> AreState::Committed"
+      output: "AreState"
+
+hookpoints:
+  - "HP_EXEC_BOUNDARY (CESI inject on execute_graph)"
+  - "HP_POST_EXEC (CESI inject after artifacts)"
+  
+depends: ["hacetime", "rr-ze-lite", "are"]
+```
+
+---
+
+## FAM-05: hace-rosa-cesi (Execution Gate)
+
+```yaml
+fan_list:
+  - fan: "cesi:pre-exec-guard"
+    ipo:
+      input: "CesiInput { authority, scope, payload }"
+      process: "HP_IO_GATE check (injected by #[cesi])"
+      output: "Ok | CesiError::Unauthorized"
+      
+  - fan: "cesi:exec-boundary-hook"
+    ipo:
+      input: "execution function"
+      process: "#[cesi] macro injects HP_EXEC_BOUNDARY"
+      output: "ExecFingerprint (hash of module+input+fuel)"
+      
+  - fan: "cesi:post-exec-check"
+    ipo:
+      input: "CesiOutput { payload, tolerance }"
+      process: "HP_POST_EXEC: tolerance check (jitter/drift/leak)"
+      output: "Ok | CesiError::ToleranceViolation"
+      
+  - fan: "cesi:fuel-metering"
+    ipo:
+      input: "fuel_limit (1e = 10_000 fuel)"
+      process: "Measure fuel consumed during execution"
+      output: "fuel_used: u64"
+
+canon:
+  energy_unit: "1 e = 10_000 fuel"
+  jitter_max: "< 10ns"
+  drift: "== 0"
+  memory_leak: "== 0"
+  
+hookpoints:
+  - "HP_IO_GATE"
+  - "HP_EXEC_BOUNDARY"
+  - "HP_POST_EXEC"
+  
+depends: ["rr-cesi-core", "rr-cesi-macro"]
+```
+
+---
+
+## FAM-06: hace-rosa-ze (Evidence Engine)
+
+```yaml
+fan_list:
+  - fan: "ze:exec-boundary-fingerprint"
+    ipo:
+      input: "capsule (module_hash, input) + fuel_used"
+      process: "blake3::hash(module_hash + input + fuel)"
+      output: "ExecFingerprint: [u8; 32]"
+      
+  - fan: "ze:post-exec-proof"
+    ipo:
+      input: "capsule + ExecResult + trace_id"
+      process: "ZeEngine::post_exec()"
+      output: |
+        ZeProof {
+          trace_id: u128,
+          input_hash: [u8;32],
+          output_hash: [u8;32],
+          module_hash: [u8;32],
+          proof_bytes: Vec<u8>
+        }
+        
+  - fan: "ze:alr-commit"
+    ipo:
+      input: "ZeProof + rc_context + dim_snapshot"
+      process: "AlrBuilder::commit()"
+      output: "AlrEntry { status: ACCEPTED, output, ze_proof }"
+      
+  - fan: "ze:replay-verify"
+    ipo:
+      input: "ReplayRequest { key, expected }"
+      process: "DefaultReplayEngine::verify()"
+      output: "ReplayResult { status: Match | Mismatch }"
+
+depends: ["rr-ze-lite", "rr-infra-core/alr", "dim", "rc"]
+```
+
+---
+
+## FAM-07: hace-rosa-dim (Context Engine)
+
+```yaml
+fan_list:
+  - fan: "dim:build-snapshot"
+    ipo:
+      input: "raw_data + environment + actor_id"
+      process: "dim_builder::build_snapshot()"
+      output: "DimSnapshot { core, overlay, hash }"
+      
+  - fan: "dim:merge-overlay"
+    ipo:
+      input: "DimSnapshot + overlay_data"
+      process: "dim_engine::merge(base, overlay)"
+      output: "DimSnapshot (merged)"
+      
+  - fan: "dim:context-hash"
+    ipo:
+      input: "DimSnapshot"
+      process: "sha256(core + overlay)"
+      output: "context_hash: [u8; 32]"
+
+depends: []
+```
+
+---
+
+## FAM-08: hace-rosa-rc (Rule Contract Binder)
+
+```yaml
+fan_list:
+  - fan: "rc:load-rc"
+    ipo:
+      input: "rc_id + storage"
+      process: "rc::executor::load()"
+      output: "RuleContract { constraints, actions }"
+      
+  - fan: "rc:compile-ruleset"
+    ipo:
+      input: "RuleContract + DimSnapshot"
+      process: "rc::ruleset::compile()"
+      output: "CompiledRuleSet"
+      
+  - fan: "rc:evaluate-verdict"
+    ipo:
+      input: "CompiledRuleSet + ExecContext"
+      process: "rc::executor::evaluate() — check all constraints"
+      output: "RcVerdict { Allow | Deny | RequireAction, reason }"
+      
+  - fan: "rc:validate-io"
+    ipo:
+      input: "input schema + output schema"
+      process: "validate against RC io_boundary spec"
+      output: "Ok | Err(schema_mismatch)"
+
+depends: ["dim"]
+```
+
+---
+
+## FAM-09: hace-rosa-sdm (Storage/Memory)
+
+```yaml
+fan_list:
+  - fan: "sdm:state-store"
+    ipo:
+      input: "key: String + value: Vec<u8>"
+      process: "CacheStore/FileStore/RockStore.put(key, value)"
+      output: "Ok | StorageError"
+      
+  - fan: "sdm:cache-layer"
+    ipo:
+      input: "key: String"
+      process: "hot path: CacheStore.get(key)"
+      output: "Option<Vec<u8>> (nanosecond lookup)"
+      
+  - fan: "sdm:artifact-store"
+    ipo:
+      input: "artifact_id + bytes (CAP: .wasm/.ae/.amo)"
+      process: "caw/ directory write + index update"
+      output: "artifact_path"
+      
+  - fan: "sdm:log-append"
+    ipo:
+      input: "log_entry (ALR / execution event)"
+      process: "sdm/log append-only write"
+      output: "log_offset: u64"
+
+backends:
+  P0: "sdm/cache (in-memory, no deps)"
+  P1: "sdm/file (local disk)"
+  P2: "sdm/rock (production RocksDB)"
+
+depends: []
+```
+
+---
+
+## FAM-10: hace-rosa-monitor (Metrics/Health)
+
+```yaml
+fan_list:
+  - fan: "monitor:latency-tracker"
+    ipo:
+      input: "execution_start_ns + execution_end_ns"
+      process: "ApaEmitter.emit(latency_ns)"
+      output: "LatencyRecord { p50, p95, p99 }"
+      
+  - fan: "monitor:health-check"
+    ipo:
+      input: "()"
+      process: "Check: royda alive, sdm writable, fem responding"
+      output: "HealthStatus { ok: bool, components: BTreeMap }"
+      
+  - fan: "monitor:reputation-update"
+    ipo:
+      input: "execution_result (success/fail) + provider_id"
+      process: "trust::reputation::update()"
+      output: "ReputationScore { success_rate, latency_score }"
+
+depends: ["evidence (rr/infra/core)", "trust graph"]
+```
+
+---
+
+## FAM-11: hace-rosa-omina (Web Dashboard)
+
+```yaml
+fan_list:
+  - fan: "omina:render-panel"
+    ipo:
+      input: "panel_id + data: serde_json::Value"
+      process: "hot/panel template render"
+      output: "HTML string (hot-reloadable)"
+      
+  - fan: "omina:widget-mount"
+    ipo:
+      input: "widget_type + props"
+      process: "hot/widget mount + shook event bind"
+      output: "rendered widget HTML"
+      
+  - fan: "omina:hot-reload"
+    ipo:
+      input: "template file change event"
+      process: "hot-cache invalidate + re-render"
+      output: "updated HTML (no server restart)"
+
+panels_mvp:
+  - "StatusCard: node_id, rna, uptime, energy"
+  - "FamiTable: fan, fiid, status, latency"
+  - "AlrLogViewer: trace_id, status, ze_proof_hash"
+  - "MetricsChart: latency_ms, fuel_used, error_rate"
+
+depends: ["axum (HTTP)", "omina/core", "omina/hot"]
+```
+
+---
+
+## FAM-12: hace-rosa-avs (Flutter Desktop)
+
+```yaml
+fan_list:
+  - fan: "avs:node-control"
+    ipo:
+      input: "user action (start/stop)"
+      process: "WS -> FemServer -> boot/shutdown"
+      output: "UI state update"
+      
+  - fan: "avs:fami-inspector"
+    ipo:
+      input: "refresh trigger"
+      process: "GET /api/fami -> parse JSON -> ListView"
+      output: "FAMI list rendered"
+      
+  - fan: "avs:alr-log"
+    ipo:
+      input: "WS event stream"
+      process: "Receive ALR events -> append to list"
+      output: "Live log displayed"
+
+flutter_deps:
+  - "flutter_riverpod: ^2.0"
+  - "web_socket_channel: ^2.4"
+  - "fl_chart: ^0.66"
+  - "go_router: ^12.0"
+
+depends: ["FemServer WS endpoint"]
+```

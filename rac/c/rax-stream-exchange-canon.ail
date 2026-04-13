@@ -1,0 +1,109 @@
+---
+header:
+  id: RC://are.rax.stream-exchange.v1.0.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/rac/c/rax-stream-exchange-canon.ail
+  source_ref:
+    - "user://chat/2026-03-17"
+    - "artifact://rax-stream-exchange-canon.v1.0.0.ail"
+  updated_at: "2026-03-17"
+---
+
+# RAX Stream Exchange Canon (Summary)
+
+## Narrative
+
+RAX (Reactive Allia eXchange) la authority-aware, execution-coupled stream fabric.
+No noi RAC (call), QIDE (resolve), CAEM (anchor) va APE (execute) thanh
+mot dong chay lien tuc cua data + execution + state.
+RAX khac API/queue/stream truyen thong vi moi packet co authority va execution hint.
+
+## Core Primitives
+
+- Stream: continuous, ordered (Ahron-bound), contextual (Aconx-bound)
+- Packet: payload + context + authority + execution_hint + trace
+- Exchange: diem giao giua actor/engine/device
+- Flow: dieu phoi da luong va execution chaining
+
+## Technical
+
+```yaml
+entity:
+  name: RAXStreamExchange
+  fields:
+    rax_id: string
+    source: string
+    destination: string
+    stream_type: [data, execution, hybrid]
+    packet_schema: object
+    ordering: [ahronsync, best_effort]
+    authority_mode: [strict, propagated, detached]
+    execution_binding: [inline, async, deferred]
+    flow_control: object
+    trace_mode: [full, sampled, minimal]
+    state_binding: [stateless, contextual, stateful]
+
+packet_schema:
+  name: RAXPacket
+  fields:
+    packet_id: string
+    timestamp: string
+    payload: object
+    aconx: object
+    alue: string
+    execution_hint: object
+    trace: object
+    ahron: string
+```
+
+## Execution Binding Modes
+
+- inline: packet trigger APE ngay, latency thap
+- async: packet vao queue nhe, execute sau
+- deferred: packet accumulate, batch cho learning/analytics
+
+## Flow Types
+
+- linear_flow
+- branching_flow
+- merge_flow
+- feedback_loop
+- fractal_flow
+
+## Authority Semantics
+
+- strict: moi packet phai co Alue hop le
+- propagated: authority truyen theo stream
+- detached: data-only surface stream
+
+## Sub-Atom Mapping
+
+```yaml
+sub_atom:
+  ordering: Ahron
+  context: Aconx
+  seal: Alue
+  execution: Algo
+  flow: AFlow
+  trace: Adeco
+```
+
+## Integration in ARE Runtime
+
+```text
+RAC -> QIDE -> CAEM -> RAX stream -> APE -> Observation -> RAX feedback
+```
+
+## Canonical Principles
+
+1. Execution must flow, not jump
+2. Data must carry authority
+3. Stream is execution substrate
+4. Every packet is a potential action
+5. Feedback is first-class stream

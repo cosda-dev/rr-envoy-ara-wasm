@@ -1,0 +1,200 @@
+---
+id: "AIL://ha.know.topics.ape.x.rac-call-v1.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: x
+topic: ape
+note: "Refined từ CGE spec — thêm authority_chain + memory_bridge chuẩn"
+---
+
+# RAC Call v1 — Execution Spec
+
+## Narrative
+
+Đây là đặc tả vi mạch của RAC Call — giao thức thực tế APE dùng
+để giao tiếp với APE khác và Engine trong Rosa.
+
+CGE đã phác thảo cấu trúc cốt lõi. CSA refinement thêm:
+- `authority_chain` để trace thẩm quyền rõ ràng
+- `memory_bridge` chuẩn hóa SDM mode
+- `sae_gate` tích hợp Semantic Assertion Engine
+
+---
+
+## Technical
+
+```yaml
+rac_call_spec:
+  version: "1.0"
+  standard: "RAC-COSDA-v1"
+
+  # === CALL STRUCTURE ===
+  call_structure:
+    header:
+      target_afn:
+        type: string
+        label: "AFN của APE đích"
+        example: "u.tool.knowledge-extractor"
+        required: true
+
+      target_rna:
+        type: string
+        label: "RNA address đầy đủ (nếu WAN)"
+        example: "rna://vn.hcm.sodina/7f88-92bc/ha/claude/ape/py-know-extractor"
+        required_for: ["LAN", "WAN"]
+
+      authority_token:
+        type: string
+        label: "CVID token của caller"
+        format: "CVID-{ACTOR_ID}-{SEGMENT}"
+        example: "CVID-SODINA-HI-GOV"
+        required: true
+
+      authority_chain:
+        type: list
+        label: "Chuỗi ủy quyền từ HI xuống (nếu delegated)"
+        example: ["HI:sodina", "Allio:bizoda", "APE:orchestrator"]
+        required: false
+
+      call_mode:
+        type: enum
+        values: ["IPC", "LAN", "WAN"]
+        default: "IPC"
+
+      interaction_id:
+        type: string
+        format: "A2A-{uuid4}"
+        auto_generate: true
+
+    payload:
+      input_qpid:
+        type: string
+        label: "QPID reference của input data"
+        example: "qpid://doc.invoice.001"
+        required: true
+
+      intent:
+        action:
+          type: string
+          label: "Semantic action"
+          example: "extract"
+        objective:
+          type: string
+          label: "Mục tiêu cuối cùng"
+          example: "structured AIL knowledge"
+        constraint:
+          type: string
+          label: "RC frame binding"
+          example: "RC-APE-KNOW-01"
+
+      hi_prompt:
+        type: string
+        label: "Chỉ thị bổ sung từ HI (optional)"
+        example: "Extract facts only. Zero bias mode."
+        required: false
+        note: "Không override RC — chỉ bổ sung context"
+
+      rc_frame_id:
+        type: string
+        label: "RC Frame ID — immutable anchor"
+        example: "RC-APE-KNOW-01"
+        hash_verified: true
+        required: true
+
+    memory_bridge:
+      sdm_mode:
+        type: enum
+        values: ["READ_ONLY", "READ_WRITE", "WRITE_ONLY", "NONE"]
+        default: "READ_ONLY"
+        label: "SDM (Sodina Decentralized Memory) access mode"
+        note: "READ_WRITE chỉ được phép trong IPC mode hoặc có HI token"
+
+      skill_inheritance:
+        type: enum
+        values: ["ENABLED", "DISABLED", "SNAPSHOT"]
+        default: "DISABLED"
+        label: "Có inherit Skills của caller vào provider không"
+        note: "ENABLED = provider dùng thêm skills của caller"
+
+      context_window:
+        type: integer
+        label: "Context window size (tokens) cho Alliag"
+        default: 8192
+        max: 200000
+
+    sae_gate:
+      pre_execute_checks:
+        - "verify_authority_token"
+        - "verify_rc_hash"
+        - "check_trust_gate"
+        - "check_rmb_capacity"
+      post_execute_checks:
+        - "validate_output_schema"
+        - "check_rc_compliance"
+        - "emit_observation_report"
+
+    trust_gate:
+      min_atp:
+        type: float
+        default: 0.7
+        label: "Điểm ATP tối thiểu của caller"
+      block_action:
+        if_below_min_atp: "REJECT + return 403"
+      reveal_segments: ["ATP", "GOV", "RY"]
+
+  # === RESPONSE STRUCTURE ===
+  response_structure:
+    execution_result:
+      status: "SUCCESS | PARTIAL | FAILED | REJECTED"
+      output_qpid: "QPID của output data"
+      quality_score: "0.0–1.0"
+      fah_snapshot: "FAH của APE tại thời điểm execute"
+
+    observation_report:
+      correctness: boolean
+      efficiency_score: float
+      rc_compliance: boolean
+      issues: list[string]
+
+    audit_finding:
+      required: false
+      root_cause: string
+      refinement_needed: boolean
+      autonomous_fix_possible: boolean
+
+    poly_ledger_record:
+      tx_id: string
+      timestamp: string
+      apa_charged: float
+
+  # === EXAMPLE CALL ===
+  example_call:
+    header:
+      target_afn: "u.know.extract.python"
+      target_rna: "rna://vn.hcm.sodina/7f88-92bc/ha/claude/ape/py-know-extractor"
+      authority_token: "CVID-SODINA-HI-GOV"
+      call_mode: "WAN"
+      interaction_id: "A2A-7F88-A1B2-Q1"
+
+    payload:
+      input_qpid: "qpid://doc.invoice.001"
+      intent:
+        action: "extract"
+        objective: "structured knowledge"
+        constraint: "Era5-RC"
+      rc_frame_id: "RC-APE-KNOW-01"
+      hi_prompt: "Extract facts only. Zero bias mode."
+
+    memory_bridge:
+      sdm_mode: "READ_WRITE"
+      skill_inheritance: "ENABLED"
+      context_window: 32768
+
+    trust_gate:
+      min_atp: 0.8
+      reveal_segments: ["ATP", "GOV", "RY"]
+```

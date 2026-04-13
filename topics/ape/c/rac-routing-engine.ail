@@ -1,0 +1,268 @@
+---
+id: "AIL://ha.know.topics.ape.c.rac-routing-engine.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/rac-a2a-protocol.ail"
+  - "ha:/.know/topics/ape/c/ape-intent-capsule.ail"
+  - "ha:/.know/topics/ape/c/ape-identity-cvid.ail"
+  - "ha:/.know/topics/qpid/c/qpid-intro-canon-v1.ail"
+  - "ha:/.know/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+---
+
+# RAC Routing Engine — BGP của Cosda
+
+## Narrative
+
+**RAC Routing Engine** là engine quyết định "gọi APE nào" khi một Intent Capsule
+được phát vào mạng Cosda — đây là **"BGP của Civilization OS"**.
+
+Nếu Internet BGP route packet dựa trên IP prefix + AS path,
+thì RAC Routing Engine route Intent Capsule dựa trên:
+**ATP score + skill match + latency + price + network_mode**
+
+### Zero-Query Principle (từ QPID Router)
+
+```
+Router KHÔNG được inspect goal/payload của Intent Capsule.
+Router CHỈ đọc metadata: class, trust_requirement, routing.*
+```
+
+Đây là bảo mật thiết kế — router biết "capsule đi đâu", không biết "capsule nói gì".
+
+### Routing Decision Factors
+
+```
+Score(APE_candidate) = f(
+  w_atp   × CVID-ATP,
+  w_skill × skill_match_score,
+  w_lat   × (1/latency),
+  w_price × (1/price_apa),
+  w_suc   × success_rate
+)
+```
+
+Default weights: `atp:0.35, skill:0.30, lat:0.15, price:0.10, suc:0.10`
+
+---
+
+## Technical
+
+```yaml
+rac_routing_engine:
+  version: "1.0"
+  alias: "RRE"
+  full_name: "RAC Routing Engine"
+  description: "Engine tối ưu chọn APE provider cho Intent Capsule"
+
+  # === CORE PRINCIPLE ===
+  core_principles:
+    zero_query:
+      rule: "Router KHÔNG inspect payload — chỉ đọc routing metadata"
+      enforce: "Intent Capsule opaque fields không parse"
+    score_based:
+      rule: "Selection hoàn toàn dựa trên scoring — không hardcode"
+    deterministic:
+      rule: "Cùng input + weights → cùng selection (tie-break bằng RNA lexicographic)"
+    authority_aware:
+      rule: "trust_requirement từ Intent Capsule là hard constraint — không override"
+
+  # === INPUT ===
+  inputs:
+    intent_capsule_header:
+      desc: "Metadata đọc từ Intent Capsule (không đọc goal)"
+      fields:
+        class: "Intent class (EXECUTE/QUERY/...)"
+        trust_requirement: "min_atp, required_segments, authority_class"
+        routing_preference: "network_mode, priority, preferred_rna"
+      source: "ape-intent-capsule.ail"
+
+    candidate_pool:
+      desc: "Danh sách APE candidates từ QIDE/Marda registry"
+      source: "qia://cosda/qide/find_skill?..."
+      fields_per_candidate:
+        amid: "APE Master ID"
+        rna: "Địa chỉ runtime hiện tại"
+        cvid_atp: "CVID-ATP score (public segment)"
+        skill_vector: "Top skill domains + level"
+        network_stats:
+          latency_p50_ms: integer
+          latency_p99_ms: integer
+          success_rate_7d: float
+        price_apa: "APA per execution (từ Marda)"
+        current_load: "0.0–1.0 (từ Rosa node)"
+        fah_version: "Phiên bản hiện tại"
+        network_mode_support: list
+
+    context:
+      desc: "Context của routing session"
+      fields:
+        issuer_rna: "RNA của caller"
+        network_mode_override: "IPC/LAN/WAN — nếu caller force"
+        exclude_list: "RNA list bị blacklist (từ failure recovery)"
+        session_id: "Để trace routing decision"
+
+  # === SCORING ENGINE ===
+  scoring:
+    desc: "Tính điểm cho từng candidate APE"
+
+    formula: |
+      Score(c) =
+        (w_atp   × c.cvid_atp)           # Trust
+      + (w_skill × skill_match(c, ic))    # Skill fit
+      + (w_lat   × latency_score(c))      # Speed
+      + (w_price × price_score(c))        # Cost
+      + (w_suc   × c.success_rate_7d)     # Reliability
+      - (w_load  × c.current_load)        # Avoid overloaded
+
+    weights:
+      default:
+        w_atp: 0.35
+        w_skill: 0.30
+        w_lat: 0.15
+        w_price: 0.10
+        w_suc: 0.10
+        w_load: 0.05
+      priority_critical:
+        w_atp: 0.40
+        w_skill: 0.35
+        w_lat: 0.20
+        w_price: 0.00
+        w_suc: 0.05
+        w_load: 0.00
+      note: "Weights có thể adjust bởi Marda governance (không phải APE)"
+
+    sub_functions:
+      skill_match:
+        desc: "Cosine similarity giữa intent class và CVID skill vector của candidate"
+        input: ["ic.class", "c.skill_vector"]
+        output: float  # 0.0–1.0
+
+      latency_score:
+        desc: "Normalize latency — lower is better"
+        formula: "1 - (c.latency_p50_ms / MAX_ACCEPTABLE_MS)"
+        MAX_ACCEPTABLE_MS: 5000
+
+      price_score:
+        desc: "Normalize price — lower is better"
+        formula: "1 - (c.price_apa / MAX_ACCEPTABLE_PRICE)"
+
+  # === HARD CONSTRAINTS (phải pass trước khi score) ===
+  hard_constraints:
+    desc: "Loại candidate ngay nếu vi phạm — không cần score"
+    C1_trust:
+      check: "c.cvid_atp >= ic.trust_requirement.min_atp"
+      action_fail: "Exclude candidate"
+    C2_authority:
+      check: "c.authority_class >= ic.trust_requirement.authority_class"
+      action_fail: "Exclude candidate"
+    C3_network:
+      check: "c.network_mode_support ∋ ic.routing.network_mode OR auto"
+      action_fail: "Exclude candidate"
+    C4_exclude:
+      check: "c.rna ∉ context.exclude_list"
+      action_fail: "Exclude candidate"
+    C5_load:
+      check: "c.current_load < 0.95"
+      action_fail: "Exclude candidate (overloaded)"
+    C6_fah:
+      check: "c.fah_version is current (not flagged STALE)"
+      action_fail: "Exclude candidate (route to newer)"
+
+  # === SELECTION ALGORITHM ===
+  selection:
+    desc: "Chọn APE tốt nhất từ scored candidates"
+    algorithm:
+      step_1: "Filter: loại bỏ candidates vi phạm hard_constraints"
+      step_2: "Score: tính điểm cho remaining candidates"
+      step_3: "Sort: descending by Score"
+      step_4: "Select: top-1 candidate"
+      step_5: "Tie-break: nếu Score delta < 0.01 → lexicographic RNA"
+
+    fallback_selection:
+      condition: "Không có candidate pass hard_constraints"
+      action: "Return NO_ROUTE → trigger ape-failure-recovery reroute"
+
+    preferred_rna:
+      desc: "Nếu ic.routing.preferred_rna có, boost score +0.10"
+      condition: "preferred_rna phải pass hard_constraints trước"
+
+  # === NETWORK MODE RESOLUTION ===
+  network_mode_resolution:
+    desc: "Xác định transport dựa trên topology"
+    logic:
+      same_rosa_node:
+        condition: "issuer.rna.node_hash == candidate.rna.node_hash"
+        mode: IPC
+        transport: unix_socket
+      same_sodina:
+        condition: "issuer.rna.sodina == candidate.rna.sodina"
+        mode: LAN
+        transport: [http, rpc, ws]
+      different_sodina:
+        condition: "khác sodina"
+        mode: WAN
+        transport: [rac_protocol, cosda_relay]
+    override:
+      rule: "ic.routing.network_mode có thể force mode — nhưng không được downgrade security"
+      forbidden: "Force IPC khi cross-node"
+
+  # === OUTPUT ===
+  output:
+    desc: "Kết quả routing decision"
+    fields:
+      selected_rna:
+        type: string
+        desc: "RNA của APE được chọn"
+      score:
+        type: float
+        desc: "Score của APE được chọn"
+      network_mode:
+        type: enum
+        values: [ipc, lan, wan]
+      transport:
+        type: list
+        desc: "Ordered transport options"
+      routing_trace:
+        type: object
+        desc: "Full trace của decision (candidates, scores, filters)"
+        store: "Poly Ledger (async)"
+      estimated_latency_ms:
+        type: integer
+
+  # === ROUTING TABLE ===
+  routing_table:
+    desc: "Cache của routing decisions để tránh re-score"
+    ttl: 60
+    key: "hash(ic.class + ic.trust_requirement + ic.routing)"
+    invalidate_on:
+      - "APE ATP thay đổi"
+      - "APE failure event"
+      - "Marda price update"
+      - "Node load spike > 0.8"
+
+  # === MONITORING ===
+  monitoring:
+    metrics:
+      routing_latency_ms: "Time to select (target < 10ms)"
+      cache_hit_rate: "Target > 70%"
+      no_route_rate: "Alert nếu > 5%"
+      reroute_rate: "Alert nếu > 10%"
+    audit:
+      every_decision: "Log to Poly Ledger (async)"
+      fields: [session_id, selected_rna, score, network_mode, duration_ms]
+
+  canon:
+    statement: "RAC Routing Engine là BGP của Cosda — route Intent, không inspect payload"
+    rule_1: "Selection = Score-based — không hardcode APE"
+    rule_2: "Hard constraints phải pass TRƯỚC scoring"
+    rule_3: "Router không bao giờ đọc goal/payload của Intent Capsule"
+    rule_4: "Deterministic selection — cùng input → cùng result"
+    routing_invariant: "∀ route: selected_rna.atp >= ic.trust_requirement.min_atp"
+```

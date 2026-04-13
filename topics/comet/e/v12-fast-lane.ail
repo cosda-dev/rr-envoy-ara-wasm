@@ -1,0 +1,48 @@
+---
+header:
+  id: RC://cosda.comet.execute.v12-fast-lane.v1
+  intent: EXECUTE_LOGIC
+  status: CANONICAL
+  authority: CSA
+---
+
+# Comet v1.2 Fast Lane (IPO Pass-Through)
+
+## Purpose
+- Tăng tốc xử lý cho lệnh có thẩm quyền cao mà vẫn giữ CAEM compliance.
+- QIDE chịu trách nhiệm xác thực nặng; các lớp sau chuyển sang chế độ "pass-through".
+
+## Eligibility Conditions
+Một Intent chỉ được đi Fast Lane khi thỏa tất cả điều kiện sau:
+
+1. **ASC Weight >= 0.90** (CEO/Owner class)
+2. **QIDE Identity Resolved** và đã đóng dấu Trusted
+3. **Fast-Lane Header hợp lệ**, gồm đủ các cờ:
+
+```yaml
+required_flags:
+  - DIM_OK
+  - RC_OK
+  - RULESET_ALLOW
+  - SIGNATURE_OK
+```
+
+4. **Chữ ký số hợp lệ** do tầng trên xác minh (ASTC/QIDE gate)
+
+## Pipeline (Fast Lane)
+```
+QIDE (process)
+  → DIM (pass: validate pointer)
+  → RC (pass: validate contract id)
+  → Ruleset (pass: allow flags)
+  → Execute (process)
+  → Transport (process)
+  → Proof (process)
+```
+
+## Failover Rule
+- Thiếu bất kỳ điều kiện nào → **Fallback về Full Pipeline** (7 stages) hoặc **Reject** nếu không hợp lệ.
+
+## Notes
+- Fast Lane không cho phép bỏ qua Proof.
+- Mọi packet vẫn phải mang Causality/Proof khi rời Transport.

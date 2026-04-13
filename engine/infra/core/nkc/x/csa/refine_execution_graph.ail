@@ -1,0 +1,111 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.nkc.x.csa.refine_execution_graph.v1_0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  canon_type: REFINEMENT
+  is_canonical: false
+  created_by: CSA
+  requires_review_by: [CRD, CGE]
+  target_domain: nkc
+  action: refine
+  subject: execution_graph
+
+---
+# ⚠️ NON-CANONICAL — CSA Refinement Artifact
+# Đây là đề xuất cải thiện cấu trúc, KHÔNG phải canon mới.
+# Phải được CRD review trước khi merge vào NKC spec chính thức.
+
+---
+
+# NKC Refinement: Execution Graph
+
+## Bối cảnh
+
+Qua quá trình extract RFN/FEH/HRH từ `t:/docs/infra/**`, CSA nhận thấy NKC (No-Knowledge Computation) execution graph hiện tại có một số gap cần cải thiện để align với Era 5 Infra patterns:
+
+1. **RFN Integration Gap** — NKC execution graph chưa có explicit node cho Fractal Resolver lookup. Engine được gọi trong NKC context vẫn phải đi qua Fractal Resolver, nhưng điều này chưa được graph hóa.
+
+2. **FEH Verification Node** — Graph chưa có explicit node verify FEH trước khi NKC computation bắt đầu. NKC mang đặc tính "no-knowledge" nhưng FEH binding vẫn phải happen để chứng minh functional existence.
+
+3. **HRH Hook Integration** — NKC execution context có thể fire hooks (pre-execute, post-execute). Graph hiện tại không mô tả điểm hook integration với HRH.
+
+## Refinement Proposal
+
+### Proposed NKC Execution Graph (Era 5 aligned)
+
+```
+HI Intent (via RC Frame)
+  ↓
+[NODE 1: RFN Resolution]
+  → Fractal Resolver lookup
+  → AMO load + Seal verify
+  ↓
+[NODE 2: FEH Binding]
+  → Compute FEH_local
+  → Compare vs FEH_claimed (from SRM)
+  → Trust Root verify (global_root + BFT cert)
+  → ARA grant check (permission_mask)
+  ↓
+[NODE 3: HRH Pre-Execute Hook]
+  → Query HRH: namespace pre_execute hooks
+  → Execute in deterministic order
+  → Any hook ABORT → halt pipeline
+  ↓
+[NODE 4: NKC Computation]
+  → Execute in EC (ExecutionContext) isolation
+  → No external mutable state access
+  → Pure function constraint
+  → Output: NKC result + evidence hash
+  ↓
+[NODE 5: HRH Post-Execute Hook]
+  → Query HRH: namespace post_execute hooks
+  → Execute in deterministic order
+  → Failure: LOG_AND_CONTINUE
+  ↓
+[NODE 6: Evidence Commit]
+  → Commit evidence to Poly Ledger
+  → Evidence = (rfn, feh, epoch, input_hash, output_hash, hook_list)
+```
+
+### Thay đổi từ hiện tại
+
+| Current | Proposed | Lý do |
+|---------|----------|-------|
+| Implicit Resolver | Explicit NODE 1 | Audit trace rõ ràng |
+| No FEH check | Explicit NODE 2 | NKC vẫn cần proof of functional existence |
+| No HRH hooks | NODE 3 + NODE 5 | Align với SRM hookpoint pattern |
+| Implicit evidence | Explicit NODE 6 | Deterministic evidence hash |
+
+## Constraint Notes
+
+- NKC computation (NODE 4) phải **pure** — không có OS clock, không có random, không có external mutable state
+- FEH binding ở NODE 2 phải verify SEALED shard_root — unsealed root → reject
+- Evidence hash phải commit **atomically** — partial commit không được phép
+
+## Không thuộc scope của refinement này
+
+- Thay đổi NKC cryptographic primitives
+- Thay đổi EC isolation mechanism
+- Thêm NKC features không có trong current spec
+
+---
+
+```yaml
+refinement_metadata:
+  extraction_source:
+    - "t:/docs/infra/infra - RFN, FEH, HRH.html"
+    - "t:/docs/infra/Infra Determinism Checklist.html"
+    - "t:/hace/.know/infra/core/rfn/resolver-model.ail"
+    - "t:/hace/.know/infra/core/feh/trust-root-binding.ail"
+    - "t:/hace/.know/infra/core/hrh/overview.ail"
+  
+  changes_proposed:
+    type: STRUCTURAL_IMPROVEMENT
+    risk_level: LOW
+    backward_compatible: true
+  
+  review_required: true
+  merge_target: "t:/gopia/olym/spec/nkc-execution-spec.clo"
+```

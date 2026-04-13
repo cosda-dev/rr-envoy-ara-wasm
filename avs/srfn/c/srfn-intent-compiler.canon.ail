@@ -1,0 +1,200 @@
+# INTENT COMPILER (ISTC) — SRFN + Voice Integration Canon v1
+
+```yaml
+header:
+  id: AVS://srfn.intent-compiler.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  date: 2026-03-21
+  parent: AVS://srfn.canon.v1
+  cross_ref: CLO://hace.cli.core.v1.0
+  source: CRD intent_compiler + hace-cli voice intent spec
+```
+
+## I. Narrative
+
+```
+ISTC = Intent → SRFN → State Transition Compiler
+
+Khong cho phep execute truc tiep tu NL/Voice.
+Pipeline bat buoc: Parse -> Ground -> Authorize -> SIE -> Compile -> Execute.
+
+Ket noi Hace CLI Voice Intent:
+  - Hace CLI co "voice.listen" command (ref: cli-core-v1.0.clo)
+  - Voice input -> STT -> raw_text -> ISTC -> StateTransition -> SSE
+  - Toan bo pipeline co authority + evidence
+
+Confidence thresholds:
+  >= 0.90: auto-execute
+  >= 0.75: show confirm UI
+   < 0.75: reject + show disambiguation
+```
+
+## II. Entities
+
+```yaml
+entity:
+
+  Intent:
+    fields:
+      raw_text:  { type: string }
+      modality:  { type: enum, values: [text, voice, hace_cli] }
+      actor:     { type: string }
+      locale:    { type: string }
+      context:   { type: map, label: "Active SRFN context (current panel/module)" }
+
+  IntentFrame:
+    fields:
+      verb:    { type: string,  label: "Normalized: focus|open|close|edit|run|enforce|seal" }
+      target:  { type: string,  label: "Entity name (weld_tool, editor, alliance_talks)" }
+      scope:   { type: string,  label: "Module/region hint (sidebar, editor, overlay)" }
+      params:  { type: map }
+
+  GroundingResult:
+    fields:
+      srfn_candidates: { type: array, label: "[(srfn, confidence_score)]" }
+      best_srfn:       { type: string }
+      confidence:      { type: float }
+      ambiguous:       { type: bool }
+
+  CompiledTransition:
+    fields:
+      srfn:       { type: string }
+      action:     { type: string }
+      payload:    { type: map }
+      actor:      { type: string }
+      confidence: { type: float }
+      requires_confirm: { type: bool }
+```
+
+## III. Pipeline Logic
+
+```yaml
+pipeline:
+
+  step_1_parse:
+    input:  Intent
+    output: IntentFrame
+    logic:
+      - "Normalize text (locale-aware: vi-85 verb mapping)"
+      - "Extract verb/target/scope via NLU"
+      - "Map Vietnamese verbs: mở->open, đóng->close, chạy->run, thực thi->enforce"
+
+  step_2_ground:
+    input:  IntentFrame
+    output: GroundingResult
+    logic:
+      - "QIDE.search_by_semantics(target, scope)"
+      - "Filter by region hints from context"
+      - "Rank by semantic similarity + user history"
+      - "If top_score < 0.75: mark ambiguous=true"
+
+  step_3_authorize:
+    input:  [GroundingResult, actor]
+    output: GroundingResult (filtered)
+    logic:
+      - "ACM.validate(actor, srfn) for each candidate"
+      - "Drop unauthorized"
+      - "reg.overlay candidates: require elevated authority (80+)"
+
+  step_4_compile:
+    input:  [IntentFrame, GroundingResult, actor]
+    output: CompiledTransition
+    logic:
+      - "Select best SRFN (highest authorized confidence)"
+      - "Map verb -> action (focus|expand|collapse|edit|run|enforce)"
+      - "Build payload from params"
+      - "Set requires_confirm: confidence < 0.90 OR action in [enforce, seal, delete]"
+
+  step_5_sie_validate:
+    input:  CompiledTransition
+    output: CompiledTransition (validated)
+    logic:
+      - "SIE.validate_action(action)"
+      - "SIE.validate_labels(srfn)"
+      - "Reject if semantic violation"
+
+  step_6_execute:
+    input:  CompiledTransition
+    logic:
+      - "If requires_confirm: show ConfirmDialog -> wait HI approval"
+      - "SSE.apply(transition)"
+      - "DAGE.emit('intent.execute', srfn+action+confidence)"
+
+  thresholds:
+    auto_execute:     0.90
+    require_confirm:  0.75
+    reject_below:     0.75
+```
+
+## IV. Hace CLI Voice Intent Integration
+
+```yaml
+hace_cli_voice:
+  canonical_ref: "CLO://hace.cli.core.v1.0"
+
+  commands:
+    hace_intent:
+      syntax:  "hace intent '<natural language command>'"
+      example: "hace intent 'mở weld tool ở sidebar trái'"
+      maps_to: ISTC pipeline (modality=hace_cli)
+      authority: L2_Artisan+
+
+    hace_voice:
+      syntax:  "hace voice --listen"
+      action:  "Activate STT, stream to ISTC"
+      authority: L1_Operator+
+      note: "STT: Whisper or local model"
+
+    hace_surface_mount:
+      syntax:  "hace surface mount <srfn>"
+      example: "hace surface mount avs.trae.forge.editor.reg.side.p.weld"
+      maps_to: SurfaceMountEngine.mount(srfn)
+      authority: L2_Artisan+
+
+    hace_surface_focus:
+      syntax:  "hace surface focus <srfn>"
+      maps_to: SSE.apply(srfn, action=focus)
+      authority: L1_Operator+
+
+  voice_pipeline:
+    flow: "mic -> STT (Whisper) -> raw_text -> ISTC -> SSE -> AVS re-render"
+    error_handling:
+      low_confidence: "Show disambiguation UI (top 3 candidates)"
+      unauthorized:   "Show ASTC Gate denial with reason"
+      ambiguous:      "Ask: 'Ý ngài là [candidate 1] hay [candidate 2]?'"
+```
+
+## V. Verb Mapping (vi-85 → action)
+
+```yaml
+verb_mapping:
+  vi_to_action:
+    "mở":        open   -> expand
+    "đóng":      close  -> collapse
+    "focus":     focus  -> focus
+    "chạy":      run    -> run
+    "thực thi":  run    -> run
+    "enforce":   enforce -> enforce  # L3+ required
+    "niêm phong": seal  -> seal      # L4 required
+    "xem":       view   -> focus
+    "chỉnh":     edit   -> edit
+    "ẩn":        hide   -> collapse
+    "hiện":      show   -> expand
+    "collapse":  collapse -> collapse
+    "expand":    expand  -> expand
+```
+
+## VI. NKC Rules
+
+```yaml
+nkc_rules:
+  ISTC-001: "NL/Voice NEVER executes directly — must compile to StateTransition first"
+  ISTC-002: "confidence < 0.75 = reject + DAGE alert (no silent failure)"
+  ISTC-003: "enforce/seal actions require confirm regardless of confidence"
+  ISTC-004: "reg.overlay intents require elevated authority (weight 80+)"
+  ISTC-005: "Every intent.execute emitted to DAGE (mandatory evidence)"
+  ISTC-006: "Disambiguation UI shown if ambiguous=true — no silent best-guess"
+  ISTC-007: "STT output treated as untrusted — must go through ISTC pipeline"
+```

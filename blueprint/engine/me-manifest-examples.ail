@@ -1,0 +1,129 @@
+---
+id: AIL://ha.blueprint.engine.me.manifest.examples.v1
+intent: DECLARE_BLUEPRINT
+status: DRAFT-STABLE
+entity: Macro Engine Manifest Examples
+language: en-core_vi-85
+---
+
+# Macro Engine Manifest Examples
+
+## RR Canonical Base
+
+```yaml
+id: ha:/e/rr/me/qide
+engine: qide
+class: me
+owner: rr
+role: canonical_base
+runtime: macro_engine
+
+structure:
+  core:
+    path: core/
+    authority: rr_only
+  mod:
+    path: mod/
+    authority: rr_only
+  x:
+    path: x/
+    authority: no_public_extension
+
+authority:
+  hook_contract_owner: rr
+  vendor_can_add_hook: false
+  vendor_can_impl_hook: false
+
+deps:
+  me: []
+  atom: []
+  nep: []
+```
+
+## Big-Tech Partner Refinement
+
+```yaml
+id: ha:/e/acme/me/home
+engine: home
+class: me
+owner: acme
+role: partner_refine
+runtime: macro_engine
+
+structure:
+  core:
+    path: core/refine/
+    authority: partner_refine
+  mod:
+    path: mod/
+    authority: partner_refine_or_new
+  x:
+    path: x/
+    authority: extension
+
+authority:
+  hook_contract_owner: rr
+  partner_can_add_hook: true
+  partner_can_impl_hook: true
+  vendor_can_impl_declared_hook: true
+
+hooks:
+  declared:
+    - storage_policy_hook
+    - federation_adapter_hook
+
+refine_policy:
+  core: refine_only
+  mod: refine_or_brand_new
+
+deps:
+  me:
+    - qide
+    - sdme
+  atom: []
+  nep: []
+```
+
+## Vendor / Cogen Implementation
+
+```yaml
+id: ha:/e/codex/me/come
+engine: come
+class: me
+owner: codex
+role: implementation_refine
+runtime: macro_engine
+
+structure:
+  core:
+    path: none
+    authority: no_write
+  mod:
+    path: mod/refine/
+    authority: refine_only
+  x:
+    path: x/
+    authority: assemble_and_extend
+
+authority:
+  hook_contract_owner: rr_or_partner
+  vendor_can_add_hook: false
+  vendor_can_impl_declared_hook: true
+
+assemble:
+  atom:
+    - ctp
+  nep:
+    - evt/content-arrived
+    - res/cache-entry
+
+deps:
+  me:
+    - qide
+    - home
+  atom:
+    - ctp
+  nep:
+    - evt/content-arrived
+    - res/cache-entry
+```

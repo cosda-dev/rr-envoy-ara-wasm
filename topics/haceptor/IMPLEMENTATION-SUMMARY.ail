@@ -1,0 +1,245 @@
+---
+id: "AIL://ha.know.topics.haceptor.executive.summary.v1"
+intent: DECLARE_SUMMARY
+type: executive_summary
+status: ACTIVE
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CGE (Gà Tổng)"
+classification: CSA
+---
+
+# Haceptor Hyda/Coda Split — Executive Summary
+
+> **Created:** 2026-03-19 | **Status:** COMPLETE SPECIFICATION
+>
+> Five comprehensive architectural documents now ready for CTO implementation.
+
+---
+
+## What Was Just Delivered
+
+### 1. **hyda-coda-system-architecture.ail**
+   - **Purpose:** Define the complete Hyda/Coda separation of concerns
+   - **Contains:**
+     - Rosa physical execution layer (Hyda) — what it does + what it can't do
+     - Cosda cloud cognitive layer (Coda) — what it does + what it can't do
+     - Complete authority matrix (ASC, local policy, emergency control)
+     - Communication patterns (Intent flow, Mirror-Sync, Emergency Cut-off)
+     - File system structure for both layers
+     - 6 core design principles (separation, authority, immutability, autonomy, transparency, safety)
+   - **Audience:** CTO, architectural review, team leads
+   - **Key Insight:** "Coda proposes. Hyda enforces. Never reversed."
+
+### 2. **mirror-sync-protocol-spec.ail**
+   - **Purpose:** Real-time bidirectional state synchronization without Coda touching hardware
+   - **Contains:**
+     - MirrorFrame protocol (screen + telemetry 2 Hz uplink)
+     - EvidenceBatch protocol (task results + ZE-Proof)
+     - ZE-Proof (Zero-Knowledge Evidence) — cryptographic proof without exposing execution trace
+     - HealthCheck mechanism (symmetric, fault-detection)
+     - StateSync (rare RMB updates from Coda to Hyda)
+     - Security properties (authenticity, integrity, confidentiality)
+     - Implementation checklist (for both Hyda and Coda)
+   - **Audience:** Network teams, data engineers
+   - **Key Insight:** "Keep Coda's mirror synchronized so vision LLM can see without direct access"
+
+### 3. **double-check-emergency-protocol.ail**
+   - **Purpose:** User safety — Sodina confirms destructive actions + can freeze all Hyda instantly
+   - **Contains:**
+     - Double-Check flow (destructive action → Sodina confirmation → 30s timeout)
+     - SAFE_STATE and LISTEN_ONLY modes (Emergency freeze)
+     - Emergency Cut-off cascade (ASC_PRIORITY_MAX preempts all traffic)
+     - Post-emergency inspection (Sodina reviews evidence)
+     - Cascading emergency protection (prevent abuse)
+     - Risk scenarios (compromised device, rate-limiting)
+   - **Audience:** Safety review, Sodina testing, SRE (emergency procedures)
+   - **Key Insight:** "Sodina has ultimate veto; Emergency button can freeze entire system in <100ms"
+
+### 4. **haceptor-migration-roadmap.ail**
+   - **Purpose:** Step-by-step plan for CTO to migrate from old monolithic Haceptor
+   - **Contains:**
+     - **Phase 0 (1w):** Pre-migration planning
+     - **Phase 1-2 (4w):** Foundation + RAC connectivity
+     - **Phase 3-4 (4w):** Skill integration + emergency/safety
+     - **Phase 5 (1w):** Testing, security audit, performance baseline
+     - **Phase 6 (2w):** Staging deployment + production cutover
+     - **Phase 7 (1w):** Handoff, runbooks, documentation
+     - Each phase has specific tasks, acceptance criteria, blockers
+     - Risk mitigation for data loss, authority bypass, emergency failure
+     - Success metrics
+   - **Audience:** CTO, project manager, engineering team
+   - **Key Insight:** "11-week migration with detailed rollback plan; no unplanned downtime"
+
+### 5. **openclaw-amo-binding-spec.ail**
+   - **Purpose:** How Hyda wraps OpenClaw skills safely with authority + metering
+   - **Contains:**
+     - What is OpenClaw (3 pillars: skill system, computer use, gateway orchestration)
+     - AMO (Authority Module Object) concept + Rust struct
+     - Full IntentAtron → AMO → Skill → Result flow
+     - Two invocation modes (subprocess vs. HTTP gateway)
+     - Skill manifest format (SKILL.md YAML structure)
+     - Real-world skills: Peekaboo, Mouse, Keyboard, File
+     - Resource metering (CPU, memory, disk, network with limits)
+     - Common errors + debugging
+     - Cogen workflow for writing new skills
+     - Security considerations (supply chain, sandbox escape, privilege escalation)
+   - **Audience:** Driver teams, Cogen, integration specialists
+   - **Key Insight:** "OpenClaw skills wrapped with ammo metering + authority checks = safe execution"
+
+---
+
+## CTO Action Items — Next Steps
+
+### Immediate (This Week)
+```
+□ Read all 5 AIL documents (2-3 hours total)
+□ Distribute to team leads (Rust Lead, Network Lead, Python Lead, etc.)
+□ Schedule 2-hour architectural review session
+□ Identify any blockers (NATS availability? CSA signing ready? Postgres provisioned?)
+□ Begin Phase 0 prep (backup current Haceptor, set up staging)
+```
+
+### Short-term (Weeks 1-2)
+```
+□ Start Phase 1: Create workspace structure (Hyda + Coda repos)
+□ Implement authority layer skeleton (3-filter pipeline)
+□ Implement actuator layer skeleton (mock mouse/keyboard)
+□ Implement CommitLog + RockDB foundation
+□ Get CI/CD working for both repos
+```
+
+### Medium-term (Weeks 3-8)
+```
+□ RAC Bridge: Get NATS JetStream running
+□ Mirror-Sync: Hyda sends frames → Coda receives
+□ Evidence: Bundle collection + Hagre storage
+□ Skills: Wrap OpenClaw (Peekaboo, Mouse, Keyboard)
+□ Double-Check: Sodina confirms destructive actions
+□ Emergency: Sodina can freeze all nodes
+□ Testing: Full integration test suite
+□ Security: Audit + performance baseline
+```
+
+### Long-term (Weeks 9-11)
+```
+□ Staging deployment + UAT with Sodina
+□ Production migration + cutover
+□ Monitoring + rollback readiness
+□ Runbook creation + team training
+□ Architecture retrospective
+```
+
+---
+
+## Key Technical Decisions Summary
+
+| Aspect | Decision | Rationale |
+|--------|----------|-----------|
+| **Language Split** | Hyda=Rust (no_std), Coda=Python | Rust for low-level, Python for rapid development |
+| **Data Store** | Hyda=RockDB (local), Coda=Postgres (cloud) | RockDB for immutability, Postgres for queries |
+| **Transport** | RAC via Ant Tubes (NATS JetStream) | Authority-aware pub/sub, scalable, ordered |
+| **Evidence** | ZE-Proof (hash chains) | Compact (256 bytes vs. 1-10 MB), verifiable |
+| **Skills** | OpenClaw wrapped in AMO | Proven ecosystem, easy to extend, metered |
+| **Safety** | Double-Check + Emergency Cut-off | User control + instant freeze capability |
+| **Authority** | ASC signatures + RMB immutability | Tamper-proof, auditable, clear boundaries |
+
+---
+
+## Key Architectural Principles (Remember These!)
+
+```
+1. SEPARATION:     Hyda (body) vs. Coda (mind) — never mix
+2. AUTHORITY:      Coda proposes → Hyda enforces (never reversed)
+3. IMMUTABILITY:   Every action creates immutable CommitLog
+4. AUTONOMY:       Hyda can refuse any intent (autonomous, not slave)
+5. TRANSPARENCY:   Sodina can audit any action post-hoc
+6. SAFETY:         Emergency Cut-off can freeze all in <100ms
+```
+
+---
+
+## Open Questions for CTO to Resolve
+
+1. **CSA Signing Ready?** Do we have ASC key generation and verification infrastructure?
+2. **NATS Capable?** Can we run NATS JetStream cluster with 99.9% uptime?
+3. **Lagre (Postgres)?** Is the cloud Postgres instance sized for 1000 devices × 2 fps?
+4. **Sodina Feedback?** Does Sodina like Double-Check UX (30s timeout)?
+5. **Skills Priority?** What OpenClaw skills are must-have for MVP?
+6. **Rollback Readiness?** Do we have backup strategy for legacy Haceptor data?
+
+---
+
+## Related Documents (Already In .know/topics/)
+
+These were already present and complement the new specifications:
+
+- `rac-broadcast-protocol.ail` — RAC broadcasting details
+- `haceptor-csa-architecture.ail` — CSA context (now superseded by our hyda-coda doc)
+- `openclaw-haceptor-integration.ail` — OpenClaw fundamentals (referenced in AMO spec)
+
+---
+
+## Glossary of Key Terms
+
+| Term | Meaning |
+|------|---------|
+| **Hyda** | Hybrid-Actor on Rosa; physical execution layer |
+| **Coda** | Cognitive-Actor on Cosda; cloud cognitive layer |
+| **IntentAtron** | Signed broadcast packet (Coda → Hyda) |
+| **Ant Tubes** | Authority-aware pub/sub bus (RAC-based) |
+| **AMO** | Authority Module Object (wrapped OpenClaw skill) |
+| **RMB** | Resident Memory Base (Hyda's immutable DNA/constitution) |
+| **AJO Seal** | Local authority binding on Rosa devices |
+| **ASC** | Allia Security Council (global authority) |
+| **CommitLog** | Immutable per-action evidence record (RockDB) |
+| **ZE-Proof** | Zero-Knowledge Evidence (compact cryptographic proof) |
+| **Mirror-Sync** | Hyda → Coda state synchronization protocol |
+| **Hagre** | Cloud Postgres storage for aggregated evidence |
+| **HI** | Human Intelligence (Sodina, the end-user) |
+
+---
+
+## Success Metrics (Post-Cutover)
+
+- ✅ Intent latency: p95 < 500ms (Coda → Hyda → Execute)
+- ✅ Frame ingestion: 2 fps (screen updates from Hyda to Coda)
+- ✅ Evidence uptime: 99.9% (no lost CommitLogs)
+- ✅ Emergency latency: <100ms (CASCADE_KILL global propagation)
+- ✅ Device online rate: >99% (nodes connected to Ant Tubes)
+- ✅ Zero unplanned downtime during 4-hour cutover window
+- ✅ Sodina happy with Double-Check UX (feedback survey positive)
+- ✅ Zero critical security incidents in first week
+
+---
+
+## Next Document to Read (Roadmap)
+
+After reading this summary, CTO should dive into **haceptor-migration-roadmap.ail** next.
+
+It has:
+- Week-by-week breakdown of tasks
+- Specific assignments (Task_HYD-001, Task_COD-001, etc.)
+- Acceptance criteria for each task
+- Risk mitigation strategies
+- Rollback procedures
+
+---
+
+**All Documents Located:** `t:/hace/.know/topics/haceptor/`
+
+- hyda-coda-system-architecture.ail (main reference)
+- mirror-sync-protocol-spec.ail (sync details)
+- double-check-emergency-protocol.ail (safety)
+- haceptor-migration-roadmap.ail (implementation plan)
+- openclaw-amo-binding-spec.ail (skill wrapping)
+- **← You are here (executive summary)**
+
+---
+
+**Status: READY FOR CTO IMPLEMENTATION** ✅
+
+Questions? Review the specific AIL document sections or escalate to CSA/CGE.
+
+*CGE (Gà Tổng) — 2026-03-19*

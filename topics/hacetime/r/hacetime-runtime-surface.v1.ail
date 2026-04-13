@@ -1,0 +1,124 @@
+---
+id: "AIL://ha.know.topics.hacetime.r.hacetime-runtime-surface.v1"
+intent: DECLARE_RUNTIME
+type: runtime_spec
+status: DRAFT
+topic: "hacetime"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-26"
+author: "CTO"
+promote_to: "ha:/e/rr/infra/refine/hacetime/"
+---
+
+# Hacetime — Runtime Surface & Trait Contracts (v1.0)
+
+> Runtime-facing spec để build `ha:/e/rr/infra/refine/hacetime/`.
+> Nội dung này là **r/ zone** để promote sang engine.
+
+---
+
+## 1. Module Layout (Engine Target)
+
+```text
+engine/rr/infra/refine/hacetime/
+  src/
+    lib.rs
+    engine.rs       # HacetimeEngine (deterministic executor)
+    context.rs      # HacetoContext (permit + fuel)
+    capsule.rs      # WasmCapsule descriptor
+    fuel.rs         # FuelEvent reporting
+    step.rs         # StepResult + fault mapping
+    pre_execution.rs
+    authority.rs
+    cved.rs
+    metering.rs
+    seal.rs
+    rc_model.rs
+    alr.rs
+    wiring.rs       # HASI bridge traits
+```
+
+---
+
+## 2. Core Traits (Surface)
+
+```rust
+pub trait HacetimeExecutor {
+    fn execute(
+        &mut self,
+        capsule: WasmCapsule,
+        ctx: &mut HacetoContext,
+    ) -> StepResult;
+}
+```
+
+```rust
+pub trait PreExecutionValidator {
+    fn verify_module(&self, module: ModuleHash) -> bool;
+    fn verify_signature(&self, sig: SealSignature) -> bool;
+}
+
+pub trait AuthorityVerifier {
+    fn verify_scope(&self, scope: ScopeMask, delegation: DelegationId) -> bool;
+}
+```
+
+---
+
+## 3. Determinism Contract
+
+```yaml
+contract:
+  single_thread: true
+  tick_source: haceto
+  time_source: hasi::moment
+  randomness: seeded_by_dim_hash
+  io: hasi_only
+```
+
+---
+
+## 4. Fuel & Evidence Flow
+
+```text
+run_bounded()
+  → consume fuel
+  → emit FuelEvent
+  → emit ExecutionHash
+  → core.acm.map_fuel_to_aop()
+```
+
+Hacetime **không** tự map fuel sang AoP và **không** ký evidence.
+
+---
+
+## 5. Error & Fault Mapping
+
+```yaml
+step_fault:
+  - invalid_module
+  - unauthorized
+  - out_of_fuel
+  - determinism_violation
+  - trap
+```
+
+---
+
+## 6. Promote Target
+
+```
+ha:/e/rr/infra/refine/hacetime/
+```
+
+---
+
+## 7. Implementation Notes
+
+```yaml
+notes:
+  no_std: true
+  wasmtime_binding: "behind feature flag or separate crate"
+  has_i_o: "via HASI only"
+```

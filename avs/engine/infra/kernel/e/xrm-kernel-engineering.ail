@@ -1,0 +1,229 @@
+﻿```yaml
+header:
+  id: OLYM://infra.avs.kernel.xrm.eng.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  parent: OLYM://infra.avs.kernel.xrm.v1
+```
+
+# XRM KERNEL — Rust Implementation Spec
+
+## GraphScheduler (HACETO-backed)
+
+```rust
+// scheduler/graph_scheduler.rs
+use tokio::task;
+
+pub struct GraphScheduler;
+
+impl GraphScheduler {
+    /// Run all ready nodes in parallel (HACETO tick-aware)
+    pub async fn run_parallel(&self, nodes: Vec<GraphNode>) {
+        let handles: Vec<_> = nodes.into_iter()
+            .map(|n| task::spawn(async move { n.execute().await }))
+            .collect();
+        for h in handles { let _ = h.await; }
+    }
+
+    /// Run graph sequentially (DAGE-ordered)
+    pub async fn run_sequential(&self, nodes: Vec<GraphNode>) {
+        for node in nodes {
+            if let Err(e) = node.execute().await {
+                tracing::error!("Node {} failed: {e}", node.id);
+                break; // DAGE: halt on failure
+            }
+        }
+    }
+}
+```
+
+## ShardRouter (CODA Mesh)
+
+```rust
+// router/shard_router.rs
+#[derive(Clone)]
+pub struct Shard {
+    pub id:     String,
+    pub remote: bool,
+    pub space:  Space,  // HO | HA | GO | CO | AS
+}
+
+impl Shard {
+    pub fn is_remote(&self) -> bool { self.remote }
+    pub fn local() -> Self { Self { id: "HA_LOCAL".into(), remote: false, space: Space::Ha } }
+    pub fn ho_gpu() -> Self { Self { id: "HO_GPU".into(), remote: true, space: Space::Ho } }
+    pub fn ho_cluster() -> Self { Self { id: "HO_CLUSTER".into(), remote: true, space: Space::Ho } }
+}
+
+pub struct ShardRouter;
+
+impl ShardRouter {
+    pub fn resolve(&self, node: &GraphNode) -> Shard {
+        match node.hints.as_slice() {
+            h if h.contains(&"gpu_required")     => Shard::ho_gpu(),
+            h if h.contains(&"heavy_compute")    => Shard::ho_cluster(),
+            h if h.contains(&"latency_sensitive") => Shard::local(),
+            _ => Shard::local(),
+        }
+    }
+
+    pub fn fallback(&self, _node: &GraphNode) -> Shard {
+        Shard::ho_cluster()  // safe fallback
+    }
+}
+```
+
+## TeleportEngine (RAX dispatch)
+
+```rust
+// teleport/teleport_engine.rs
+pub struct TeleportEngine;
+
+impl TeleportEngine {
+    pub async fn dispatch(&self, node: GraphNode, shard: Shard) -> Result<ExecResult, XrmError> {
+        // Seal with authority + context
+        let envelope = Envelope {
+            node_id:          node.id.clone(),
+            payload:          node.payload.clone(),
+            authority_weight: node.authority_weight,
+            target_tick:      0,  // tick filled by RAX-T
+        };
+
+        // QUIC/comet transport to shard
+        let response = self.send(shard, envelope).await?;
+        self.unseal(response)
+    }
+
+    async fn send(&self, shard: Shard, env: Envelope) -> Result<Envelope, XrmError> {
+        // RAX QUIC dispatch — see infra/io/rax/
+        rax::dispatch(shard.id, env).await.map_err(XrmError::Transport)
+    }
+
+    fn unseal(&self, env: Envelope) -> Result<ExecResult, XrmError> {
+        Ok(ExecResult { data: env.payload, node_id: env.node_id })
+    }
+}
+```
+
+## AuthorityGuard (ASTC integration)
+
+```rust
+// authority/guard.rs
+pub struct AuthorityGuard;
+
+impl AuthorityGuard {
+    pub fn validate(&self, node: &GraphNode) -> Result<(), XrmError> {
+        // Authority weight check
+        if node.authority_weight < node.required_weight {
+            return Err(XrmError::AuthorityDenied {
+                node:     node.id.clone(),
+                required: node.required_weight,
+                actual:   node.authority_weight,
+            });
+        }
+        // Space check
+        if !node.allowed_spaces.contains(&node.current_space) {
+            return Err(XrmError::SpaceDenied(node.id.clone()));
+        }
+        Ok(())
+    }
+}
+```
+
+## WasmSandbox (wasmtime)
+
+```rust
+// sandbox/wasm_sandbox.rs
+use wasmtime::{Engine, Module, Store, Instance};
+
+pub struct WasmSandbox { engine: Engine }
+
+impl WasmSandbox {
+    pub fn new() -> Self { Self { engine: Engine::default() } }
+
+    pub fn execute(&self, wasm_bytes: &[u8], entrypoint: &str) -> Result<Vec<u8>, XrmError> {
+        let module   = Module::from_binary(&self.engine, wasm_bytes).map_err(XrmError::wasm)?;
+        let mut store = Store::new(&self.engine, ());
+        let instance = Instance::new(&mut store, &module, &[]).map_err(XrmError::wasm)?;
+        let func     = instance.get_func(&mut store, entrypoint)
+            .ok_or_else(|| XrmError::WasmEntrypointNotFound(entrypoint.to_string()))?;
+        func.call(&mut store, &[], &mut []).map_err(XrmError::wasm)?;
+        Ok(vec![])  // output serialized separately
+    }
+}
+```
+
+## FFI Bridge (Dart ↔ Rust)
+
+```rust
+// ffi/bridge.rs
+use std::ffi::{c_uchar, c_usize};
+
+/// Called from Dart via flutter_rust_bridge
+#[no_mangle]
+pub extern "C" fn xrm_execute_node(
+    ptr: *const c_uchar,
+    len: c_usize,
+    out_ptr: *mut *mut c_uchar,
+    out_len: *mut c_usize,
+) -> i32 {
+    let input = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let node  = match bincode::deserialize::<GraphNode>(input) {
+        Ok(n) => n,
+        Err(_) => return -1,
+    };
+
+    let rt = tokio::runtime::Handle::current();
+    let kernel = XRM_KERNEL.get().expect("Kernel not initialized");
+
+    match rt.block_on(kernel.safe_execute(node)) {
+        Ok(result) => {
+            let bytes = bincode::serialize(&result).unwrap();
+            unsafe {
+                *out_len = bytes.len();
+                *out_ptr = libc::malloc(bytes.len()) as *mut c_uchar;
+                std::ptr::copy(bytes.as_ptr(), *out_ptr, bytes.len());
+            }
+            0
+        }
+        Err(_) => -2,
+    }
+}
+```
+
+## StateStore (SDM binding)
+
+```rust
+// state/state_store.rs
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+pub struct StateStore {
+    inner: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+}
+
+impl StateStore {
+    pub fn commit(&self, node_id: &str, result: &ExecResult) {
+        let mut store = self.inner.lock().unwrap();
+        store.insert(node_id.to_string(), bincode::serialize(result).unwrap());
+        // Async: queue for SDM flush to ha:/rosa/sdm/
+    }
+
+    pub fn snapshot(&self, node_id: &str) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap().get(node_id).cloned()
+    }
+}
+```
+
+## SLA Targets
+
+```yaml
+sla:
+  local_sync:    "< 5ms (HACETO deterministic)"
+  local_async:   "< 50ms"
+  wasm_startup:  "< 20ms"
+  ho_gpu_shard:  "< 200ms (incl. RAX-T teleport)"
+  retry_backoff: "100ms, 200ms, 300ms (max 3x)"
+  authority_check: "< 1ms (in-memory ASTC)"
+```

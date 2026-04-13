@@ -1,0 +1,125 @@
+﻿---
+id: "AIL://ha.know.topics.me-arch.d.fah-inheritance.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+topic: "me-arch"
+locale: vi-85
+created: "2026-03-31"
+authority: "CSA"
+source: "infra2: AA Infra - Execution Scheduler & Model (FAH Const section)"
+---
+
+# FAH Inheritance Law — Ranh gioi chung loai
+
+FAH (Feature Artifact Hash) = "Bo loc sinh ton (Survival Filter)".
+Khong chi la ma hash — la LUAT BAT BIEN dinh nghia ranh gioi chung loai ME.
+
+---
+
+## I. FAH CONST — Luyen dan (Constitution)
+
+```yaml
+fah_const_law:
+  definition: "FAH duoc cai dat trong ME-Base, tat ca ME-X phai impl voi cung FAH"
+
+  me_base_declaration:
+    rust: |
+      pub trait MeDna {
+          const FAH: [u8; 32]; // SHA256 hash cua ME Base feature contract
+          fn me_id() -> &'static str;
+      }
+    note: "FAH_const = SHA256(feature_core_spec + io_spec + version)"
+
+  me_x_compliance:
+    rule: "ME-X partner phai impl MeDna voi FAH == ME_BASE::FAH"
+    verify: "Verify(FAH_x) === FAH_base"
+    scope: "Partner co the them NAP/SDB, KHONG DUOC sua Feature Core / IO Spec"
+
+  mismatch_consequence:
+    stop: "FAH drift nhe (dependency cu) -> Scheduler dung, Alert HI"
+    die: "FAH gia mao / inject code la -> Scheduler kill ngay lap tuc"
+```
+
+---
+
+## II. STOP/DIE PROTOCOL
+
+```yaml
+stop_die_protocol:
+  stop:
+    trigger: "FAH drift nhe (e.g. dependency version loi thoi)"
+    action:
+      - "Scheduler tam dung execution"
+      - "Gui Alert HI (Watch notification)"
+      - "Log: 'Canh bao: ME-X cua Partner A khong chinh danh'"
+    recovery: "Partner update + resign -> re-verify"
+
+  die:
+    trigger: "FAH gia mao | inject code la | Core mutation detected"
+    action:
+      - "Ngat ngay quyen truy cap RMB (Memory)"
+      - "Co lap ME-X vao Black-hole Sandbox (RMB isolation)"
+      - "Danh dau Partner vao danh sach Untrusted toan cau (NKC blacklist)"
+      - "Emit ZE evidence: DIE_EVENT -> Poly Ledger"
+    recovery: "Khong co recovery. Partner phai re-register tu dau."
+
+  scheduler_check_order:
+    1: "Load AMO header -> Extract FAH claim"
+    2: "Compute actual FAH = SHA256(feature_core + io_spec)"
+    3: "Compare: claimed_fah === computed_fah"
+    4: "If match -> TRUST -> proceed to ARA check"
+    5: "If mismatch -> STOP or DIE (severity-based)"
+```
+
+---
+
+## III. FAH FIELDS (What is hashed)
+
+```yaml
+fah_computation:
+  input_fields:
+    feature_core:
+      - "List of base FANs (fan://core.*)"
+      - "ABI entrypoints signature (init/execute/finalize)"
+      - "IO format (cbor_bytes in/out)"
+    io_spec:
+      - "Supported protocols (wasm32-wasi | native-so)"
+      - "RAC interface version"
+      - "Hookpoint definitions (HP_IO_GATE, HP_EXEC_BOUNDARY, HP_POST_EXEC)"
+    version:
+      - "ME_BASE_VERSION (semver)"
+
+  NOT_in_fah:
+    - "NAP (partner extensions) — OK to vary"
+    - "SDB (dataset bindings) — OK to vary"
+    - "Soul Ruleset details — OK to refine"
+    - "DAP/Skin layers — OK to vary"
+
+  algorithm: "SHA256 of canonical JSON (RFC 8785) of fah_fields"
+  stored_in: "ME-Base manifest.ail + each ME-X AMO header"
+```
+
+---
+
+## IV. FAH vs FEH — Phan biet
+
+```yaml
+fah_vs_feh:
+  FAH:
+    full: "Feature Artifact Hash"
+    what: "Hash cua Feature Contract (Core + IO Spec)"
+    scope: "ME-level — dinh danh chung loai"
+    changes_when: "Core feature hoac IO spec thay doi"
+    enforcement: "Scheduler Stop/Die"
+
+  FEH:
+    full: "Feature Execute Hash"
+    what: "Hash cua tung execution instance = f(input, RFN/AFN, output)"
+    scope: "Execution-level — dinh danh tung lan chay"
+    changes_when: "Input, logic, hoac output thay doi"
+    enforcement: "ZE Proof + ALR commit"
+
+  relationship:
+    fah: "Doi chieu khi LOAD ME-X (static check)"
+    feh: "Tinh khi EXECUTE (dynamic, per-run)"
+```

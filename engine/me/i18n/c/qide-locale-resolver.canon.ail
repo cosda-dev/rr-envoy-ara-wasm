@@ -1,0 +1,138 @@
+# QIDE LOCALE RESOLVER — Canon v1
+
+```yaml
+header:
+  id: ME://qide.locale.resolver.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: ME://i18n.engine.v1
+  source: CRD multi-node locale resolver spec
+```
+
+---
+
+## I. Narrative (VI)
+
+```
+Resolver nay la lop dieu phoi locale toan cluster Rosa.
+Dam bao moi node nhin thay cung "ngon ngu thuc tai"
+voi consistency, cache dung chuan, va sync co kiem soat.
+
+Khong node nao tu y resolve locale rieng le.
+Toan bo cluster phai dong thuan (ASC consensus) truoc khi
+cap nhat locale toan cuc.
+```
+
+---
+
+## II. Entities
+
+```yaml
+entity:
+
+  NodeLocaleState:
+    fields:
+      node_id:       { type: string }
+      active_locale: { type: string }
+      version:       { type: int,    label: "Monotonic version counter" }
+      last_update:   { type: int,    label: "Unix timestamp ms" }
+
+  ClusterLocaleState:
+    fields:
+      global_locale:     { type: string }
+      consensus_version: { type: int }
+      nodes:             { type: array, label: "Vec<NodeLocaleState>" }
+      last_commit_hash:  { type: string, label: "Poly Ledger block hash" }
+
+  LocaleUpdateProposal:
+    fields:
+      proposer_node: { type: string }
+      new_locale:    { type: string }
+      authority:     { type: string }
+      tick:          { type: int,    label: "HACETO logical tick" }
+```
+
+---
+
+## III. Resolution Logic
+
+```yaml
+logic:
+
+  resolve_locale:
+    input:  [user_pref, node_state, cluster_state]
+    output: [final_locale, source]
+
+    steps:
+      1: "if user_pref exists -> use user_pref (priority)"
+      2: "else use node_state.active_locale"
+      3: "if mismatch with cluster_state.global_locale -> trigger sync"
+      4: "emit dage event: locale.resolve"
+      5: "return final_locale"
+
+  sync_protocol:
+    mode: "eventual_consistency_with_authority_anchor"
+    steps:
+      1: "Node emits locale.update_proposal"
+      2: "ACM validates authority (who can change locale?)"
+      3: "ASC consensus (multi-sig, threshold 0.67)"
+      4: "Poly Ledger commit (immutable)"
+      5: "Broadcast to all nodes"
+      6: "QIDE cache invalidate"
+
+  conflict_resolution:
+    strategy: "authority_weighted"
+    rules:
+      - "CGE/CRD override all (L0)"
+      - "System > Partner > User"
+      - "Higher version wins (monotonic)"
+      - "Latest valid consensus commit wins"
+
+  cache:
+    local:
+      ttl_ms: 30000
+      key: "node_id::locale"
+    distributed:
+      backend: "poly-ledger + rmb"
+      ttl_ms: 120000
+
+  dage_emit:
+    events:
+      - "locale.resolve"
+      - "locale.sync"
+      - "locale.conflict_detected"
+```
+
+---
+
+## IV. Authority for Locale Change
+
+```yaml
+authority_rules:
+  who_can_change_global:
+    - CGE (L0 override)
+    - CSA (system admin)
+  who_can_change_node:
+    - node_owner (L2+)
+  who_can_change_display:
+    - any user (L3 display-only)
+
+  escalation:
+    conflict: "Escalate to CSA -> evidence -> verdict"
+```
+
+---
+
+## V. NKC Rules
+
+```yaml
+nkc_rules:
+  LR-001: "No node resolves locale unilaterally — must check cluster_state first"
+  LR-002: "Locale change requires ASC consensus (0.67 threshold)"
+  LR-003: "Global locale commit written to Poly Ledger (immutable audit)"
+  LR-004: "Cache invalidated on every authority context change"
+  LR-005: "User preference is display-only — cannot override cluster consensus"
+```

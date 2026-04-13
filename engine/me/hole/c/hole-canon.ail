@@ -1,0 +1,297 @@
+---
+id: AIL://hace.k.engine.me.hole.c.hole-canon.v1
+intent: CONTRACT_CANON
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: 2026-03-23
+author: CSA
+authority: CRD / ENGINE-BUILD
+seal_state: CANON
+sources:
+  - "ha:/k/engine/me/macro-engine-registry.ail §security_infra.HOLE"
+  - "ha:/ha/allia/workbuffers/fan_hole_strategy.ail"
+  - "ha:/ha/rules/engine-build/engine-name-storage-rules.ail §NR-004"
+---
+
+# HOLE Engine — Core Canon v1.0
+
+## I. Engine Identity
+
+```yaml
+engine:
+  id:     HOLE
+  name:   "Hole Detection Engine"
+  slug:   "hace-me-hole"
+  path:   "ha:/e/me/hole/"
+  layer:  "security_infra"
+  group:  "Security & Infrastructure (Group 4)"
+  stage:  "vulnerability_detection"
+  status: ACTIVE
+  era:    5
+
+  siblings:
+    upstream:   [BSME, PIME, TIME]
+    downstream: [HOME]
+    partner:    RSME  # strategy co-engine
+```
+
+---
+
+## II. Dual-Mode Operation
+
+```yaml
+modes:
+
+  MODE_A_SECURITY:
+    id:          "HOLE-M01"
+    name:        "Security Vulnerability Detection"
+    trigger:     "Runtime system scan / Xhook anomaly report"
+    input:
+      - "system_surfaces: surface endpoints to scan"
+      - "security_scans: periodic scan results"
+      - "anomaly_indicators: Xhook escalation events"
+      - "hook_chain_trace: ZeProof step results"
+    process:
+      - "surface_vulnerability_scanning"
+      - "anomaly_pattern_recognition"
+      - "hole_classification (severity: P0..P4)"
+      - "threat_assessment_analysis"
+      - "detection_result_validation"
+    output:
+      type: "VulnerabilityDetectionResult"
+      fields:
+        detected_vulnerabilities: "List<HoleRecord>"
+        anomaly_indicators:       "List<AnomalySignal>"
+        threat_assessment:        "RiskEvaluation"
+        classification_results:   "HoleCategory[]"
+        validation_status:        "VerificationState"
+    next:   [BSME, PIME, TIME]
+
+  MODE_B_BUILD:
+    id:          "HOLE-M02"
+    name:        "Build Gap Registry & FAN Workbuffer"
+    trigger:     "STUB_NOT_FOR_PRODUCTION scan / FIX: Temporary scan"
+    input:
+      - "source_files: &[Path] — Rust .rs files to scan"
+      - "stub_patterns: [STUB_NOT_FOR_PRODUCTION, FIX: Temporary, TODO: P*]"
+    process:
+      - "scan_stub_markers()"
+      - "classify_hole(file, line, stub_type)"
+      - "assign_fan_id(hole)"
+      - "estimate_effort(hole)"
+      - "generate_workbuffer_spec(hole)"
+    output:
+      type: "HoleRegistry"
+      fields:
+        holes:       "List<HoleEntry>"
+        fans:        "List<FanSpec>"
+        progress:    "HoleProgress { total, filled, open }"
+        priority_p1: "List<HoleId>"
+    storage: "ha:/ha/allia/workbuffers/"
+```
+
+---
+
+## III. HoleEntry Schema
+
+```yaml
+hole_entry_schema:
+  HoleEntry:
+    hole_id:     "HOLE_<DOMAIN>_<SEQ>_<NAME>  e.g. HOLE_CRYPTO_01_BLAKE3"
+    status:      "enum: OPEN | FILLED | SKIPPED | BLOCKED"
+    priority:    "enum: P0 (critical) .. P4 (polish)"
+    stub_type:   "enum: STUB_NOT_FOR_PRODUCTION | FIX_TEMP | TODO_PNEXT"
+    location:
+      file:   "relative path from infra root"
+      line:   "u32 line number"
+      fn_ctx: "function or method name"
+    description: "what needs to be implemented"
+    blocks:      "List<HoleId> — other holes blocked by this"
+    effort_est:  "string e.g. '~30min'"
+    fan_ref:     "path to FAN workbuffer file"
+    crystallize: "target CEP path"
+    filled_in:   "Option<String> — commit/session when filled"
+```
+
+---
+
+## IV. Hole Classification System
+
+```yaml
+hole_taxonomy:
+
+  by_domain:
+    CRYPTO:    "Hash/Sign crypto stubs → BLAKE3/Ed25519"
+    CLOCK:     "MockClock → hardware monotonic"
+    WASM:      "Stub WASM hooks → real wasmtime sandbox"
+    ABI:       "Size-gate → real CBOR+DIM schema"
+    FAH:       "djb2 FAH → real BLAKE3 FAH verify"
+    BUDGET:    "check_budget stub → real cpu/mem enforcement"
+    AUTHORITY: "actor_level gate → AstcProfile binding"
+    ACTOR:     "ActorKind stubs → real policy per kind"
+    AVS:       "ShookStub → real AVS event bus"
+    POLICY:    "GhookStub 0xFF → real RC policy engine"
+    EXPLOIT:   "XhookStub 0xFE → real anomaly/ML detection"
+    ECONOMY:   "EhookStub fees → real APA fee engine"
+    LOCK:      "Single-writer → WAL + advisory lock"
+    INFRA:     "Other infra gap"
+
+  by_priority:
+    P0: "System halted — blocks all execution"
+    P1: "Critical — blocks ZeProof chain / FAH gate"
+    P2: "High — blocks WASM live / CBOR / signature"
+    P3: "Medium — infrastructure / actor binding"
+    P4: "Polish — hook logic / UX improvements"
+
+  by_artifact_stage:
+    pre_nep:  "logic not yet written (pure stub)"
+    nep:      "raw logic in nep/ (unsealed)"
+    in_trial: "NKC trial in progress"
+    cep:      "crystallized, FAH computed"
+    filled:   "deployed + registry entry confirmed"
+```
+
+---
+
+## V. Security Hole Severity Matrix
+
+```yaml
+security_severity:
+
+  CRITICAL_P0:
+    trigger:    "Xhook escalation to Violation (code 418/419)"
+    action:     "BSME.isolate() + Alert HI immediately"
+    examples:
+      - "exploit prefix 0x00 0x01 0x02 detected in payload"
+      - "ABI checksum mismatch (APOPTOSIS)"
+      - "SealStatus Revoked hook attempted load"
+
+  HIGH_P1:
+    trigger:    "Ahook/ArHook actor_level insufficient (Violation 401)"
+    action:     "BSME.quarantine() + log to evidence/ApaRing"
+    examples:
+      - "L5Viber actor attempting L0Rr hook"
+      - "FAH mismatch (FahMismatch error)"
+      - "ABI magic invalid"
+
+  MEDIUM_P2:
+    trigger:    "Ghook policy violation (0xFF payload)"
+    action:     "HookVerdict::Reject + emit APA Rejected"
+    examples:
+      - "Policy frame check failed"
+      - "CBOR schema mismatch"
+      - "AbiType mismatch vs profile"
+
+  LOW_P3:
+    trigger:    "Anomaly indicators without escalation"
+    action:     "Log + monitor + schedule review"
+    examples:
+      - "Budget nearly exhausted (< 10% remaining)"
+      - "Abnormal payload size pattern"
+```
+
+---
+
+## VI. HOLE Engine IPO Contract
+
+```yaml
+ipo_contract:
+  implements: "IpoContract (ha:/.hace/rules/engine-build/ipo-engine-model.ail)"
+
+  security_mode:
+    input:
+      type:   "SystemScanRequest"
+      source: "Xhook escalation | periodic scheduler"
+    process:
+      deterministic: true
+      steps: [scan, classify, assess, validate]
+    output:
+      type:   "VulnerabilityDetectionResult"
+      target: [BSME, PIME, TIME]
+
+  build_mode:
+    input:
+      type:   "SourceScanRequest { paths: &[Path] }"
+      source: "hace CLI | CI gate | CSA manual"
+    process:
+      deterministic: true
+      steps: [scan_markers, classify_holes, generate_fans, estimate_effort]
+    output:
+      type:   "HoleRegistry"
+      target: "ha:/ha/allia/workbuffers/"
+
+  constraints:
+    - "MUST be no_std for security mode (runs in TEE)"
+    - "build mode MAY use std (runs on dev machine)"
+    - "Detection results MUST be deterministic (same scan → same result)"
+    - "HOLE IDs MUST be stable across runs"
+```
+
+---
+
+## VII. Integration with RR Infra
+
+```yaml
+rr_infra_integration:
+
+  xhook_bridge:
+    description: "Xhook escalations feed HOLE security mode"
+    flow: |
+      HookChain.execute_traced()
+        → Xhook.on_trigger() detects anomaly
+        → HookResult::Abort(code=418)
+        → ZeChainTracer.chain_abort()
+        → ApaRing.emit(ApaOutcome::Aborted(418))
+        → HOLE.ingest_apa_event(record)    ← HERE
+        → BSME.isolate_surface()
+
+  hole_registry_bridge:
+    description: "HOLE build mode reads infra/** for STUB markers"
+    scan_targets:
+      - "engine/rr/infra/core/**/*.rs"
+      - "engine/rr/infra/hooks/**/*.rs"
+      - "engine/rr/infra/dna/**/*.rs"
+      - "engine/rr/infra/io/**/*.rs"
+    output: "ha:/ha/allia/workbuffers/*.ail"
+
+  globalhoookregistry_bridge:
+    description: "HOLE tracks seal_status in GlobalHookRegistry"
+    rule: "SealStatus::TestOnly → HOLE marks as OPEN (production gap)"
+    rule2: "SealStatus::Sealed → HOLE marks as FILLED"
+```
+
+---
+
+## VIII. HOLE Engine Filesystem Structure
+
+```yaml
+engine_structure:
+  path:   "ha:/e/me/hole/"
+  slug:   "hace-me-hole"
+  layout: |
+    ha:/e/me/hole/
+    ├── core/src/
+    │   ├── lib.rs          # no_std, HOLE engine entry
+    │   ├── scanner.rs      # STUB marker scanner (MODE_B)
+    │   ├── classifier.rs   # HoleEntry classification
+    │   ├── registry.rs     # HoleRegistry KV store
+    │   ├── detector.rs     # Security anomaly detector (MODE_A)
+    │   └── mod.rs
+    ├── mod/                # certified extensions
+    ├── x/
+    │   ├── plg/            # plugins
+    │   └── hok/
+    │       ├── scan_hook.rs      # CI/CD scan hook
+    │       ├── apa_ingest.rs     # APA event ingestion
+    │       └── fan_generator.rs  # Auto FAN workbuffer gen
+    ├── c/                  # canon specs (this dir)
+    ├── nep/                # unsealed implementations
+    ├── cep/                # sealed implementations
+    ├── orch.rs             # orchestrator
+    └── manifest.ail        # engine declaration
+
+  knowledge_path: "ha:/k/engine/me/hole/"
+  build_path:     "ha:/e/me/hole/"
+  cargo_name:     "hace-me-hole"
+```

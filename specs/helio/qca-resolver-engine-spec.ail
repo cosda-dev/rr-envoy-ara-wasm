@@ -1,0 +1,41 @@
+---
+id: AIL://helio.qre.spec.v1
+intent: DECLARE_SPEC
+status: DRAFT-STABLE
+entity: QCA Resolver Engine Specification
+language: en-core_vi-85
+---
+
+# QCA Resolver Engine Specification
+
+```yaml
+engine_id: qre
+role: decode_qca_and_fetch_artifact
+inputs:
+  - qca
+  - optional_policy_context
+  - optional_runtime_profile
+pipeline:
+  - parse_qca
+  - resolve_schema
+  - validate_fields
+  - derive_storage_domain
+  - resolve_provider_adapter
+  - fetch_metadata_or_payload
+  - emit_resolved_artifact_contract
+schema_resolution:
+  order:
+    - local_cache
+    - api_service
+    - on_chain_schema_registry
+    - default_schema_fallback
+outputs:
+  - artifact_descriptor
+  - trust_profile
+  - fetch_plan
+  - integrity_report
+constraints:
+  - QRE must be runtime-neutral and usable by AVS, CAP loaders, and registry services.
+  - QRE must validate CA integrity independently from semantic fields.
+  - Failed schema lookup may fall back only to limited decode mode, not full trust claims.
+```

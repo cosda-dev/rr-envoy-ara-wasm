@@ -1,0 +1,452 @@
+# RACE ENGINE BINDING
+## Ràng buộc RACE ↔ ARE + ARME — Execution Context Seal
+
+```yaml
+header:
+  id: RC://race.engine-binding.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.engine.binding"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+    - "seal-integrity-law.clo"
+  knowledge:
+    - "me/race/race-e2e-governance.ail"
+    - "me/race/race-federation-contract.ail"
+    - "me/arme/mod/air/authority-ir-spec.ail"
+    - "me/arme/mod/air/air-verification-bridge.ail"
+    - "me/arme/mod/air/air-opcodes.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**RACE Engine Binding** đặc tả cách **RACE** ràng buộc kỹ thuật với hai engine phụ thuộc:
+
+| Engine | Role | Owned by |
+|--------|------|----------|
+| **ARME** | Compile + verify ARA/ABC/ATS/AIR | TI |
+| **ARE** | Execute AIR bytecode tại runtime | PI |
+
+RACE là orchestrator — không tự compile, không tự execute. RACE **bind** ARME và ARE theo đúng trình tự governance, đảm bảo execution context được sealed trước khi bàn giao cho ARE.
+
+---
+
+## 📐 BINDING ARCHITECTURE
+
+```yaml
+binding_architecture:
+  race_position: "Orchestrator — authority-aware coordinator"
+  
+  upstream:
+    source: "RAC Request (Actor → RACE)"
+    format: "AIL intent payload | binary RAC packet"
+    authentication: "AS layer (identity verified before entry)"
+
+  downstream_arme:
+    interface: "ARME Bridge"
+    protocol: "Synchronous compile request"
+    input: "RAC intent + authority context Γ"
+    output: "Verified AIR bytecode | CompileError"
+    timeout_ms: 5000
+    retry: 0  # Compile failures are deterministic — no retry
+
+  downstream_are:
+    interface: "ARE Execution Gate"
+    protocol: "Sealed context handoff"
+    input: "ExecutionContext (sealed by RACE)"
+    output: "ExecutionResult (Ok | Err)"
+    timeout_ms: 30000
+    retry_policy:
+      max_retries: 2
+      backoff: "exponential"
+      conditions: ["TRANSIENT_INFRA_ERROR"]
+      no_retry: ["AUTHORITY_VIOLATION", "SB3R_VIOLATION", "ESCALATION_ATTEMPT"]
+```
+
+---
+
+## 📐 EXECUTION CONTEXT SCHEMA
+
+```yaml
+execution_context:
+  entity:
+    name: ExecutionContext
+    description: "Sealed context mà RACE bàn giao cho ARE"
+    
+    fields:
+      context_id:
+        type: string
+        format: "UUID-v4"
+        
+      rac_ref:
+        type: rac_id
+        description: "Reference đến RAC request gốc"
+        
+      air_bytecode:
+        type: bytes
+        description: "Verified AIR bytecode từ ARME"
+        constraint: "Hash phải khớp với VerificationBridge output"
+        
+      authority_proof:
+        type: proof_ref
+        description: "ABC sequent proof đã verify"
+        required: true
+        
+      sb3r_proof:
+        type: proof_ref
+        description: "S-B3R proof đã verify tại RACE gate"
+        required: true
+        
+      actor_context:
+        type: object
+        fields:
+          caller_id: actor_ref
+          caller_type:
+            type: enum
+            values: [A1, A2, A3, AO, AC]
+          target_id: actor_ref
+          delegation_chain:
+            type: list[delegation_ref]
+            description: "Chuỗi delegation (nếu A2 caller)"
+            
+      realm_mask:
+        type: vector_64
+        description: "Realm mask đã verify tại RACE"
+        
+      ttl_remaining:
+        type: uint64
+        unit: "milliseconds"
+        description: "TTL còn lại tại thời điểm bàn giao"
+        
+      sealed:
+        type: boolean
+        default: false
+        constraint: "Phải = true trước khi bàn giao cho ARE"
+        
+      seal_hash:
+        type: string
+        format: "SHA256:..."
+        description: "Hash của toàn bộ context — tính bởi RACE trước handoff"
+        
+      created_at:
+        type: timestamp
+      
+      ledger_pre_ref:
+        type: ledger_ref
+        description: "Pre-commit ledger entry (RACE ghi trước khi execute)"
+```
+
+---
+
+## 📐 SEAL PROTOCOL (RACE → ARE)
+
+```yaml
+seal_protocol:
+  purpose: "Đảm bảo ARE chỉ nhận context đã được RACE xác thực hoàn toàn"
+  
+  steps:
+    step_1_assemble:
+      actor: "RACE"
+      action: "Assemble ExecutionContext từ tất cả outputs của ARME Bridge"
+      fields_required:
+        - air_bytecode
+        - authority_proof
+        - sb3r_proof
+        - actor_context
+        - realm_mask
+        - ttl_remaining
+    
+    step_2_pre_ledger:
+      actor: "RACE Ledger Committer"
+      action: "Write pre-execution entry vào Poly-Ledger"
+      record:
+        - rac_ref
+        - context_id
+        - timestamp
+        - status: "PRE_EXECUTE"
+      output: "ledger_pre_ref"
+    
+    step_3_compute_seal:
+      actor: "RACE"
+      action: "Compute SHA256 of canonical-serialized ExecutionContext"
+      canonicalization: "RFC 8785 (JCS)"
+      assigns: "context.seal_hash"
+    
+    step_4_mark_sealed:
+      actor: "RACE"
+      action: "Set context.sealed = true"
+      invariant: "Sau bước này không field nào được mutate"
+    
+    step_5_handoff:
+      actor: "RACE → ARE"
+      action: "Transfer sealed ExecutionContext to ARE Execution Gate"
+      are_verify:
+        - "Recompute seal_hash and compare"
+        - "On mismatch: REJECT + CRITICAL_ALERT"
+        - "On match: Proceed to ARE execution"
+```
+
+---
+
+## 📐 ARE BINDING INTERFACE
+
+```yaml
+are_binding_interface:
+  gate_name: "ARE Execution Gate"
+  owned_by: "PI"
+  
+  entry_contract:
+    preconditions:
+      - "context.sealed == true"
+      - "context.seal_hash valid (ARE verifies)"
+      - "context.ttl_remaining > 0"
+      - "context.air_bytecode non-empty"
+    postconditions:
+      - "ARE returns ExecutionResult"
+      - "RACE commits result to Ledger"
+  
+  execution_primitives_bound:
+    OWN_CHECK:
+      maps_to: "ARE.ownership_registry.verify(caller_id, target_id)"
+    BORROW_MUT:
+      maps_to: "ARE.borrow_tracker.acquire_mut(delegation_ref)"
+    BORROW_READ:
+      maps_to: "ARE.borrow_tracker.acquire_read(delegation_ref)"
+    RELEASE:
+      maps_to: "ARE.borrow_tracker.release(delegation_ref)"
+    CONNECT_CHECK:
+      maps_to: "ARE.topology.verify_connect(source, target)"
+    REALM_MASK_VERIFY:
+      maps_to: "ARE.realm_registry.verify_mask(actor_id, mask)"
+    TTL_VERIFY:
+      maps_to: "ARE.time_service.verify_ttl(ttl_remaining)"
+    SB3R_VERIFY:
+      maps_to: "ARE.governance.verify_sb3r(sb3r_proof)"
+
+  execution_result_schema:
+    entity:
+      name: ExecutionResult
+      fields:
+        result_id: string
+        context_id: ref[ExecutionContext]
+        outcome:
+          type: enum
+          values: [OK, ERR_AUTHORITY, ERR_TTL, ERR_REALM, ERR_SB3R, ERR_INFRA]
+        state_delta:
+          type: object
+          description: "Thay đổi state của A3 (nếu OK)"
+        error_detail:
+          type: string
+          optional: true
+        are_ledger_ref:
+          type: ledger_ref
+          description: "ARE tự ghi execution log"
+        completed_at: timestamp
+```
+
+---
+
+## 📐 ARME BINDING INTERFACE
+
+```yaml
+arme_binding_interface:
+  bridge_name: "ARME Bridge"
+  owned_by: "TI"
+  
+  compile_request_schema:
+    entity:
+      name: ARMECompileRequest
+      fields:
+        request_id: string
+        rac_intent:
+          type: object
+          fields:
+            caller: actor_ref
+            action: ara_action_ref
+            target: actor_ref
+            params: object
+        authority_context:
+          type: gamma_context
+          description: "Γ — typing context từ delegation chain"
+        requested_pipeline:
+          type: enum
+          values: [OWNER, OPERATOR, FEDERATION, ORG_CLUSTER]
+  
+  compile_response_schema:
+    entity:
+      name: ARMECompileResponse
+      fields:
+        request_id: ref[ARMECompileRequest]
+        status:
+          type: enum
+          values: [OK, COMPILE_ERROR, TYPE_ERROR, THEOREM_FAILED]
+        air_bytecode:
+          type: bytes
+          optional: "Present only if status == OK"
+        authority_proof:
+          type: proof_ref
+          optional: "Present only if status == OK"
+        verification_hash:
+          type: string
+          format: "SHA256:..."
+          description: "ARME's hash của AIR — RACE verify trước seal"
+        error_detail:
+          type: string
+          optional: "Present only if status != OK"
+  
+  race_arme_contract:
+    guarantee_from_arme: "Nếu status OK → AIR bytecode là sound (no escalation, no dangle)"
+    guarantee_from_race: "RACE không execute AIR nếu status != OK"
+    mutual: "verification_hash phải match context.seal_hash computation"
+```
+
+---
+
+## 📐 POST-EXECUTION LEDGER BINDING
+
+```yaml
+post_execution_ledger:
+  mandatory: "LUÔN LUÔN — kể cả khi execution thất bại"
+  
+  record_schema:
+    entity:
+      name: RACLedgerRecord
+      fields:
+        record_id: string
+        rac_ref: rac_id
+        context_id: ref[ExecutionContext]
+        pre_ref: ledger_ref
+        outcome: ExecutionResult.outcome
+        actor_caller: actor_ref
+        actor_target: actor_ref
+        authority_snapshot:
+          type: ara_bitmask
+          description: "ARA tại thời điểm execute"
+        sb3r_proof_ref: proof_ref
+        reputation_signal:
+          type: enum
+          values: [POSITIVE, NEUTRAL, NEGATIVE]
+          derivation: "Based on outcome"
+        timestamp: timestamp
+        are_ledger_ref: ledger_ref
+  
+  reputation_rules:
+    OK: POSITIVE
+    ERR_AUTHORITY: "NEGATIVE — flag actor for review"
+    ERR_TTL: NEUTRAL
+    ERR_REALM: NEUTRAL
+    ERR_SB3R: "NEGATIVE + HI_ALERT + flag actor"
+    ERR_INFRA: NEUTRAL
+  
+  hi_alert_triggers:
+    - "ERR_SB3R (governance violation)"
+    - "ERR_AUTHORITY (possible escalation attempt)"
+    - "3+ consecutive ERR_* from same caller"
+```
+
+---
+
+## 📊 ENGINE BINDING LIFECYCLE
+
+```yaml
+binding_lifecycle:
+  diagram: |
+    Actor
+      │ RAC Request
+      ▼
+    RACE (Orchestrator)
+      │
+      ├─[1] SB3R Pre-Gate ──────────────────► REJECT if fail
+      │
+      ├─[2] Route to Pipeline
+      │
+      ├─[3] ARME Bridge ──────► Compile (ABC+ATS+AIR)
+      │         ◄────────────── ARMECompileResponse
+      │
+      ├─[4] VerificationBridge.verify_air()
+      │
+      ├─[5] Assemble ExecutionContext
+      │
+      ├─[6] Pre-Ledger Commit
+      │
+      ├─[7] SEAL Context (seal_hash)
+      │
+      ├─[8] ARE Execution Gate ──────► Execute AIR
+      │         ◄───────────────────── ExecutionResult
+      │
+      ├─[9] Post-Ledger Commit (mandatory)
+      │
+      └─[10] Response to Actor
+              RACResponse(result, ledger_ref, timestamp)
+
+  invariant: "Không step nào được skip — thứ tự là deterministic"
+```
+
+---
+
+## 🔐 AUTHORITY BOUNDARY IN BINDING
+
+```yaml
+authority_boundary:
+  race_cannot:
+    - "Modify AIR bytecode từ ARME (black-box output)"
+    - "Skip ARME compile (ARE không nhận un-compiled intent)"
+    - "Bypass S-B3R gate"
+    - "Directly call ARE without sealing context"
+    - "Suppress Ledger commit"
+  
+  arme_cannot:
+    - "Execute AIR — chỉ compile và verify"
+    - "Access Poly-Ledger trực tiếp"
+    - "Override authority_proof nếu ABC fails"
+  
+  are_cannot:
+    - "Unseal ExecutionContext (read-only)"
+    - "Modify authority fields tại runtime"
+    - "Escalate ARA vượt quá authority_snapshot"
+  
+  hi_authority:
+    override: "HI có thể override với explicit HRH log"
+    limit: "HI không thể override seal-integrity-law.clo"
+    audit: "Mọi HI override được ghi vào Poly-Ledger vĩnh viễn"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  binding_principle: |
+    RACE = Orchestrator (không quyền tự execute)
+    ARME = Compiler (không quyền runtime)
+    ARE  = Executor (không quyền governance)
+    3 engine tách biệt quyền hạn — không engine nào đủ quyền một mình
+  
+  ownership:
+    RACE: "PI (Physical Infrastructure)"
+    ARME: "TI (Technical Infrastructure)"
+    ARE:  "PI"
+    Binding_contract: "AS/TI/PI/HI đồng thuận — Core Four"
+  
+  principle: "Quân tử - không vượt quyền HI. Mỗi engine giữ đúng phần việc của mình."
+```
+
+---
+
+**END: race/race-engine-binding.ail v1.0.0**
+*Hash: {{to_be_computed}}*
+*Era: 5-CAFE*

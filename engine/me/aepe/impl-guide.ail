@@ -1,0 +1,534 @@
+# AEPE IMPL GUIDE — CTO Build Reference
+# AIL://ha.know.engine.me.aepe.impl-guide.v1
+# intent: EXECUTE_LOGIC | status: CANON_READY | locale: vi-85
+# authority: CSA->CTO | 2026-03-31
+# ref: ha:/k/topics/aep/ | ha:/k/topics/hasi/ | ha:/k/topics/ze-evidence/
+
+---
+
+## Muc tieu
+
+Huong dan nay giup CTO build AEPE toan bo tu zero:
+- RR-layer (Rust no_std, deterministic core)
+- HACE-layer (Python/Dart, business logic)
+- Royda binding (hasi_run + AEPE hook)
+- ZE integration (hash proof -> RISC0 zkVM)
+
+---
+
+## PHAN 1: RR-LAYER
+
+### 1.1 Cau truc thu muc
+
+```
+engine/rr/me/aepe/
+ ├── Cargo.toml
+ ├── src/
+ │   ├── lib.rs
+ │   ├── types.rs
+ │   ├── dna.rs
+ │   ├── meter.rs
+ │   ├── pricing.rs
+ │   ├── settlement.rs
+ │   ├── abi.rs
+ │   └── hook/
+ │       ├── mod.rs
+ │       └── registry.rs
+```
+
+### 1.2 Cargo.toml
+
+```toml
+[package]
+name = "aepe-rr"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+sha2 = { version = "0.10", default-features = false }
+ed25519-dalek = { version = "2", default-features = false, features = ["alloc"] }
+
+[features]
+default = []
+std = []
+
+[lib]
+crate-type = ["staticlib", "cdylib"]
+```
+
+### 1.3 types.rs
+
+```rust
+#![no_std]
+
+pub type Aep = u64;
+
+#[derive(Clone, Copy)]
+pub struct EnergyCap { pub limit: Aep }
+
+#[derive(Clone, Copy)]
+pub struct EnergyPrice {
+    pub compute_per_10k_instr: Aep,  // default: 1
+    pub io_per_call: Aep,            // default: 5
+    pub log_per_kb: Aep,             // default: 2
+    pub cold_start: Aep,             // default: 10
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct EnergyTrace {
+    pub instr: u64,
+    pub io:    u32,
+    pub log:   u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct EnergyInvoice {
+    pub compute: Aep,
+    pub io:      Aep,
+    pub log:     Aep,
+    pub total:   Aep,
+    pub refund:  Aep,
+}
+
+pub const DEFAULT_PRICE: EnergyPrice = EnergyPrice {
+    compute_per_10k_instr: 1,
+    io_per_call: 5,
+    log_per_kb: 2,
+    cold_start: 10,
+};
+```
+
+### 1.4 dna.rs (AepeCore)
+
+```rust
+use crate::types::*;
+
+pub struct AepeCore {
+    pub cap:   EnergyCap,
+    pub used:  Aep,
+    pub price: EnergyPrice,
+}
+
+impl AepeCore {
+    pub fn new(cap: Aep, price: EnergyPrice) -> Self {
+        Self { cap: EnergyCap { limit: cap }, used: price.cold_start, price }
+    }
+
+    #[inline]
+    pub fn burn(&mut self, amount: Aep) {
+        self.used = self.used.saturating_add(amount);
+        if self.used > self.cap.limit {
+            panic!("OUT_OF_ENERGY");
+        }
+    }
+
+    pub fn remaining(&self) -> Aep {
+        self.cap.limit.saturating_sub(self.used)
+    }
+}
+```
+
+### 1.5 meter.rs
+
+```rust
+impl AepeCore {
+    pub fn meter_instr(&mut self, instr: u64) {
+        let e = (instr / 10_000).max(1) * self.price.compute_per_10k_instr;
+        self.burn(e);
+    }
+
+    pub fn meter_io(&mut self, calls: u32) {
+        let e = calls as Aep * self.price.io_per_call;
+        self.burn(e);
+    }
+
+    pub fn meter_log(&mut self, bytes: u32) {
+        let kb = ((bytes as u64 + 1023) / 1024).max(1);
+        let e  = kb * self.price.log_per_kb;
+        self.burn(e);
+    }
+}
+```
+
+### 1.6 settlement.rs
+
+```rust
+impl AepeCore {
+    pub fn settle(self) -> EnergyInvoice {
+        let refund = self.cap.limit.saturating_sub(self.used);
+        EnergyInvoice {
+            compute: self.used,
+            io:      0,   // refined in meter phase
+            log:     0,
+            total:   self.used,
+            refund,
+        }
+    }
+}
+```
+
+### 1.7 hook/mod.rs (AepeHook trait)
+
+```rust
+use crate::types::*;
+
+pub struct AepeCtx {
+    pub energy_cap:     u64,
+    pub energy_used:    u64,
+    pub dim_hash:       u64,
+    pub fac_code:       u32,
+    pub price_override: Option<u64>,
+}
+
+pub trait AepeHook: Send + Sync {
+    fn on_pre_estimate  (&self, _ctx: &mut AepeCtx) {}
+    fn on_post_estimate (&self, _ctx: &mut AepeCtx) {}
+    fn on_pre_exec      (&self, _ctx: &mut AepeCtx) {}
+    fn on_post_exec     (&self, _ctx: &mut AepeCtx) {}
+    fn on_pre_settle    (&self, _ctx: &mut AepeCtx) {}
+    fn on_post_settle   (&self, _ctx: &mut AepeCtx) {}
+}
+```
+
+### 1.8 hook/registry.rs
+
+```rust
+use super::mod::AepeHook;
+use crate::types::AepeCtx;
+
+pub struct HookRegistry<'a> {
+    pub hooks: &'a [&'a dyn AepeHook],
+}
+
+impl<'a> HookRegistry<'a> {
+    pub fn run_pre_exec  (&self, ctx: &mut AepeCtx) {
+        for h in self.hooks { h.on_pre_exec(ctx); }
+    }
+    pub fn run_post_exec (&self, ctx: &mut AepeCtx) {
+        for h in self.hooks { h.on_post_exec(ctx); }
+    }
+    pub fn run_pre_settle  (&self, ctx: &mut AepeCtx) {
+        for h in self.hooks { h.on_pre_settle(ctx); }
+    }
+    pub fn run_post_settle (&self, ctx: &mut AepeCtx) {
+        for h in self.hooks { h.on_post_settle(ctx); }
+    }
+}
+```
+
+---
+
+## PHAN 2: ROYDA BINDING (WASMTIME)
+
+### 2.1 hasi_run voi AEPE hook
+
+```rust
+// rosa/rada/rac/runtime/hasi_run.rs
+use wasmtime::*;
+use crate::aepe::{AepeCore, EnergyTrace, DEFAULT_PRICE};
+
+pub struct HasiState {
+    pub trace: EnergyTrace,
+}
+
+pub fn hasi_run_aepe(
+    wasm: &[u8],
+    input: &[u8],
+    energy_cap: u64,
+) -> anyhow::Result<(Vec<u8>, u64)> {
+
+    let mut cfg = Config::default();
+    cfg.consume_fuel(true);
+
+    let engine = Engine::new(&cfg)?;
+    let module = Module::from_binary(&engine, wasm)?;
+
+    let state  = HasiState { trace: EnergyTrace::default() };
+    let mut store = Store::new(&engine, state);
+    store.add_fuel(energy_cap)?;
+
+    let mut linker = Linker::new(&engine);
+
+    // log hook -- trace bytes
+    linker.func_wrap("hasi", "hasi_log_write",
+        |mut c: Caller<'_, HasiState>, _ptr: i32, len: i32| {
+            c.data_mut().trace.log += len as u32;
+        }
+    )?;
+
+    // io hook -- trace calls
+    linker.func_wrap("hasi", "hasi_io_read",
+        |mut c: Caller<'_, HasiState>, _ptr: i32, _len: i32| -> i32 {
+            c.data_mut().trace.io += 1;
+            0
+        }
+    )?;
+
+    linker.func_wrap("hasi", "hasi_time_tick", || -> i64 { 0 })?;
+
+    let instance = linker.instantiate(&mut store, &module)?;
+    let run = instance.get_typed_func::<(i32,i32),i32>(&mut store, "run")?;
+
+    let mem = instance.get_memory(&mut store, "memory").unwrap();
+    mem.write(&mut store, 1024, input)?;
+
+    let _out_ptr = run.call(&mut store, (1024, input.len() as i32))?;
+
+    let fuel_consumed = store.fuel_consumed().unwrap_or(0);
+    store.data_mut().trace.instr = fuel_consumed;
+
+    let trace = store.data().trace;
+
+    // AEPE settle
+    let mut core = AepeCore::new(energy_cap, DEFAULT_PRICE);
+    core.meter_instr(trace.instr);
+    core.meter_io(trace.io);
+    core.meter_log(trace.log);
+    let invoice = core.settle();
+
+    Ok((vec![], invoice.total))
+}
+```
+
+---
+
+## PHAN 3: ZE INTEGRATION
+
+### 3.1 Phase 1 — Hash Proof (chay duoc ngay)
+
+```rust
+// rosa/rada/rac/ze/prover.rs
+use sha2::{Sha256, Digest};
+use crate::types::EnergyTrace;
+
+pub struct ZeProof { pub hash: [u8;32] }
+
+pub fn prove(trace: &EnergyTrace) -> ZeProof {
+    let mut h = Sha256::new();
+    h.update(trace.instr.to_le_bytes());
+    h.update(trace.io.to_le_bytes());
+    h.update(trace.log.to_le_bytes());
+    ZeProof { hash: h.finalize().into() }
+}
+
+pub fn verify(trace: &EnergyTrace, proof: &ZeProof) -> bool {
+    prove(trace).hash == proof.hash
+}
+```
+
+### 3.2 Phase 2 — RISC0 zkVM
+
+#### Cau truc project
+
+```
+ze-risc0/
+ ├── host/main.rs          -- orchestrator
+ ├── host/royda_runner.rs  -- call Prover
+ ├── host/alr.rs           -- build ALR tu Receipt
+ ├── guest/main.rs         -- zkVM program
+ ├── methods/build.rs      -- risc0_build
+ └── Cargo.toml
+```
+
+#### guest/main.rs
+
+```rust
+#![no_main]
+risc0_zkvm::guest::entry!(main);
+use risc0_zkvm::guest::env;
+use sha2::{Sha256, Digest};
+
+pub fn main() {
+    let wasm:  Vec<u8> = env::read();
+    let input: Vec<u8> = env::read();
+    let feh:   [u8;32] = env::read();
+
+    // Execute WASM (wasmi interpreter inside zkVM)
+    let result = execute_wasm_inside_zk(&wasm, &input);
+
+    // Hash output
+    let output_hash: [u8;32] = {
+        let mut h = Sha256::new();
+        h.update(&result.output);
+        h.finalize().into()
+    };
+
+    // Compute energy (deterministic formula)
+    let energy = result.instr / 10_000
+        + result.io as u64 * 5
+        + (result.log as u64 / 1024) * 2;
+
+    // Commit public inputs
+    env::commit(&(output_hash, energy, feh));
+}
+```
+
+#### host/royda_runner.rs
+
+```rust
+use risc0_zkvm::{ExecutorEnv, default_prover};
+use methods::GUEST_ELF;
+
+pub fn run_zk(wasm: Vec<u8>, input: Vec<u8>, feh: [u8;32])
+    -> risc0_zkvm::Receipt
+{
+    let env = ExecutorEnv::builder()
+        .write(&wasm).unwrap()
+        .write(&input).unwrap()
+        .write(&feh).unwrap()
+        .build().unwrap();
+
+    default_prover().prove(env, GUEST_ELF).unwrap()
+}
+
+pub fn verify(receipt: &risc0_zkvm::Receipt) -> bool {
+    receipt.verify(methods::GUEST_ID).is_ok()
+}
+```
+
+#### host/alr.rs
+
+```rust
+pub struct ALR {
+    pub status:       String,
+    pub energy_used:  u64,
+    pub output_hash:  [u8;32],
+    pub feh:          [u8;32],
+    pub ze_proof:     Vec<u8>,
+}
+
+pub fn build_alr(receipt: &risc0_zkvm::Receipt) -> ALR {
+    let (output_hash, energy, feh) =
+        receipt.journal.decode::<([u8;32], u64, [u8;32])>().unwrap();
+
+    ALR {
+        status:      "OK".into(),
+        energy_used: energy,
+        output_hash,
+        feh,
+        ze_proof: receipt.inner.groth16().unwrap().seal.clone(),
+    }
+}
+```
+
+### 3.3 Build commands
+
+```bash
+# Phase 1 (hash proof)
+cargo build -p ze-hash
+
+# Phase 2 (RISC0)
+cargo build -p ze-risc0
+# Note: can set RISC0_DEV_MODE=1 for fast local testing (no real proof)
+
+# Run end-to-end
+cargo run -p ze-risc0 -- --wasm test.wasm --input hello
+```
+
+---
+
+## PHAN 4: HACE-LAYER (Python/Dart)
+
+### 4.1 estimator.py
+
+```python
+def estimate_e(dim: dict, fac: dict, atc: dict) -> int:
+    S = dim.get("storage_mb", 0) * 50
+    C = dim.get("compute_instr", 0) // 10_000
+    N = dim.get("network_hops", 0) * 200
+    I = fac.get("ai_gates", 0) * 500
+    H = atc.get("h_factor", 1.0)
+    return int((S + C + N + I) * H) + 10  # +10 cold start
+```
+
+### 4.2 rc_binding.py
+
+```python
+def attach_energy(rc_entry: dict, e_cap: int) -> dict:
+    rc_entry["energy_cap"] = e_cap
+    return rc_entry
+
+def read_actor_balance(dim_actor: dict) -> int:
+    return dim_actor.get("aep_balance", 0)
+```
+
+### 4.3 EnergyPanel.dart
+
+```dart
+class EnergyPanel extends StatelessWidget {
+  final int used;
+  final int cap;
+  final String zeStatus;
+
+  const EnergyPanel({
+    required this.used,
+    required this.cap,
+    required this.zeStatus,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = cap > 0 ? used / cap : 0.0;
+    return Column(children: [
+      Text("Energy: $used / $cap e"),
+      LinearProgressIndicator(value: pct.clamp(0.0, 1.0)),
+      Text("ZE: $zeStatus", style: TextStyle(fontSize: 11)),
+    ]);
+  }
+}
+```
+
+---
+
+## PHAN 5: HOOK SIGNING (Partner CLI)
+
+```bash
+# Tinh FEH
+openssl dgst -sha256 -binary hook.so config.json \
+  | xxd -p -c32
+
+# Ky FEH
+openssl pkeyutl -sign \
+  -inkey partner.key -rawin \
+  -in feh.bin -out sig.bin
+
+# Verify (truoc khi deploy)
+openssl pkeyutl -verify \
+  -pubin -inkey partner.pub \
+  -rawin -in feh.bin -sigfile sig.bin
+```
+
+---
+
+## PHAN 6: TEST CHECKLIST
+
+```yaml
+test_checklist:
+  rr_determinism:
+    cmd: "cargo test -- deterministic"
+    expect: "2 runs same EnergyInvoice.total"
+
+  hook_feh:
+    cmd: "cargo test -- feh_verify"
+    expect: "tampered binary -> REJECT"
+
+  fuel_cutoff:
+    cmd: "cargo test -- out_of_energy"
+    expect: "Trap::OutOfFuel on small cap"
+
+  ze_phase1:
+    cmd: "cargo test -- ze_hash_proof"
+    expect: "prove + verify PASS"
+
+  ze_phase2:
+    cmd: "RISC0_DEV_MODE=1 cargo run -p ze-risc0"
+    expect: "Receipt.verify(GUEST_ID) OK"
+
+  alr_fields:
+    check: "ALR.ze_proof != empty"
+    check: "ALR.energy_used > 0"
+    check: "ALR.feh matches hook FEH"
+```
+
+---
+*CSA | CANON_READY | 2026-03-31 | For CTO use*

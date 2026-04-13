@@ -1,0 +1,118 @@
+id: OLYM://infra.core.trust.index.mto.v1.0.0
+type: mapping_table_object
+intent: INDEX_TRUST_KNOWLEDGE
+status: ACTIVE
+version: 1.0.0
+parent: OLYM://infra.core.trust.v1.0.0
+created: 2026-03-22
+author: CSA
+cge_directive: Merge attestation+authority+governance+rights+contracts → trust/
+source_root: ha:/engine/rr/infra/core/
+
+---
+
+domain: trust
+nickname: The Shield
+path: infra/core/trust/
+role: constitutional guard — authority boundary + consensus + rights + contracts + attestation
+owner: [CGE, CTO]
+write_authority: [CSA, CRD, CGE, CTO]
+
+---
+
+modules:
+
+  attestation:
+    source: rr/infra/core/attestation/bca.ail
+    source_id: AR://rr.infra.core.attestation.bca.v1
+    know_file: trust/c/trust-attestation.ail
+    concept: BCA — Bio-Causal Attestation
+    output: BCA_Record
+    timing: post_execution → pre_reality_commit
+    storage: [RCL, PL]
+    status: ACTIVE
+
+  authority:
+    source: rr/infra/core/authority/authority_boundary.ail
+    source_id: AR://rr.infra.core.authority_boundary.v1
+    know_file: trust/c/trust-authority-boundary.ail
+    concept: Authority Boundary — Three Laws
+    laws: [no_grant, no_escalate, no_mutate_governance]
+    path: ACE → HKCS → ARM
+    status: ACTIVE
+
+  governance:
+    source: rr/infra/core/governance/acm.ail
+    source_id: AR://rr.infra.core.governance.acm.v1
+    know_file: trust/c/trust-governance-acm.ail
+    concept: ACM — Actor Consensus Mechanism
+    weights: [HI, TI, PI, CI]
+    council: ASC
+    output: ConsensusDecision
+    status: ACTIVE
+    cross_ref: ha:/k/engine/infra/core/acm/
+
+  rights:
+    source: rr/infra/core/rights/arm.ail
+    source_id: AR://rr.infra.core.rights.arm.v1
+    know_file: trust/c/trust-rights-arm.ail
+    concept: ARM — Authority Right Manager
+    model: Actor → Capability → Right → Action
+    output: AuthorityVerdict
+    principle: attenuation_only
+    status: ACTIVE
+    cross_ref: ha:/k/engine/infra/core/ara/
+
+  contracts:
+    source: rr/infra/core/contracts/rcm.ail
+    source_id: AR://rr.infra.core.contracts.rcm.v1
+    know_file: trust/c/trust-contracts-rcm.ail
+    concept: RCM — Rule Contract Manager
+    types: [ownership, governance, trade, service]
+    output: RuleResolution
+    timing: pre_execution (post ARM)
+    status: ACTIVE
+    cross_ref: ha:/k/engine/infra/core/rc/
+
+---
+
+knowledge_files:
+  - path: trust/readme.ail
+    intent: domain overview + execution flow + file index
+  - path: trust/c/trust-overview.ail
+    intent: full trust canon — all 5 modules + flow + partner model
+  - path: trust/c/trust-attestation.ail
+    intent: BCA canon spec
+  - path: trust/c/trust-authority-boundary.ail
+    intent: Authority Boundary Three Laws canon
+  - path: trust/c/trust-governance-acm.ail
+    intent: ACM canon — weight model + ConsensusDecision
+  - path: trust/c/trust-rights-arm.ail
+    intent: ARM canon — Actor→Cap→Right→Action + attenuation
+  - path: trust/c/trust-contracts-rcm.ail
+    intent: RCM canon — 4 contract types + RuleResolution
+  - path: trust/index.mto
+    intent: file này — machine index
+
+---
+
+execution_flow_summary:
+  1: authority_boundary    # hard laws check
+  2: acm_governance        # ConsensusDecision
+  3: arm_rights            # AuthorityVerdict
+  4: rcm_contracts         # RuleResolution
+  5: EXECUTION
+  6: bca_attestation       # BCA_Record → PL
+
+cross_references:
+  ara:  ha:/k/engine/infra/core/ara/  # ARA32/64 impl
+  acm:  ha:/k/engine/infra/core/acm/  # ACM v3.0 canon
+  rc:   ha:/k/engine/infra/core/rc/   # RC 2.4.0 canon
+  nkc:  ha:/k/engine/infra/core/runtime/c/runtime-kernel.ail  # dispatch to trust
+  pl:   HO layer  # BCA anchor target
+
+partner_model:
+  rr:     immutable root — trust contracts cannot be forked
+  hace:   strategy refinement only
+  dina:   refine around, no replace
+  cogen:  consume hook contracts only

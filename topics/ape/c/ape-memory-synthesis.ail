@@ -1,0 +1,206 @@
+﻿---
+id: "AIL://ha.know.topics.ape.c.ape-memory-synthesis.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+promoted: "2026-03-22"
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-core-logic.ail"
+  - "ha:/.know/topics/ape/c/ape-cognition-loop.ail"
+  - "ha:/.know/topics/qpid/c/qpid-cvid-cved-canon-v1.ail"
+---
+
+# APE Memory Synthesis â€” SDM â†’ Usable Intelligence
+
+## Narrative
+
+**Memory Synthesis** lÃ  engine biáº¿n raw execution logs thÃ nh **usable intelligence** â€”
+cá»¥ thá»ƒ lÃ  biáº¿n SDM (Schema Decode Memory / Skill Data Memory) thÃ nh skill vectors
+mÃ  Alliag cÃ³ thá»ƒ dÃ¹ng trong Cognition Loop.
+
+```
+raw log â†’ cluster â†’ pattern â†’ skill_vector â†’ reuse
+```
+
+ÄÃ¢y lÃ  "learning engine tháº­t" cá»§a APE â€” khÃ´ng pháº£i prompt engineering,
+mÃ  lÃ  systematic knowledge extraction tá»« execution history.
+
+### 3 Loáº¡i Memory cá»§a APE
+
+| Type | Storage | Access | Lifespan |
+|------|---------|--------|----------|
+| **Working** | RMB trong-task | Alliag direct | Per task |
+| **Session** | CVID S_skill | Cognition Loop | Per session |
+| **Long-term** | Poly Ledger | CVID load on init | Lifetime |
+
+---
+
+## Technical
+
+```yaml
+ape_memory_synthesis:
+  version: "1.0"
+  alias: "AMS"
+  full_name: "APE Memory Synthesis Engine"
+
+  # === MEMORY ARCHITECTURE ===
+  memory_architecture:
+    working_memory:
+      desc: "Bá»™ nhá»› trong-task â€” máº¥t khi task káº¿t thÃºc"
+      storage: "RMB (Reactor Micro Blackhole)"
+      content:
+        - "WFP hiá»‡n táº¡i"
+        - "Phase results táº¡m thá»i"
+        - "Reasoning context"
+        - "Alliat tool outputs"
+      capacity: "Giá»›i háº¡n bá»Ÿi RMB allocation (X-E.capacity.rmb_memory_mb)"
+      scope: "Chá»‰ APE instance hiá»‡n táº¡i"
+
+    session_memory:
+      desc: "Bá»™ nhá»› cross-task trong session â€” persisted trong CVID"
+      storage: "CVID S_skill segment (vector store)"
+      content:
+        - "Skill vectors Ä‘Ã£ load"
+        - "Task patterns matched"
+        - "Recent fix_rules applied"
+      capacity: "Giá»›i háº¡n bá»Ÿi CVID S_skill size"
+      scope: "APE instance + sessions liÃªn tiáº¿p"
+
+    long_term_memory:
+      desc: "Bá»™ nhá»› vÄ©nh cá»­u â€” persisted qua Poly Ledger + CVID evolution"
+      storage: "Poly Ledger append-only + CVID FAH seal"
+      content:
+        - "Skill embeddings (semantic vectors)"
+        - "Task pattern library"
+        - "Fix rules library"
+        - "Execution statistics"
+        - "Evolution lineage"
+      capacity: "Unlimited (Poly Ledger)"
+      scope: "ToÃ n bá»™ APE lifetime, cross-RNA"
+
+  # === SYNTHESIS PIPELINE ===
+  synthesis_pipeline:
+    desc: "log â†’ cluster â†’ pattern â†’ skill_vector â†’ reuse"
+
+    stage_1_collect:
+      name: "Collect â€” Thu tháº­p raw execution data"
+      trigger: "S5 Reflect trong Cognition Loop emit observation_report"
+      inputs:
+        - "observation_report (quality_score, gaps, lessons)"
+        - "execution_trace (WFP phases + results)"
+        - "intent_capsule (goal, constraints)"
+        - "alliat_outputs (raw tool results)"
+      storage: "Working memory â†’ batch queue"
+
+    stage_2_cluster:
+      name: "Cluster â€” PhÃ¢n nhÃ³m theo semantic similarity"
+      algorithm: "Semantic clustering trÃªn goal embeddings"
+      cluster_dimensions:
+        - "task_type (EXECUTE/QUERY/DELEGATE...)"
+        - "domain (knowledge_extraction, parsing, analysis...)"
+        - "complexity_level (simple/moderate/complex)"
+        - "failure_pattern (náº¿u cÃ³)"
+      output: "Labeled execution clusters"
+      min_cluster_size: 3  # Cáº§n â‰¥3 examples Ä‘á»ƒ extract pattern
+
+    stage_3_pattern:
+      name: "Pattern â€” TrÃ­ch xuáº¥t pattern tá»« clusters"
+      for_success_clusters:
+        extract:
+          - "input_signature: loáº¡i input nÃ o dáº«n Ä‘áº¿n success"
+          - "tool_sequence: chuá»—i Alliat tools hiá»‡u quáº£"
+          - "constraint_profile: RC constraints nÃ o thÆ°á»ng gáº·p"
+          - "quality_drivers: yáº¿u tá»‘ nÃ o tÄƒng quality_score"
+      for_failure_clusters:
+        extract:
+          - "failure_trigger: Ä‘iá»u gÃ¬ gÃ¢y failure"
+          - "fix_applied: cÃ¡ch fix Ä‘Ã£ dÃ¹ng"
+          - "prevention_rule: rule Ä‘á»ƒ trÃ¡nh failure nÃ y"
+      output: "SkillPattern objects"
+
+    stage_4_vectorize:
+      name: "Vectorize â€” Encode thÃ nh skill vectors"
+      method: "Embedding tá»« Alliag (semantic encode)"
+      vector_schema:
+        skill_id: "SK-{domain}-{hash}"
+        domain: string
+        pattern_embedding: "float[768]"  # semantic vector
+        confidence: float                 # 0.0â€“1.0
+        sample_count: integer             # sá»‘ executions backing nÃ y
+        last_updated: string
+        version: integer
+      storage_target: "CVID S_skill segment"
+      dedup: "Cosine similarity > 0.95 â†’ merge, khÃ´ng táº¡o duplicate"
+
+    stage_5_reuse:
+      name: "Reuse â€” Ãp dá»¥ng trong S1 Cognition Loop"
+      mechanism:
+        query: "S1 Perceive: query top-K similar skill vectors"
+        scoring: "Cosine similarity giá»¯a current task vÃ  skill embeddings"
+        threshold: 0.75  # Min similarity Ä‘á»ƒ apply skill
+        application:
+          high_confidence:  "Skill confidence > 0.9 â†’ auto-apply trong S3 Plan"
+          medium_confidence: "Skill confidence 0.7â€“0.9 â†’ suggest trong S2 Reason"
+          low_confidence:   "Skill confidence < 0.7 â†’ log only, khÃ´ng apply"
+
+  # === FIX RULES SYNTHESIS ===
+  fix_rules_synthesis:
+    desc: "Táº¡o fix rules tá»« failure patterns"
+    structure:
+      rule_id: "FR-{domain}-{seq}"
+      trigger_pattern: "Condition mÃ´ táº£ khi nÃ o rule nÃ y Ã¡p dá»¥ng"
+      fix_action: "HÃ nh Ä‘á»™ng cá»¥ thá»ƒ Ä‘á»ƒ trÃ¡nh/fix failure"
+      confidence: float
+      verified_by: "audit láº§n nÃ o xÃ¡c nháº­n"
+    examples:
+      FR-PARSE-001:
+        trigger_pattern: "AIL document thiáº¿u header block"
+        fix_action: "Validate header trÆ°á»›c khi parse â€” emit SCHEMA_ONLY náº¿u missing"
+        confidence: 0.95
+      FR-TOOL-002:
+        trigger_pattern: "Python tool timeout > 10s vá»›i input > 50KB"
+        fix_action: "Split input thÃ nh chunks < 20KB trÆ°á»›c khi call tool"
+        confidence: 0.88
+
+  # === MEMORY CONSOLIDATION ===
+  consolidation:
+    desc: "Äá»‹nh ká»³ consolidate memory Ä‘á»ƒ trÃ¡nh bloat"
+    schedule: "Sau má»—i 100 executions hoáº·c má»—i evolution seal"
+    process:
+      merge_similar:
+        desc: "Merge skill vectors cÃ³ cosine_sim > 0.95"
+        action: "Giá»¯ vector cÃ³ higher confidence + sample_count"
+      prune_stale:
+        desc: "XÃ³a patterns khÃ´ng Ä‘Æ°á»£c dÃ¹ng > 30 ngÃ y"
+        condition: "last_used_ts > 30 days AND sample_count < 5"
+      promote_to_longterm:
+        desc: "Promote session memory Ä‘á»§ Ä‘iá»u kiá»‡n â†’ long-term"
+        condition: "confidence > 0.85 AND sample_count > 10"
+        target: "Poly Ledger append + CVID FAH update"
+
+  # === PRIVACY & SECURITY ===
+  memory_security:
+    pii_rule: "Skill vectors KHÃ”NG chá»©a PII â€” chá»‰ chá»©a semantic patterns"
+    audit_log: "hash(skill_id + timestamp) â€” khÃ´ng log plaintext"
+    access_control:
+      read: "APE owner + HI"
+      write: "Chá»‰ synthesis engine (post-seal)"
+      delete: "Chá»‰ HI (manual purge)"
+    cross_ape_sharing:
+      allowed: false
+      reason: "Skill vectors cÃ³ thá»ƒ chá»©a implicit context tá»« HI data"
+      exception: "Chá»‰ chia sáº» náº¿u HI explicit approve + Marda license"
+
+  canon:
+    statement: "Memory Synthesis biáº¿n execution experience thÃ nh intelligence"
+    pipeline: "log â†’ cluster â†’ pattern â†’ skill_vector â†’ reuse (tá»± Ä‘á»™ng)"
+    rule_1: "Skill update pháº£i qua synthesis pipeline â€” khÃ´ng manual inject"
+    rule_2: "PII khÃ´ng Ä‘Æ°á»£c lÆ°u trong skill vectors"
+    rule_3: "Long-term memory chá»‰ Ä‘Æ°á»£c write sau seal stage"
+```
+

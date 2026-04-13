@@ -1,0 +1,78 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.runtime-contract.v3
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# SURFACE RUNTIME CONTRACT — Engineering Spec
+
+## SurfaceRuntime (Dart)
+
+```dart
+class SurfaceRuntime {
+  final AuthorityContext authority;
+  final List<ExecutionEvent> events;
+
+  const SurfaceRuntime({required this.authority, required this.events});
+
+  bool canRender(String component) => authority.hasAccess(component);
+
+  bool canExecute(String action) {
+    if (authority.level == AuthorityLevel.hi) return true;
+    if (authority.level == AuthorityLevel.none) return false;
+    return authority.permissions[action] ?? false;
+  }
+
+  bool get hasPipelineFailure =>
+      events.any((e) => e.status == ExecutionStatus.failed);
+
+  ExecutionStage? get activeStage =>
+      events.where((e) => e.status == ExecutionStatus.running)
+            .map((e) => e.stage).lastOrNull;
+
+  PipelineState get pipelineState => buildPipelineState(events);
+  bool canAdvanceTo(ExecutionStage s) => canAdvance(events, s);
+
+  static SurfaceRuntime empty() => const SurfaceRuntime(
+    authority: AuthorityContext.empty, events: []);
+}
+```
+
+## AuthorityContext
+
+```yaml
+authority_levels:
+  hi:     0 (highest — supreme override, bypasses all gates)
+  policy: 1 (NKC policy enforcement)
+  node:   2 (node execution decisions)
+  system: 3 (system/coda orchestration)
+  none:   4 (lowest — no access)
+
+level_comparison:
+  hi > policy > node > system > none
+  canDrag: currentLevel.index <= requiredLevel.index
+```
+
+## Permission System
+
+```dart
+AuthorityContext(
+  qid: 'ha://vn.hcm.cosda.node-1',
+  level: AuthorityLevel.hi,
+  permissions: {
+    'node_map': true,
+    'console': true,
+    'receptor': true,
+    'enforce': true,
+  },
+)
+
+// HI bypasses permissions dict entirely
+// Other levels use permissions map
+bool hasAccess(String component) {
+  if (level == AuthorityLevel.hi) return true;
+  return permissions[component] ?? false;
+}
+```

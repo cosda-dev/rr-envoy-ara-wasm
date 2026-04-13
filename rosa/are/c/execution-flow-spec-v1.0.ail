@@ -1,0 +1,375 @@
+# 📜 ARE Execution Flow Spec v1.0
+
+**Document ID**: `RC://are.execution.flow.v1.0`
+**Intent**: SPECIFY
+**Status**: ACTIVE
+**Scope**: Zeus MDA running inside RR Kernel
+**Applies to**: `ros/infra/core/*`, `ros/infra/dna/*`, `ros/infra/refine/*`
+**Authority**: OLYM Charter v2.0
+**Enforced by**: OLYM Constitutional Court
+
+---
+
+# I. Design Principle
+
+ARE (Authority Runtime Environment) vận hành theo nguyên lý:
+
+> Execution is permitted by Authority,
+> not initiated by Technology.
+
+Refine thực thi.
+Core cho phép.
+DNA quyết định tiến hóa.
+
+---
+
+# II. Execution Planes
+
+ARE gồm 3 plane song song:
+
+1. **Authority Plane** → `core/*`
+2. **Execution Plane** → `refine/*`
+3. **Evolution Plane** → `dna/*`
+
+Không plane nào được chiếm quyền plane khác.
+
+---
+
+# III. High-Level Flow
+
+```text
+[AS Surface / Studio]
+        ↓
+[NEP]
+        ↓
+[HASI - Thin Bridge]
+        ↓
+[Haceto - Async Runtime]
+        ↓
+(core.request_execution_permit)
+        ↓
+[ExecutionAdapter]
+        ↓
+   ┌──────────────┬───────────────┐
+   │ Hacetime     │ Hacedle       │
+   │ (Determin.)  │ (Tensor)      │
+   └──────────────┴───────────────┘
+        ↓
+(core.token_gate / event_log)
+        ↓
+[Return to AS]
+```
+
+---
+
+# IV. Canonical Execution Phases
+
+## Phase 0 — Intent Submission (AS → Kernel)
+
+Input:
+
+* ExecutionIntent
+* Authority Context (Aconx)
+* Optional AMO reference
+
+No execution allowed yet.
+
+---
+
+## Phase 1 — Authority Evaluation (Core)
+
+`core/acm` performs:
+
+1. Intent classification
+2. ASC weight validation
+3. Resource budget pre-check
+4. Mutation requirement detection
+
+Output:
+
+* `PermitToken` OR
+* `Reject`
+
+If reject → Execution stops.
+
+---
+
+## Phase 2 — Dispatch (Core → Refine)
+
+Core calls:
+
+```rust
+ExecutionAdapter::execute_capsule()
+```
+
+or
+
+```rust
+ExecutionAdapter::run_tensor()
+```
+
+Refine cannot self-dispatch.
+
+---
+
+## Phase 3A — Deterministic Execution (Hacetime)
+
+Base runtime: Wasmtime
+
+Rules:
+
+* Fuel metering active
+* No ambient authority
+* All syscalls via HASI
+
+Fuel event emitted:
+
+```text
+FuelEvent
+```
+
+Forwarded to:
+`core/acm`
+
+Refine does not map fuel to AoP.
+
+---
+
+## Phase 3B — Probabilistic Execution (Hacedle)
+
+Inference engine based on Candle
+
+Model origin: Mistral
+
+Rules:
+
+* Stateless inference
+* Token streaming via callback
+* Interrupt-safe
+
+Each generated token triggers:
+
+```text
+TokenEvent
+```
+
+Sent to core gate before emission.
+
+---
+
+## Phase 4 — Authority Gate (Core)
+
+For each TokenEvent:
+
+`core.acm.token_gate()`
+
+Checks:
+
+* ASC compliance
+* Policy compliance
+* Context consistency
+
+Return:
+
+* Emit
+* Mask
+* Reject
+
+Model never self-emits.
+
+---
+
+## Phase 5 — Emission (Refine → Surface)
+
+Only after Permit:
+
+Refine publishes via:
+
+* UDS
+* State watch channel
+* Structured event stream
+
+---
+
+## Phase 6 — Completion & Logging
+
+Core records:
+
+* ExecutionEvent
+* Fuel usage
+* Authority decision
+* Teleport history
+
+If mutation triggered:
+
+DNA layer engaged:
+
+```text
+core → dna.registry
+```
+
+---
+
+# V. Async Orchestration
+
+Runtime: Tokio
+
+Haceto responsibilities:
+
+* Task scheduling
+* Cancellation propagation
+* State broadcasting
+* Structured concurrency
+
+Haceto cannot:
+
+* Evaluate authority
+* Persist governance
+* Load AMO independently
+
+---
+
+# VI. Cancellation Flow
+
+If HI triggers Abort:
+
+```text
+HI Signal
+    ↓
+AtomicBool
+    ↓
+Hacedle / Hacetime stops
+    ↓
+ExecutionEvent::Cancelled
+    ↓
+core log
+```
+
+No graceful bypass allowed.
+
+---
+
+# VII. AMO Loading Flow
+
+Strict order:
+
+```text
+dna.register(AMO)
+    ↓
+core.validate()
+    ↓
+core.authorize_load()
+    ↓
+refine.load()
+```
+
+Direct refine load = violation.
+
+---
+
+# VIII. Resource Governance Flow
+
+Fuel → AoP mapping:
+
+```text
+Refine: FuelConsumed(n)
+    ↓
+core.acm.map_fuel_to_aop(n)
+    ↓
+Authority Ledger Update
+```
+
+Refine never computes AoP.
+
+---
+
+# IX. Failure Semantics
+
+### Refine crash:
+
+* Core authority intact
+* Execution aborted
+* DNA unaffected
+
+### Core crash:
+
+* Refine must halt
+* No fallback authority
+
+### DNA crash:
+
+* No AMO mutation allowed
+* Existing execution may continue
+
+---
+
+# X. Deterministic Guarantees
+
+ARE guarantees:
+
+1. No token leaves system without Authority Gate
+2. No AMO executes without DNA registration
+3. No execution without PermitToken
+4. No resource usage without fuel accounting
+5. No syscall without HASI bridge
+
+---
+
+# XI. Execution State Machine
+
+```text
+Idle
+  ↓
+IntentReceived
+  ↓
+AuthorityEvaluating
+  ↓
+Permitted
+  ↓
+Executing
+  ↓
+Gating
+  ↓
+Completed | Rejected | Cancelled | Fault
+```
+
+State transitions controlled by Core.
+
+Refine only reports.
+
+---
+
+# XII. Cross-Layer Enforcement Rules
+
+* `refine` cannot import mutable core state
+* `core` cannot bypass ExecutionAdapter
+* `dna` cannot invoke refine directly
+* All cross-calls through defined traits
+
+---
+
+# XIII. Security Invariant
+
+ARE is secure if:
+
+* Removing `core/*` disables execution
+* Removing `dna/*` disables mutation
+* Removing `refine/*` disables runtime but preserves governance
+
+---
+
+# XIV. Formal Definition
+
+ARE =
+
+> Authority-Governed Execution Environment
+> where Technology executes under Canon Law.
+
+Zeus MDA is an ARE Node.
+RR Kernel is the Authority Domain.
+
+---
+
+**Registry Entry**: Registered in OLYM Registry v2.0
+**Compliance**: Follows OLYM Structure Rule v1.1.0
+**Terminology**: Uses UEPA-ROS Glossary canonical terms

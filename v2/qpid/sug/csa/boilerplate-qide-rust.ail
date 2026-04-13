@@ -1,0 +1,1136 @@
+# QIDE — RUST BOILERPLATE v1.0
+## qid-core crate skeleton · Traits · Types · Modules
+
+```yaml
+header:
+  id: SMF://hk.qpid.sug.csa.boilerplate-qide-rust.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  author: "CSA"
+  date: "2026-02-28"
+  artifact_type: "boilerplate_code"
+  actor: "CSA"
+  location: "t:/hace/.know/v2/qpid/sug/csa/boilerplate-qide-rust.ail"
+  depends_on:
+    - "qide-greenpager.ail v1.0"
+    - "qpid.id-canon.ail v1.0"
+    - "pseudo-qipe-pipeline.ail v1.0"
+  tags: [qpid, qide, rust, boilerplate, crate-skeleton, trait, types]
+```
+
+---
+
+## 📦 PHẦN 1 — CRATE STRUCTURE
+
+```
+qid-core/
+├── Cargo.toml
+├── src/
+│   ├── lib.rs              # Re-exports, feature flags
+│   ├── error.rs            # QideError, QipeRejection
+│   ├── types.rs            # QpidObject, Token, TypedValue, Flags
+│   ├── scheme.rs           # Scheme enum (qid/qia/qed)
+│   ├── schema.rs           # SchemaObject, Segment, StructuralSpec
+│   │
+│   ├── qipe/               # Processing pipeline S0→S11
+│   │   ├── mod.rs
+│   │   ├── detector.rs     # S1 edge detection
+│   │   ├── tokenizer.rs    # S2 tokenize
+│   │   ├── validator.rs    # S4 pattern validation
+│   │   ├── canonicalizer.rs # S5 canonical form
+│   │   ├── sig_verifier.rs  # S6 signature verify
+│   │   ├── decoder.rs      # S7 field map decode
+│   │   └── dispatcher.rs   # S8 hook dispatch
+│   │
+│   ├── qide/               # Macro engine
+│   │   ├── mod.rs          # QideEngine, QideCore builder
+│   │   ├── detector.rs     # Multi-mode ID detector
+│   │   ├── encoder.rs      # Deterministic ID generation
+│   │   ├── validator.rs    # 4-layer validation
+│   │   ├── router.rs       # Zero-query routing
+│   │   └── hook_engine.rs  # QIA-H hook processing
+│   │
+│   ├── sdm/                # Schema Decode Memory
+│   │   ├── mod.rs          # SDMHandle trait
+│   │   ├── layered.rs      # LayeredSDM (L1+L2+L3+L4)
+│   │   ├── cache.rs        # L4 LRU cache
+│   │   └── bundle.rs       # .sio bundle loader
+│   │
+│   └── aia/                # AIA Observer (async)
+│       ├── mod.rs
+│       └── observer.rs
+│
+└── tests/
+    ├── qipe_integration.rs
+    ├── conflict_resolution.rs
+    └── sdm_lookup.rs
+```
+
+---
+
+## 📦 PHẦN 2 — Cargo.toml
+
+```toml
+[package]
+name = "qid-core"
+version = "0.1.0"
+edition = "2021"
+description = "QPID Queryable ID Engine — HACE ROS identity framework"
+license = "MIT OR Apache-2.0"
+rust-version = "1.75"
+
+[features]
+default = ["std", "ed25519"]
+std = []
+no_std = []
+ed25519 = ["dep:ed25519-dalek"]
+falcon512 = ["dep:pqcrypto-falcon"]
+zk = ["dep:bellman"]    # opt-in ZK extension
+
+[dependencies]
+# Core — no std compatible
+sha2            = { version = "0.10", default-features = false }
+base58           = { version = "0.2", default-features = false }
+base64           = { version = "0.22", default-features = false }
+blake3           = { version = "1.5", default-features = false }
+
+# Signature (feature-gated)
+ed25519-dalek    = { version = "2.1", optional = true, features = ["alloc"] }
+pqcrypto-falcon  = { version = "0.3", optional = true }
+
+# Async (for AIA observer)
+tokio            = { version = "1", features = ["sync", "rt"], optional = true }
+
+[dev-dependencies]
+proptest         = "1.4"
+hex              = "0.4"
+```
+
+---
+
+## 📦 PHẦN 3 — error.rs
+
+```rust
+// src/error.rs
+#[derive(Debug, Clone, PartialEq)]
+pub enum QideError {
+    // Input validation
+    InputTooLong { max: usize, got: usize },
+    InvalidChars { position: usize },
+
+    // Detection
+    UnknownPattern,
+    DetectFail,
+
+    // Schema
+    SchemaMiss { prefix: String },
+    UntrustedSchema { schema_id: String },
+    SchemeNotAllowed { scheme: Scheme, schema_id: String },
+
+    // Validation
+    SegmentCountMismatch { expected: usize, got: usize },
+    RequiredFieldMissing { field: String, index: usize },
+    FieldLengthInvalid   { field: String, expected: usize, got: usize },
+    FieldCharsetInvalid  { field: String, value: String },
+    FieldInvalidChoice   { field: String, value: String, choices: Vec<String> },
+    ChecksumInvalid      { expected: String, got: String },
+    EntropyTooLow        { bits: f64, floor: f64 },
+
+    // Signature
+    SignatureRequiredMissing,
+    SignatureFormatInvalid,
+    UnknownSigAlg { alg: String },
+    NoPublicKeyInSchema { schema_id: String },
+    SignatureInvalid { reason: SigFailReason },
+
+    // Routing / Resolution
+    QiaResolveFail,
+    Ambiguous { candidates: Vec<String> },
+
+    // Internal
+    InternalError { msg: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SigFailReason {
+    InvalidSignature,
+    ExpiredKey,
+    WrongAlgorithm,
+    ReplayDetected,
+}
+
+pub type QideResult<T> = Result<T, QideError>;
+```
+
+---
+
+## 📦 PHẦN 4 — types.rs
+
+```rust
+// src/types.rs
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::string::String;
+use alloc::vec::Vec;
+
+// ─── Scheme ──────────────────────────────────────────────────────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scheme {
+    Qid,   // Static 1:1 entity
+    Qia,   // Dynamic 1:N query
+    Qed,   // Embedded payload
+}
+
+// ─── Flags ───────────────────────────────────────────────────────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum QipFlag {
+    OptionalPresent,
+    PlaceholderUsed,
+    MultiProof,
+    SigVerified,
+}
+
+// ─── TypedValue ──────────────────────────────────────────────────────────
+#[derive(Debug, Clone, PartialEq)]
+pub enum TypedValue {
+    Hex(String),
+    Alpha(String),
+    Date(NaiveDate),
+    Integer(i64),
+    TrustScore(u8),               // 0–100
+    Enum { value: String, choices: Vec<String> },
+    Bytes(Vec<u8>),               // base58-decoded
+    Raw(String),
+    Absent,                       // placeholder '~'
+}
+
+// ─── Token ───────────────────────────────────────────────────────────────
+#[derive(Debug, Clone)]
+pub struct Token {
+    pub index:          usize,
+    pub raw:            String,
+    pub is_placeholder: bool,
+}
+
+// ─── Decoded QPID Object ─────────────────────────────────────────────────
+#[derive(Debug, Clone)]
+pub struct QpidObject {
+    pub schema_id:  String,
+    pub prefix:     String,
+    pub scheme:     Scheme,
+    pub field_map:  BTreeMap<String, TypedValue>,
+    pub flags:      BTreeSet<QipFlag>,
+    pub raw:        String,
+    pub canonical:  String,
+    pub audit_id:   [u8; 16],   // UUID bytes
+}
+
+impl QpidObject {
+    /// Get value at position n (0-indexed)
+    pub fn get_at(&self, n: usize) -> Option<&TypedValue> {
+        self.field_map.values().nth(n)
+    }
+
+    /// Get value by field name
+    pub fn get(&self, field: &str) -> Option<&TypedValue> {
+        self.field_map.get(field)
+    }
+
+    /// Get a range of fields by index
+    pub fn range(&self, start: usize, end: usize) -> Vec<(&String, &TypedValue)> {
+        self.field_map.iter().skip(start).take(end - start).collect()
+    }
+
+    /// Get schema object (requires SDM handle)
+    pub fn decode_at(&self, n: usize, field_name: &str) -> Option<DecodeResult> {
+        self.get(field_name).map(|v| DecodeResult {
+            index:   n,
+            field:   field_name.to_string(),
+            value:   v.clone(),
+            schema_id: self.schema_id.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct DecodeResult {
+    pub index:     usize,
+    pub field:     String,
+    pub value:     TypedValue,
+    pub schema_id: String,
+}
+```
+
+---
+
+## 📦 PHẦN 5 — SDMHandle trait (sdm/mod.rs)
+
+```rust
+// src/sdm/mod.rs
+
+/// SDM (Schema Decode Memory) — inject as dependency
+/// Implementation must be Send + Sync for async usage
+pub trait SDMHandle: Send + Sync {
+    /// O(1) schema lookup by prefix + version
+    fn lookup(&self, prefix: &str, version: &str) -> Option<&SchemaObject>;
+
+    /// Match fingerprint against all schemas (for loose detection)
+    fn match_fingerprint(&self, fp: &Fingerprint) -> Vec<SchemaCandidate>;
+
+    /// Get collision neighbors for conflict resolution
+    fn get_collision_neighbors(&self, prefix: &str) -> Vec<String>;
+}
+
+/// 4-Layer production implementation
+pub struct LayeredSDM {
+    l1_core:    CoreSchemas,                  // < 5 MB, baked
+    l2_publish: Option<PublishBundle>,        // < 50 MB, from .sio
+    l3_edge:    Option<EdgeSubset>,           // < 2 MB, domain-optimized
+    l4_cache:   LruCache<String, SchemaObject>, // < 512 KB, LRU session
+}
+
+impl LayeredSDM {
+    pub fn new() -> Self {
+        Self {
+            l1_core:    CoreSchemas::load_baked(),
+            l2_publish: None,
+            l3_edge:    None,
+            l4_cache:   LruCache::new(256),
+        }
+    }
+
+    pub fn with_publish_bundle(mut self, bundle: PublishBundle) -> Self {
+        self.l2_publish = Some(bundle);
+        self
+    }
+
+    pub fn with_edge_subset(mut self, edge: EdgeSubset) -> Self {
+        self.l3_edge = Some(edge);
+        self
+    }
+}
+
+impl SDMHandle for LayeredSDM {
+    fn lookup(&self, prefix: &str, version: &str) -> Option<&SchemaObject> {
+        let key = format!("{}.{}", prefix, version);
+
+        // L1 → L3 → L4 → L2
+        self.l1_core.get(&key)
+            .or_else(|| self.l3_edge.as_ref()?.get(&key))
+            .or_else(|| self.l4_cache.get(&key))
+            .or_else(|| self.l2_publish.as_ref()?.get(&key))
+    }
+
+    fn match_fingerprint(&self, fp: &Fingerprint) -> Vec<SchemaCandidate> {
+        // Check L1 pattern registry first (fastest)
+        let mut candidates = self.l1_core.match_fingerprint(fp);
+        if candidates.is_empty() {
+            if let Some(l2) = &self.l2_publish {
+                candidates = l2.match_fingerprint(fp);
+            }
+        }
+        candidates
+    }
+
+    fn get_collision_neighbors(&self, prefix: &str) -> Vec<String> {
+        self.l1_core.collision_map.get(prefix)
+            .cloned()
+            .unwrap_or_default()
+    }
+}
+
+/// Test implementation — in-memory, no bundling
+pub struct InMemorySDM {
+    schemas: BTreeMap<String, SchemaObject>,
+}
+
+impl InMemorySDM {
+    pub fn new() -> Self {
+        Self { schemas: BTreeMap::new() }
+    }
+
+    pub fn register(&mut self, schema: SchemaObject) {
+        let key = format!("{}.{}", schema.prefix, schema.version);
+        self.schemas.insert(key, schema);
+    }
+}
+
+impl SDMHandle for InMemorySDM {
+    fn lookup(&self, prefix: &str, version: &str) -> Option<&SchemaObject> {
+        self.schemas.get(&format!("{}.{}", prefix, version))
+    }
+
+    fn match_fingerprint(&self, fp: &Fingerprint) -> Vec<SchemaCandidate> {
+        self.schemas.values()
+            .filter_map(|s| s.score_fingerprint(fp))
+            .collect()
+    }
+
+    fn get_collision_neighbors(&self, _prefix: &str) -> Vec<String> {
+        vec![]
+    }
+}
+```
+
+---
+
+## 📦 PHẦN 6 — QideEngine trait & QideCore (qide/mod.rs)
+
+```rust
+// src/qide/mod.rs
+
+/// Main trait — all ROS modules MUST implement via IdentityProvider
+pub trait QideEngine: Send + Sync {
+    /// Generate a new deterministic ID
+    /// entropy and timestamp MUST come from caller — engine NEVER generates internally
+    fn generate(
+        &self,
+        family:   IdFamily,
+        input:    GenerateInput,
+        entropy:  &[u8],           // min 8 bytes, recommended 12
+        ts_ms:    u64,             // unix milliseconds — from caller
+    ) -> QideResult<String>;
+
+    /// Decode raw string → QpidObject with security context
+    fn decode(
+        &self,
+        raw:    &str,
+        ctx:    &SecurityContext,
+    ) -> QideResult<QpidObject>;
+
+    /// Validate raw string (4-layer)
+    fn validate(&self, raw: &str) -> QideResult<ValidationReport>;
+
+    /// Determine routing path from ID pattern
+    fn route(&self, raw: &str) -> QideResult<RoutingDecision>;
+}
+
+/// Compile-time enforcement: all modules producing QPID MUST implement this
+pub trait IdentityProvider {
+    fn generate_aid(&self, data: AidData, entropy: &[u8], ts_ms: u64) -> QideResult<String>;
+    fn generate_qpid(&self, data: QpidData, entropy: &[u8], ts_ms: u64) -> QideResult<String>;
+    fn generate_qtx(&self, data: QtxData, entropy: &[u8], ts_ms: u64) -> QideResult<String>;
+    fn validate(&self, raw: &str) -> bool;
+}
+
+/// Production engine — all dependencies injected
+pub struct QideCore<S: SDMHandle> {
+    sdm:            S,
+    relay_registry: Box<dyn RelayRegistry>,
+    zk_verifier:    Option<Box<dyn ZkVerifier>>,
+    hook_consumers: Vec<Box<dyn QpidEventConsumer>>,
+}
+
+impl<S: SDMHandle> QideCore<S> {
+    pub fn builder(sdm: S) -> QideCoreBuilder<S> {
+        QideCoreBuilder::new(sdm)
+    }
+}
+
+/// Builder — fluent API for dependency injection
+pub struct QideCoreBuilder<S: SDMHandle> {
+    sdm:            S,
+    relay_registry: Option<Box<dyn RelayRegistry>>,
+    zk_verifier:    Option<Box<dyn ZkVerifier>>,
+    hook_consumers: Vec<Box<dyn QpidEventConsumer>>,
+}
+
+impl<S: SDMHandle> QideCoreBuilder<S> {
+    pub fn new(sdm: S) -> Self {
+        Self {
+            sdm,
+            relay_registry: None,
+            zk_verifier:    None,
+            hook_consumers: vec![],
+        }
+    }
+
+    pub fn relay_registry(mut self, r: impl RelayRegistry + 'static) -> Self {
+        self.relay_registry = Some(Box::new(r));
+        self
+    }
+
+    pub fn zk_verifier(mut self, zk: impl ZkVerifier + 'static) -> Self {
+        self.zk_verifier = Some(Box::new(zk));
+        self
+    }
+
+    pub fn add_hook_consumer(mut self, c: impl QpidEventConsumer + 'static) -> Self {
+        self.hook_consumers.push(Box::new(c));
+        self
+    }
+
+    pub fn build(self) -> QideCore<S> {
+        QideCore {
+            sdm:            self.sdm,
+            relay_registry: self.relay_registry
+                .unwrap_or_else(|| Box::new(NoopRelayRegistry)),
+            zk_verifier:    self.zk_verifier,
+            hook_consumers: self.hook_consumers,
+        }
+    }
+}
+
+impl<S: SDMHandle> QideEngine for QideCore<S> {
+    fn generate(
+        &self,
+        family:  IdFamily,
+        input:   GenerateInput,
+        entropy: &[u8],
+        ts_ms:   u64,
+    ) -> QideResult<String> {
+        // NEVER call OS RNG here — entropy ALWAYS from caller
+        assert!(entropy.len() >= 8, "entropy must be at least 8 bytes");
+        self.encoder().encode(family, input, entropy, ts_ms)
+    }
+
+    fn decode(&self, raw: &str, ctx: &SecurityContext) -> QideResult<QpidObject> {
+        let parsed = qipe_parse(raw, &self.sdm, &self.hook_consumers)?;
+        Ok(self.decoder().apply_security_context(parsed, ctx))
+    }
+
+    fn validate(&self, raw: &str) -> QideResult<ValidationReport> {
+        self.validator().run_4_layers(raw, &self.sdm)
+    }
+
+    fn route(&self, raw: &str) -> QideResult<RoutingDecision> {
+        self.router().route(raw, &*self.relay_registry)
+    }
+}
+```
+
+---
+
+## 📦 PHẦN 7 — Hook System (dispatcher.rs)
+
+```rust
+// src/qipe/dispatcher.rs
+
+/// Hook event consumer — register at startup, immutable after
+pub trait QpidEventConsumer: Send + Sync {
+    fn on_event(&self, event: &QpidEvent);
+}
+
+#[derive(Debug, Clone)]
+pub enum QpidEvent {
+    QidValid {
+        qpid_object:  QpidObject,
+        canonical:    String,
+        sig_verified: bool,
+    },
+    QiaResolved {
+        qid_list:   Vec<String>,
+        conditions: Vec<EvaluatedCondition>,
+        evidence:   ResolveProof,
+    },
+    QedPayload {
+        mode:    QedMode,
+        content: QedContent,
+    },
+    SigFail {
+        schema_id:      String,
+        raw_hash:       [u8; 32],
+        failure_reason: SigFailReason,
+    },
+    SchemaMiss {
+        prefix:   String,
+        raw_hash: [u8; 32],
+    },
+    EmbedDetect {
+        source_context: String,
+        detected:       String,
+        confidence:     f32,
+    },
+    Ambiguous {
+        candidates: Vec<String>,
+        raw_hash:   [u8; 32],
+    },
+}
+
+/// Dispatch events synchronously to registered consumers
+pub fn dispatch_sync(
+    event:     &QpidEvent,
+    consumers: &[Box<dyn QpidEventConsumer>],
+) {
+    // All consumers receive event before pipeline continues
+    for consumer in consumers {
+        consumer.on_event(event);
+    }
+}
+
+/// Example: k.mother consumer
+pub struct KMotherConsumer;
+
+impl QpidEventConsumer for KMotherConsumer {
+    fn on_event(&self, event: &QpidEvent) {
+        match event {
+            QpidEvent::QidValid { qpid_object, sig_verified, .. } => {
+                // k.mother processes validated identity
+                // ... business logic here ...
+                let _ = (qpid_object, sig_verified); // placeholder
+            }
+            QpidEvent::SigFail { raw_hash, failure_reason, .. } => {
+                // k.mother receives security alert
+                // ... security response here ...
+                let _ = (raw_hash, failure_reason); // placeholder
+            }
+            _ => {} // k.mother ignores other events
+        }
+    }
+}
+```
+
+---
+
+## 📦 PHẦN 8 — Encoder (qide/encoder.rs)
+
+```rust
+// src/qide/encoder.rs
+use blake3::Hasher;
+use base58::ToBase58;
+
+pub struct Encoder;
+
+impl Encoder {
+    /// Encode QID — deterministic, entropy from caller
+    /// NEVER calls OS RNG or system clock internally
+    pub fn encode_qid(
+        &self,
+        namespace:   &str,
+        entity_type: &str,
+        region:      Option<&str>,
+        entropy:     &[u8],    // min 8 bytes
+        ts_ms:       u64,      // from caller
+        schema:      &SchemaObject,
+        signing_key: Option<&SigningKey>,
+    ) -> QideResult<String> {
+        assert!(entropy.len() >= 8, "entropy min 8 bytes required");
+
+        // Build segment values
+        let mut segments: Vec<String> = schema.segments.iter()
+            .filter(|s| s.type_ != SegType::Signature)
+            .map(|seg| {
+                match seg.name.as_str() {
+                    "entity_code" => encode_entity_code(entity_type, entropy, schema),
+                    "timestamp"   => encode_timestamp(ts_ms),
+                    "region"      => region.map(encode_region).unwrap_or("~".into()),
+                    _             => "~".into(),
+                }
+            })
+            .collect();
+
+        // Canonical form: join with '.'
+        let canonical_payload = segments.join(".");
+
+        // Optional signature
+        let sig_segment = if let Some(key) = signing_key {
+            let hash = sha256(canonical_payload.as_bytes());
+            let sig  = key.sign(&hash)?;
+            Some(format!("{}:{}", key.alg_prefix(), encode_sig(sig)))
+        } else {
+            None
+        };
+
+        // Assemble full ID
+        let full_id = if let Some(sig) = sig_segment {
+            format!("qid://{}/{}.{}.{}.{}",
+                namespace,
+                schema.prefix,
+                schema.version,
+                canonical_payload,
+                sig
+            )
+        } else {
+            format!("qid://{}/{}.{}.{}",
+                namespace,
+                schema.prefix,
+                schema.version,
+                canonical_payload
+            )
+        };
+
+        Ok(full_id)
+    }
+
+    /// Encode AID (Actor Identity)
+    pub fn encode_aid(
+        &self,
+        actor_class: ActorClass,   // HI | BIZ | AIA | APE | ...
+        region:      &str,
+        trust:       u8,           // 0-100
+        entropy:     &[u8],
+        ts_ms:       u64,
+    ) -> QideResult<String> {
+        assert!(entropy.len() >= 8);
+
+        let class_code = actor_class.to_code();  // "HI" | "BIZ" | ...
+        let region_norm = normalize_region(region);
+        let trust_str  = format!("{:03}", trust); // 3-digit padded
+        let entropy_b58 = entropy.to_base58();
+
+        Ok(format!("AID:v1.{}.{}.{}.{}",
+            class_code,
+            region_norm,
+            trust_str,
+            entropy_b58
+        ))
+    }
+
+    /// Encode QTX (Transaction)
+    pub fn encode_qtx(
+        &self,
+        rc_type:    &str,
+        caller_aid: &str,
+        callee_aid: &str,
+        entropy:    &[u8],
+        ts_ms:      u64,
+    ) -> QideResult<String> {
+        assert!(entropy.len() >= 8);
+
+        let ts_b58      = encode_timestamp_b58(ts_ms);
+        let entropy_b58 = entropy[..8].to_base58();
+
+        Ok(format!("QTX:v1.{}.{}.{}.{}.{}",
+            rc_type,
+            abbreviate_aid(caller_aid),
+            abbreviate_aid(callee_aid),
+            ts_b58,
+            entropy_b58
+        ))
+    }
+
+    /// Binary compact encoding (48 bytes max)
+    pub fn encode_binary_compact(
+        &self,
+        family:    IdFamily,
+        ns_hash:   [u8; 4],
+        region:    [u8; 4],
+        entropy:   &[u8],
+        ts_ms:     u64,
+    ) -> QideResult<[u8; 48]> {
+        let mut buf = [0u8; 48];
+
+        buf[0]     = 1u8;                      // version
+        buf[1]     = family.to_byte();
+        buf[2..6]  .copy_from_slice(&ns_hash);
+        buf[6..10] .copy_from_slice(&region);
+        buf[10..18].copy_from_slice(&ts_ms.to_le_bytes());
+        let entropy_len = entropy.len().min(22);
+        buf[18..18+entropy_len].copy_from_slice(&entropy[..entropy_len]);
+
+        // Checksum: Blake3 truncated to 8 bytes
+        let mut hasher = Hasher::new();
+        hasher.update(&buf[..40]);
+        let hash = hasher.finalize();
+        buf[40..48].copy_from_slice(&hash.as_bytes()[..8]);
+
+        Ok(buf)
+    }
+}
+
+fn sha256(input: &[u8]) -> [u8; 32] {
+    use sha2::{Sha256, Digest};
+    let mut h = Sha256::new();
+    h.update(input);
+    h.finalize().into()
+}
+```
+
+---
+
+## 📦 PHẦN 9 — Validator 4-Layer (qide/validator.rs)
+
+```rust
+// src/qide/validator.rs
+
+pub struct Validator;
+
+#[derive(Debug, Clone)]
+pub struct ValidationReport {
+    pub valid:        bool,
+    pub layers:       [LayerResult; 4],
+    pub trust_score:  Option<f32>,
+    pub advisory:     Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct LayerResult {
+    pub layer:    u8,
+    pub passed:   bool,
+    pub details:  Vec<String>,
+}
+
+impl Validator {
+    /// Run all 4 layers — NEVER short-circuits on failure
+    pub fn run_4_layers(
+        &self,
+        raw: &str,
+        sdm: &impl SDMHandle,
+    ) -> QideResult<ValidationReport> {
+        let mut layers = [
+            LayerResult { layer: 1, passed: true, details: vec![] },
+            LayerResult { layer: 2, passed: true, details: vec![] },
+            LayerResult { layer: 3, passed: true, details: vec![] },
+            LayerResult { layer: 4, passed: true, details: vec![] },
+        ];
+
+        // L1 — Schema validation (hard)
+        self.validate_l1_schema(raw, sdm, &mut layers[0]);
+
+        // L2 — Business logic (hard)
+        self.validate_l2_business(raw, &mut layers[1]);
+
+        // L3 — Security checks (hard)
+        self.validate_l3_security(raw, &mut layers[2]);
+
+        // L4 — Trust scoring (informational — NEVER blocks)
+        let trust_score = self.compute_l4_trust(raw, &mut layers[3]);
+
+        let all_hard_passed = layers[0].passed
+            && layers[1].passed
+            && layers[2].passed;
+
+        Ok(ValidationReport {
+            valid:       all_hard_passed,
+            layers,
+            trust_score,
+            advisory:    if !layers[3].passed {
+                layers[3].details.clone()
+            } else {
+                vec![]
+            },
+        })
+    }
+
+    fn validate_l1_schema(&self, raw: &str, sdm: &impl SDMHandle, result: &mut LayerResult) {
+        // Parse without dispatching hooks
+        match quick_schema_check(raw, sdm) {
+            Ok(report) => {
+                if !report.all_required_present {
+                    result.passed = false;
+                    result.details.push("required fields missing".into());
+                }
+                if !report.types_valid {
+                    result.passed = false;
+                    result.details.push("field type mismatch".into());
+                }
+            }
+            Err(e) => {
+                result.passed = false;
+                result.details.push(format!("{:?}", e));
+            }
+        }
+    }
+
+    fn validate_l2_business(&self, raw: &str, result: &mut LayerResult) {
+        // Trust score range, timestamp window, entropy minimum
+        if let Some(trust) = extract_trust_score(raw) {
+            if !(0..=100).contains(&trust) {
+                result.passed = false;
+                result.details.push(format!("trust {} out of range 0-100", trust));
+            }
+        }
+        if let Some(ts) = extract_timestamp_ms(raw) {
+            let now_ms = crate::time::now_ms();  // injected, not syscall
+            let delta  = now_ms.saturating_sub(ts);
+            let thirty_days_ms = 30u64 * 24 * 3600 * 1000;
+            let five_min_ms    = 5u64 * 60 * 1000;
+            if delta > thirty_days_ms {
+                result.passed = false;
+                result.details.push("timestamp too old (> 30 days)".into());
+            }
+            if ts > now_ms + five_min_ms {
+                result.passed = false;
+                result.details.push("timestamp in future (> 5 min)".into());
+            }
+        }
+    }
+
+    fn validate_l3_security(&self, raw: &str, result: &mut LayerResult) {
+        // Checksum, entropy floor, replay detection
+        if let Some(ent) = extract_entropy_bytes(raw) {
+            if ent.len() < 8 {
+                result.passed = false;
+                result.details.push("entropy below 8 bytes minimum".into());
+            }
+        }
+        // Replay check: timestamp window + entropy uniqueness
+        // (requires external replay cache injection for production)
+    }
+
+    fn compute_l4_trust(&self, raw: &str, result: &mut LayerResult) -> Option<f32> {
+        // L4 is INFORMATIONAL — never sets result.passed = false
+        let current_trust    = extract_trust_score(raw).map(|t| t as f32)?;
+        let historical_trust = TRUST_LEDGER.get_historical(raw).unwrap_or(current_trust);
+        let combined         = (current_trust + historical_trust) / 2.0;
+
+        if combined < 30.0 {
+            result.details.push(format!("combined trust {} below threshold 30", combined));
+            // Note: result.passed remains true — advisory only
+        }
+
+        Some(combined)
+    }
+}
+```
+
+---
+
+## 📦 PHẦN 10 — Router (qide/router.rs)
+
+```rust
+// src/qide/router.rs
+
+/// Zero-query routing — routes from ID pattern ONLY, NEVER inspects payload
+pub struct Router {
+    rules: Vec<RoutingRule>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RoutingRule {
+    pub pattern:      WildcardPattern,   // e.g. "QTX:*.AABC→AAFC.*"
+    pub relay_type:   RelayType,
+    pub min_trust:    u8,
+    pub path:         RoutePath,
+}
+
+#[derive(Debug, Clone)]
+pub struct RoutingDecision {
+    pub rule_matched: String,
+    pub relay_id:     String,
+    pub relay_type:   RelayType,
+    pub trust_gate:   u8,
+    pub path:         RoutePath,
+}
+
+pub trait RelayRegistry: Send + Sync {
+    fn find_optimal(
+        &self,
+        relay_type:  RelayType,
+        min_trust:   u8,
+    ) -> Option<RelayInfo>;
+}
+
+impl Router {
+    pub fn route(
+        &self,
+        raw:             &str,
+        relay_registry:  &dyn RelayRegistry,
+    ) -> QideResult<RoutingDecision> {
+        // Match against routing rules in priority order
+        // NEVER inspect payload — pattern match on ID structure ONLY
+        for rule in &self.rules {
+            if rule.pattern.matches(raw) {
+                let relay = relay_registry
+                    .find_optimal(rule.relay_type, rule.min_trust)
+                    .ok_or_else(|| QideError::InternalError {
+                        msg: format!("no relay for {:?} with trust >= {}", rule.relay_type, rule.min_trust)
+                    })?;
+
+                return Ok(RoutingDecision {
+                    rule_matched: rule.pattern.to_string(),
+                    relay_id:     relay.id.clone(),
+                    relay_type:   rule.relay_type,
+                    trust_gate:   rule.min_trust,
+                    path:         rule.path.clone(),
+                });
+            }
+        }
+
+        Err(QideError::InternalError {
+            msg: format!("no routing rule for: {}", &raw[..raw.len().min(32)])
+        })
+    }
+
+    /// Builtin routing table from QIDE greenpager spec
+    pub fn default_rules() -> Vec<RoutingRule> {
+        vec![
+            RoutingRule {
+                pattern:    WildcardPattern::new("QTX:*.AABC→AAFC.*"),
+                relay_type: RelayType::AIRX,
+                min_trust:  75,   // T5
+                path:       RoutePath::Sequential(vec!["DAGE", "RAC", "AIRX"]),
+            },
+            RoutingRule {
+                pattern:    WildcardPattern::new("QTX:*.AAFC→AAUC.*"),
+                relay_type: RelayType::APBX,
+                min_trust:  87,   // T7
+                path:       RoutePath::Sequential(vec!["RAC", "APBX", "StableChain"]),
+            },
+            RoutingRule {
+                pattern:    WildcardPattern::new("QIA-H:*#on_*"),
+                relay_type: RelayType::HookEngine,
+                min_trust:  80,   // T6
+                path:       RoutePath::Sequential(vec!["DAGE", "HookEngine"]),
+            },
+        ]
+    }
+}
+```
+
+---
+
+## 📦 PHẦN 11 — Integration Test Skeleton
+
+```rust
+// tests/qipe_integration.rs
+#[cfg(test)]
+mod tests {
+    use qid_core::{qipe_parse, InMemorySDM, SchemaObject, Segment, SegType};
+    use qid_core::types::{Scheme, TypedValue, QipFlag};
+
+    fn test_sdm() -> InMemorySDM {
+        let mut sdm = InMemorySDM::new();
+        sdm.register(SchemaObject {
+            id:              "test.citizen.v1".into(),
+            prefix:          "tect".into(),
+            scheme_allowed:  vec![Scheme::Qid],
+            version:         "v1".into(),
+            fixed_seg_count: 5,     // prefix.ver.entity_code.date.sig = 5
+            sig_required:    false,
+            segments: vec![
+                Segment { index: 0, name: "prefix".into(),      type_: SegType::Fixed, length: 4,  optional: false, is_pii: false },
+                Segment { index: 1, name: "version".into(),     type_: SegType::Fixed, length: 2,  optional: false, is_pii: false },
+                Segment { index: 2, name: "entity_code".into(), type_: SegType::FixedHex, length: 16, optional: false, is_pii: true },
+                Segment { index: 3, name: "date".into(),        type_: SegType::DateYmd, length: 8, optional: true,  is_pii: false },
+                Segment { index: 4, name: "region".into(),      type_: SegType::Alpha,   length: 2, optional: true,  is_pii: false },
+            ],
+            ..Default::default()
+        });
+        sdm
+    }
+
+    #[test]
+    fn test_basic_qid_decode() {
+        let sdm = test_sdm();
+        let raw = "qid://test/tect.v1.0123456789abcdef.20240101.vn";
+        let result = qipe_parse(raw, &sdm, &[]);
+        assert!(result.is_ok());
+        let obj = result.unwrap();
+        assert_eq!(obj.scheme, Scheme::Qid);
+        assert_eq!(obj.prefix, "tect");
+        match obj.get("entity_code") {
+            Some(TypedValue::Hex(v)) => assert_eq!(v, "0123456789abcdef"),
+            _ => panic!("entity_code should be Hex"),
+        }
+    }
+
+    #[test]
+    fn test_placeholder_preserved() {
+        let sdm = test_sdm();
+        // Optional date and region absent → must use '~'
+        let raw = "qid://test/tect.v1.0123456789abcdef.~.~";
+        let result = qipe_parse(raw, &sdm, &[]);
+        assert!(result.is_ok());
+        let obj = result.unwrap();
+        assert!(obj.flags.contains(&QipFlag::PlaceholderUsed));
+        assert_eq!(obj.get("date"), Some(&TypedValue::Absent));
+        assert_eq!(obj.get("region"), Some(&TypedValue::Absent));
+    }
+
+    #[test]
+    fn test_segment_count_mismatch_rejected() {
+        let sdm = test_sdm();
+        // Missing segments — should REJECT not silently accept
+        let raw = "qid://test/tect.v1.0123456789abcdef";
+        let result = qipe_parse(raw, &sdm, &[]);
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_display_sep_normalized() {
+        let sdm = test_sdm();
+        // Display form with '-' should decode same as '.'
+        let canonical = "qid://test/tect.v1.0123456789abcdef.20240101.vn";
+        let display   = "qid://test/tect-v1-0123456789abcdef-20240101-vn";
+        let r1 = qipe_parse(canonical, &sdm, &[]).unwrap();
+        let r2 = qipe_parse(display,   &sdm, &[]).unwrap();
+        assert_eq!(r1.canonical, r2.canonical);
+        assert_eq!(r1.field_map, r2.field_map);
+    }
+
+    #[test]
+    fn test_deterministic_encode() {
+        use qid_core::{QideCore, LayeredSDM, IdFamily, GenerateInput};
+
+        let sdm  = LayeredSDM::new();
+        let qide = QideCore::builder(sdm).build();
+
+        let entropy = b"test-entropy-12bytes";
+        let ts_ms   = 1700000000000u64;
+        let input   = GenerateInput::Citizen { entity_code: "abc123".into(), region: "vn".into() };
+
+        // Same input + entropy + ts → same output
+        let id1 = qide.generate(IdFamily::Citizen, input.clone(), entropy, ts_ms).unwrap();
+        let id2 = qide.generate(IdFamily::Citizen, input.clone(), entropy, ts_ms).unwrap();
+        assert_eq!(id1, id2);
+    }
+}
+```
+
+---
+
+## 📦 PHẦN 12 — Migration CI Gate
+
+```rust
+// scripts/check_forbidden_id_patterns.rs
+// Run via: cargo xtask check-id-patterns
+
+/// CI gate: reject any use of deprecated ID generation patterns
+/// Scans entire codebase and fails if found
+
+const FORBIDDEN: &[&str] = &[
+    "uuid::Uuid::new_v4()",
+    "ulid::Ulid::new()",
+    "rand::random::<String>()",
+    "nanoid!()",
+    "ObjectId::new()",
+];
+
+fn main() {
+    use std::fs;
+    use std::path::Path;
+
+    let mut violations: Vec<String> = vec![];
+    scan_dir(Path::new("src"), &mut violations);
+    scan_dir(Path::new("tests"), &mut violations);
+
+    if !violations.is_empty() {
+        eprintln!("❌ DEPRECATED ID PATTERNS FOUND:");
+        for v in &violations {
+            eprintln!("  {}", v);
+        }
+        eprintln!("\nUse qid-core::QideCore::generate() instead.");
+        std::process::exit(1);
+    }
+
+    println!("✅ No deprecated ID patterns found.");
+}
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  status:   "SUG v1.0 — ACTIVE"
+  actor:    "CSA"
+  approver: "CGE / Core Four"
+  note: |
+    Boilerplate này là starting point — chưa phải production code.
+    Thiếu: lifetime annotations, full error handling, proptest suites.
+    Bước tiếp theo:
+    1. Implement CoreSchemas::load_baked() với 18 HACE schemas
+    2. Implement blake3 checksum verify trong PatternValidator
+    3. Implement ed25519-dalek wrapper cho SignatureVerifier
+    4. Setup cargo xtask + CI gate script
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END OF QIDE RUST BOILERPLATE v1.0**
+*CSA — 2026-02-28*
+*Hash: {{to_be_sealed}}*

@@ -1,0 +1,154 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.auto-layout.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# AUTO LAYOUT ENGINE — Engineering Spec
+
+## SurfaceSignal -> LayoutDecision Pipeline
+
+```dart
+class SurfaceSignal {
+  final String activeModule;   // editor / node_map / console / network
+  final double focusIntensity; // 0.0 -> 1.0
+  final int    executionDepth; // DAGE depth
+  final double authorityWeight;// HI=1.0, node=0.5, none=0.0
+  final double screenWidth;
+}
+
+class LayoutDecision {
+  final double leftRatio;
+  final double stageFocus;
+  final bool   showNodeMap;
+  final bool   showTimeline;
+}
+
+class UniAutoLayoutEngine {
+  LayoutDecision compute(SurfaceSignal s) {
+    final leftRatio  = s.authorityWeight > 0.8 ? 0.35 : 0.22;
+    final stageFocus = s.executionDepth  > 3   ? 1.0  : 0.7;
+    final showNodeMap  = s.activeModule == "network" || s.executionDepth > 2;
+    final showTimeline = s.executionDepth > 1;
+    return LayoutDecision(leftRatio: leftRatio, stageFocus: stageFocus,
+      showNodeMap: showNodeMap, showTimeline: showTimeline);
+  }
+}
+```
+
+## Hook Registry
+
+```dart
+typedef SurfaceHook = SurfaceSignal Function(SurfaceSignal);
+
+class HookRegistry {
+  final List<SurfaceHook> hooks = [];
+
+  SurfaceSignal process(SurfaceSignal signal) {
+    for (final h in hooks) { signal = h(signal); }
+    return signal;
+  }
+}
+// Mapping: adt-=data, plg-=plugin, wid-=widget, lay-=layout, btn-=button
+```
+
+## Plugin System
+
+```dart
+abstract class LayoutPlugin {
+  LayoutDecision modify(LayoutDecision decision, SurfaceSignal signal);
+}
+
+// Example: FocusBoostPlugin
+class FocusBoostPlugin implements LayoutPlugin {
+  @override
+  LayoutDecision modify(LayoutDecision d, SurfaceSignal s) {
+    if (s.focusIntensity > 0.9) {
+      return LayoutDecision(leftRatio: 0.15, stageFocus: 1.2,
+        showNodeMap: false, showTimeline: true);
+    }
+    return d;
+  }
+}
+
+// Plugin-aware engine
+class PluginAwareLayoutEngine extends UniAutoLayoutEngine {
+  final List<LayoutPlugin> plugins;
+  PluginAwareLayoutEngine(this.plugins);
+
+  @override
+  LayoutDecision compute(SurfaceSignal s) {
+    var decision = super.compute(s);
+    for (final p in plugins) { decision = p.modify(decision, s); }
+    return decision;
+  }
+}
+```
+
+## Registered Hooks (Standard)
+
+```yaml
+hooks:
+  adt-focus-normalizer:  { type: adt, role: "normalize focus signal 0-1" }
+  plg-focus-boost:       { type: plg, role: "override layout on high focus" }
+  lay-compact-mode:      { type: lay, role: "shrink leftbar on small screen" }
+  wid-timeline-auto:     { type: wid, role: "auto-enable timeline on DAGE depth" }
+  btn-enforce-trigger:   { type: btn, role: "expand console when Enforce fires" }
+```
+
+## Behavior Scenarios
+
+```yaml
+scenario_deep_execution:
+  trigger: "executionDepth >= 5"
+  result:  "showTimeline=true, showNodeMap=true, stageFocus=1.0"
+
+scenario_hi_override:
+  trigger: "authorityWeight >= 0.95"
+  result:  "leftRatio=0.35 (expanded), authority zones highlighted"
+
+scenario_focus_mode:
+  trigger: "focusIntensity >= 1.0"
+  result:  "leftRatio=0.15, showNodeMap=false, stageFocus=1.2"
+```
+
+## UniAutoLayout Widget
+
+```dart
+class UniAutoLayout extends StatelessWidget {
+  final SurfaceSignal signal;
+  final Widget leftbar, stage, timeline, nodeMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final decision = UniAutoLayoutEngine().compute(signal);
+    return Row(children: [
+      SizedBox(
+        width: MediaQuery.of(context).size.width * decision.leftRatio,
+        child: leftbar),
+      Expanded(
+        flex: (decision.stageFocus * 100).toInt(),
+        child: Column(children: [
+          Expanded(child: stage),
+          if (decision.showTimeline) SizedBox(height: 60, child: timeline),
+        ])),
+      if (decision.showNodeMap) SizedBox(width: 240, child: nodeMap),
+    ]);
+  }
+}
+```
+
+## Integration with SRS
+
+```
+SurfaceSignal
+  -> HookRegistry.process()   (adt- hooks normalize)
+  -> SrsResolver.resolve()    (Signal -> SurfaceContext)
+  -> SrsRegistry.assemble()   (select active ASOs)
+  -> Hook apply (plg/lay/wid/btn)
+  -> PluginAwareLayoutEngine.compute()
+  -> UniAutoLayout.build()
+  -> Flutter render tree
+```

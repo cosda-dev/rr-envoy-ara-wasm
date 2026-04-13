@@ -1,0 +1,351 @@
+---
+id: "AIL://ha.know.topics.hagre.r.docker_compose.v1"
+intent: REFERENCE_CONFIG
+status: REFERENCE
+type: reference_implementation
+topic: "hagre"
+file_type: "YAML (docker-compose)"
+version: "1.0.0"
+locale: vi-85
+---
+
+# docker-compose.rmb.yaml
+## Hagre RMB (Reactor Micro Blackhole) Docker Configuration
+
+```yaml
+version: "3.9"
+
+services:
+  # ========================================
+  # HAGRE DATABASE SERVICE
+  # ========================================
+  hagre-db:
+    image: postgres:16-alpine
+    container_name: hagre_rmb
+    restart: unless-stopped
+    
+    # ── Environment ──────────────────────
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-postgres_admin}
+      POSTGRES_DB: hagre_db
+      
+      # PostgreSQL Configuration (inline)
+      POSTGRES_INITDB_ARGS: >
+        -c shared_buffers=4GB
+        -c effective_cache_size=12GB
+        -c work_mem=64MB
+        -c maintenance_work_mem=1GB
+        -c wal_buffers=16MB
+        -c max_connections=200
+        -c wal_level=replica
+        -c max_wal_senders=3
+        -c wal_keep_segments=64
+        -c log_statement=all
+        -c log_duration=true
+    
+    # ── Host Port Binding ────────────────
+    ports:
+      - "5432:5432"
+    
+    # ── Volume Mounts ───────────────────
+    volumes:
+      # Data persistence
+      - hagre_data:/var/lib/postgresql/data
+      
+      # Initialization scripts
+      - ./schema/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./schema/extensions.sql:/docker-entrypoint-initdb.d/02-extensions.sql:ro
+      - ./schema/indexes.sql:/docker-entrypoint-initdb.d/03-indexes.sql:ro
+      
+      # Logs
+      - ./logs:/var/log/postgresql
+    
+    # ── Health Check ─────────────────────
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+    # ── Logging ──────────────────────────
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "3"
+    
+    # ── Resource Limits (PI-Device) ──────
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 8G
+        reservations:
+          cpus: "2"
+          memory: 4G
+    
+    # ── Network ──────────────────────────
+    networks:
+      - hagre_net
+    
+    # ── Security Options ────────────────
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: false
+    tmpfs:
+      - /run
+      - /tmp
+
+  # ========================================
+  # ADMINER (Optional — DB Management UI)
+  # ========================================
+  adminer:
+    image: adminer:latest
+    container_name: hagre_adminer
+    restart: unless-stopped
+    
+    ports:
+      - "8080:8080"
+    
+    depends_on:
+      hagre-db:
+        condition: service_healthy
+    
+    networks:
+      - hagre_net
+    
+    environment:
+      ADMINER_DEFAULT_SERVER: hagre-db
+
+  # ========================================
+  # BACKUP SERVICE (Optional — WAL Archive)
+  # ========================================
+  backup:
+    image: postgres:16-alpine
+    container_name: hagre_backup
+    restart: unless-stopped
+    
+    entrypoint:
+      - sh
+      - -c
+      - |
+        while true; do
+          pg_basebackup -h hagre-db -U postgres -D /backups -P -v
+          sleep 86400
+        done
+    
+    depends_on:
+      hagre-db:
+        condition: service_healthy
+    
+    volumes:
+      - hagre_backups:/backups
+    
+    networks:
+      - hagre_net
+    
+    environment:
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:-postgres_admin}
+
+# ========================================
+# VOLUMES
+# ========================================
+volumes:
+  # Main data volume
+  hagre_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${HAGRE_DATA_PATH:-./data}
+  
+  # Backup volume (optional)
+  hagre_backups:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${HAGRE_BACKUP_PATH:-./backups}
+
+# ========================================
+# NETWORKS
+# ========================================
+networks:
+  hagre_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+```
+
+---
+
+## 📋 Usage Instructions
+
+### 1. Prepare Environment
+
+```bash
+# Create directories
+mkdir -p schema logs data backups
+
+# Copy schema files
+cp ../r/hagre-schema-sql-v1.ail ./schema/init.sql
+cp ../r/hagre-extensions.sql ./schema/extensions.sql
+cp ../r/hagre-indexes.sql ./schema/indexes.sql
+
+# Set permissions
+chmod 700 data backups
+chmod 644 schema/*.sql
+```
+
+### 2. Configure `.env`
+
+```bash
+cat > .env << 'EOF'
+POSTGRES_ADMIN_PASSWORD=secure_password_here
+HAGRE_DATA_PATH=./data
+HAGRE_BACKUP_PATH=./backups
+EOF
+```
+
+### 3. Start Services
+
+```bash
+# Build + start
+docker-compose -f docker-compose.rmb.yaml up -d
+
+# Verify health
+docker-compose -f docker-compose.rmb.yaml ps
+
+# Check logs
+docker-compose -f docker-compose.rmb.yaml logs -f hagre-db
+```
+
+### 4. Initial Connection Test
+
+```bash
+# Connect via psql (from host)
+psql -h localhost -U postgres -d hagre_db
+
+# Or via Docker
+docker exec -it hagre_rmb psql -U postgres -d hagre_db
+```
+
+### 5. Create Application User
+
+```sql
+-- Inside postgres container
+CREATE ROLE user_hagre WITH LOGIN PASSWORD 'app_password';
+GRANT CONNECT ON DATABASE hagre_db TO user_hagre;
+GRANT USAGE ON SCHEMA public TO user_hagre;
+GRANT SELECT, INSERT, UPDATE ON reality_shards TO user_hagre;
+```
+
+---
+
+## 🔧 Performance Tuning Notes
+
+### Memory Configuration
+
+| PI-Device RAM | shared_buffers | effective_cache_size | work_mem |
+|:---|:---|:---|:---|
+| 8GB | 2GB | 6GB | 32MB |
+| 16GB | 4GB | 12GB | 64MB |
+| 32GB | 8GB | 24GB | 128MB |
+
+### Vector Index Optimization
+
+```sql
+-- For 13GB blobs (estimate ~100K shards)
+-- Use ivfflat with lists=100 (default optimal)
+
+-- If more memory available:
+-- lists = 200 → better recall, slower search
+-- lists = 50  → faster search, lower recall
+```
+
+---
+
+## 🚨 Backup Strategy
+
+```bash
+# Manual backup
+docker exec hagre_rmb pg_dump -U postgres hagre_db > backup_$(date +%s).sql
+
+# Scheduled backup (crontab)
+0 2 * * * /path/to/backup.sh
+
+# Restore from backup
+docker exec -i hagre_rmb psql -U postgres hagre_db < backup_timestamp.sql
+```
+
+---
+
+## 📊 Monitoring
+
+```bash
+# Check table size
+docker exec hagre_rmb psql -U postgres -d hagre_db -c "SELECT
+  tablename,
+  pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename))
+FROM pg_tables
+WHERE schemaname='public';"
+
+# Check index usage
+docker exec hagre_rmb psql -U postgres -d hagre_db -c "SELECT
+  idx,
+  sum(idx_scan),
+  pg_size_pretty(pg_relation_size(idx)) as size
+FROM pg_stat_user_indexes
+GROUP BY idx
+ORDER BY sum(idx_scan) DESC;"
+```
+
+---
+
+## ⚙️ Troubleshooting
+
+### Port 5432 Already in Use
+```bash
+# Change in docker-compose.yaml
+ports:
+  - "5433:5432"  # Use 5433 on host
+```
+
+### Out of Memory
+```bash
+# Reduce resource limits in docker-compose
+deploy:
+  resources:
+    limits:
+      memory: 4G  # Reduce from 8G
+```
+
+### Slow Vector Search
+```sql
+-- Check IVFFLAT parameters
+SELECT * FROM pg_indexes
+WHERE tablename LIKE 'reality_shards%';
+
+-- Rebuild index if fragmented
+REINDEX INDEX idx_reality_shards_vector;
+```
+
+---
+
+## 🛑 Cleanup
+
+```bash
+# Stop all services
+docker-compose -f docker-compose.rmb.yaml down
+
+# Remove volumes (⚠️ DATA LOSS)
+docker-compose -f docker-compose.rmb.yaml down -v
+
+# Remove images
+docker rmi postgres:16-alpine adminer:latest
+```

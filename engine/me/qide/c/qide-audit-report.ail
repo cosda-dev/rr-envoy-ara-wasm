@@ -1,0 +1,337 @@
+---
+id: AIL://hace.k.engine.me.qide.audit.v1
+intent: EXECUTE_LOGIC
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: 2026-03-23
+author: CSA
+sources:
+  - "ha:/k/engine/me/qide/c/{qide-canon, qide-macro-engine, qide-bin-build}.ail"
+  - "ha:/k/v2/qpid/02-qide-engine.ail (QIPE S0..S10 canonical)"
+  - "ha:/e/rr/me/qide/{abi,dna,core,io,mod}/*"
+  - "ha:/e/hace/me/qide/{core,orch.rs,manifest.ail}/*"
+---
+
+# QIDE Architecture Audit Report v1.0
+
+## Executive Summary
+
+```yaml
+verdict: "Kiến trúc chia 2 tầng (rr/hace) đúng nguyên tắc. Tuy nhiên có 6 lỗi nghiêm trọng
+          và nhiều lỗ hổng cần sửa trước khi đưa vào production."
+critical_bugs:   6
+architecture_gaps: 8
+naming_issues:   3
+total_issues:    17
+```
+
+---
+
+## I. ĐÁnh Giá Cấu Trúc Tổng Quan
+
+```yaml
+structure_assessment:
+
+  CORRECT_split:
+    description: "Phân tách rr (contract) vs hace (impl) đúng theo qide-canon.ail"
+    rr_holds:   "abi/ (ABI contract) + dna/ (identity binding)"
+    hace_holds: "core/ + mod/ + io/ + orch.rs + x/*"
+    verdict:    "✅ Đúng theo Power Split canon"
+
+  WRONG_placement_rr:
+    description: "rr/me/qide/ có core/, mod/, io/ — KHÔNG thuộc về rr"
+    evidence:
+      - "T:/hace/engine/rr/me/qide/core/src/lib.rs — chứa QideCore stub"
+      - "T:/hace/engine/rr/me/qide/io/src/lib.rs  — chứa QideIo stub"
+      - "T:/hace/engine/rr/me/qide/mod/src/lib.rs — chứa QideMod stub"
+    canon_rule:
+      - "qide-canon.ail: rr giữ abi/* và dna/* ONLY"
+      - "hace triển khai core/mod/io/orch.rs/x/*"
+    severity: "🔴 CRITICAL — vi phạm Power Split"
+    fix: "DELETE rr/me/qide/{core,mod,io}/ — chỉ giữ rr/me/qide/{abi,dna,c,cep,nep,x/}"
+```
+
+---
+
+## II. LỖI CỤ THỂ (Critical → Low)
+
+### BUG-01 🔴 rr/me/qide có core/mod/io — vi phạm Power Split
+
+```yaml
+id: BUG-01
+severity: CRITICAL
+location: "T:/hace/engine/rr/me/qide/core|mod|io/"
+problem: |
+  rr space chỉ được giữ: abi/ (ABI contract) + dna/ (DNA binding).
+  Việc có core/, mod/, io/ trong rr/ tạo ra:
+  1. Nhầm lẫn về ai sở hữu implementation
+  2. Duplicate crate với hace/me/qide/core/ cùng tên slug
+  3. Vi phạm zone access rule (rr_root = read-only-except-elevated)
+fix:
+  delete: ["rr/me/qide/core/", "rr/me/qide/mod/", "rr/me/qide/io/"]
+  keep:   ["rr/me/qide/abi/", "rr/me/qide/dna/", "rr/me/qide/c/"]
+```
+
+### BUG-02 🔴 hace/me/qide/core dùng `extern crate alloc` — vi phạm no_std/D02
+
+```yaml
+id: BUG-02
+severity: CRITICAL
+location: "T:/hace/engine/hace/me/qide/core/src/lib.rs:3"
+code: |
+  extern crate alloc;
+  use alloc::string::{String, ToString};
+  use alloc::vec::Vec;
+problem: |
+  QpidTokenized và QpidDecoded dùng String + Vec<String> — heap allocation.
+  Theo IPO Engine Model: "Không được allocate" trong process().
+  QpidInput<'a> (lifetime-based) đúng, nhưng các output struct sai.
+  Đặc biệt: QIPE S0..S7 phải "no_heap_alloc_hotpath: true" theo canon.
+severity_note: |
+  me domain có thể dùng std qua cfg(feature="std"), NHƯNG core path
+  của QIPE (S0-S7) phải zero-alloc để đạt < 0.5ms target.
+fix:
+  option_a: "Replace String/Vec với &str slices + fixed arrays (no_std pure)"
+  option_b: "Feature-gate: cfg(feature='std') cho output structs"
+  canonical_approach: |
+    QpidInput<'a>:      &'a str — zero-copy (ĐÚNG, keep)
+    QpidDecoded<'a>:    &'a str segments — borrow from input (FIX)
+    QpidTokenized<'a>:  static dispatch, no Vec<String> (FIX)
+```
+
+### BUG-03 🔴 Tokenizer segment split logic sai — lẫn lộn `.` và `-`
+
+```yaml
+id: BUG-03
+severity: CRITICAL
+location: "hace/me/qide/core/src/lib.rs — BasicTokenizer::tokenize()"
+code: |
+  for seg in rest.split(|c| c == '.' || c == '-') {
+problem: |
+  Canon S2_TOKENIZE định nghĩa phân cấp rõ ràng:
+    L2: "/" → authority / path / query
+    L3: "." → value segments (canonical separator)
+    L4: "?" → path + query
+  Nhưng code split cả '-' lẫn '.' → phá hủy semantic phân tầng.
+  Ví dụ: "qid://hace.olympia/haag.v1.abc-def" → segments = ["haag","v1","abc","def"]
+  Thay vì: segments = ["haag","v1","abc-def"] (abc-def là 1 segment)
+  Test qid_basic_roundtrip PASS sai: segments.len() == 4 nhưng test fixture
+  "haag.v1.0123456789abcdef.20240101" — may not reveal the bug.
+fix: |
+  Chỉ split theo '.', KHÔNG split '-':
+  for seg in rest.split('.') { ... }
+  '-' là nội dung của segment, không phải separator.
+```
+
+### BUG-04 🔴 Signature extraction trong qid/qed mode không nhất quán
+
+```yaml
+id: BUG-04
+severity: CRITICAL
+location: "hace/me/qide/core/src/lib.rs — BasicTokenizer (line ~115-120)"
+code: |
+  } else if let Some(qs) = query_str {
+      if let Some((_, sig)) = qs.split_once("sig=") {
+          signature = Some(sig.to_string());
+      }
+  }
+problem: |
+  1. split_once("sig=") không đúng: "sig=" là pattern, nhưng sẽ match
+     bất kỳ chỗ nào trong query string, kể cả "nosig=xxx"
+  2. Không parse query params khác cho qid/qed — bỏ mất data
+  3. Canon: signature dùng format "alg:value" (e.g. "e7:3xkpq")
+     Nhưng code không validate alg_code
+  4. Sig nên được extract sau khi parse toàn bộ query params
+fix: |
+  Parse query string đúng: split('&') → split_once('=') → key/value
+  Sau đó: sig = params.get("sig")
+  Validate: sig value phải match "^[a-z0-9]{2}:[a-zA-Z0-9+/=]+$"
+```
+
+### BUG-05 🟡 orch.rs là `fn main()` — sai kiến trúc engine
+
+```yaml
+id: BUG-05
+severity: HIGH
+location: "T:/hace/engine/hace/me/qide/orch.rs"
+code: |
+  fn main() {
+      println!("QIDE runtime skeleton");
+  }
+problem: |
+  1. orch.rs trong engine KHÔNG được có fn main() — đây không phải binary
+  2. Theo Fractal Engine Cogen canon:
+     orch.rs = sealed entry point implementing Orchestrated trait
+     Pattern: pub fn orch(state: &mut State, input: Input) -> Output
+  3. println! vi phạm no_std nếu engine target là bare-metal/WASM
+  4. Không implement IPO trait
+fix: |
+  Replace với:
+  // orch.rs — QIDE Orchestration Entry Point
+  // Implements Orchestrated<QideState, QideInput, QideOutput>
+  pub mod qide_orch {
+      use hace_me_qide_core::{Qide, BasicDetector, BasicTokenizer, BasicCanonicalizer};
+      pub fn orch(raw: &str) -> Result<hace_me_qide_core::QpidDecoded, ...> {
+          let engine = Qide::new(BasicDetector, BasicTokenizer, BasicCanonicalizer);
+          engine.process(raw)
+      }
+  }
+```
+
+### BUG-06 🟡 rr/me/qide/abi/ và dna/ thiếu Rust binding — chỉ có .ail
+
+```yaml
+id: BUG-06
+severity: HIGH
+location: "rr/me/qide/abi/ và rr/me/qide/dna/"
+problem: |
+  abi/qide-abi.ail và dna/qide-dna.ail là YAML specs, nhưng:
+  1. Không có Cargo.toml → không thể được import bởi hace/me/qide/core/
+  2. Không có src/lib.rs với Rust types cho ABI contract
+  3. ABI contract (QideResolveRequest/QideResolveResponse) chưa được
+     type-checked ở compile time
+  4. DNA binding constraints chỉ là documentation, không enforce
+canon_rule: |
+  rr/me/qide/abi/ phải expose Rust types:
+    pub struct QideResolveRequest { rfn_r, target_triple, interface_id, policy }
+    pub struct QideResolveResponse { rfn_a, fan, fac, fah, feh, eid, rrp }
+    pub enum QideError { FehMismatch, FahMismatch, PolicyRejected, NoCandidate }
+fix: |
+  1. Add rr/me/qide/abi/Cargo.toml (name: "rr-me-qide-abi")
+  2. Add rr/me/qide/abi/src/lib.rs với Rust types từ qide-abi.ail
+  3. hace/me/qide/core Cargo.toml: dep rr-me-qide-abi
+```
+
+---
+
+## III. ARCHITECTURAL GAPS
+
+```yaml
+gaps:
+
+  GAP-01_missing_S3_SDM_lookup:
+    severity: HIGH
+    description: |
+      QIPE canon S3_SDM_LOAD: "lookup: SDM[key] → O(1) hashmap"
+      BasicDetector chỉ check prefix qid/qia/qed và loose_prefix pattern.
+      Không có schema registry lookup — không thể validate schema-specific
+      segment counts, lengths, types, checksums (S4_VALIDATE_PATTERN).
+    impact: "Mọi qid:// input đều pass S1-S2 mà không validate schema"
+    fix: "Thêm SchemaRegistry trait + SDM lookup trong S3"
+
+  GAP-02_missing_S4_validation:
+    severity: HIGH
+    description: |
+      BasicTokenizer không implement S4_VALIDATE_PATTERN:
+      - seg_count check
+      - fixed_length check
+      - type_check (hex/int/alpha/alnum/b58)
+      - checksum validation (mod10/mod97/mod11)
+    impact: "Invalid QPID strings pass through as valid"
+
+  GAP-03_missing_S6_sig_verify:
+    severity: HIGH
+    description: |
+      BasicTokenizer extract signature string nhưng không verify.
+      Canon S6: "SHA-256(canonical_string) → alg_code.verify(hash, sig)"
+      Signature field chỉ được stored, không được verified.
+    impact: "Forged signatures pass undetected"
+
+  GAP-04_no_RFN_R_resolution:
+    severity: HIGH
+    description: |
+      qide-abi.ail defines abi.request.resolve: { rfn_r, target_triple... }
+      Nhưng hace/me/qide/core/ chỉ implement QPID parsing (qid:// input),
+      không implement RFN-R → FAN/FAH/RRP resolution logic.
+      Core purpose của QIDE là "resolve → route → load" nhưng chỉ có parse.
+    impact: "QIDE không thể fulfil primary purpose"
+
+  GAP-05_no_IPO_trait_impl:
+    severity: MEDIUM
+    description: |
+      Theo IPO Engine Model canon, engine phải implement:
+        trait IpoContract { type Input; type Output; type State; fn process() }
+      Qide<D,T,C> có pub fn process() nhưng không implement IpoContract trait.
+      Không có EngineId, không có Deterministic trait bounds.
+    impact: "Engine không tuân thủ FES (Fractal Engine Structure)"
+
+  GAP-06_no_mod_io_implementation:
+    severity: MEDIUM
+    description: |
+      hace/me/qide/: Chỉ có core/ và orch.rs. Không có mod/ và io/.
+      Canon: hace giữ mod/ (module extensions) + io/ (IPO/PEG boundary).
+      rr/me/qide/ có mod/ và io/ nhưng đây là sai chỗ (xem BUG-01).
+    impact: "Không có PEG port handling, không có mod extension"
+
+  GAP-07_hace_qide_missing_x_dir:
+    severity: MEDIUM
+    description: |
+      hace/me/qide/ không có x/ directory (plg/adt/hok/pkg).
+      rr/me/qide/x/ có nhưng sai chỗ (BUG-01).
+      Canon: x/* là vendor hook extension, thuộc hace không thuộc rr.
+
+  GAP-08_qpa_scheme_missing:
+    severity: MEDIUM
+    description: |
+      qide-macro-engine.ail: protocols = [qid:/, qia:/, qed://, qpa:/]
+      BasicDetector chỉ handle qid/qia/qed — thiếu qpa:/ scheme.
+      QpidScheme enum không có Qpa variant.
+```
+
+---
+
+## IV. NAMING ISSUES
+
+```yaml
+naming_issues:
+
+  NI-01_rr_qide_has_wrong_crates:
+    files:
+      - "rr/me/qide/core/Cargo.toml: name = 'rr-me-qide-core'"
+      - "rr/me/qide/io/Cargo.toml:   name = 'rr-me-qide-io'"
+      - "rr/me/qide/mod/Cargo.toml:  name = 'rr-me-qide-mod'"
+    problem: "These should not exist (BUG-01). Delete."
+
+  NI-02_missing_rr_abi_crate:
+    missing: "rr/me/qide/abi/Cargo.toml — should be 'rr-me-qide-abi'"
+    fix: "Create rr-me-qide-abi crate (BUG-06)"
+
+  NI-03_qide_core_lib_name_mismatch:
+    file: "hace/me/qide/core/Cargo.toml"
+    code: |
+      [lib]
+      name = "hace_me_qide_core"  # underscore
+    note: "Lib name với underscore là chuẩn Rust (slug dùng hyphen, lib name underscore)"
+    verdict: "OK — không phải bug, đây là Rust convention"
+```
+
+---
+
+## V. FIX PRIORITY ORDER
+
+```yaml
+fix_order:
+
+  P0_immediate:
+    - BUG-01: "DELETE rr/me/qide/{core,mod,io}/ → move x/ sang hace/"
+    - BUG-03: "Fix tokenizer split: '.' only, not '.' || '-'"
+
+  P1_before_integration:
+    - BUG-02: "Zero-alloc QpidDecoded<'a> lifetime-based output"
+    - BUG-04: "Fix signature extraction (proper query parse)"
+    - BUG-05: "Fix orch.rs: remove main(), implement Orchestrated"
+    - BUG-06: "Add rr-me-qide-abi Rust crate"
+
+  P2_completeness:
+    - GAP-01: "SchemaRegistry trait + S3 SDM lookup"
+    - GAP-02: "S4 validation (segment count, type, checksum)"
+    - GAP-03: "S6 signature verify (ed25519/falcon stub)"
+    - GAP-04: "RFN-R resolution logic (core purpose)"
+
+  P3_architecture:
+    - GAP-05: "IpoContract impl on Qide<D,T,C>"
+    - GAP-06: "Create hace/me/qide/{mod,io}/"
+    - GAP-07: "Create hace/me/qide/x/{plg,adt,hok,pkg}/"
+    - GAP-08: "Add QpidScheme::Qpa + qpa:/ detection"
+```

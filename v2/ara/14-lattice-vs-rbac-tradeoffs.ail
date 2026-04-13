@@ -1,0 +1,229 @@
+# LATTICE vs RBAC — TRADEOFFS & MIGRATION
+## CSA Insights: So sánh Lattice model và RBAC, chiến lược migration
+
+```yaml
+header:
+  id: RC://ara.lattice-vs-rbac-tradeoffs.v1
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.lattice.rbac.tradeoffs"
+  lazy_type: "knowledge_insight"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  actor: "csa"
+  source: "infra/core/ara/x/csa/insight-lattice-vs-rbac-tradeoffs.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/01-ara-algebra-model.ail"
+    - "v2/ara/13-ara64-design-rationale.ail"
+```
+
+---
+
+## INS-L01: RBAC vẫn sống, chỉ bị demoted
+
+ARA không eliminate RBAC. RBAC vẫn hữu ích ở **human layer**: UI hiển thị roles, onboarding assign role → tự động nhận set ARA masks.
+
+RBAC trở thành **ARA token issuer**, không còn là authority enforcer:
+
+```
+Old model:  Role → permission check tại enforcement point
+New model:  Role → set of ARA masks → token issuance → ARA eval tại enforcement point
+```
+
+Enforcement point chỉ biết ARA masks. Role là implementation detail của issuer. **Migration insight:** Teams quen RBAC sẽ resist vì "tại sao phức tạp hơn?" Answer: RBAC vẫn đó, chỉ push lên higher layer — enforcement layer clean hơn.
+
+---
+
+## INS-L02: RBAC "role explosion" solved bởi lattice composition
+
+Classic RBAC problem:
+```
+Role_EconomyReader   = {view_balance, read_transaction}
+Role_EconomyWriter   = {view_balance, read_transaction, create_transfer, update_transfer}
+Role_EconomyAuditor  = {view_balance, read_transaction, audit_transaction}
+```
+→ 4 roles, mỗi lần thêm permission phải update N roles.
+
+ARA equivalent:
+```
+BASE      = D3 | (view|read)        # base economy read
+WRITER    = BASE | (create|update)  # join = BASE ∨ write_bits
+AUDITOR   = BASE | audit            # join = BASE ∨ audit_bit
+APPROVER  = BASE | approve          # join = BASE ∨ approve_bit
+```
+
+Thêm permission mới: chỉ thêm bit definition. Không cần update existing "roles". Composition miễn phí.
+
+---
+
+## INS-L03: ARA không giải quyết được ABAC
+
+ABAC evaluate permissions dựa trên resource/environment/subject attributes. ARA-64 không encode resource hay environment attributes — ARA encode **authority type**.
+
+Pattern đúng:
+```
+ARA gate:    "Caller có ar-read.engine authority không?" → YES/NO
+ABAC check:  "Document.classification ≤ caller.clearance?" → YES/NO
+Final allow: ARA.YES AND ABAC.YES
+```
+
+ARA và ABAC là **orthogonal layers**, không phải substitutes. Đừng cố encode resource attributes vào CONTROL bits.
+
+---
+
+## INS-L04: Lattice meet (∧) là delegation primitive
+
+Khi nói "delegate subset of authority", τ_grant là **intent declaration**, không phải authority source. Authority source luôn là τ_parent.
+
+**Security implication:** τ_grant có thể contain bits không có trong τ_parent. AND operation tự động nullify chúng. Không cần validate `τ_grant ⊑ τ_parent` trước khi AND — AND làm điều đó inherently.
+
+---
+
+## INS-L05: Lattice join (∨) cần caution
+
+```
+τ_result = τ₁ ∨ τ₂ = τ₁ | τ₂
+```
+
+Join tạo token mạnh hơn cả hai input — **privilege escalation path** nếu không controlled. **Rule:** Join chỉ được thực hiện bởi authorized issuer (CRD hoặc domain lead).
+
+Anti-pattern:
+```python
+# DANGEROUS: engine self-elevating
+my_token = my_base_token | extra_bits_i_want
+```
+
+Correct:
+```python
+# Request join token từ CRD
+combined_token = crd.issue_joined_token([token1, token2], requester=self.raid)
+```
+
+---
+
+## INS-L06: Partial order ≠ Total order — Incomparable masks phải được handled
+
+```
+τ_A = D3 (economy) + transfer   # economy transfer
+τ_B = D10 (governance) + approve  # governance approve
+τ_A ⊑ τ_B? NO  |  τ_B ⊑ τ_A? NO  → Incomparable
+```
+
+Implementation bug phải tránh:
+```python
+# WRONG: treating "not less than" as "greater than"
+if not (caller < required):
+    allow()  # BUG: incomparable cũng passes check này
+
+# RIGHT: explicit subset check
+if (caller & required) == required:
+    allow()
+```
+
+---
+
+## INS-L07: Migration path từ RBAC sang ARA — Incremental strategy
+
+**Phase 1 (RBAC wrapper):**
+```
+Existing RBAC system → ARA Token Issuer → ARA enforced at new ports only
+Legacy ports still use RBAC
+```
+
+**Phase 2 (Dual enforcement):**
+```
+RBAC role check → issue temp ARA token → ARA check at all ports
+Legacy RBAC kept as backup, ARA là primary
+```
+
+**Phase 3 (RBAC demoted):**
+```
+RBAC = human-layer naming only
+ARA = sole enforcement mechanism
+```
+
+**Timeline:** Phase 1→2: 1 sprint per engine. Phase 2→3: requires audit of all legacy permission checks. Không skip Phase 2 — dual enforcement period surfaces mismatches.
+
+---
+
+## INS-L08: Token granularity — Coarse vs Fine, tradeoff
+
+```yaml
+token_granularity_guidelines:
+  per_session_base_token:
+    domain: single (caller's home domain)
+    action: view|read only
+    control: none
+    note: "Issued at session start, always present"
+
+  per_operation_elevated_token:
+    domain: target domain(s)
+    action: specific action(s) for this operation
+    control: relevant constraints
+    expiry: short (minutes, not hours)
+
+  never:
+    - all_domain_all_action token (wildcard)
+    - long-lived mutation tokens
+    - tokens without expiry
+```
+
+Fine-grained tokens tăng audit clarity và reduce blast radius khi bị compromise.
+
+---
+
+## INS-L09: Performance hotpath — Cache, không phải recompute
+
+```
+Token verify pipeline:
+  Ed25519 verify:     ~50μs
+  CRL/revocation:     ~1ms (cache miss) / ~1μs (cache hit)
+  ARA eval (AND):     ~1ns
+
+Total without cache: ~1ms
+Total with cache:    ~2μs
+```
+
+```python
+# Cache keyed by (token_hash, port_id)
+cache_key = sha256(token_bytes + port_raid)
+cache_value = (allow: bool, expires_at: hlc)
+cache_ttl = min(token_expiry, 60s)
+```
+
+Evict on: token revocation signal, freeze window change, cluster topology change. Cache tại registry enforcement layer, không phải transport layer.
+
+---
+
+## INS-L10: ARA trong test environments — Đừng bypass, dùng test tokens
+
+Anti-pattern phổ biến:
+```python
+if env == "test":
+    skip_ara_check()  # WRONG — mất toàn bộ value của ARA testing
+```
+
+Correct pattern:
+```python
+# Test CRD key issues test tokens với real ARA masks
+test_token = test_crd.issue(
+    mask=0x0008_0000_0003_0000,  # economy view+read, no control
+    expiry=hlc_now() + 5_minutes,
+    subject="test-caller-001"
+)
+# ARA evaluation path identical to production
+```
+
+Tests break nếu ARA masks sai → test environment phát hiện bugs sớm.
+
+---
+
+**END: v2/ara/14-lattice-vs-rbac-tradeoffs.ail v1.0.0**
+*Source: infra/core/ara/x/csa/insight-lattice-vs-rbac-tradeoffs.ail*

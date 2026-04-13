@@ -1,0 +1,167 @@
+# SEMANTIC INTEGRITY ENGINE (SIE) — Canon v1
+
+```yaml
+header:
+  id: ME://i18n.semantic.integrity.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: ME://i18n.engine.v1
+  source: CRD SIE spec (protect-meaning-across-languages)
+```
+
+---
+
+## I. Narrative (VI)
+
+```
+SIE bao ve "y nghia thuc tai" khoi:
+  - mistranslation (dich sai)
+  - semantic drift (lech nghia theo thoi gian)
+  - authority term mutation (doi ten khai niem chinh thuc)
+  - scope expansion/shrink (mo rong/thu hep pham vi nghia)
+
+Engine KHONG dich. No KIEM TRA, SO SANH, va ra VERDICT.
+
+Truoc SIE: i18n = cosmetic layer (de bi pha)
+Sau  SIE:  i18n = semantic contract enforcement layer
+```
+
+---
+
+## II. Entities
+
+```yaml
+entity:
+
+  SemanticSignature:
+    description: "Canonical meaning fingerprint for an RFN"
+    fields:
+      rfn:       { type: string }
+      feh:       { type: string }
+      embedding: { type: vector, label: "Semantic embedding (float32[])" }
+      keywords:  { type: array,  label: "Required keywords that must be present" }
+      constraints:
+        type: array
+        values:
+          - NO_NEGATION_FLIP     # "allow" must not become "deny"
+          - NO_AUTHORITY_MUTATION # authority terms invariant
+          - NO_SCOPE_EXPANSION   # "local" must not become "global"
+          - NO_ACTION_INVERSION  # "execute" must not become "view"
+
+  TranslationCandidate:
+    description: "Proposed text to validate (from AI, partner, or user)"
+    fields:
+      rfn:    { type: string }
+      locale: { type: string }
+      text:   { type: string }
+      source: { type: enum, values: [ai, partner, user, system] }
+
+  IntegrityVerdict:
+    fields:
+      status: { type: enum, values: [ALLOW, WARN, REJECT] }
+      score:  { type: float, label: "0.0-1.0 semantic similarity" }
+      reason: { type: string }
+      flags:  { type: array,  label: "Which constraints violated" }
+```
+
+---
+
+## III. Validation Logic
+
+```yaml
+logic:
+
+  validate_translation:
+    input:  [candidate, canonical_signature]
+    output: [IntegrityVerdict]
+
+    steps:
+      1: "embed(candidate.text) -> vec"
+      2: "cosine_similarity(vec, signature.embedding) -> sim_score"
+      3: "keyword_coverage(candidate.text, signature.keywords) -> kw_score"
+      4: "check_constraints(candidate.text, signature.constraints) -> ok|flags"
+      5: "final_score = (sim_score * 0.7) + (kw_score * 0.3)"
+      6: "apply constraint penalties"
+      7: "return verdict"
+
+  thresholds:
+    ALLOW:  0.92   # auto-seal permitted (if policy permits)
+    WARN:   0.80   # requires CSA review before seal
+    REJECT: "<0.80 OR constraint_violation"
+
+  constraint_checks:
+    NO_NEGATION_FLIP:
+      detect: "negation words (không, never, deny) near key action terms"
+    NO_AUTHORITY_MUTATION:
+      detect: "L0 royal terms (RFN, ASTC, APA etc.) changed or removed"
+    NO_SCOPE_EXPANSION:
+      detect: "scope-widening words (global, all, always) added inappropriately"
+    NO_ACTION_INVERSION:
+      detect: "action semantics flipped (execute->view, write->read)"
+
+  enforcement:
+    ALLOW:  "Can proceed to seal pipeline"
+    WARN:   "Blocked from auto-seal; queued for CSA review"
+    REJECT: "Blocked entirely; DAGE alert emitted"
+
+  dage_emit:
+    event: "i18n.semantic_check"
+    payload:
+      - rfn
+      - locale
+      - score
+      - verdict
+      - source
+      - flags
+```
+
+---
+
+## IV. Alliag Bridge (AI Translator)
+
+```yaml
+alliag_bridge:
+  description: >
+    AI can PROPOSE translations but CANNOT insert directly.
+    Pipeline: AI generate -> SIE validate -> CSA seal -> QIDE register
+
+  stages:
+    1_generate:
+      actor: alliag_agent
+      output: TranslationCandidate (source=ai)
+
+    2_validate:
+      actor: SIE
+      checks: [semantic_integrity, namespace_scope, L0_protection]
+
+    3_seal:
+      actor: "CSA (if WARN) or auto (if ALLOW)"
+      output: I18nUnit (sealed)
+
+    4_register:
+      actor: QIDE
+      action: "store + index by RFN"
+
+  rules:
+    - "AI output is NOT usable directly (ever)"
+    - "Must pass SIE validation"
+    - "Must be sealed before entering QIDE"
+```
+
+---
+
+## V. NKC Rules
+
+```yaml
+nkc_rules:
+  SIE-001: "Every AI-proposed translation MUST pass SIE before seal"
+  SIE-002: "REJECT verdict blocks sealing — no exceptions"
+  SIE-003: "WARN verdict requires CSA explicit approval"
+  SIE-004: "ALLOW can auto-seal only if policy explicitly permits"
+  SIE-005: "L0 Royal terms trigger auto-REJECT if changed"
+  SIE-006: "SIE verdict emitted to DAGE — mandatory evidence"
+  SIE-007: "SemanticSignature is canonical — sealed by CRD, no partner override"
+```

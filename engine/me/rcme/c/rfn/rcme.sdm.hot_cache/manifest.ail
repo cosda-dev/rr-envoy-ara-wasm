@@ -1,0 +1,41 @@
+# RFN: rcme.sdm.hot_cache — Manifest
+
+```yaml
+manifest:
+  rfn: "rcme.sdm.hot_cache"
+  version: "1.0.0"
+  status: CANONICAL
+  
+  slot: "ha/e/rr/me/rcme/core/sdm"
+  priority: P0
+  execution_class: deterministic
+  complexity_class: C1
+  energy_limit: 2000
+  
+  particles:
+    required:
+      - { type: CEP, id: "cep:rcme.sdm.hot_cache.core.v1", target: ".wasm" }
+      - { type: LIP, id: "lip:rcme.sdm.hot_cache.eviction.v1" }
+      - { type: LIP, id: "lip:rcme.sdm.hot_cache.isolation.v1" }
+  
+  memory_zones: [A, B, C, D, E]
+  max_memory_mb: 6.25
+  
+  io:
+    input:  "SDMOp (CACHE | STORE | WRITE | COMMIT | ROLLBACK | PURGE)"
+    output: "SDMResponse (OK | REJECTED | ZONE_FULL | TTL_EXPIRED)"
+  
+  authority:
+    aop_scope: [execute]
+    note: "Không cần asc — SDM không access authority graph"
+  
+  safety:
+    zero_fill_on_eviction: true
+    branch_isolation: strict
+    no_persistence: true
+    exception: "Zone D persist until emit confirmed"
+  
+  refs:
+    spec: "ha:/.hace/engine/me/rcme/c/rfn/rcme.sdm.hot_cache/identity.ail"
+    rcme_spec: "SMF://era5.rcme-rcvm.spec.v1.0"
+```

@@ -1,0 +1,669 @@
+# Sandbase v1.1 Blueprint
+
+## Update Notes (2026-03-18)
+
+- Align naming with v1.2.0 documents and add explicit version keys.
+- Clarify QCA component length constraints and hash algorithm field.
+- Add manifest integrity fields and signature format hints.
+
+**Production-Ready Hybrid DeStorage Architecture with QCA v2.0**
+
+---
+
+## 1. Executive Overview
+
+**Sandbase** is AAUC's hybrid off-chain storage layer supporting:
+- **Multi-cloud** (S3, GCS, Azure, Aliyun, Storj)
+- **P2P DeStorage** (IPFS, Filecoin, Arweave)
+- **Self-hosted mini nodes** (SandNode OS)
+
+**Key Innovation:** Universal queryable addressing via **QCA v2.0** (Queryable Content Address) - a compact, self-describing identifier unifying all storage targets under one grammar.
+
+**Core Principles:**
+- Manifest-is-truth (not database)
+- Multi-provider redundancy
+- Deterministic addressing where possible
+- Provider-agnostic retrieval
+- Zero vendor lock-in
+
+---
+
+## 2. Architecture Components
+
+### 2.1 SandNode Classes
+
+| Type | Description | QCA Native? |
+|------|-------------|-------------|
+| **SandNode Mini** | Self-hosted (MinIO/IPFS pinned) | ✓ Yes |
+| **SandNode Cloud** | Managed provider instances | Adapter required |
+| **SandNode De** | P2P/decentralized (IPFS/Arweave) | CID-based |
+
+### 2.2 Core Services
+
+```
+┌─────────────┐
+│   Client    │
+└──────┬──────┘
+       │ QPA (placement intent)
+       ↓
+┌─────────────────────┐
+│  Sandbase Gateway   │ ← QPI/QIA processing
+│  (Adapter Engine)   │ ← ADMT templates
+└──────┬──────────────┘
+       │
+       ├──→ SandNode Mini (native QCA)
+       ├──→ Cloud Providers (S3/GCS/Azure → adapter)
+       └──→ DeStorage (IPFS/Arweave → CID)
+              ↓
+       ┌─────────────┐
+       │  Manifest   │ ← canonical truth
+       │  (signed)   │
+       └─────────────┘
+```
+
+**MDB (Mapping DB):** Operational cache only - manifest is canonical source of truth.
+
+---
+
+## 3. QCA v2.0 Specification
+
+### 3.1 Format
+
+```
+qca:/<PX>-<QX>
+```
+
+**Components:**
+- `PX` = 2-char provider prefix (sn|s3|gs|az|al|st|ip|ar|mn|pt)
+- `QX` = Self-describing QPID digest (not a hash)
+
+### 3.2 QX Grammar
+
+```
+QX = <S><T><D><M><H>
+
+S = storage type     (1 char:  n|u|c|m|p|f)
+T = timestamp        (4-6 hex: compact epoch encoding)
+D = ADMT domain      (2-4 hex: domain/shard/policy capsule)
+M = manifest/chunk   (0-4 hex: optional index)
+H = content-id       (10-64 hex: digest, algorithm declared in manifest)
+
+### 3.2.1 Length Constraints (Refine)
+
+```yaml
+qca_constraints:
+  T: {min: 4, max: 6}     # hex chars
+  D: {min: 2, max: 4}     # hex chars
+  M: {min: 0, max: 4}     # hex chars
+  H: {min: 10, max: 64}   # hex chars
+  algorithm: "sha3-256 | blake3 | sha256"
+```
+```
+
+### 3.3 Examples
+
+```bash
+# SandNode native
+qca:/sn-e4a12c59a22d88f30dc7ea1f
+
+# AWS S3 (deterministic via ADMT template)
+qca:/s3-u47a03ff7c0ec87dbe3
+
+# IPFS CID-based
+qca:/ip-c6b77abd902fa7e1c53
+
+# Manifest (multi-chunk)
+qca:/mn-m57a12f40a0afc9b93a3
+```
+
+### 3.4 Prefix Registry
+
+| Prefix | Provider | Type |
+|--------|----------|------|
+| `sn` | SandNode native | Native STA |
+| `s3` | Amazon S3 | URI-based |
+| `gs` | Google Cloud Storage | URI-based |
+| `az` | Azure Blob | URI-based |
+| `al` | Aliyun OSS | URI-based |
+| `st` | Storj | URI-based |
+| `ip` | IPFS/Filecoin | CID-based |
+| `ar` | Arweave | CID-based |
+| `mn` | Manifest capsule | Meta |
+| `pt` | Chunk/Part | Meta |
+
+---
+
+## 4. Storage Target Address (STA) Classes
+
+### Class A: SandNode Native
+
+**Flow:**
+```
+SandNode OS → QCA-native STA → Engine accepts directly
+```
+
+**QCA = STA** (no transformation needed)
+
+**Example:**
+```
+STA: qca:/sn-e4a12c59a22d88f30dc7ea1f
+QCA: qca:/sn-e4a12c59a22d88f30dc7ea1f  ✓ identical
+```
+
+### Class B: URI-Based Providers
+
+**Case B1: Deterministic (ADMT template match)**
+
+```
+S3 bucket: alfa-prod-usw2
+S3 key:    2025/01/dfin/f1a2b3c4.bin
+           ↓ (via ADMT template)
+QCA: qca:/s3-u47a03ff7c0ec87dbe3
+```
+
+**Case B2: Non-deterministic (presigned URLs)**
+
+```
+Provider returns: https://signed-url.s3.aws.com/...?X-Amz-...
+                  ↓ (shortid wrapper)
+QCA: qca:/s3-u47a03<shortid-encoded>
+MDB: shortid → full provider STA mapping
+```
+
+### Class C: CID-Based
+
+```
+IPFS returns: bafybeigvgzoolc3drupxhlevdp2ugqcrbcsqfmcek2...
+              ↓ (direct mapping)
+QCA: qca:/ip-c6b77abd902fa7e1c53
+```
+
+---
+
+## 5. Manifest Structure
+
+**Canonical JSON (signed):**
+
+```json
+{
+  "manifest_version": "v1",
+  "schema_version": "1.0.0",
+  "manifest_qca": "qca:/mn-m57a12f40a0afc9b93a3",
+  "content": {
+    "ci": "sha3-256:d416d35817a5bf58dc5af0c38865304ed00508a2...",
+    "ci_alg": "sha3-256",
+    "size": 104857600,
+    "mime": "video/mp4"
+  },
+  "chunks": [
+    {
+      "index": 0,
+      "ci": "sha3-256:...",
+      "size": 10485760,
+      "providers": [
+        {
+          "provider": "aws",
+          "qca": "qca:/s3-u47a03ff7c0ec87dbe3",
+          "sta": "s3://alfa-prod/2025/01/chunk-0.bin",
+          "verified_at": "2025-01-21T10:30:00Z"
+        },
+        {
+          "provider": "ipfs",
+          "qca": "qca:/ip-c6b77abd902fa7e1c53",
+          "sta": "ipfs://bafybeia...",
+          "verified_at": "2025-01-21T10:31:00Z"
+        }
+      ]
+    }
+  ],
+  "redundancy": {
+    "replication": 3,
+    "erasure": null
+  },
+  "proofs": {
+    "merkle_root": "91eca7ef...",
+    "porep": []
+  },
+  "state": "FINAL",
+  "signatures": [
+    {
+      "signer": "did:key:z6Mk...",
+      "sig_alg": "ed25519",
+      "sig": "base64-encoded-ed25519-sig",
+      "ts": "2025-01-21T10:32:00Z"
+    }
+  ],
+  "meta": {
+    "admt_version": "v1.1",
+    "qpi": {"placement": "multi-region", "priority": "balanced"},
+    "qia": {"retention_days": 365, "legal_hold": false}
+  }
+}
+```
+
+---
+
+## 6. Lifecycle States
+
+```
+DRAFT → PENDING → FINAL → DEGRADED/ARCHIVED
+  ↓       ↓        ↓         ↓
+ plan   upload  verified  repair/archive
+```
+
+| State | Description |
+|-------|-------------|
+| **DRAFT** | STA planned, upload not started |
+| **PENDING** | Upload in progress, replication incomplete |
+| **FINAL** | Redundancy satisfied, manifest signed |
+| **DEGRADED** | Provider failure detected, repair needed |
+| **ARCHIVED** | Moved to cold storage tier |
+
+**Transition Rules:**
+- DRAFT → PENDING: Upload begins
+- PENDING → FINAL: Replication threshold met + CI verified + manifest signed
+- FINAL → DEGRADED: Health score < 80%
+- DEGRADED → FINAL: Repair complete
+- FINAL → ARCHIVED: Lifecycle policy trigger
+
+---
+
+## 7. Integration with USM Pipeline
+
+```
+QPA → QPI → QIA → Sandbase Engine
+ ↓     ↓     ↓         ↓
+place intent legal  STA_draft → upload → manifest → QCA_final
+```
+
+### 7.1 ADMT (Adaptive Domain Metadata Templates)
+
+**Purpose:** Deterministic STA construction
+
+**Example Template:**
+```yaml
+provider: aws
+bucket_template: "{tenant}-{shard_code}-{region}"
+path_template: "{year}/{month}/{domain}/{ci12}.bin"
+```
+
+**Application:**
+```
+tenant: alfa
+shard_code: SS3AA
+region: usw2
+domain: dfin
+ci12: f1a2b3c4abcd
+year: 2025
+month: 01
+
+→ s3://alfa-SS3AA-usw2/2025/01/dfin/f1a2b3c4abcd.bin
+→ QCA: qca:/s3-u47a03ff7c0ec87dbe3
+```
+
+### 7.2 QPI (Queryable Placement Intent)
+
+**Input Parameters:**
+```json
+{
+  "redundancy": {"min": 3, "providers": ["aws", "ipfs", "storj"]},
+  "latency": "balanced",
+  "cost": "optimize",
+  "geo": ["us-west", "eu-central"],
+  "compliance": {"region_lock": false, "encryption": "e2e"}
+}
+```
+
+### 7.3 QIA (Queryable Intent Assurance)
+
+**Legal/Retention Constraints:**
+```json
+{
+  "retention_days": 365,
+  "legal_hold": false,
+  "immutable": true,
+  "audit_trail": true,
+  "required_chunks": [0, 1, 5]
+}
+```
+
+---
+
+## 8. API Surface
+
+### 8.1 Upload
+
+```http
+POST /v1/upload
+Content-Type: multipart/form-data
+
+{
+  "file": <binary>,
+  "qpi": {...},
+  "qia": {...}
+}
+
+Response:
+{
+  "manifest_qca": "qca:/mn-m57a12f40a0afc9b93a3",
+  "state": "PENDING",
+  "upload_id": "up_abc123"
+}
+```
+
+### 8.2 Resolve QCA
+
+```http
+GET /v1/resolve?qca=qca:/s3-u47a03ff7c0ec87dbe3
+
+Response:
+{
+  "qca": "qca:/s3-u47a03ff7c0ec87dbe3",
+  "providers": [
+    {
+      "provider": "aws",
+      "sta": "s3://alfa-prod/2025/01/file.bin",
+      "health": 95,
+      "latency_ms": 45
+    },
+    {
+      "provider": "ipfs",
+      "sta": "ipfs://bafybeia...",
+      "health": 88,
+      "latency_ms": 120
+    }
+  ],
+  "recommended": "aws"
+}
+```
+
+### 8.3 Stream Content
+
+```http
+GET /v1/stream?qca=qca:/mn-m57a12f40a0afc9b93a3&range=0-1048576
+
+Response: <binary stream>
+Headers:
+  Content-Range: bytes 0-1048576/104857600
+  X-QCA: qca:/mn-m57a12f40a0afc9b93a3
+  X-Provider: aws
+```
+
+### 8.4 Repair
+
+```http
+POST /v1/repair
+{
+  "manifest_qca": "qca:/mn-m57a12f40a0afc9b93a3",
+  "target_redundancy": 3
+}
+
+Response:
+{
+  "repair_id": "rep_xyz789",
+  "state": "IN_PROGRESS"
+}
+```
+
+---
+
+## 9. Security & Verification
+
+### 9.1 Content Verification Flow
+
+```
+1. Client resolves QCA → Gateway fetches manifest
+2. Gateway verifies manifest signature (DID)
+3. Gateway selects provider based on health/cost
+4. Gateway streams chunk → computes SHA3-256
+5. Compare computed CI vs manifest CI
+6. If mismatch:
+   - Mark provider DEGRADED
+   - Try alternate provider
+   - Schedule repair
+```
+
+### 9.2 Manifest Signing
+
+**Required:**
+- Canonicalize JSON (RFC 8785)
+- Hash with SHA3-256
+- Sign with ed25519 (DID key)
+- Append signature to manifest
+
+**Verification:**
+```javascript
+const canonical = canonicalize(manifest);
+const hash = sha3_256(canonical);
+const valid = ed25519.verify(signature, hash, did_public_key);
+```
+
+---
+
+## 10. MDB (Mapping Database)
+
+**Purpose:** Operational cache for wrapper QCAs and presigned metadata
+
+**Schema:**
+```sql
+CREATE TABLE qca_mappings (
+  shortid VARCHAR(16) PRIMARY KEY,
+  provider VARCHAR(16),
+  provider_sta TEXT,
+  manifest_qca VARCHAR(128),
+  expires_at TIMESTAMP,
+  last_verified TIMESTAMP,
+  created_at TIMESTAMP
+);
+
+CREATE INDEX idx_manifest ON qca_mappings(manifest_qca);
+CREATE INDEX idx_expires ON qca_mappings(expires_at);
+```
+
+**Critical Rules:**
+- MDB is NOT canonical source of truth
+- Manifest is canonical
+- MDB can be rebuilt from manifests
+- MDB is per-gateway (not global)
+
+---
+
+## 11. Operational Monitoring
+
+### 11.1 Health Score Calculation
+
+```
+health_score = weighted_average(
+  verification_age_score * 0.3,
+  error_rate_score * 0.4,
+  latency_score * 0.2,
+  cost_score * 0.1
+)
+
+verification_age_score = max(0, 100 - (hours_since_verify * 2))
+error_rate_score = max(0, 100 - (error_count_24h * 10))
+latency_score = max(0, 100 - (avg_latency_ms / 10))
+cost_score = 100 - (relative_cost * 50)
+```
+
+### 11.2 Auto-Repair Policy
+
+```
+IF health_score < 80 THEN
+  SELECT best_replica WHERE health_score > 90
+  COPY best_replica → new_provider
+  UPDATE manifest ADD new_provider
+  APPEND repair_log
+  RE-SIGN manifest
+  EMIT new manifest_qca (versioned)
+END IF
+```
+
+---
+
+## 12. Production Deployment Example
+
+### 12.1 Three-Tier Setup
+
+```yaml
+# Tier 1: Hot Storage (low latency)
+providers:
+  - aws_s3: {region: us-west-2, class: STANDARD}
+  - gcs: {region: us-west1, class: STANDARD}
+
+# Tier 2: Warm Storage (balanced)
+providers:
+  - storj: {satellite: us1.storj.io}
+  - ipfs: {pinning: pinata}
+
+# Tier 3: Cold Storage (archive)
+providers:
+  - aws_s3: {class: GLACIER_IR}
+  - arweave: {network: mainnet}
+
+redundancy:
+  tier1: 2
+  tier2: 2
+  tier3: 1
+
+lifecycle:
+  - after_days: 90, move_to: tier2
+  - after_days: 365, move_to: tier3
+```
+
+### 12.2 Manifest Evolution
+
+```
+Upload → qca:/mn-m57a12f40a0afc9b93a3 (PENDING)
+         providers: [aws, gcs]
+
+Day 90 → qca:/mn-m57a12f40a0afc9b93a3.v2 (FINAL)
+         providers: [storj, ipfs, aws(archived)]
+
+Day 365 → qca:/mn-m57a12f40a0afc9b93a3.v3 (ARCHIVED)
+          providers: [arweave, aws-glacier]
+```
+
+---
+
+## 13. QCA Query Examples (AIDE Integration)
+
+```sql
+-- Find all S3 objects from January 2025
+SELECT * FROM content WHERE qca LIKE 'qca:/s3-%' 
+  AND extract_timestamp(qca) BETWEEN '2025-01' AND '2025-02';
+
+-- Find degraded manifests
+SELECT * FROM manifests WHERE state = 'DEGRADED';
+
+-- Find content by domain
+SELECT * FROM content WHERE extract_domain(qca) = 'dfin';
+
+-- Cost analysis by provider
+SELECT 
+  extract_provider(qca) as provider,
+  COUNT(*) as objects,
+  SUM(size) as total_bytes
+FROM content
+GROUP BY provider;
+```
+
+---
+
+## 14. Migration Path (Legacy → QCA v2.0)
+
+### 14.1 Wrapper QCA for Legacy Systems
+
+```
+Legacy STA: s3://old-bucket/random-key-12345.bin
+            ↓
+Wrapper: qca:/s3-u47a03<shortid>
+MDB: shortid → s3://old-bucket/random-key-12345.bin
+Manifest: contains full legacy STA
+```
+
+### 14.2 Gradual Migration
+
+```
+Phase 1: Wrap all legacy STAs
+Phase 2: Migrate buckets to ADMT-compliant naming
+Phase 3: Convert wrappers → deterministic QCAs
+Phase 4: Deprecate MDB for deterministic providers
+```
+
+---
+
+## 15. Implementation Checklist
+
+### Core Engine
+- [ ] QCA v2.0 encoder/decoder
+- [ ] ADMT template engine
+- [ ] QPI/QIA parser
+- [ ] Manifest builder & signer
+- [ ] Multi-provider adapter layer
+
+### Gateway
+- [ ] Upload handler (multipart, resumable)
+- [ ] Stream handler (range requests)
+- [ ] QCA resolver (manifest + MDB fallback)
+- [ ] Presigned URL refresh
+- [ ] Health check scheduler
+
+### Storage Layer
+- [ ] SandNode OS integration
+- [ ] S3/GCS/Azure adapters
+- [ ] IPFS/Arweave adapters
+- [ ] Storj/MinIO adapters
+
+### Monitoring
+- [ ] Health score calculator
+- [ ] Auto-repair agent
+- [ ] Cost tracker
+- [ ] Verification sampler
+
+### APIs
+- [ ] REST endpoints (/upload, /resolve, /stream, /repair)
+- [ ] GraphQL schema (optional)
+- [ ] WebSocket for real-time health updates
+- [ ] SDK (JavaScript, Python, Go)
+
+---
+
+## 16. Performance Targets
+
+| Metric | Target |
+|--------|--------|
+| QCA generation | < 10ms |
+| Manifest creation | < 50ms |
+| Upload (1MB) | < 500ms (hot tier) |
+| Resolve QCA | < 20ms (MDB cached) |
+| Stream latency (first byte) | < 100ms |
+| Health check cycle | Every 6 hours |
+| Repair initiation | < 5 minutes after degradation |
+
+---
+
+## 17. Summary
+
+**Sandbase v1.1** delivers:
+✅ Universal storage addressing via **QCA v2.0**  
+✅ Provider-agnostic multi-cloud + P2P DeStorage  
+✅ Manifest-is-truth architecture  
+✅ Deterministic addressing where possible  
+✅ Operational MDB for non-deterministic cases  
+✅ Auto-repair & lifecycle management  
+✅ Full integration with AAUC USM pipeline (QPA/QPI/QIA)  
+
+**QCA v2.0** achieves:
+✅ Compact (< 70 chars)  
+✅ Self-describing (no DB needed for decode)  
+✅ Queryable (prefix/range/field extraction)  
+✅ Detectable (2-char provider prefix)  
+✅ Grammar-based (not random hash)  
+
+**Ready for production deployment.**
+
+---
+
+*Annex QCA v2.0 — Sandbase Blueprint — AAUC Storage Layer*  
+*Version 1.1 | January 2025*

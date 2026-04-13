@@ -1,0 +1,97 @@
+# ROSE METERING SPEC
+
+```yaml
+header:
+  id: RC://rose.metering.spec.v1
+  intent: DECLARE_ARTIFACT
+  status: DRAFT
+  locale: en-85
+
+metadata:
+  fractal_name: "rose.metering.spec"
+  lazy_type: "engine_spec"
+  version: "0.1.0"
+  era: "5-CAFE"
+  artifact_group: "rose_engine"
+  language_policy:
+    core: en
+    narrative: vi-85
+  owner: "Rose Engine Team"
+```
+
+---
+
+# Summary (EN core)
+
+Metering records resource usage and economic events produced by hooks and executors. Metering is canonicalized into `MeterEvent` records which feed the settlement engine. Metering ensures transparent, auditable usage accounting and forms the basis for invoicing.
+
+# MeterEvent (EN core)
+
+Canonical `MeterEvent` fields:
+```yaml
+MeterEvent:
+  event_id: string
+  source: string         # module/hook id
+  aid: string            # subject AID or Allix id
+  resource_type: string  # e.g., gpu-hour, bandwidth-byte, storage-gb-month, op-count
+  quantity: number
+  unit: string
+  price_hint: number?    # optional suggestion from hook
+  timestamp: iso8601
+  evidence: [signature_blob]
+  tags: [string]
+```
+
+# Invoice Model (EN core)
+
+`Invoice` aggregates one or more `MeterEvent` items for a billing period / transaction. Invoice contains line items with net amounts, tax, and settlement instructions.
+
+Invoice fields:
+```yaml
+Invoice:
+  invoice_id: string
+  issuer_aid: string
+  beneficiary_aid: string
+  items:
+    - description: string
+      resource_type: string
+      quantity: number
+      unit_price: number
+      net_amount: number
+  subtotal: number
+  tax: number
+  total: number
+  currency: string
+  created_at: iso8601
+  due_by: iso8601
+  status: [pending|settling|paid|disputed|cancelled]
+  evidence: [StateEvent refs]
+```
+
+# Metering Flow (VI ~85%)
+
+1. During `PostExecute`, hooks emit `MeterEvent` records to the engine API `meter_event`.
+2. Engine persists MeterEvents in local store and forwards to `Metering AO` for aggregation.
+3. At billing boundaries (per-transaction or periodic), `Metering AO` composes `Invoice` objects and enqueues them to `Settlement AO`.
+4. Invoice lifecycle tracked and audited.
+
+# Metering Guarantees (EN core)
+
+- MeterEvent must be deterministic and signed by the emitting hook/module (or the engine signer) to be accepted.
+- Meter records are append-only and hashed into evidence (for anchoring). Duplicate detection by `event_id` prevents double-billing.
+- Metering precision and rounding rules must be declared per `resource_type`.
+
+# Schema & Formats
+
+- Machine format: CBOR for runtime, AIL-YAML for human-readable docs.
+- Provide JSON Schema for `MeterEvent` and `Invoice`.
+
+# Examples (VI ~85%)
+
+- GPU usage: `resource_type: gpu-hour`, `quantity: 0.25`, `unit_price: 2.5 (APA)`
+- Bandwidth: `resource_type: bandwidth-byte`, `quantity: 1024000`, `unit: byte` with price per MB.
+
+# Next steps
+
+- Emit formal JSON Schema artifacts at `RC://rose.metering.schema.v1` and add canonical example invoices.
+- Implement `metering` adapter tests and cross-check with settlement adapter.

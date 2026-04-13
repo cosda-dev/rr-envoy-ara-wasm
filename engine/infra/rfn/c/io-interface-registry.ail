@@ -1,0 +1,540 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.rfn.io_interface.registry.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: RFN-IO-INTERFACE-REGISTRY
+  authority: CRD / CSA
+  seal_state: CANON
+  version: 1.0.0
+  canon_type: KNOWLEDGE_DOC
+  covers: [IO_Interface, struct_ref, runtime_adapters, assembly_socket]
+
+---
+
+# 🔌 RFN IO Interface Registry — Socket Shape Catalog v1.0
+
+**Chuẩn hóa "Hình dạng phích cắm" (Socket Shape) cho Assembly Cross-Runtime**
+
+> Nếu RFN là DNS, FEH là Contract, thì IO Interface là **Socket Shape** —
+> đảm bảo mọi engine (Rust/Python/WASM) đều "lắp vừa" nhau.
+
+---
+
+## I. TRIẾT LÝ IO INTERFACE
+
+```yaml
+philosophy:
+  dns_analogy:
+    RFN: "DNS — địa chỉ năng lực"
+    FEH: "Contract — hợp đồng I/O"
+    IO_Interface: "Socket Shape — hình dạng phích cắm"
+
+  goals:
+    cross_runtime: "Rust ME gọi Python tool qua cùng interface"
+    adaptable_scale: "Swap lightweight↔heavy engine — same interface"
+    reuse: "Partner/Vibe tìm Output(A) == Input(B) → chain"
+
+  hard_rule:
+    mismatch: "Interface mismatch → HARD DROP (Loader rejects)"
+    compat: "interface_id phải khớp hoàn toàn trước khi Assemble"
+```
+
+---
+
+## II. IO INTERFACE SCHEMA
+
+### Cấu trúc chuẩn một Interface entry
+
+```yaml
+entity:
+  name: IO_Interface
+  fields:
+
+    # 1. Identity
+    interface_id:
+      type: string
+      format: "<domain>.v<ver>.<name>"
+      example: "sys.v1.text_cleaner"
+
+    # 2. Input Socket
+    input_spec:
+      struct_ref:
+        type: string
+        format: "RC://<domain>/schema/struct/<name>"
+        note: "Trỏ tới Struct/Trait đã định nghĩa trong RC"
+      encoding:
+        type: list
+        values: [UTF-8, Protobuf, CBOR, Binary, JSON, YAML]
+      constraints:
+        max_size: string    # e.g. "10MB"
+        required_fields: list
+        optional_fields: list
+
+    # 3. Process Mode (IPO)
+    process_mode:
+      type: enum
+      values: [TRANSFORM, FILTER, ENRICH, PASS_THROUGH, AGGREGATE, VALIDATE]
+      label: "Chế độ xử lý nội bộ"
+
+    # 4. Output Socket
+    output_spec:
+      struct_ref:
+        type: string
+        format: "RC://<domain>/schema/struct/<name>"
+      encoding:
+        type: list
+      on_failure:
+        type: string
+        values: [ERROR_ARTIFACT, PASS_ORIGINAL, ABORT, RETRY]
+        default: "ERROR_ARTIFACT"
+
+    # 5. Runtime Adapters (Cross-Runtime Guarantee)
+    runtime_adapters:
+      rust:
+        type: string
+        example: "trait RoyalIO"
+        note: "Rust trait implementation"
+      python:
+        type: string
+        example: "class BaseIO"
+        note: "Python abstract base class"
+      wasm:
+        type: string
+        example: "wit.interface"
+        note: "WebAssembly Interface Types (WIT)"
+
+    # 6. Compatibility
+    compatible_rfn:
+      type: list
+      note: "RFN có thể sử dụng interface này"
+    chain_with:
+      type: list
+      note: "interface_id có thể chain trực tiếp (output → input khớp)"
+```
+
+---
+
+## III. STANDARD INTERFACE CATALOG
+
+### 3.1 SYS Group — System Core Interfaces
+
+```yaml
+# ─── sys.v1.text_transform ───────────────────────────────
+sys.v1.text_transform:
+  desc: "Text in → Text out (string manipulation)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/text_input"
+    encoding: [UTF-8]
+    constraints:
+      max_size: "1MB"
+      required_fields: [raw_text]
+      optional_fields: [locale, format_hint]
+  process_mode: TRANSFORM
+  output_spec:
+    struct_ref: "RC://k/schema/struct/text_output"
+    encoding: [UTF-8]
+    on_failure: ERROR_ARTIFACT
+  runtime_adapters:
+    rust: "trait TextTransform"
+    python: "class BaseTextTransform(RoyalIO)"
+    wasm: "wit.text_transform_v1"
+  compatible_rfn: [u.str.slug, u.str.trim, u.str.format, u.fmt.json]
+  chain_with: [sys.v1.text_transform, sys.v1.artifact_seal]
+
+# ─── sys.v1.html_cleaner ─────────────────────────────────
+sys.v1.html_cleaner:
+  desc: "HTML document in → AIL document out"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/html_input"
+    encoding: [UTF-8]
+    constraints:
+      max_size: "10MB"
+      required_fields: [raw_content]
+      optional_fields: [origin_url, strip_tags, preserve_structure]
+  process_mode: TRANSFORM
+  output_spec:
+    struct_ref: "RC://k/schema/struct/ail_document"
+    encoding: [UTF-8, CBOR]
+    on_failure: ERROR_ARTIFACT
+  runtime_adapters:
+    rust: "trait HtmlCleaner"
+    python: "class BaseHtmlCleaner(RoyalIO)"
+    wasm: "wit.html_cleaner_v1"
+  compatible_rfn: [u.tool.html-clean]
+  chain_with: [sys.v1.artifact_seal, sys.v1.storage_write]
+
+# ─── sys.v1.artifact_seal ────────────────────────────────
+sys.v1.artifact_seal:
+  desc: "Raw artifact in → Sealed artifact out (Royal Standard)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/artifact_raw"
+    encoding: [Binary, CBOR]
+    constraints:
+      required_fields: [artifact_bytes, fah, rfn_id]
+      optional_fields: [metadata, tags]
+  process_mode: ENRICH
+  output_spec:
+    struct_ref: "RC://k/schema/struct/artifact_sealed"
+    encoding: [Binary]
+    on_failure: ABORT
+  runtime_adapters:
+    rust: "trait ArtifactSeal"
+    python: "class BaseArtifactSeal(RoyalIO)"
+    wasm: "wit.artifact_seal_v1"
+  compatible_rfn: [u.tool.seal]
+  chain_with: [sys.v1.storage_write]
+
+# ─── sys.v1.energy_meter ─────────────────────────────────
+sys.v1.energy_meter:
+  desc: "Task description in → Energy/fee report out"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/task_descriptor"
+    encoding: [CBOR, JSON]
+    constraints:
+      required_fields: [rfn_id, estimated_ops, provider_group]
+      optional_fields: [priority, deadline]
+  process_mode: VALIDATE
+  output_spec:
+    struct_ref: "RC://k/schema/struct/energy_report"
+    encoding: [CBOR]
+    on_failure: ABORT
+  runtime_adapters:
+    rust: "trait EnergyMeter"
+    python: "class BaseEnergyMeter(RoyalIO)"
+    wasm: "wit.energy_meter_v1"
+  compatible_rfn: [e.meter.check, e.meter.energy-check]
+  mandatory_usage:
+    trigger: PRE_EXEC
+    enforced_by: "Loader LNP v2"
+    note: "Bắt buộc với MỌI execution — không bypass"
+  chain_with: [sys.v1.audit_trail]
+
+# ─── sys.v1.audit_trail ──────────────────────────────────
+sys.v1.audit_trail:
+  desc: "Execution event in → Audit record out (immutable)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/exec_event"
+    encoding: [CBOR, JSON]
+    constraints:
+      required_fields: [rfn_id, caller_afh, timestamp, result_code]
+      optional_fields: [energy_used, provider, feh_verified]
+  process_mode: ENRICH
+  output_spec:
+    struct_ref: "RC://k/schema/struct/audit_record"
+    encoding: [CBOR]
+    on_failure: RETRY
+  runtime_adapters:
+    rust: "trait AuditTrail"
+    python: "class BaseAuditTrail(RoyalIO)"
+    wasm: "wit.audit_trail_v1"
+  compatible_rfn: [g.audit.log, g.audit.trail]
+  mandatory_usage:
+    trigger: POST_EXEC
+    enforced_by: "Loader LNP v2"
+    note: "Bắt buộc với MỌI execution — persists vào s.pl"
+  chain_with: []
+```
+
+### 3.2 AUTH Group — Identity & Authority Interfaces
+
+```yaml
+# ─── sys.v1.did_resolve ──────────────────────────────────
+sys.v1.did_resolve:
+  desc: "DID URI in → Identity record out"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/did_request"
+    encoding: [UTF-8, JSON]
+    constraints:
+      required_fields: [did_uri]
+      optional_fields: [resolve_depth, include_proof]
+  process_mode: PASS_THROUGH
+  output_spec:
+    struct_ref: "RC://k/schema/struct/identity_record"
+    encoding: [CBOR, JSON]
+    on_failure: ERROR_ARTIFACT
+  runtime_adapters:
+    rust: "trait DidResolver"
+    python: "class BaseDidResolver(RoyalIO)"
+    wasm: "wit.did_resolve_v1"
+  compatible_rfn: [i.did.resolve, i.did.create]
+  chain_with: [sys.v1.auth_verify]
+
+# ─── sys.v1.auth_verify ──────────────────────────────────
+sys.v1.auth_verify:
+  desc: "Credentials in → Auth result out"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/auth_credentials"
+    encoding: [CBOR]
+    constraints:
+      required_fields: [afh, did_uri, signature]
+      optional_fields: [scope, ttl]
+  process_mode: VALIDATE
+  output_spec:
+    struct_ref: "RC://k/schema/struct/auth_result"
+    encoding: [CBOR]
+    on_failure: ABORT
+  runtime_adapters:
+    rust: "trait AuthVerify"
+    python: "class BaseAuthVerify(RoyalIO)"
+    wasm: "wit.auth_verify_v1"
+  compatible_rfn: [i.auth.verify, i.auth.sign_on]
+  chain_with: [sys.v1.audit_trail]
+
+# ─── sys.v1.judgment ─────────────────────────────────────
+sys.v1.judgment:
+  desc: "Claim/violation in → Verdict out (Authority domain)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/judgment_claim"
+    encoding: [CBOR]
+    constraints:
+      required_fields: [claim_id, evidence, accused_afh, accuser_afh]
+      optional_fields: [severity, rc_ref]
+  process_mode: VALIDATE
+  output_spec:
+    struct_ref: "RC://k/schema/struct/verdict"
+    encoding: [CBOR]
+    on_failure: ABORT
+  runtime_adapters:
+    rust: "trait JudgmentEngine"
+    python: "class BaseJudgment(RoyalIO)"
+    wasm: "wit.judgment_v1"
+  compatible_rfn: [a.judge.claim, a.enforce.verdict]
+  chain_with: [sys.v1.audit_trail, sys.v1.storage_write]
+```
+
+### 3.3 INFRA Group — Resource & Storage Interfaces
+
+```yaml
+# ─── sys.v1.storage_write ────────────────────────────────
+sys.v1.storage_write:
+  desc: "Data in → Write result out (Poly-Ledger)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/storage_payload"
+    encoding: [Binary, CBOR]
+    constraints:
+      required_fields: [data_bytes, dim_id, owner_afh]
+      optional_fields: [ttl, zone, tags]
+  process_mode: TRANSFORM
+  output_spec:
+    struct_ref: "RC://k/schema/struct/write_result"
+    encoding: [CBOR]
+    on_failure: RETRY
+  runtime_adapters:
+    rust: "trait StorageWrite"
+    python: "class BaseStorageWrite(RoyalIO)"
+    wasm: "wit.storage_write_v1"
+  compatible_rfn: [s.pl.write, s.db.write, s.kv.set]
+  chain_with: [sys.v1.audit_trail]
+
+# ─── sys.v1.resource_alloc ───────────────────────────────
+sys.v1.resource_alloc:
+  desc: "Resource spec in → Resource handle out"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/resource_spec"
+    encoding: [CBOR]
+    constraints:
+      required_fields: [ram_mb, cpu_cores, owner_rfn]
+      optional_fields: [ttl_ms, priority, rmb_type]
+  process_mode: TRANSFORM
+  output_spec:
+    struct_ref: "RC://k/schema/struct/resource_handle"
+    encoding: [CBOR]
+    on_failure: ABORT
+  runtime_adapters:
+    rust: "trait ResourceAlloc"
+    python: "class BaseResourceAlloc(RoyalIO)"
+    wasm: "wit.resource_alloc_v1"
+  compatible_rfn: [r.ram.alloc, r.rmb.create, r.quota.check]
+  chain_with: []
+
+# ─── sys.v1.rac_invoke ───────────────────────────────────
+sys.v1.rac_invoke:
+  desc: "RFN call request in → Execution result out (RAC)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/rac_request"
+    encoding: [CBOR]
+    constraints:
+      required_fields: [rfn_id, caller_afh, args]
+      optional_fields: [provider_query, feh_anchor, strategy]
+  process_mode: PASS_THROUGH
+  output_spec:
+    struct_ref: "RC://k/schema/struct/exec_result"
+    encoding: [CBOR, Binary]
+    on_failure: ERROR_ARTIFACT
+  runtime_adapters:
+    rust: "trait RacInvoke"
+    python: "class BaseRacInvoke(RoyalIO)"
+    wasm: "wit.rac_invoke_v1"
+  compatible_rfn: [c.rac.invoke, io.rac.dispatch]
+  chain_with: [sys.v1.audit_trail]
+
+# ─── sys.v1.binary_passthrough ───────────────────────────
+sys.v1.binary_passthrough:
+  desc: "Raw bytes in → Raw bytes out (no transformation)"
+  input_spec:
+    struct_ref: "RC://k/schema/struct/binary_blob"
+    encoding: [Binary]
+    constraints:
+      required_fields: [data_bytes]
+      optional_fields: [checksum, content_type]
+  process_mode: PASS_THROUGH
+  output_spec:
+    struct_ref: "RC://k/schema/struct/binary_blob"
+    encoding: [Binary]
+    on_failure: PASS_ORIGINAL
+  runtime_adapters:
+    rust: "trait BinaryPassthrough"
+    python: "class BaseBinaryPassthrough(RoyalIO)"
+    wasm: "wit.binary_passthrough_v1"
+  compatible_rfn: [c.tcp.stream, c.ws.send, p.cep.load]
+  chain_with: [sys.v1.artifact_seal, sys.v1.storage_write]
+```
+
+---
+
+## IV. ASSEMBLY RULES — CHAIN VALIDATION
+
+```yaml
+chain_rules:
+  compatible_check:
+    rule: "A.output_spec.struct_ref == B.input_spec.struct_ref"
+    on_match: "ASSEMBLE_ALLOWED"
+    on_mismatch: "HARD DROP: Interface Mismatch"
+
+  pipeline_example:
+    name: "HTML → AIL → Seal → Store"
+    steps:
+      1: {rfn: "u.tool.html-clean", interface: "sys.v1.html_cleaner"}
+      2: {rfn: "u.tool.seal",       interface: "sys.v1.artifact_seal"}
+      3: {rfn: "s.pl.write",        interface: "sys.v1.storage_write"}
+    validation:
+      - "html_cleaner.output == artifact_seal.input? YES (ail_document ↔ artifact_raw)"
+      - "artifact_seal.output == storage_write.input? YES (artifact_sealed ↔ storage_payload)"
+    result: "Pipeline VALID — Assemble approved"
+
+  partner_flow:
+    name: "Partner Vibe: p.vibe.camera-filter"
+    declare: "p.vibe.camera-filter với interface sys.v1.binary_passthrough"
+    inject:
+      - {rfn: "e.meter.check",  interface: "sys.v1.energy_meter",  trigger: PRE_EXEC}
+      - {rfn: "u.tool.seal",    interface: "sys.v1.artifact_seal",  trigger: ON_GENERATE}
+      - {rfn: "g.audit.trail",  interface: "sys.v1.audit_trail",    trigger: POST_EXEC}
+    result: "Artifact 'Chính danh' - sẵn sàng Royal deployment"
+```
+
+---
+
+## V. RUNTIME ADAPTER PATTERN
+
+```yaml
+# Rust Trait (primary implementation)
+rust_pattern:
+  example: |
+    pub trait RoyalIO {
+        type Input: Deserialize;
+        type Output: Serialize;
+        fn process(&self, input: Self::Input) -> Result<Self::Output, RoyalError>;
+    }
+
+    pub trait HtmlCleaner: RoyalIO<
+        Input = HtmlInput,
+        Output = AilDocument
+    > {}
+
+# Python ABC (secondary implementation)
+python_pattern:
+  example: |
+    from abc import ABC, abstractmethod
+    from royal_io import RoyalIO, HtmlInput, AilDocument
+
+    class BaseHtmlCleaner(RoyalIO, ABC):
+        @abstractmethod
+        def process(self, input: HtmlInput) -> AilDocument: ...
+
+# WIT (WASM Interface Types)
+wasm_pattern:
+  example: |
+    interface html-cleaner {
+        record html-input {
+            raw-content: string,
+            origin-url: option<string>
+        }
+        record ail-document {
+            content: list<u8>,
+            schema-ref: string
+        }
+        clean: func(input: html-input) -> result<ail-document, royal-error>
+    }
+```
+
+---
+
+## VI. STRUCT REFERENCE CATALOG (RC://)
+
+```yaml
+# Các struct đã định nghĩa, tham chiếu bởi struct_ref
+struct_catalog:
+  input_structs:
+    "RC://k/schema/struct/text_input":      "raw_text, locale?, format_hint?"
+    "RC://k/schema/struct/html_input":      "raw_content, origin_url?, strip_tags?"
+    "RC://k/schema/struct/artifact_raw":    "artifact_bytes, fah, rfn_id, metadata?"
+    "RC://k/schema/struct/task_descriptor": "rfn_id, estimated_ops, provider_group"
+    "RC://k/schema/struct/exec_event":      "rfn_id, caller_afh, timestamp, result_code"
+    "RC://k/schema/struct/did_request":     "did_uri, resolve_depth?"
+    "RC://k/schema/struct/auth_credentials":"afh, did_uri, signature, scope?"
+    "RC://k/schema/struct/judgment_claim":  "claim_id, evidence, accused_afh"
+    "RC://k/schema/struct/storage_payload": "data_bytes, dim_id, owner_afh"
+    "RC://k/schema/struct/resource_spec":   "ram_mb, cpu_cores, owner_rfn"
+    "RC://k/schema/struct/rac_request":     "rfn_id, caller_afh, args"
+    "RC://k/schema/struct/binary_blob":     "data_bytes, checksum?"
+
+  output_structs:
+    "RC://k/schema/struct/text_output":     "processed_text, metadata?"
+    "RC://k/schema/struct/ail_document":    "content: bytes, schema_ref"
+    "RC://k/schema/struct/artifact_sealed": "sealed_bytes, royal_header, fah"
+    "RC://k/schema/struct/energy_report":   "apa_estimate, cpu_ms, ram_mb"
+    "RC://k/schema/struct/audit_record":    "event_id, rfn_id, result, pl_anchor"
+    "RC://k/schema/struct/identity_record": "did, public_key, credential_list"
+    "RC://k/schema/struct/auth_result":     "granted: bool, scope, ttl"
+    "RC://k/schema/struct/verdict":         "verdict_id, decision, penalty?"
+    "RC://k/schema/struct/write_result":    "plb_hash, dim_id, timestamp"
+    "RC://k/schema/struct/resource_handle": "handle_id, ram_mb, cpu_ms, rmb_id"
+    "RC://k/schema/struct/exec_result":     "output_bytes, energy_used, feh_verified"
+```
+
+---
+
+## VII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  interface_format: "<domain>.v<ver>.<name>"
+  assembly_rule: "A.output.struct_ref == B.input.struct_ref → CHAIN OK"
+  mismatch_action: "HARD DROP"
+
+  universal_mandatory:
+    pre_exec:  "sys.v1.energy_meter (e.meter.check)"
+    post_exec: "sys.v1.audit_trail (g.audit.log)"
+
+  key_interfaces:
+    "sys.v1.html_cleaner":     "u.tool.html-clean"
+    "sys.v1.artifact_seal":    "u.tool.seal"
+    "sys.v1.energy_meter":     "e.meter.check"
+    "sys.v1.audit_trail":      "g.audit.log"
+    "sys.v1.did_resolve":      "i.did.resolve"
+    "sys.v1.auth_verify":      "i.auth.verify"
+    "sys.v1.storage_write":    "s.pl.write"
+    "sys.v1.rac_invoke":       "c.rac.invoke"
+    "sys.v1.resource_alloc":   "r.ram.alloc"
+    "sys.v1.text_transform":   "u.str.slug, u.fmt.json"
+    "sys.v1.judgment":         "a.judge.claim"
+    "sys.v1.binary_passthrough": "c.tcp.stream, p.cep.load"
+```
+
+---
+
+**END OF RFN IO INTERFACE REGISTRY v1.0**
+*CSA compilation — Era 5 CAFE*
+*Authority: CRD / CGE*

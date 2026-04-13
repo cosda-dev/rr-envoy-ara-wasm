@@ -1,0 +1,60 @@
+---
+header:
+  id: AVS://surface.theme.runtime.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-24
+  author: CTO
+---
+
+# AVS Theme Runtime (Multi-Theme Switching)
+
+## Purpose
+- Theme là 1 **surface engine instance**.
+- Runtime cho phép **multi-theme switching** (không rebuild app).
+- Theme chịu trách nhiệm palette + layout + ASO + widgets + panels + hooks.
+
+## Core Layers (Surface)
+- `layout_engine`
+- `interaction_engine`
+- `theme_runtime`
+
+## Invariants
+- `layout_is_adaptive_not_fixed`
+- `drag_drop_requires_authority`
+- `theme_is_runtime_switchable`
+
+## Canon Theme Layout
+```
+ha:/avs/themes/
+├── _core/          # SME core (engine kernel)
+├── _contracts/     # aso/theme/layout/hook contracts
+├── cosda/          # theme instance
+├── lite/
+├── classic/
+└── modern/
+```
+
+## Theme Instance Structure (example)
+```
+<theme>/
+├── theme.ail
+├── palette.yaml
+├── layout/           # layout policies
+├── aso/              # Authority Surface Objects
+├── widgets/          # widget renderers
+├── panels/           # panels for regions
+├── hooks/            # adt/plg/lay/wid/btn
+└── index.dart        # entrypoint
+```
+
+## Namespace Priority (Theme Sources)
+- `t:/hace/avs/themes/core/`  — core (immutable)
+- `ho:/cosda/avs/themes/*`    — cloud (official)
+- `ha:/partners/*/avs/themes/*` — partner override
+
+## Notes
+- Theme namespace isolated (no cross override).
+- Hook execution order fixed per theme contract.

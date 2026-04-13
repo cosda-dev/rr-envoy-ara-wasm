@@ -1,0 +1,237 @@
+# RFN: rcme.l1.constitution — Blueprint Specification (Canon)
+
+```yaml
+header:
+  id: "RFN://rcme.l1.constitution.blueprint.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  authority: "CSA"
+```
+
+---
+
+## I. FUNDAMENTAL INTENTION (FI)
+
+> **rcme.l1.constitution** là gate-keeper hiến pháp của mọi RC execution trong RCME.
+> Nó verify rằng mọi RC đều có đường lineage hợp lệ về RC-L1,
+> enforce 6 constitutional laws bất di bất dịch,
+> và cấp hoặc từ chối "Authority Clearance" trước khi bất kỳ execution nào được phép tiếp tục.
+
+**Không có clearance từ l1.constitution → rcme.orch.boot không được tiếp tục sang step 3+.**
+
+---
+
+## II. IPO SPECIFICATION
+
+```yaml
+ipo:
+  input:
+    rc_candidate:
+      type: "LoadedRC (seal đã verify sơ bộ)"
+      desc: "RC artifact đã load từ bước RCME.Load()"
+      required: true
+    authority_context:
+      type: "AuthorityContext"
+      fields:
+        - signer_did: "DID của người ký"
+        - signature_chain: "List<SealRecord>"
+        - claimed_aop_scopes: "Set<AoPScope>"
+      required: true
+    execution_context:
+      type: "ExecutionContext"
+      fields:
+        - execution_class: "deterministic|oracle_bound|physical_attested|emergency_fastpath"
+        - energy_limit: "uint64"
+        - complexity_class: "C1|C2|C3|C4"
+      required: true
+
+  process:
+    validation_sequence:
+      step_A: "Lineage Traverse — path(RC → RC-L1)"
+      step_B: "Seal Chain Verify — no broken seal trên path"
+      step_C: "AoP Scope Validate — scopes trong authority_mask"
+      step_D: "Constitutional Law Check — 6 laws"
+      step_E: "RCO Binding Check — Micro RC phải bọc trong RCO"
+      step_F: "Spawn Ceiling Check — child ⊆ parent authority"
+      step_G: "TTL Check — hard_expiry (ngoại trừ GOV.L1)"
+    
+    constitutional_laws:
+      L1_authority_supremacy:
+        check: "∃ path(RC → Authority) ∧ Authority valid"
+        fail: "AUTHORITY_DENIED"
+      L2_authority_lineage:
+        check: "path(RC → RC-L1) không có broken seal"
+        fail: "AUTHORITY_DENIED"
+      L3_rco_binding:
+        check: "Micro RC phải wrapped in RCO"
+        fail: "INVARIANT_VIOLATED"
+      L4_determinism:
+        check: "execution_class phù hợp với RC content"
+        fail: "INVARIANT_VIOLATED"
+      L5_evidence:
+        check: "RC có ALR emission declaration"
+        fail: "INVARIANT_VIOLATED"
+      L6_separation:
+        check: "Authority scope không circular"
+        fail: "AUTHORITY_DENIED"
+
+  output:
+    authority_clearance:
+      type: "AuthorityClearance"
+      fields:
+        granted: "bool"
+        rc_id: "Hash256"
+        validated_lineage_hash: "Hash256 (path digest)"
+        validated_aop_scopes: "Set<AoPScope> (confirmed)"
+        clearance_epoch: "uint64"
+        clearance_seal: "SealRecord"
+        deny_reason: "AbortReason | null"
+      required: true
+    
+    note: >
+      AuthorityClearance là input bắt buộc cho rcme.orch.boot step 2.
+      clearance_seal gắn vào composite execution evidence.
+```
+
+---
+
+## III. BOUNDARY
+
+```yaml
+boundary:
+  MUST:
+    - "Traverse đầy đủ lineage path tới RC-L1 — không shortcut"
+    - "Verify tất cả 6 constitutional laws"
+    - "Seal AuthorityClearance output"
+    - "Immutable — không mutate RC artifact"
+    - "DENY nếu bất kỳ law nào fail (không partial clearance)"
+  
+  MUST_NOT:
+    - "Cache clearance giữa các execution (mỗi lần phải re-verify)"
+    - "Tự cấp clearance khi lineage broken"
+    - "Expose private key hoặc signing material"
+    - "Bypass RCO binding check dù bất kỳ lý do gì"
+    - "Cho phép circular authority reference"
+  
+  PERPETUAL_TTL_RULE:
+    allowed_only: "domain = GOV.L1"
+    all_others: "phải có hard_expiry — nếu không → INVARIANT_VIOLATED"
+  
+  ON_VIOLATION: "NULLIFICATION — deny + emit evidence + escalate RC-M"
+```
+
+---
+
+## IV. AUTHORITY TOPOLOGY (Reference)
+
+```
+RC-L1 (Constitution — nguồn gốc mọi Authority)
+│
+├── RC-M  (Immune — observe all, suspend AoP)
+├── RC-D  (Data & Privacy)
+├── RC-K  (Knowledge / Oracle)
+├── RC-N  (Network / Identity)
+├── RC-S  (Security / Defense)
+├── RC-C  (Creative / Artifact)
+├── RC-A  (Agreement)
+├── RC-P2 (Physical Execution)
+├── RC-T  (Transportation)
+├── RC-E  (Escrow)
+└── RC-F  (Finance)
+
+Nguyên tắc tuyệt đối:
+  Authority đi xuống ONLY
+  Evidence đi lên ONLY
+  Không vòng lặp chủ quyền
+```
+
+---
+
+## V. AUTHORITY SCOPE
+
+```yaml
+authority:
+  mode: "asc"
+  aop_scopes_required:
+    - endorse    # Cấp clearance = endorsement
+    - read       # Đọc lineage graph
+  aop_scopes_forbidden:
+    - execute    # L1 constitution không execute business logic
+    - produce    # Không tạo RC mới
+    - revoke     # Revoke vĩnh viễn chỉ qua RC-L2
+    - federate
+```
+
+---
+
+## VI. ERROR HANDLING
+
+```yaml
+error_handling:
+  on_lineage_broken:
+    action: "ABORTED(AUTHORITY_DENIED)"
+    detail: "Broken seal tại hop N trong path"
+    escalate: "RC-M"
+  
+  on_law_violated:
+    action: "ABORTED(INVARIANT_VIOLATED)"
+    detail: "Law L{N} fail"
+    emit_alr: true
+  
+  on_rco_missing:
+    action: "ABORTED(INVARIANT_VIOLATED)"
+    detail: "Micro RC không wrapped in RCO"
+  
+  on_ttl_expired:
+    action: "ABORTED(EXPIRED)"
+    note: "Không apply cho GOV.L1"
+  
+  on_spawn_ceiling_violation:
+    action: "ABORTED(AUTHORITY_DENIED)"
+    detail: "Child authority > parent authority"
+```
+
+---
+
+## VII. COGEN IMPLEMENTATION NOTES
+
+```yaml
+cogen_notes:
+  implement_in: "/x/impl.draft.ail"
+  language_target: "Rust (no_std — BẮTBUỘC)"
+  compile_target: "rcme-l1-constitution.wasm"
+  
+  critical_constraints:
+    - "Lineage traversal phải iterative (không recursive) — no_std constraint"
+    - "Max lineage depth: 32 hops (bounded)"
+    - "Tất cả 6 laws phải check — không được skip kể cả khi law 1 đã fail"
+    - "AuthorityClearance phải sealed bằng RCME authority key"
+    - "Không cache — mỗi call là fresh verification"
+  
+  algorithm_hint:
+    lineage_traverse: >
+      BFS từ RC_candidate.parent_rc → ... → RC-L1.
+      Tại mỗi hop: verify seal.status = VALID.
+      Nếu gặp null parent trước RC-L1 → lineage broken.
+    
+    aop_scope_check: >
+      projected_scopes = claimed_scopes ∩ rc.authority_mask.scopes
+      Nếu projected_scopes ⊄ required_scopes → deny
+  
+  reference_specs:
+    - "RC-ROOT-ABSTRACT-SPEC-v1.1.md §II Axioms A1-A7"
+    - "RC-FRAMEWORK-v2.4.0-GREENPAPER.ail §III Constitutional Laws"
+    - "RC-MODELS-v2.4.0.ail §RC-L"
+    - "RC-ROOT-ABSTRACT-SPEC-v1.1.md §V Authority Model (spawn ceiling)"
+  
+  review_checklist:
+    - "[ ] Tất cả 6 constitutional laws được check"
+    - "[ ] Lineage traversal iterative, bounded depth"
+    - "[ ] AuthorityClearance được sealed"
+    - "[ ] no_std compliant"
+    - "[ ] Không cache giữa các call"
+    - "[ ] Spawn ceiling enforced"
+    - "[ ] TTL check với GOV.L1 exception"
+```

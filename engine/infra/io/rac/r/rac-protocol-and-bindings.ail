@@ -1,0 +1,511 @@
+---
+id: AIL://hace.k.engine.infra.io.rac.protocol-and-bindings-reference.v1
+intent: SPECIFY_BINDINGS
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RAC Protocol and Bindings Reference"
+  vi: "Tham chiếu giao thức và bindings RAC"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/c/rac-glossary.ail"
+---
+
+# RAC Protocol and Bindings Reference
+
+## Purpose
+
+This document specifies the network protocol, RPC bindings, and FFI interfaces for RAC integration across multiple runtimes and transport mechanisms.
+
+## Network Protocol Overview
+
+### Protocol Layers
+
+```
+Application Layer (RC Execution)
+    ↓
+RAC Protocol Layer (Envelope Format + Semantics)
+    ↓
+Transport Layer (MCP, HTTP, Direct Socket, etc.)
+    ↓
+Physical Layer (TCP, UDP, WebSocket, etc.)
+```
+
+RAC operates at the Protocol Layer. It is **transport-agnostic** - the same envelope can travel via MCP, HTTP, or any other carrier.
+
+## Envelope wire format
+
+### Canonical envelope bytes (authoritative)
+
+The **canonical envelope** is transport-agnostic and is the only byte sequence that MUST be signed and verified end-to-end.
+
+Canonical encoding (field order, endianness, conditional federation Merkle, signature coverage, and deterministic `call_id`) is defined in:
+
+- `ha:/k/topics/rac/r/canonical-envelope-spec.ail`
+
+Transport bindings MUST treat canonical envelope bytes as **opaque** and MUST forward them unchanged.
+
+> vi: Binding chỉ được “chở” canonical bytes; không được tự thêm/bớt field vào vùng ký.
+
+### Transport framing (non-canonical)
+
+Some transports may add outer framing (JSON-RPC wrapper, HTTP headers, length-prefix, checksums, etc.). This framing:
+
+- MUST NOT be included in the signed region
+- MUST NOT change the canonical envelope bytes
+- MAY be used for observability and delivery semantics
+
+### MCP Carrier Binding
+
+MCP (Model Context Protocol) is the primary transport for RAC envelopes:
+
+```
+MCP Wrapper Format:
+
+{
+  "jsonrpc": "2.0",
+  "method": "rac:envelope",
+  "params": {
+    "envelope": "<base64-encoded-envelope>",
+    "correlation_id": "0x6ba7b810...",
+    "metadata": {
+      "source": "rac-server-v1",
+      "timestamp": 1642252800,
+      "transport": "mcp"
+    }
+  },
+  "id": 12345
+}
+```
+
+**Envelope encoding in MCP**:
+- Envelope bytes: Base64 encoded
+- Correlation ID: MAY be echoed for debugging/trace (canonical `correlation_id` remains authoritative)
+- Metadata: Plain JSON (not part of signature)
+
+**Response Format**:
+```
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "envelope": "<base64-encoded-return-envelope>",
+    "status": "executed",
+    "fee": 3524,
+    "timestamp": 1642252805
+  },
+  "id": 12345
+}
+```
+
+## RPC Method Signatures
+
+### Method 1: rac:build_envelope
+
+**Purpose**: Build and sign an envelope on the server
+
+**Request**:
+```
+{
+  "method": "rac:build_envelope",
+  "params": {
+    "actor_id": "actor_abc",
+    "scope": "transactions.process",
+    "rc_id": "payment.transfer",
+    "intent": {
+      "currency": "USD",
+      "amount": 100,
+      "recipient": "bob"
+    },
+    "target_gateway": "gateway.ny",
+    "federation": false
+  }
+}
+```
+
+**Response**:
+```
+{
+  "result": {
+    "call_id": "0x550e8400e29b41d4...",
+    "correlation_id": "0x6ba7b810...",
+    "envelope_bytes": "0x...",
+    "signature": "0x...",
+    "status": "envelope_ready"
+  }
+}
+```
+
+**Errors**:
+- `INVALID_ACTOR`: actor_id not found or unauthorized
+- `RC_NOT_FOUND`: rc_id doesn't exist
+- `INVALID_SCOPE`: scope not permitted for actor
+- `DUPLICATE_CALL`: call_id already in outbound ledger
+
+### Method 2: rac:dispatch
+
+**Purpose**: Dispatch a signed envelope to the carrier
+
+**Request**:
+```
+{
+  "method": "rac:dispatch",
+  "params": {
+    "call_id": "0x550e8400e29b41d4...",
+    "envelope": "0x...",
+    "target_gateway": "gateway.ny",
+    "timeout_ms": 5000
+  }
+}
+```
+
+**Response**:
+```
+{
+  "result": {
+    "status": "dispatched",
+    "message_id": "msg_12345",
+    "timestamp_sent": 1642252800
+  }
+}
+```
+
+### Method 3: rac:wait_response
+
+**Purpose**: Wait for response from gateway
+
+**Request**:
+```
+{
+  "method": "rac:wait_response",
+  "params": {
+    "correlation_id": "0x6ba7b810...",
+    "call_id": "0x550e8400e29b41d4...",
+    "timeout_ms": 5000
+  }
+}
+```
+
+**Response**:
+```
+{
+  "result": {
+    "status": "success",
+    "return_envelope": "0x...",
+    "return_signature": "0x...",
+    "result_payload": {...},
+    "fee": 3524
+  }
+}
+```
+
+**Errors**:
+- `TIMEOUT`: No response within timeout_ms
+- `VERIFICATION_FAILED`: Client signature invalid
+- `EXECUTION_ERROR`: RC execution failed
+
+### Method 4: rac:verify_return
+
+**Purpose**: Verify return envelope from client
+
+**Request**:
+```
+{
+  "method": "rac:verify_return",
+  "params": {
+    "return_envelope": "0x...",
+    "return_signature": "0x...",
+    "call_id": "0x550e8400e29b41d4...",
+    "client_public_key": "0xabcd1234..."
+  }
+}
+```
+
+**Response**:
+```
+{
+  "result": {
+    "verified": true,
+    "result_payload": {...},
+    "fee": 3524,
+    "fee_verified": true
+  }
+}
+```
+
+## FFI Bindings for Dart/Flutter
+
+Rust RAC core is called from Flutter via FFI:
+
+### Dart FFI Interface
+
+```dart
+// ffi_binding.dart
+
+import 'dart:ffi' as ffi;
+import 'package:ffi/ffi.dart';
+
+// Load native library
+final rac = ffi.DynamicLibrary.open('librac_core.so');
+
+// Typedef for C signatures
+typedef BuildEnvelopeNative = ffi.Pointer<ffi.Uint8> Function(
+  ffi.Pointer<Utf8> actor_id,
+  ffi.Pointer<Utf8> scope,
+  ffi.Pointer<Utf8> rc_id,
+  ffi.Pointer<Utf8> intent_json,
+  ffi.Pointer<Utf8> target_gateway,
+  ffi.Bool federation
+);
+
+typedef BuildEnvelopeFFI = ffi.Pointer<ffi.Uint8> Function(
+  ffi.Pointer<Utf8> actor_id,
+  ffi.Pointer<Utf8> scope,
+  ffi.Pointer<Utf8> rc_id,
+  ffi.Pointer<Utf8> intent_json,
+  ffi.Pointer<Utf8> target_gateway,
+  bool federation
+);
+
+// Binding
+final BuildEnvelopeFFI buildEnvelopeFFI = 
+    rac.lookupFunction<BuildEnvelopeNative, BuildEnvelopeFFI>('rac_build_envelope');
+
+// Dart wrapper
+Future<Uint8List> buildEnvelope({
+  required String actorId,
+  required String scope,
+  required String rcId,
+  required String intentJson,
+  required String targetGateway,
+  required bool federation,
+}) async {
+  final actorPtr = actorId.toNativeUtf8();
+  final scopePtr = scope.toNativeUtf8();
+  final rcIdPtr = rcId.toNativeUtf8();
+  final intentPtr = intentJson.toNativeUtf8();
+  final gatewayPtr = targetGateway.toNativeUtf8();
+  
+  final resultPtr = buildEnvelopeFFI(
+    actorPtr,
+    scopePtr,
+    rcIdPtr,
+    intentPtr,
+    gatewayPtr,
+    federation,
+  );
+  
+  // Read result from WASM/Rust memory
+  final resultBytes = resultPtr.asTypedList(4096);  // Envelope size
+  
+  // Clean up
+  malloc.free(actorPtr);
+  malloc.free(scopePtr);
+  malloc.free(rcIdPtr);
+  malloc.free(intentPtr);
+  malloc.free(gatewayPtr);
+  
+  return resultBytes;
+}
+
+// Usage in Flutter
+class RacClient {
+  Future<void> executeCall() async {
+    final envelope = await buildEnvelope(
+      actorId: 'user_123',
+      scope: 'payment',
+      rcId: 'payment.transfer',
+      intentJson: '{"amount": 100}',
+      targetGateway: 'gateway.ny',
+      federation: false,
+    );
+    
+    // Send envelope...
+  }
+}
+```
+
+## C-level FFI Interface (for Rust/Wasm)
+
+The Rust core exports a C-compatible API:
+
+```rust
+// lib.rs or ffi.rs
+
+#[no_mangle]
+pub extern "C" fn rac_build_envelope(
+    actor_id: *const c_char,
+    scope: *const c_char,
+    rc_id: *const c_char,
+    intent_json: *const c_char,
+    target_gateway: *const c_char,
+    federation: bool,
+) -> *mut u8 {
+    // Convert C strings to Rust
+    let actor = unsafe { CStr::from_ptr(actor_id).to_str().unwrap() };
+    let scope = unsafe { CStr::from_ptr(scope).to_str().unwrap() };
+    let rc_id = unsafe { CStr::from_ptr(rc_id).to_str().unwrap() };
+    let intent = unsafe { CStr::from_ptr(intent_json).to_str().unwrap() };
+    let gateway = unsafe { CStr::from_ptr(target_gateway).to_str().unwrap() };
+    
+    // Build envelope in Rust
+    let envelope = build_envelope_internal(
+        actor, scope, rc_id, intent, gateway, federation
+    );
+    
+    // Allocate memory for return
+    let envelope_bytes = envelope.to_vec();
+    let ptr = envelope_bytes.leak() as *mut [u8] as *mut u8;
+    
+    ptr
+}
+
+#[no_mangle]
+pub extern "C" fn rac_free(ptr: *mut u8) {
+    if !ptr.is_null() {
+        unsafe {
+            let _ = Vec::from_raw_parts(ptr, 0, 1);  // Deallocate
+        }
+    }
+}
+```
+
+## HTTP Transport Binding
+
+For HTTP-based transport (optional):
+
+```
+POST /rac/envelope
+Content-Type: application/octet-stream
+X-RAC-Correlation-ID: 0x6ba7b810...
+X-RAC-Call-ID: 0x550e8400...
+
+[binary envelope bytes]
+
+---
+
+200 OK
+Content-Type: application/octet-stream
+X-RAC-Status: executed
+X-RAC-Fee: 3524
+
+[binary return envelope bytes]
+```
+
+## Channel Abstraction Layer
+
+RAC defines a `Channel` trait for transport-agnostic communication:
+
+```rust
+pub trait RacChannel {
+    async fn send(&self, envelope: &[u8]) -> Result<()>;
+    async fn receive_response(
+        &self,
+        correlation_id: [u8; 16],
+        timeout_ms: u64,
+    ) -> Result<Vec<u8>>;
+}
+
+pub struct McpChannel {
+    client: MCP_CLIENT,
+}
+
+impl RacChannel for McpChannel {
+    async fn send(&self, envelope: &[u8]) -> Result<()> {
+        let base64 = base64::encode(envelope);
+        self.client.call_method(
+            "rac:envelope",
+            json!({ "envelope": base64 })
+        ).await
+    }
+    
+    async fn receive_response(
+        &self,
+        correlation_id: [u8; 16],
+        timeout_ms: u64,
+    ) -> Result<Vec<u8>> {
+        let hex = hex::encode(correlation_id);
+        let result = timeout(
+            Duration::from_millis(timeout_ms),
+            self.client.wait_response(hex)
+        ).await?;
+        
+        let base64 = result["envelope"].as_str()?;
+        let envelope = base64::decode(base64)?;
+        Ok(envelope)
+    }
+}
+
+pub struct DirectChannel {
+    gateway_url: String,
+}
+
+impl RacChannel for DirectChannel {
+    async fn send(&self, envelope: &[u8]) -> Result<()> {
+        http::post(
+            &self.gateway_url,
+            envelope,
+        ).await
+    }
+    
+    async fn receive_response(
+        &self,
+        correlation_id: [u8; 16],
+        timeout_ms: u64,
+    ) -> Result<Vec<u8>> {
+        // Poll gateway for response
+        let hex = hex::encode(correlation_id);
+        timeout(
+            Duration::from_millis(timeout_ms),
+            self.poll_gateway(&hex)
+        ).await?
+    }
+}
+```
+
+## Transport Independence Contract
+
+Any transport implementation must:
+
+1. **Forward bytes exactly**: No modification of envelope
+2. **Preserve correlation_id**: For response routing
+3. **Implement timeout**: Return error after timeout_ms
+4. **Support binary data**: Envelopes are opaque bytes
+5. **Handle retries**: Same call_id may be retried
+6. **Provide error context**: Timeout, network error, etc.
+
+## Error Codes and Messages
+
+| Code | Message | Meaning | Recoverable |
+|------|---------|---------|-------------|
+| 1000 | OK | Call succeeded | Yes |
+| 2000 | INVALID_REQUEST | Malformed envelope | No |
+| 2001 | INVALID_ACTOR | Actor not found | No |
+| 2002 | RC_NOT_FOUND | Reality Contract not found | No |
+| 2003 | DUPLICATE_CALL | call_id already in ledger | No |
+| 3000 | VERIFICATION_FAILED | Signature mismatch | No |
+| 3001 | POLICY_REJECTED | Call violates policy | No |
+| 4000 | TIMEOUT | No response within timeout_ms | Yes |
+| 4001 | EXECUTION_ERROR | RC execution failed | Maybe |
+| 5000 | GATEWAY_ERROR | Internal gateway error | Maybe |
+| 5001 | TRANSPORT_ERROR | Carrier/transport error | Yes |
+
+## Implementation Checklist
+
+- [ ] MCP carrier binding implemented
+- [ ] RPC method signatures documented
+- [ ] FFI bindings for Rust/Wasm
+- [ ] Dart/Flutter FFI wrappers
+- [ ] Channel abstraction trait
+- [ ] HTTP transport implementation
+- [ ] Direct socket transport (optional)
+- [ ] Error codes enumerated
+- [ ] Timeout handling
+- [ ] Retry logic
+- [ ] Correlation ID tracking
+- [ ] Test vectors for protocol compliance

@@ -1,0 +1,298 @@
+---
+header:
+  id: RUNTIME://hace.haforce.runtime.config.v1
+  intent: DECLARE_RUNTIME
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  deployed: "2026-03-18"
+---
+
+# Haforce Runtime Configuration
+
+> **Production-ready configuration for Haforce Reality Orchestrator**
+
+---
+
+## 📋 Runtime Parameters
+
+```yaml
+# Core Configuration
+core:
+  engine_class: "g"
+  system_layer: "Reality Orchestration"
+  instance_id: "${HOSTNAME}-${PID}"
+  
+# Reality Sync
+reality_sync:
+  enabled: true
+  scan_interval: "30s"
+  binding_mode: "symlink"
+  watch_mode: true
+  exclude_patterns:
+    - "*.tmp"
+    - "*.log"
+    - ".git/*"
+
+# Integrity Engine
+integrity_engine:
+  enabled: true
+  cache_size: "100MB"
+  parallel_verification: true
+  timeout: "10s"
+  
+  thresholds:
+    atp_min: 0.7
+    signature_required: true
+    dependency_check: true
+
+# SDM Configuration
+sdm:
+  engine: "sqlite"
+  database_path: "${HA_ROOT}/.hace/sdm/haforce.db"
+  
+  connection_pool:
+    max_connections: 10
+    idle_timeout: "5m"
+    
+  backup:
+    enabled: true
+    interval: "1h"
+    retention: "7d"
+
+# Autoload Engine
+autoload_engine:
+  enabled: true
+  selection_policy: "max_atp_score"
+  max_resources: 1000
+  reload_interval: "60s"
+  
+  cache:
+    enabled: true
+    ttl: "10m"
+    max_size: "50MB"
+
+# Refine Loop
+refine_loop:
+  enabled: true
+  check_interval: "5m"
+  
+  triggers:
+    atp_threshold: 0.5
+    error_rate_threshold: 0.1
+    stale_threshold: "1h"
+    
+  actions:
+    auto_refine: true
+    max_retry: 3
+    backoff: "exponential"
+```
+
+---
+
+## 🔧 Environment Variables
+
+```yaml
+# Required
+HA_ROOT: "Path to HACE root directory"
+HAFORCE_INSTANCE_ID: "Unique instance identifier"
+
+# Optional
+HAFORCE_LOG_LEVEL: "INFO|DEBUG|WARN|ERROR"
+HAFORCE_CONFIG_PATH: "Override config file path"
+HAFORCE_DISTRIBUTED_MODE: "true|false"
+```
+
+---
+
+## 📊 Monitoring & Metrics
+
+```yaml
+metrics:
+  enabled: true
+  endpoint: "http://localhost:9090/metrics"
+  
+  collect:
+    - reality_sync_duration
+    - integrity_verification_count
+    - sdm_query_duration
+    - autoload_cache_hit_ratio
+    - refine_loop_executions
+    
+  alerts:
+    - integrity_verification_failure
+    - sdm_connection_error
+    - autoload_cache_overflow
+```
+
+---
+
+## 🔐 Security Configuration
+
+```yaml
+security:
+  signature_verification: true
+  authority_check: true
+  
+  tls:
+    enabled: true
+    cert_path: "${HA_ROOT}/.hace/certs/server.crt"
+    key_path: "${HA_ROOT}/.hace/certs/server.key"
+    
+  access_control:
+    default_policy: "deny"
+    rules_path: "${HA_ROOT}/.hace/rules/haforce-acl.ail"
+```
+
+---
+
+## 🌐 Distributed Mode (when enabled)
+
+```yaml
+distributed:
+  mode: false  # Set to true for distributed operation
+  
+  node_id: "${HOSTNAME}"
+  cluster_nodes: []
+  
+  sync:
+    protocol: "quic"
+    port: 8080
+    
+  consensus:
+    algorithm: "raft"
+    election_timeout: "5s"
+    heartbeat_interval: "1s"
+```
+
+---
+
+## 📝 Logging Configuration
+
+```yaml
+logging:
+  level: "INFO"
+  format: "json"
+  
+  outputs:
+    - type: "file"
+      path: "${HA_ROOT}/.hace/logs/haforce.log"
+      max_size: "100MB"
+      max_files: 10
+      
+    - type: "console"
+      colors: true
+      
+  loggers:
+    haforce.reality_sync: "DEBUG"
+    haforce.integrity: "INFO"
+    haforce.sdm: "WARN"
+    haforce.autoload: "INFO"
+    haforce.refine: "DEBUG"
+```
+
+---
+
+## 🚀 Startup Sequence
+
+```yaml
+startup:
+  phase_1:
+    - load_configuration
+    - initialize_logging
+    - setup_security
+    
+  phase_2:
+    - connect_sdm
+    - initialize_integrity_engine
+    - start_reality_sync
+    
+  phase_3:
+    - start_autoload_engine
+    - initialize_refine_loop
+    - expose_metrics_endpoint
+    
+  phase_4:
+    - health_check
+    - ready_signal
+```
+
+---
+
+## 🔌 Service Dependencies
+
+```yaml
+dependencies:
+  required:
+    - sqlite3
+    - python3.9+
+    
+  optional:
+    - prometheus_client
+    - quic  # for distributed mode
+    
+  external:
+    - haceto_runtime
+    - ape_engine
+```
+
+---
+
+## 📋 Health Check Endpoints
+
+```yaml
+health_check:
+  enabled: true
+  endpoint: "http://localhost:8080/health"
+  
+  checks:
+    - name: "sdm_connection"
+      timeout: "5s"
+      
+    - name: "integrity_engine"
+      timeout: "10s"
+      
+    - name: "reality_sync"
+      timeout: "30s"
+      
+    - name: "autoload_cache"
+      timeout: "5s"
+```
+
+---
+
+## 🔄 Runtime Commands
+
+```yaml
+commands:
+  start:
+    description: "Start Haforce daemon"
+    flags:
+      - "--config"
+      - "--log-level"
+      - "--distributed"
+      
+  stop:
+    description: "Stop Haforce gracefully"
+    timeout: "30s"
+    
+  status:
+    description: "Show runtime status"
+    output: "table|json"
+    
+  reload:
+    description: "Reload configuration"
+    scope: "config|rules|all"
+    
+  sync:
+    description: "Trigger manual reality sync"
+    force: false
+    
+  verify:
+    description: "Run integrity verification"
+    resource: "path|all"
+```
+
+---
+
+*Deployed to runtime on 2026-03-18*

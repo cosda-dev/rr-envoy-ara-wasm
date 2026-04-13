@@ -1,0 +1,280 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-intent-capsule.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/qpid/c/qpid-intro-canon-v1.ail"
+  - "ha:/.know/topics/ape/c/rac-a2a-protocol.ail"
+  - "ha:/.know/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+---
+
+# APE Intent Capsule — Packet Layer Canon
+
+## Narrative
+
+**Intent Capsule** là **packet layer của Civilization OS** — đơn vị payload chuẩn
+cho mọi giao tiếp RAC/QIA giữa các APE, Hyda, Allia, và HI.
+
+Nếu RAC là "đường cao tốc", thì Intent Capsule là "container chuẩn hóa" được đặt
+lên đó — mọi actor đều hiểu format, mọi router đều route được mà không cần mở nội dung.
+
+### Triết lý: Intent ≠ Instruction
+
+```
+Instruction (truyền thống): "Chạy hàm X, tham số Y, timeout Z"
+Intent Capsule (Era 5):     "Mục tiêu: T | Ràng buộc: R | Kết quả mong đợi: E"
+```
+
+APE nhận Intent → **Alliag tự quyết định cách thực hiện** dựa trên
+Skills và Alliat của mình. Không có "how", chỉ có "what" và "why".
+
+### Phân loại Intent
+
+| Class | Trigger | Example |
+|-------|---------|---------|
+| `EXECUTE` | Yêu cầu thực thi task | `extract_knowledge` |
+| `QUERY`   | Truy vấn thông tin    | `get_ape_status`    |
+| `DELEGATE`| Ủy quyền cho APE khác| `hire_via_marda`    |
+| `OBSERVE` | Yêu cầu observation  | `monitor_flow`      |
+| `REFINE`  | Yêu cầu cải thiện    | `improve_accuracy`  |
+| `SEAL`    | Khóa phiên bản        | `seal_evolution`    |
+
+---
+
+## Technical
+
+```yaml
+intent_capsule:
+  version: "1.0"
+  alias: "IC"
+  full_name: "APE Intent Capsule"
+  description: "Packet chuẩn hóa cho mọi giao tiếp APE-to-APE / QIA / RAC"
+
+  # === CORE FIELDS ===
+  schema:
+    capsule_id:
+      type: string
+      label: "ID duy nhất của capsule"
+      format: "IC-{uuid4}"
+      required: true
+      example: "IC-7f3a-9b2c-4e1d"
+
+    class:
+      type: enum
+      label: "Phân loại intent"
+      values: [EXECUTE, QUERY, DELEGATE, OBSERVE, REFINE, SEAL]
+      required: true
+
+    goal:
+      type: string
+      label: "Mục tiêu cuối cùng (ngôn ngữ tự nhiên + semantic)"
+      required: true
+      example: "Extract structured knowledge từ document AIL"
+      max_tokens: 512
+
+    constraints:
+      type: list
+      label: "Danh sách ràng buộc áp dụng"
+      required: false
+      default: []
+      items:
+        constraint_id:
+          type: string
+          desc: "Mã ràng buộc"
+        source:
+          type: enum
+          values: [RC, ARA, GAKES, HI_DIRECT]
+          desc: "Nguồn gốc ràng buộc"
+        value:
+          type: any
+          desc: "Giá trị / rule cụ thể"
+      example:
+        - constraint_id: "C01"
+          source: RC
+          value: "Era5-Standard"
+        - constraint_id: "C02"
+          source: ARA
+          value: "read_only_scope"
+
+    invariants_ref:
+      type: list
+      label: "Hash ref đến FDL Invariant blocks bắt buộc tuân thủ"
+      required: false
+      items:
+        fdl_id: string
+        hash: "SHA256"
+      purpose: "APE provider phải verify invariants trước khi execute"
+
+    expected_output:
+      type: object
+      label: "Mô tả output mong đợi"
+      required: true
+      fields:
+        schema_ref:
+          type: string
+          desc: "AIL schema ID của output format"
+          example: "qid://schema/ail.knowledge-extract.v1"
+        quality_threshold:
+          type: float
+          desc: "Score tối thiểu để accept (0.0–1.0)"
+          default: 0.8
+        format:
+          type: enum
+          values: [ail, yaml, json, cbor, text]
+          default: ail
+
+    trust_requirement:
+      type: object
+      label: "Yêu cầu trust từ APE provider"
+      required: true
+      fields:
+        min_atp:
+          type: float
+          desc: "CVID-ATP tối thiểu của provider"
+          default: 0.8
+        required_segments:
+          type: list
+          desc: "CVID segments provider phải lộ diện"
+          values: [ATP, GOV, RY, SKILL]
+          default: [ATP, GOV]
+        authority_class:
+          type: enum
+          desc: "Authority class tối thiểu"
+          values: [public, protected, confidential, authority]
+          default: protected
+
+    context:
+      type: object
+      label: "Context bổ sung (optional)"
+      required: false
+      fields:
+        input_ref:
+          type: string
+          desc: "QPID/QIA reference đến input data"
+          example: "qid://doc.invoice.001"
+        knowledge_hints:
+          type: list
+          desc: "Gợi ý knowledge cho Alliag provider"
+        timeout_ms:
+          type: integer
+          desc: "Timeout tối đa (ms)"
+          default: 30000
+
+    routing:
+      type: object
+      label: "Routing preference (optional — override RAC routing engine)"
+      required: false
+      fields:
+        preferred_rna:
+          type: string
+          desc: "RNA address ưu tiên"
+        network_mode:
+          type: enum
+          values: [ipc, lan, wan, auto]
+          default: auto
+        priority:
+          type: enum
+          values: [low, normal, high, critical]
+          default: normal
+
+    issuer:
+      type: object
+      label: "Actor phát hành capsule"
+      required: true
+      fields:
+        rna:
+          type: string
+          desc: "RNA address của issuer"
+        role:
+          type: enum
+          values: [HI, APE, Hyda, Allio, System]
+        timestamp_utc:
+          type: string
+          format: "ISO8601"
+        signature:
+          type: string
+          desc: "ED25519 signature của capsule (optional nhưng recommended)"
+
+  # === FULL EXAMPLE ===
+  canonical_example:
+    capsule_id: "IC-7f3a-9b2c-4e1d"
+    class: EXECUTE
+    goal: "Extract structured knowledge từ AIL document và output AIL schema"
+    constraints:
+      - constraint_id: "C01"
+        source: RC
+        value: "Era5-Standard"
+    invariants_ref:
+      - fdl_id: "APE_4ATOMS"
+        hash: "SHA256:abc123..."
+    expected_output:
+      schema_ref: "qid://schema/ail.knowledge-extract.v1"
+      quality_threshold: 0.85
+      format: ail
+    trust_requirement:
+      min_atp: 0.85
+      required_segments: [ATP, GOV]
+      authority_class: protected
+    context:
+      input_ref: "qid://doc.ail.knowledge-001"
+      timeout_ms: 15000
+    issuer:
+      rna: "rna://vn.hcm.sodina/7f88-92bc"
+      role: HI
+      timestamp_utc: "2026-03-22T10:00:00Z"
+
+  # === QIA INTEGRATION ===
+  qia_integration:
+    description: |
+      Intent Capsule tích hợp với QIA (Queryable Intelligence Address)
+      để thực hiện skill discovery trước khi gửi capsule.
+    flow:
+      step_1:
+        action: "Issue QIA query để tìm APE phù hợp"
+        syntax: "qia://cosda/qide/find_skill?class=EXECUTE&skill={skill_type}"
+      step_2:
+        action: "QIDE resolve → danh sách RNA candidates"
+      step_3:
+        action: "RAC Routing Engine chọn provider tối ưu"
+      step_4:
+        action: "Wrap Intent Capsule → gửi qua RAC"
+
+  # === VALIDATION RULES ===
+  validation:
+    V1: "capsule_id phải unique trong session — prevent replay"
+    V2: "goal KHÔNG được chứa raw instruction (imperative verb targeting impl)"
+    V3: "trust_requirement.min_atp phải >= 0.7 (system minimum)"
+    V4: "expected_output.schema_ref phải resolve được trong SDM"
+    V5: "constraints.source phải là nguồn hợp lệ [RC, ARA, GAKES, HI_DIRECT]"
+    V6: "issuer.timestamp_utc phải trong ±5 phút của receiver time (anti-replay)"
+
+  # === ROUTER INTERACTION ===
+  router_interaction:
+    description: "Capsule được RAC Routing Engine đọc header để route — KHÔNG đọc goal"
+    readable_by_router:
+      - class
+      - trust_requirement
+      - routing.network_mode
+      - routing.priority
+      - issuer.rna
+    opaque_to_router:
+      - goal
+      - constraints
+      - invariants_ref
+      - context
+    principle: "Router phải zero-query — route từ metadata, không inspect payload"
+
+  canon:
+    statement: "Intent Capsule là packet layer của Civilization OS — chuẩn hóa mọi APE giao tiếp"
+    rule: "Mọi RAC/QIA call phải wrap trong Intent Capsule chuẩn"
+    forbidden:
+      - "Gửi raw instruction thay Intent Capsule"
+      - "Bypass trust_requirement"
+      - "Router inspect goal field"
+```

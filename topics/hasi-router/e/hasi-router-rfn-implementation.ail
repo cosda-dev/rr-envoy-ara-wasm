@@ -1,0 +1,388 @@
+# HASI Router - RFN Implementation Guide
+# Source: comet - HASI - RFN Structure.html (CRD Audit Section)
+# Phase 1: HTML → AIL Conversion
+
+## RFN Feature Implementation Pattern
+
+### Core Structure
+```rust
+// RFN Feature Template - Era 5 Compliant
+#[derive(AgmeEngine, CecDNA)]
+#[agme(
+    partner = "rr",
+    domain = "infra", 
+    subdomain = "rfn/<canon_me>",  // Under Canon Mother Engine
+    engine = "<feature_name>",     // Feature identifier
+    version = "1.0.0",
+    seal = "<level>",              // ≤ ME seal ceiling
+    path = "ha:/e/rr/infra/rfn/<canon_me>/mod/<feature>"
+)]
+pub struct <FeatureName>Engine {
+    // Engine state
+    context: RFNContext,
+    authority: AuthorityToken,
+}
+
+impl <FeatureName>Engine {
+    // RFN lifecycle methods
+    pub fn new(authority: AuthorityToken) -> Self {
+        Self {
+            context: RFNContext::new(),
+            authority,
+        }
+    }
+    
+    pub fn execute(&mut self, input: Input) -> Result<Output, Error> {
+        // Authority validation
+        self.validate_authority()?;
+        
+        // Seal level check
+        self.verify_seal_level()?;
+        
+        // Feature execution
+        self.process(input)
+    }
+}
+```
+
+### Directory Layout
+```
+infra/rfn/
+├── c/                          # Connectivity ME
+│   └── mod/
+│       ├── tcp/
+│       │   ├── engine.rs      // TcpEngine
+│       │   ├── impl.rs        // Implementation
+│       │   └── mod.rs         // Module declaration
+│       ├── udp/
+│       │   ├── engine.rs      // UdpEngine
+│       │   ├── impl.rs
+│       │   └── mod.rs
+│       └── http/
+│           ├── engine.rs      // HttpEngine
+│           ├── impl.rs
+│           └── mod.rs
+├── d/                          # Data ME
+│   └── mod/
+│       ├── fs/
+│       │   ├── engine.rs      // FsEngine
+│       │   ├── impl.rs
+│       │   └── mod.rs
+│       ├── db/
+│       │   ├── engine.rs      // DbEngine
+│       │   ├── impl.rs
+│       │   └── mod.rs
+│       └── cache/
+│           ├── engine.rs      // CacheEngine
+│           ├── impl.rs
+│           └── mod.rs
+└── e/                          # Execution ME
+    └── mod/
+        ├── runtime/
+        │   ├── engine.rs      // RuntimeEngine
+        │   ├── impl.rs
+        │   └── mod.rs
+        ├── scheduler/
+        │   ├── engine.rs      // SchedulerEngine
+        │   ├── impl.rs
+        │   └── mod.rs
+        └── vm/
+            ├── engine.rs      // VmEngine
+            ├── impl.rs
+            └── mod.rs
+```
+
+## DNA Integration Requirements
+
+### AgmeEngine Derivation
+```rust
+// Automatic trait implementations via AgmeEngine
+impl AgmeEngine for <FeatureName>Engine {
+    fn partner(&self) -> &str { "rr" }
+    fn domain(&self) -> &str { "infra" }
+    fn subdomain(&self) -> &str { "rfn/<canon_me>" }
+    fn engine(&self) -> &str { "<feature>" }
+    fn version(&self) -> &str { "1.0.0" }
+    fn seal(&self) -> SealLevel { SealLevel::Core }
+    fn path(&self) -> &str { "ha:/e/rr/infra/rfn/<canon_me>/mod/<feature>" }
+}
+```
+
+### CecDNA Implementation
+```rust
+// Constitutional DNA requirements
+impl CecDNA for <FeatureName>Engine {
+    fn constitutional_compliance(&self) -> bool {
+        // Verify seal level ≤ ME ceiling
+        self.seal_level() <= self.mother_engine_seal_ceiling()
+        
+        // Verify authority boundaries
+        && self.within_authority_boundaries()
+        
+        // Verify capability compatibility
+        && self.capabilities_compatible()
+    }
+    
+    fn auto_register(&self) -> URGRegistration {
+        URGRegistration::automatic(self.path())
+    }
+}
+```
+
+## Authority Validation
+
+### Seal Level Enforcement
+```rust
+impl <FeatureName>Engine {
+    fn verify_seal_level(&self) -> Result<(), Error> {
+        let me_ceiling = self.get_mother_engine_seal();
+        let feature_seal = self.seal_level();
+        
+        if feature_seal > me_ceiling {
+            return Err(Error::SealEscalation {
+                feature: self.engine(),
+                requested: feature_seal,
+                ceiling: me_ceiling,
+            });
+        }
+        
+        Ok(())
+    }
+}
+```
+
+### Authority Boundary Check
+```rust
+impl <FeatureName>Engine {
+    fn validate_authority(&self) -> Result<(), Error> {
+        // Verify execution within ME boundaries
+        if !self.within_mother_engine_scope() {
+            return Err(Error::AuthorityViolation {
+                feature: self.engine(),
+                boundary: self.mother_engine_path(),
+                attempted: self.execution_path(),
+            });
+        }
+        
+        // Verify capability authorization
+        if !self.has_required_capabilities() {
+            return Err(Error::CapabilityMissing {
+                feature: self.engine(),
+                required: self.required_capabilities(),
+                available: self.available_capabilities(),
+            });
+        }
+        
+        Ok(())
+    }
+}
+```
+
+## FAP Pattern Implementation
+
+### Canonical Format
+```yaml
+# FAP: Feature Authority Path
+ha:/e/rr/infra/rfn/<canon_me>/<module>/<feature>
+
+# Rules derivation
+partner: rr
+domain: infra
+subdomain: rfn/<canon_me>
+engine: <feature>
+```
+
+### Execution Pattern
+```rust
+impl <FeatureName>Engine {
+    fn execution_path(&self) -> String {
+        format!("ha:/e/rr/infra/rfn/{}/{}/{}", 
+            self.canon_me(),
+            self.module(),
+            self.feature()
+        )
+    }
+    
+    fn fap_rules(&self) -> HashMap<String, String> {
+        let mut rules = HashMap::new();
+        rules.insert("partner".to_string(), "rr".to_string());
+        rules.insert("domain".to_string(), "infra".to_string());
+        rules.insert("subdomain".to_string(), format!("rfn/{}", self.canon_me()));
+        rules.insert("engine".to_string(), self.feature().to_string());
+        rules
+    }
+}
+```
+
+## Auto-Registration Process
+
+### URG Integration
+```rust
+// Compile-time registration via DNA
+#[derive(AgmeEngine, CecDNA)]
+impl URGAutoRegister for <FeatureName>Engine {
+    fn register(&self) -> URGNode {
+        URGNode::new()
+            .with_path(self.execution_path())
+            .with_authority(self.authority_token())
+            .with_capabilities(self.capabilities())
+            .with_seal_level(self.seal_level())
+            .with_dependencies(self.dependencies())
+    }
+}
+```
+
+### Validation Chain
+```rust
+impl <FeatureName>Engine {
+    fn validate_registration(&self) -> Result<URGNode, Error> {
+        // Constitutional compliance check
+        self.constitutional_compliance()?;
+        
+        // Authority boundary validation
+        self.validate_authority()?;
+        
+        // Seal level verification
+        self.verify_seal_level()?;
+        
+        // Capability compatibility
+        self.capabilities_compatible()?;
+        
+        Ok(self.register())
+    }
+}
+```
+
+## Common Implementation Patterns
+
+### Network Features (Under Connectivity ME)
+```rust
+#[derive(AgmeEngine, CecDNA)]
+#[agme(
+    partner = "rr",
+    domain = "infra",
+    subdomain = "rfn/c",
+    engine = "tcp",
+    version = "1.0.0",
+    seal = "core",
+    path = "ha:/e/rr/infra/rfn/c/mod/tcp"
+)]
+pub struct TcpEngine {
+    socket: Socket,
+    authority: ConnectivityAuthority,
+}
+
+impl TcpEngine {
+    pub fn connect(&mut self, addr: SocketAddr) -> Result<Connection, Error> {
+        self.validate_connectivity_authority()?;
+        self.socket.connect(addr)
+    }
+}
+```
+
+### Storage Features (Under Data ME)
+```rust
+#[derive(AgmeEngine, CecDNA)]
+#[agme(
+    partner = "rr",
+    domain = "infra",
+    subdomain = "rfn/d",
+    engine = "fs",
+    version = "1.0.0",
+    seal = "mod",
+    path = "ha:/e/rr/infra/rfn/d/mod/fs"
+)]
+pub struct FsEngine {
+    mount_point: PathBuf,
+    authority: DataAuthority,
+}
+
+impl FsEngine {
+    pub fn mount(&mut self, path: PathBuf) -> Result<Mount, Error> {
+        self.validate_data_authority()?;
+        self.mount_filesystem(path)
+    }
+}
+```
+
+## Error Handling
+
+### Authority Violations
+```rust
+#[derive(Debug, Error)]
+pub enum RFNError {
+    #[error("Seal escalation: feature {feature} requested {requested} > ceiling {ceiling}")]
+    SealEscalation {
+        feature: String,
+        requested: SealLevel,
+        ceiling: SealLevel,
+    },
+    
+    #[error("Authority violation: feature {feature} outside boundary {boundary}")]
+    AuthorityViolation {
+        feature: String,
+        boundary: String,
+        attempted: String,
+    },
+    
+    #[error("Missing capabilities: feature {feature} requires {required:?}, has {available:?}")]
+    CapabilityMissing {
+        feature: String,
+        required: Vec<Capability>,
+        available: Vec<Capability>,
+    },
+    
+    #[error("Constitutional violation: {0}")]
+    ConstitutionalViolation(String),
+}
+```
+
+## Testing Requirements
+
+### Unit Tests
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    
+    #[test]
+    fn test_seal_inheritance() {
+        let engine = TestEngine::new();
+        assert!(engine.seal_level() <= engine.mother_engine_ceiling());
+    }
+    
+    #[test]
+    fn test_authority_boundaries() {
+        let engine = TestEngine::new();
+        assert!(engine.within_mother_engine_scope());
+    }
+    
+    #[test]
+    fn test_dna_derivation() {
+        let engine = TestEngine::new();
+        assert!(engine.constitutional_compliance());
+    }
+}
+```
+
+## Migration Checklist
+
+### Phase 1: Authority Alignment
+- [ ] Map existing RFN to Canon 17 ME
+- [ ] Create ME authority containers
+- [ ] Move RFN features under correct ME
+
+### Phase 2: DNA Update
+- [ ] Update AgmeEngine derivations
+- [ ] Implement CecDNA requirements
+- [ ] Validate constitutional compliance
+
+### Phase 3: Testing & Validation
+- [ ] Unit test seal inheritance
+- [ ] Integration test authority boundaries
+- [ ] End-to-end execution validation
+
+### Phase 4: Documentation
+- [ ] Update RFN implementation guide
+- [ ] Document authority patterns
+- [ ] Create migration scripts

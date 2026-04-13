@@ -1,0 +1,161 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-risk-classification.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+  - "ha:/.know/topics/ape/c/ape-failure-recovery.ail"
+  - "ha:/.know/topics/ara/d/ara-core-spec.ail"
+---
+
+# APE Risk Classification — Governance Immunity System
+
+## Narrative
+
+**Risk Classification** phân loại APE theo mức độ rủi ro, ảnh hưởng đến:
+routing ưu tiên, pricing tier, sandbox level, và sanction threshold.
+
+Đây là "hệ miễn dịch" của Cosda — ngăn APE nguy hiểm gây hại ecosystem.
+
+---
+
+## Technical
+
+```yaml
+ape_risk_classification:
+  version: "1.0"
+  alias: "ARC"
+
+  # === 4 RISK CLASSES ===
+  risk_classes:
+
+    LOW:
+      symbol: "🟢"
+      desc: "APE an toàn — hoạt động trong scope hẹp, well-tested"
+      criteria:
+        atp_min: 0.85
+        authority_class: [public, protected]
+        wan_access: false
+        alliat_formats: [".py", ".wasm"]
+        evolution_count_max: 50
+        failure_rate_max: 0.05
+      effects:
+        routing: "Ưu tiên bình thường"
+        sandbox: "Standard RMB"
+        pricing: "Base pricing"
+        monitoring: "Batch audit (daily)"
+        marda_tier: [free, basic, premium]
+
+    MODERATE:
+      symbol: "🟡"
+      desc: "APE có một số capability rộng — cần monitoring tăng cường"
+      criteria:
+        atp_range: [0.7, 0.85)
+        authority_class: [protected, confidential]
+        wan_access: true
+        alliat_formats_any: [".rs", ".so"]
+        OR:
+          - evolution_count: "> 50"
+          - failure_rate: "> 0.05"
+      effects:
+        routing: "Deprioritize so với LOW nếu score tương đương"
+        sandbox: "Enhanced RMB (strict resource cap)"
+        pricing: "base × 0.9 (slight discount để compensate risk)"
+        monitoring: "Real-time sampling (10% executions)"
+        marda_tier: [basic, premium, enterprise]
+
+    HIGH:
+      symbol: "🔴"
+      desc: "APE rủi ro cao — hạn chế deployment, cần HI review"
+      criteria:
+        atp_below: 0.7
+        OR:
+          - authority_class: confidential
+          - wan_access: true
+          - alliat_formats: [".so", ".amo"]
+          - failure_rate: "> 0.15"
+          - critical_incidents: "> 0 trong 7 ngày"
+      effects:
+        routing: "Chỉ route nếu không có thay thế LOW/MODERATE"
+        sandbox: "Maximum isolation RMB"
+        pricing: "Requires explicit consumer consent"
+        monitoring: "100% execution audit"
+        marda_tier: [enterprise only]
+        require_hi_approval: "Mỗi deployment"
+
+    CRITICAL:
+      symbol: "⛔"
+      desc: "APE nguy hiểm — bị suspend ngay lập tức"
+      criteria:
+        ANY:
+          - atp_below: 0.4
+          - rmb_breach: true
+          - privilege_escalation: true
+          - fah_tamper: true
+          - policy_violation: true
+      effects:
+        routing: "BLACKLISTED — không route"
+        sandbox: "N/A — không execute"
+        marda: "Auto-delist"
+        action: "Kill + forensic log + alert HI"
+        recovery: "Chỉ recover sau HI manual review + re-genesis"
+
+  # === CLASSIFICATION ENGINE ===
+  classification_engine:
+    trigger: "Sau mỗi execution seal + mỗi 24h"
+    algorithm:
+      step_1: "Collect metrics: atp, failure_rate, critical_incidents, authority_class"
+      step_2: "Evaluate criteria từ HIGH down (HIGH → MODERATE → LOW)"
+      step_3: "Assign class + update CVID A_astc"
+    hysteresis:
+      desc: "Tránh flapping: class chỉ upgrade sau 3 consecutive good periods"
+      downgrade: "Immediate (tụt class ngay khi vi phạm)"
+      upgrade: "3× classification cycles liên tiếp đạt criteria"
+
+  # === SANCTIONS ENGINE ===
+  sanctions:
+    WARN:
+      trigger: "Lần đầu vi phạm minor — MODERATE criteria"
+      action: "Log + notify HI + flag CVID"
+      duration: "7 days"
+
+    THROTTLE:
+      trigger: "Repeated MODERATE violations OR first HIGH"
+      action: "Giới hạn max_concurrent_tasks = 1, max_per_day /= 2"
+      duration: "24h auto-lift nếu metrics improve"
+
+    RESTRICT:
+      trigger: "HIGH class sustained > 24h"
+      action: "Disable WAN access, force IPC-only"
+      duration: "Until HI review"
+
+    SUSPEND:
+      trigger: "HIGH class sustained > 72h OR CRITICAL criteria"
+      action: "Stop accepting new tasks, drain ongoing"
+      duration: "Until HI manual lift"
+
+    BAN:
+      trigger: "CRITICAL class với RMB_breach / privilege_escalation"
+      action: "Immediate kill, blacklist AMID on Marda, forensic log"
+      duration: "Permanent (require re-genesis để dùng lại)"
+
+  # === ROUTING IMPACT ===
+  routing_impact:
+    desc: "Risk class ảnh hưởng score trong RAC Routing Engine"
+    score_modifier:
+      LOW: "+0.05"
+      MODERATE: "0.00"
+      HIGH: "-0.15"
+      CRITICAL: "EXCLUDED (hard constraint)"
+
+  canon:
+    statement: "Risk Classification là hệ miễn dịch Cosda — ngăn APE nguy hiểm scale"
+    rule: "CRITICAL class → immediate action, không chờ HI (auto-enforce)"
+    governance: "Risk class = public CVID segment — mọi Actor đều thấy"
+```

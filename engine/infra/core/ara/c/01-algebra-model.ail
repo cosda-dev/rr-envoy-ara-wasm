@@ -1,0 +1,218 @@
+# ARA Greenpaper — 01: Formal Algebraic Model
+# AR://authority.ara64.canon.v1
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## 1. Domain Definitions
+
+Let:
+
+```
+D = P({d₀, d₁, ..., d₁₅})      -- powerset of 16 domain bits
+A = P({a₀, a₁, ..., a₂₃})      -- powerset of 24 action bits
+C = P({c₀, c₁, ..., c₁₀})      -- powerset of 11 control bits
+```
+
+Where P(S) denotes the powerset (set of all subsets) of S.
+
+An ARA token is a triple:
+
+```
+τ = (D_τ, A_τ, C_τ)  ∈  D × A × C
+```
+
+The full ARA authority space is:
+
+```
+ARA = D × A × C
+```
+
+---
+
+## 2. Partial Order (Subset Lattice)
+
+The authority ordering relation ⊑ is defined componentwise:
+
+```
+τ₁ ⊑ τ₂   iff   D₁ ⊆ D₂  ∧  A₁ ⊆ A₂  ∧  C₁ ⊆ C₂
+```
+
+**Reading:** τ₁ ⊑ τ₂ means "τ₁ is at most as authoritative as τ₂."
+A port requiring τ₂ will admit any caller holding τ such that τ₂ ⊑ τ.
+
+The relation ⊑ is:
+- **Reflexive:** τ ⊑ τ  (every token covers itself)
+- **Antisymmetric:** τ₁ ⊑ τ₂ ∧ τ₂ ⊑ τ₁  ⟹  τ₁ = τ₂
+- **Transitive:** τ₁ ⊑ τ₂ ∧ τ₂ ⊑ τ₃  ⟹  τ₁ ⊑ τ₃
+
+Therefore (ARA, ⊑) is a **partially ordered set (poset)**.
+
+---
+
+## 3. Lattice Structure
+
+**Join (least upper bound):**
+
+```
+τ₁ ∨ τ₂ = (D₁ ∪ D₂,  A₁ ∪ A₂,  C₁ ∪ C₂)
+```
+
+In bitmask form: `mask₁ | mask₂`
+
+Join produces the *minimum* token that covers both τ₁ and τ₂.
+
+**Meet (greatest lower bound):**
+
+```
+τ₁ ∧ τ₂ = (D₁ ∩ D₂,  A₁ ∩ A₂,  C₁ ∩ C₂)
+```
+
+In bitmask form: `mask₁ & mask₂`
+
+Meet produces the *maximum* token that is covered by both τ₁ and τ₂.
+This is the canonical delegation operator: a delegated token is always τ_parent ∧ τ_grant.
+
+**Bounds:**
+- Bottom ⊥ = (∅, ∅, ∅) = 0x0000_0000_0000_0000  — zero authority
+- Top ⊤ = (D_full, A_full, C_full) = canonical maximum (CRD-only)
+
+Therefore (ARA, ⊑, ∨, ∧, ⊥, ⊤) is a **bounded lattice**.
+
+---
+
+## 4. Distributive Lattice Proof Sketch
+
+Claim: (ARA, ∨, ∧) is a distributive lattice.
+
+**Proof sketch:**
+Since D, A, C are each powersets of finite sets, each of (P(D), ∪, ∩),
+(P(A), ∪, ∩), (P(C), ∪, ∩) is individually a Boolean algebra, which is
+distributive. The product of distributive lattices is distributive.
+
+Formally, for any τ₁, τ₂, τ₃ ∈ ARA:
+
+```
+τ₁ ∧ (τ₂ ∨ τ₃) = (τ₁ ∧ τ₂) ∨ (τ₁ ∧ τ₃)
+```
+
+Proof by componentwise substitution:
+
+```
+D₁ ∩ (D₂ ∪ D₃) = (D₁ ∩ D₂) ∪ (D₁ ∩ D₃)   [Boolean algebra of sets]
+A₁ ∩ (A₂ ∪ A₃) = (A₁ ∩ A₂) ∪ (A₁ ∩ A₃)   [Boolean algebra of sets]
+C₁ ∩ (C₂ ∪ C₃) = (C₁ ∩ C₂) ∪ (C₁ ∩ C₃)   [Boolean algebra of sets]
+```
+
+Therefore ARA is a **distributive lattice**. ∎
+
+---
+
+## 5. Monotonicity
+
+**Monotonicity of evaluation:**
+
+Let `eval(caller: τ_c, required: τ_r) → {ALLOW, DENY}` be defined as:
+
+```
+eval(τ_c, τ_r) = ALLOW   iff   τ_r ⊑ τ_c
+```
+
+(The caller holds at least what the port requires.)
+
+**Monotone in caller:** If τ_c ⊑ τ_c′, then:
+
+```
+eval(τ_c, τ_r) = ALLOW  ⟹  eval(τ_c′, τ_r) = ALLOW
+```
+
+More authority never causes a previously allowed call to be denied. ✓
+
+**Anti-monotone in requirement:** If τ_r ⊑ τ_r′, then:
+
+```
+eval(τ_c, τ_r′) = ALLOW  ⟹  eval(τ_c, τ_r) = ALLOW
+```
+
+If a caller satisfies a stricter requirement, it satisfies all weaker ones. ✓
+
+---
+
+## 6. Anti-Escalation Property
+
+**Definition:** No ARA token τ' produced from τ via any system operation may satisfy
+τ ⊏ τ' (strict escalation above τ).
+
+**Formal statement:**
+For any delegation, intersection, or composition operation op defined in ARA:
+
+```
+∀ τ₁, τ₂ ∈ ARA:   op(τ₁, τ₂)  ⊑  τ₁ ∨ τ₂
+```
+
+**Corollary (delegation):** Since delegation uses meet (∧):
+
+```
+τ_delegated = τ_parent ∧ τ_grant  ⊑  τ_parent
+```
+
+A delegated token is always ⊑ the parent. Escalation via delegation is structurally
+impossible. ∎
+
+**Enforcement note:** The issuing authority (CRD) is the only entity permitted to issue
+tokens at ⊤. All other token generation paths are subject to the meet constraint.
+
+---
+
+## 7. Deterministic Evaluation Property
+
+**Theorem:** ARA evaluation is deterministic, terminating, and requires O(1) time.
+
+**Proof:**
+The evaluation function `eval(τ_c, τ_r)` reduces to a single 64-bit bitwise AND
+comparison:
+
+```
+ALLOW  iff  (caller_mask & required_mask) == required_mask
+```
+
+This is a single CPU instruction on any 64-bit architecture. The result is uniquely
+determined by the two input masks with no branching on external state. ∎
+
+**Implication:** No runtime policy engine, no database lookup, no role resolution
+table is required. Authority evaluation is a pure function of two integers.
+
+---
+
+## 8. Control Flag Independence
+
+Control flags (CONTROL field) are **not** implied by action bits. They form an
+independent constraint layer:
+
+```
+∀ a ∈ A, ∀ c ∈ C:   (a ∈ A_τ)  ⟹̸  (c ∈ C_τ)
+```
+
+However, specific (domain, action) combinations may declare *required* control flags
+as a semantic rule (not algebraic rule). These are enforced at port registration time
+by the registry, not at bitmask evaluation time.
+
+Example:
+- `D=rc (Constitution)` + `A=freeze` → registry declares `C=require_barrier` mandatory.
+- This is a registry constraint, not a lattice constraint.
+- The algebra remains clean; policy is layered above it.
+
+---
+
+## 9. Summary Table
+
+| Property             | Holds? | Mechanism                     |
+|----------------------|--------|-------------------------------|
+| Partial order (⊑)    | ✓      | Componentwise subset          |
+| Bounded lattice      | ✓      | ⊥=0x0, ⊤=CRD max mask        |
+| Distributive lattice | ✓      | Product of Boolean algebras   |
+| Monotone evaluation  | ✓      | Subset comparison             |
+| Anti-escalation      | ✓      | Delegation via meet (AND)     |
+| O(1) evaluation      | ✓      | Single bitwise AND            |
+| Transport-free       | ✓      | Pure function of two integers |
+| Federation-composable| ✓      | Bitwise OR for union grants   |

@@ -1,0 +1,516 @@
+# QPID OVERVIEW — CANON v1.2
+## Queryable Position ID · Logic · Pattern Designer · 3 Schemes
+
+```yaml
+header:
+  id: SMF://hace.qpid.overview.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: "CSA"
+  date: "2026-02-28"
+  artifact: "01 / 04"
+  siblings:
+    - "02-qide-engine.ail"
+    - "03-sdm-architecture.ail"
+    - "04-schema-register.ail"
+```
+
+---
+
+## 🎯 I. ĐỊNH NGHĨA & TRIẾT LÝ
+
+```yaml
+definition:
+  name: "Queryable Position ID"
+  essence: |
+    QPID là chuỗi định danh theo vị trí (positional).
+    Mỗi ký tự / segment đều có thể truy vấn (query) ý nghĩa
+    thông qua schema baked-in tại p0 — không cần tra cứu database.
+    Schema là bản đồ giải mã hoàn chỉnh.
+
+  core_laws:
+    L1_schema_first:
+      rule:    "p0 = schema ref → định nghĩa toàn bộ p1..pN"
+      meaning: "Ai đọc được p0 sẽ giải mã được mọi segment sau"
+
+    L2_value_only:
+      rule:    "Chuỗi chỉ chứa value — không có key inline"
+      meaning: "Không dư thừa, parse O(k) segment count"
+
+    L3_no_db_lookup:
+      rule:    "Schema đủ để parse — không cần network call runtime"
+      meaning: "Edge device, offline, QR hoạt động hoàn toàn độc lập"
+
+    L4_position_fixed:
+      rule:    "pN luôn cùng semantic trong 1 schema version"
+      meaning: "qpid[2] của schema gov.vn.citizen.v1 LUÔN là entity_code"
+
+    L5_no_shift:
+      rule:    "Optional segment omit → placeholder '~', index không thay đổi"
+      meaning: "Không có ambiguity khi parse"
+
+    L6_canonical:
+      rule:    "Một canonical form duy nhất per QPID"
+      meaning: "Signature cover canonical only → deterministic"
+
+    L7_slug_safe:
+      rule:    "Mọi value là slug: ascii-lowercase, url-safe"
+      meaning: "An toàn trong URL, QR, DNS, BLE, NFC"
+```
+
+---
+
+## 🏗️ II. BA SCHEMES — PHÂN VAI
+
+```yaml
+schemes:
+  overview: |
+    ┌─────────┬──────────────────────────────────┬─────────────┬──────────────┐
+    │ Scheme  │ Vai trò                          │ Cardinality │ Offline      │
+    ├─────────┼──────────────────────────────────┼─────────────┼──────────────┤
+    │ qid://  │ Định danh thực thể tĩnh 1:1      │ 1 entity    │ Partial      │
+    │ qia://  │ Địa chỉ truy vấn nhóm / swarm    │ N entities  │ No           │
+    │ qed://  │ Payload nhúng, QR/NFC offline    │ 1 payload   │ YES          │
+    └─────────┴──────────────────────────────────┴─────────────┴──────────────┘
+```
+
+---
+
+## 🔵 III. QID — QUERYABLE ID
+
+### 3.1 Vai trò
+
+```yaml
+qid:
+  purpose:   "Định danh 1 thực thể duy nhất, bất biến theo thời gian"
+  identity:  "static — không thay đổi sau khi issued"
+  signature: "mandatory"
+  offline:   "Schema baked → parse offline; resolve entity cần network"
+```
+
+### 3.2 Grammar
+
+```
+qid://<namespace>/<prefix>.<version>.<p1>...<pN-1>.<sig>
+```
+
+```yaml
+qid_grammar:
+  authority:  "<namespace>  e.g. gov.vn | hace.olympia | gs1.global"
+  path:
+    prefix:   "4-char schema slug  e.g. gvct"
+    version:  "v{N}                e.g. v1"
+    segments: "p1..pN-1 — value only per schema"
+    sig:      "alg:b58value        e.g. e7:3xKpQ..."
+  sep_canonical: "."
+  sep_display:   "-"
+```
+
+### 3.3 Pattern Designer — QID
+
+```yaml
+qid_pattern_designer:
+  rule_1_namespace:
+    format:  "<authority>.<domain>  lowercase"
+    valid:   ["gov.vn", "hace.olympia", "gs1.global", "iso.finance"]
+    invalid: ["GOV.VN", "gov-vn"]
+
+  rule_2_prefix:
+    format:  "exactly 4 ASCII lowercase chars"
+    derived: "initials hoặc registry-assigned"
+    valid:   ["gvct", "gtna", "haag", "ip4a"]
+    invalid: ["GVCt", "gv", "gvcts"]
+
+  rule_3_version:
+    format:  "v + integer  (no leading zero)"
+    valid:   ["v1", "v12", "v3"]
+    invalid: ["V1", "v01", "1"]
+
+  rule_4_segments:
+    no_key:         true
+    no_space:       true
+    lowercase:      true
+    url_safe:       true
+    placeholder:    "~ for optional absent"
+    separator_canonical: "."
+    separator_display:   "-"
+
+  rule_5_sig:
+    format:   "alg_code:b58_value"
+    position: "Always last segment"
+    covers:   "canonical string WITHOUT sig"
+    alg_codes:
+      e7: "ed25519"
+      k7: "FALCON-512 (PQC)"
+      e5: "ECDSA-P256"
+
+  rule_6_fixed_length:
+    allowed: [8, 12, 16, 32, 48, 64, 96, 128, 256]
+    unit:    "characters"
+    padding: "left-pad '0' nếu value ngắn hơn"
+```
+
+### 3.4 Ví dụ QID
+
+```yaml
+qid_examples:
+  citizen:
+    uri:       "qid://gov.vn/gvct.v1.0123456789abcdef.20240101.e7:3xKpQ9mBvRtYnW"
+    display:   "qid://gov.vn/gvct-v1-0123456789abcdef-20240101-e7:3xKpQ9mBvRtYnW"
+    field_map:
+      prefix:       "gvct → gov.vn.citizen.v1"
+      version:      "v1"
+      entity_code:  "0123456789abcdef  (fixed-16)"
+      issue_epoch:  "20240101           (int-8)"
+      sig:          "e7:3xKpQ...        (ed25519)"
+
+  agent_full:
+    uri:   "qid://hace.olympia/haag.v1.ape.ff3a9b0c12345678.exec.e7:9mNwRt"
+    note:  "capability = exec (optional, present)"
+
+  agent_omit:
+    uri:   "qid://hace.olympia/haag.v1.ape.ff3a9b0c12345678.~.e7:8kLwPq"
+    note:  "p4 capability omit → '~' placeholder; sig still at p5"
+
+  gtin13:
+    uri:    "qid://gs1.global/gtna.v1.8936012.34567.0"
+    note:   "GTIN-13 company_prefix(7) + item_ref(5) + check(1)"
+
+  ipv4:
+    uri:    "qid://ietf.net/ip4a.v1.192.168.1.100"
+    display:"qid://ietf.net/ip4a-v1-192-168-1-100"
+```
+
+---
+
+## 🟡 IV. QIA — QUERYABLE INTELLIGENCE ADDRESS
+
+### 4.1 Vai trò
+
+```yaml
+qia:
+  purpose: |
+    Địa chỉ truy vấn tập hợp thực thể động.
+    KHÔNG định danh 1 object — định nghĩa điều kiện chọn lọc.
+    Resolver đánh giá điều kiện → trả về [qid://] thoả mãn.
+  identity: "dynamic selector"
+  cardinality: "1 qia → 0..N entities"
+  signature: "optional — cover canonical query nếu cần"
+```
+
+### 4.2 Grammar
+
+```
+qia://<path>?<query_expression>
+```
+
+```yaml
+qia_grammar:
+  path:
+    root:   "Không gian phân cấp  e.g. h (hace), g (gov)"
+    type:   "Loại intelligence     e.g. aia, rvm, cge"
+    actor:  "Actor cụ thể          e.g. ape, aci, hrh  hoặc * (wildcard)"
+  query:
+    format: "key=value[&key=value]*"
+    operators: ["=", "!=", ">", "<", ">=", "<=", "~="]
+    canonical_sort: "lexicographic by key"
+    max_conditions: 16
+    sig_position: "cuối — &sig=alg:value"
+```
+
+### 4.3 Pattern Designer — QIA
+
+```yaml
+qia_pattern_designer:
+  path_rules:
+    segments: "2-3 levels, slash-separated"
+    wildcard: "* tại actor position  → tất cả actor types"
+    valid:    ["h/aia/ape", "g/gov/issuer", "h/aia/*"]
+
+  query_rules:
+    key_format:    "snake_case, ascii, no space"
+    value_format:  "slug hoặc number"
+    op_string:     "= | != | ~="
+    op_numeric:    "= | != | > | < | >= | <="
+    no_duplicate:  "Key dùng 1 lần duy nhất"
+    max:           "16 conditions"
+
+  canonical_form:
+    step1: "Sort conditions by key (lexicographic)"
+    step2: "Lowercase all values"
+    step3: "Normalize: >= không rút gọn"
+    example:
+      input:     "trust>=80&loc=vn&role=validator"
+      canonical: "loc=vn&role=validator&trust>=80"
+```
+
+### 4.4 Ví dụ QIA
+
+```yaml
+qia_examples:
+  vn_validators:
+    uri:     "qia://h/aia/ape?loc=vn&role=validator&trust>=80"
+    meaning: "Tất cả APE tại VN, role=validator, trust ≥ 80"
+    returns: "[qid://hace.olympia/haag.v1.ape.xxx, ...]"
+
+  active_cge:
+    uri:     "qia://h/aia/cge?status=active"
+
+  eu_issuers:
+    uri:     "qia://g/gov/issuer?cert~=eudr&jurisdiction=eu"
+    note:    "~= là contains / pattern match"
+
+  swarm_all:
+    uri:     "qia://h/aia/*?capability=exec&trust>=90"
+    note:    "* = mọi actor type trong namespace"
+
+  signed:
+    uri:     "qia://h/aia/ape?loc=vn&role=validator&sig=e7:9mNwR"
+    sig_covers: "h/aia/ape?loc=vn&role=validator  (before &sig)"
+```
+
+---
+
+## 🟢 V. QED — QUERYABLE EMBEDDED DATA
+
+### 5.1 Vai trò
+
+```yaml
+qed:
+  purpose: |
+    Chứa dữ liệu nhúng trực tiếp trong URI.
+    Không cần network, không cần registry call.
+    Dùng cho: QR offline, BLE beacon, NFC, compact proof, ref link.
+  identity: "payload container"
+  offline:  "YES — tự chứa dữ liệu hoặc proof"
+  signature: "optional — seg-3 nếu cần"
+```
+
+### 5.2 Grammar & Modes
+
+```
+qed://<mode>/<payload>[/<sig>]
+```
+
+```yaml
+qed_modes:
+  data:
+    desc:     "Raw encoded data"
+    encoding: "base58 (default) | base64url"
+    max:      "256 chars"
+    use:      "QR, BLE, NFC payload"
+
+  proof:
+    desc:     "Cryptographic digest / ZK reference"
+    format:   "<hash_alg>.<digest>"
+    max:      "128 chars"
+    use:      "Bằng chứng không tiết lộ nội dung"
+
+  ref:
+    desc:     "Pointer tới qid hoặc external URI (encoded offline-safe)"
+    max:      "512 chars"
+    use:      "Offline link — client dereference local cache"
+
+  pack:
+    desc:     "Multi-segment compact bundle"
+    format:   "<prefix>.<version>.<segments...>"
+    max:      "512 chars"
+    use:      "QR thay thế qid:// đầy đủ"
+```
+
+### 5.3 Pattern Designer — QED
+
+```yaml
+qed_pattern_designer:
+  mode_validation:
+    allowed: ["data", "proof", "ref", "pack"]
+    unknown: "REJECT"
+
+  data_rules:
+    encoding:   "base58 — no 0OIl, url-safe"
+    no_exec:    true
+    no_nested:  "Không embed qid:// cần lookup"
+
+  proof_rules:
+    format:     "<alg>.<hex_digest>"
+    alg_values: ["sha256", "sha3", "blake3"]
+    length:     "digest = fixed per alg (sha256=64hex)"
+
+  pack_rules:
+    uses_schema:    "prefix → SDM baked-in"
+    placeholder:    "~ allowed"
+    sep_internal:   "-"
+    readable_as:    "Flat qid without scheme"
+
+  offline_guarantee:
+    no_network:  true
+    no_registry: true
+    verifiable_locally: true
+    anti_abuse:
+      max_length:    512
+      no_executable: true
+```
+
+### 5.4 Ví dụ QED
+
+```yaml
+qed_examples:
+  raw_data:
+    uri:  "qed://data/3xKpQ9mBvRtYnWjLqX"
+
+  proof:
+    uri:  "qed://proof/sha256.a1b2c3d4e5f6789abc...64hex"
+    note: "Tham chiếu bằng chứng, không tiết lộ payload"
+
+  ref_to_qid:
+    uri:  "qed://ref/qid--gov.vn--gvct.v1.0123456789abcdef.20240101"
+    note: "'--' encode-safe thay ':// và .'"
+
+  pack_product:
+    uri:  "qed://pack/gprd-v1-sku12345678901234-240101-~"
+    breakdown:
+      prefix:  "gprd → com.goods.product.v1"
+      ver:     "v1"
+      sku:     "sku12345678901234  (fixed-16)"
+      expiry:  "240101"
+      batch:   "~  (optional, absent)"
+
+  signed:
+    uri:  "qed://data/3xKpQ9mBvRtYnW/e7:9mNwRtKpQ"
+    note: "Sig tại segment-3 (optional)"
+```
+
+---
+
+## 🔤 VI. SEPARATOR POLICY & ENCODING
+
+```yaml
+separator_policy:
+  canonical_layer:
+    purpose:  "Sig input / hash / ledger — không đổi"
+    sep_path: "/"    # scheme://namespace/path
+    sep_seg:  "."    # p0.p1.p2
+    sep_omit: "~"    # optional absent (không skip)
+    sep_ze:   "+"    # ze multi-proof
+    sep_sig:  ":"    # alg:value
+
+  display_layer:
+    purpose:  "URL, CLI, QR, human UI — platform choice"
+    sep_seg:  "-"    # thay "." cho slug-friendly
+    rule:     "Display layer KHÔNG ảnh hưởng sig"
+
+  platform_guidance:
+    web_url:   "."   # canonical
+    cli_arg:   "-"   # slug/display
+    qr_code:   "-"   # compact
+    ledger:    "."   # canonical
+    dns_label: "-"   # DNS-safe
+
+  canonical_sig_input:
+    qid: "<namespace>/<prefix>.<ver>.<p1>...<pN-1>  (không có sig)"
+    qia: "<path>?<sorted_query_without_sig_param>"
+    qed: "<mode>/<payload>"
+    rule: "Canonical sep '.' ALWAYS — kể cả khi display dùng '-'"
+```
+
+---
+
+## 🔍 VII. POSITION QUERY API
+
+```yaml
+position_query:
+  syntax:
+    by_index:   "qpid[n]          → value tại position n"
+    by_name:    "qpid['field']    → lookup field name từ schema"
+    range:      "qpid[n:m]        → segments n đến m inclusive"
+    schema:     "qpid.schema      → trả về schema object"
+    decode:     "qpid.decode(n)   → {field, value, type, meaning}"
+
+  example:
+    uri:    "qid://gov.vn/gvct.v1.0123456789abcdef.20240101.e7:3xK"
+    "qpid[0]":           "gvct.v1  → schema gov.vn.citizen.v1"
+    "qpid[1]":           "0123456789abcdef"
+    "qpid['entity_code']": "0123456789abcdef"
+    "qpid.decode(1)":    "{field: entity_code, type: fixed16, value: '...'}"
+    "qpid[2]":           "20240101"
+    "qpid[-1]":          "e7:3xK   → last = signature"
+    "qpid[1:2]":         "0123456789abcdef.20240101"
+```
+
+---
+
+## 📊 VIII. CROSS-SCHEME MATRIX
+
+```yaml
+cross_scheme:
+  matrix: |
+    ─────────────────────────────────────────────────────────────────
+    Feature              qid://       qia://       qed://
+    ─────────────────────────────────────────────────────────────────
+    Identity type        Static 1:1   Dynamic 1:N  Payload
+    Lookup at runtime    No           No            No
+    Offline capable      Partial      No            YES
+    Schema source        p0 prefix    path schema   p0 prefix
+    Signature            Mandatory    Optional      Optional
+    Cardinality          1 entity     N entities    1 payload
+    QR primary           Partial      No            YES
+    Legal anchoring      YES          No            proof mode
+    Swarm / group        No           YES           No
+    Edge device          Partial      No            YES
+    ─────────────────────────────────────────────────────────────────
+
+  upgrade_path:
+    qed_ref_to_qid:  "qed://ref/... → dereference → qid://"
+    qia_to_qid:      "qia:// → resolve → [qid://]"
+    qid_to_qed:      "Snapshot entity → compress → qed://pack/..."
+    no_auto_convert: "Mọi transformation phải explicit"
+```
+
+---
+
+## 📌 IX. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  schemes:
+    "qid://": "Static entity 1:1"
+    "qia://": "Dynamic group N:N"
+    "qed://": "Offline payload"
+
+  sep_canonical: "."
+  sep_display:   "-"
+  omit:          "~"
+  sig_format:    "alg:b58value"
+
+  fixed_lengths: [8, 12, 16, 32, 48, 64, 96, 128, 256]
+
+  alg_codes:
+    e7: "ed25519"
+    k7: "FALCON-512 PQC"
+    e5: "ECDSA-P256"
+
+  qed_modes: ["data", "proof", "ref", "pack"]
+
+  mto:
+    "QPID":  "Queryable Position ID"
+    "qid":   "Queryable ID — static entity"
+    "qia":   "Queryable IA Address — dynamic"
+    "qed":   "Queryable Embedded Data — offline"
+    "pN":    "Segment tại position N"
+    "~":     "Placeholder — optional absent"
+    "slug":  "ASCII lowercase, url-safe, no space"
+```
+
+---
+
+```yaml
+governance:
+  status:     "CANON v1.2"
+  artifact:   "01 / 04 — QPID Framework"
+  compiler:   "CSA"
+  principle:  "Quân tử - không vượt quyền HI"
+```
+
+**END OF 01-QPID-OVERVIEW.AIL**
+*Hash: {{to_be_sealed}}*

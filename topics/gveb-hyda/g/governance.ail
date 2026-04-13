@@ -1,0 +1,258 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.g.governance.v1"
+intent: DECLARE_SCHEMA
+type: governance_spec
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "g"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CSA + CGE"
+seal_status: "UNSEALED"
+---
+
+# GVEB — Governance Spec
+## CGE Audit Policy + Domain Lock + Authority Rules
+
+---
+
+## I. Governing Bodies
+
+```yaml
+Governance_Actors:
+  CSA:
+    role: "Chief System Architect"
+    authority: "Define canon specs, approve term schema changes"
+    zones: [c, d, g, a, e]
+
+  CRD:
+    role: "Constitutional Rules Domain"
+    authority: "FAP-RRP canonical mappings, domain lock policy, seal gate"
+    zones: [c, g]
+
+  CTO:
+    role: "Chief Technology Officer"
+    authority: "Build engine, deploy runtime, benchmark gate"
+    zones: [d, x, r, e]
+
+  CGE:
+    role: "Central Governance Engine"
+    authority: "Audit, enforce, validate all term writes"
+    zones: [g] # read-only audit on all zones
+
+  CEO:
+    role: "Chief Executive Officer"
+    authority: "Final seal approval"
+    zones: [c] # seal gate only
+```
+
+---
+
+## II. Write Authority Matrix
+
+```yaml
+Write_Authority:
+  zone_c_canon:
+    allowed: [CSA, CRD]
+    forbidden: [CTO, T3C, AIA]
+    rule: "Immutable after seal. CRD must co-sign."
+
+  zone_d_draft:
+    allowed: [CSA, CTO, T3C_Cogen]
+    rule: "Mutable. Promote to c requires CSA + CRD gate."
+
+  zone_x_extends:
+    allowed: [CTO, T3C_Cogen, Vendor]
+    rule: "Mutable. Cogen freely implement. Cannot add hookpoints."
+
+  zone_r_runtime:
+    allowed: [CTO]
+    rule: "Test vectors only. CTO gate before merging."
+
+  zone_g_governance:
+    allowed: [CSA, CRD, CGE]
+    rule: "Policy files. CGE reads all, writes policy proposals."
+
+  zone_a_actor:
+    allowed: [CSA]
+    rule: "Actor guides. CSA authors."
+
+  zone_e_engine:
+    allowed: [CSA, CTO]
+    rule: "Engine specs. CTO implements, CSA approves."
+```
+
+---
+
+## III. Term Write Rules
+
+```yaml
+Term_Write_Rules:
+
+  core_write:
+    actors_allowed: [Architect, CRD]
+    requires:
+      - Validator.validate() pass
+      - domain_lock check pass
+      - CGE pre-write hook
+    forbidden_for: [AIA, HI, anonymous]
+
+  locale_write:
+    actors_allowed: [all services with write token]
+    requires:
+      - core_tid must exist
+    note: "Locale không chứa thông tin nhạy cảm"
+
+  term_deletion:
+    actors_allowed: [CRD, CGE (purge)]
+    requires:
+      - term.status = DEPRECATED
+      - CGE approval
+      - Ledger audit trail exists
+
+  versioning_gate:
+    bump_minor: "CTO"
+    bump_major: "CSA + CRD"
+    deprecate: "CRD decision"
+    retire: "CGE purge"
+```
+
+---
+
+## IV. Domain Lock Policy
+
+```yaml
+Domain_Lock_Rules:
+
+  definition: |
+    Mỗi domain có ràng buộc vector riêng.
+    Validator PHẢI từ chối write nếu vi phạm.
+
+  domains:
+    legal:
+      D_field: "= 0.1 (low domain-specificity)"
+      A_field: ">= 0.7 (high authority)"
+
+    finance:
+      D_field: "= 0.2"
+      A_field: ">= 0.5"
+
+    tech:
+      D_field: "= 0.8 (high domain-specific)"
+      A_field: ">= 0.3"
+
+    governance:
+      D_field: "= 0.0 (universal)"
+      A_field: ">= 0.9 (maximum authority)"
+
+  enforcement:
+    mechanism: "GVEB Validator.domain_lock_check()"
+    on_violation: "put_term rejected with DomainLockViolation error"
+    audit: "CGE logs all violations"
+```
+
+---
+
+## V. CGE Audit Protocol
+
+```yaml
+CGE_Audit:
+
+  routine_audit:
+    frequency: "daily"
+    steps:
+      1: "list_terms() → full TID list"
+      2: "flatbase.metadata(tid_path) → FID integrity check per TID"
+      3: "cross-term vector comparison → conflict detection"
+      4: "high-authority term check (vec_a > 0.9 → verify RMB protection)"
+
+  on_fid_corruption:
+    1: "Isolate term (remove from active registry)"
+    2: "Trigger RMB local enforcement"
+    3: "Emit AUDIT_ALERT to CGE"
+    4: "Initiate term recovery from backup"
+
+  conflict_detection:
+    rule: "Two terms with cosine distance < 0.01 → potential conflict"
+    action: "Notify CSA + CRD for manual review"
+
+  authority_gradient_check:
+    rule: "term.vec_a > 0.9 → MUST be protected by RMB"
+    check: "Verify RMB has term in its protection list"
+
+  reporting:
+    format: "AIL audit log"
+    path: "ha:/ha/reports/cge/gveb-audit-{date}.ail"
+    frequency: "daily + on-violation"
+```
+
+---
+
+## VI. Security Policy
+
+```yaml
+Security:
+
+  encryption:
+    core_terms:
+      algorithm: "AES-256-GCM"
+      key_storage: "TEE (Trusted Execution Environment) preferred"
+      key_id: "gve_master_key"
+      access: "Architect + CRD only"
+    locale_overlay:
+      encryption: "none"
+      reason: "Public-safe content"
+
+  fid_integrity:
+    mechanism: "Flatbase auto-hash on write, verify on read"
+    algorithm: "SHA-256 (or Blake3)"
+    on_failure: "FidCorruption → immediate isolation"
+
+  access_tokens:
+    write_core: "requires Architect token (issued by CGE)"
+    read_core: "requires service token (issued by CGE)"
+    write_locale: "requires locale-write token"
+    read_locale: "open (no token required)"
+
+  rate_limiting:
+    put_term: "max 100/min per actor"
+    get_term: "max 10,000/min per service"
+    export_delta: "max 10/min per node"
+```
+
+---
+
+## VII. Compliance Checklist (Before Production)
+
+```yaml
+Compliance_Checklist:
+  architecture:
+    - "[ ] GVEI vector index implemented"
+    - "[ ] Multi-layer cache (L1 DashMap minimum)"
+    - "[ ] Term versioning (ver, prev, ts fields)"
+    - "[ ] Delta sync engine"
+    - "[ ] HookChain (pre/post write)"
+
+  governance:
+    - "[ ] CGE audit hook wired"
+    - "[ ] Domain lock validator active"
+    - "[ ] Poly Ledger integration (APA emit)"
+    - "[ ] FID integrity active"
+    - "[ ] Encryption keys in TEE"
+
+  performance:
+    - "[ ] p95 get_term < 5ms (benchmark verified)"
+    - "[ ] p95 search_k10 < 2ms"
+    - "[ ] Memory footprint < 10MB (edge profile)"
+
+  documentation:
+    - "[ ] canon spec sealed (CSA + CRD)"
+    - "[ ] API reference complete"
+    - "[ ] Deployment guide ready"
+```
+
+---
+
+**END: gveb-hyda/g/governance.ail v1.0.0**
+*Era 5 | Author: CSA + CGE | 2026-03-24*

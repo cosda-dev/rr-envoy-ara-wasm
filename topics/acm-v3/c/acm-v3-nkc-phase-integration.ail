@@ -1,0 +1,444 @@
+---
+header:
+  id: ACM://v3.nkc-phase-integration.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 3.0.0
+  date: 2026-03-26
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  cross_ref:
+    - ACM://v3.core-definition.canon.v1
+    - ACM://v3.hook-registry.canon.v1
+    - NKC://v1.5.1.core-definition
+    - NKC://v1.5.1.aaga-state-machine
+---
+
+# ACM v3.0 — NKC Phase Integration Canon
+## Phases A-E | Hook-Phase Binding | Execution Flow | Evidence Settlement
+
+> **Ý chí CSA:** NKC và ACM là hai cơ quan khác nhau —
+> NKC là "Gác cổng", ACM là "Tư pháp".
+> Phase alignment A-E là ngôn ngữ chung để hai cơ quan
+> phối hợp mà không merge thành một. Mỗi phase có luật
+> riêng. Hook không được nhảy phase.
+
+---
+
+## I. NKC Phase Model (A-E)
+
+```yaml
+nkc_phases:
+  model: "Sequential — phase N requires phase N-1 complete"
+  total: 5
+  phases: [A, B, C, D, E]
+
+  phase_A:
+    id: A
+    name: "Intent Validation"
+    nkc_state: "Received → MatrixChecked (S0 → S1)"
+    acm_role: "Intent pre-screening — compliance + constitutional"
+    timing: "< 3ms (phải nhanh — trước mọi resource allocation)"
+    hooks_fire: [K-08, K-01, J-01, J-02, F-01, A-01]
+
+  phase_B:
+    id: B
+    name: "Authority Composition Gate"
+    nkc_state: "MatrixChecked → LeaseBound → ExecGuarded (S1 → S2 → S3)"
+    acm_role: "Authority level evaluation + scope branch finalization"
+    timing: "< 5ms"
+    hooks_fire: [K-06, K-02, K-03, J-03, J-04, F-02, F-03, A-02, A-03]
+    key: "Scope branch được locked ở đây — không thể đổi sau Phase B"
+
+  phase_C:
+    id: C
+    name: "Pre/During Execution"
+    nkc_state: "ExecGuarded → Mutating (S3 → S4)"
+    acm_role: "Runtime governance — rate limit, quota, FEH check"
+    timing: "Variable (bounded by GuardSet.timeout_ms)"
+    hooks_fire: [K-04, K-05, K-07, J-05, J-06, A-04, A-05, F-04, F-05, F-06]
+    key: "Guards injected ở đây — không bypass"
+
+  phase_D:
+    id: D
+    name: "Post-Execution"
+    nkc_state: "Mutating → Completed (S4 → S5)"
+    acm_role: "Output policy filter + governance log"
+    timing: "< 2ms"
+    hooks_fire: [J-07, A-06, A-07, F-07]
+    key: "Output có thể bị modify hoặc block_commit ở đây"
+
+  phase_E:
+    id: E
+    name: "Evidence Settlement"
+    nkc_state: "Completed (S5 terminal)"
+    acm_role: "Evidence emission + PLB commit"
+    timing: "< 5ms (batched async)"
+    hooks_fire: [J-08, A-08, F-08]
+    key: "Evidence chỉ emit ở Phase E — KHÔNG sớm hơn"
+    settlement: "Deferred → PLB write batched per 100ms window"
+```
+
+---
+
+## II. Full Execution Flow (NKC + ACM)
+
+```
+───────────────────────────────────────────────────────────────────
+PHASE A: Intent Validation
+───────────────────────────────────────────────────────────────────
+[L1-L2] Actor Intent → RAC framing → KernelEvent
+         │
+         ▼
+[NKC S0] Received
+  │  Extract ActorEnvelope
+  │  Verify signature (Ed25519)
+  │  Validate intent_hash
+         │
+         ▼
+[ACM] Hook Phase A fires:
+  K-08: revocation_check      → pass/deny
+  K-01: constitutional_check  → pass/deny
+  J-01: compliance_pre_check  → pass/deny
+  J-02: jurisdiction_validate → pass/deny
+  F-01: realm_boundary_check  → pass/deny (cross-realm only)
+  A-01: scope_branch_route    → PA|PD|PL|CA|CD|CL
+         │
+         ▼
+[NKC S1] MatrixChecked
+  │  right_matrix.check(entity, actor, right, system_flag)
+  │  → APPROVED | DENIED
+
+───────────────────────────────────────────────────────────────────
+PHASE B: Authority Composition Gate
+───────────────────────────────────────────────────────────────────
+[NKC S2] LeaseBound
+  │  lease_table.get(lease_id)
+  │  Check: valid + actor_owns + not_expired + scope_match
+         │
+         ▼
+[ACM] Hook Phase B fires:
+  K-06: delegation_depth_check   → pass/deny
+  K-02: seal_ceiling_enforce     → pass/deny
+  K-03: key_access_gate          → pass/deny (if key op)
+  J-03: authority_boundary_enf   → pass/deny
+  J-04: lease_scope_compliance   → pass/modify
+  F-02: federation_contract_ver  → pass/deny (cross-realm)
+  F-03: cross_realm_lease_valid  → pass/deny (cross-realm)
+  A-02: private_scope_isolate    → pass/deny (Private branch)
+  A-03: community_consensus_req  → pass/require_acme (CA/CD branch)
+         │
+         ▼
+[NKC S3] ExecGuarded
+  │  Guards injected: timeout, memory, io_ops, network
+
+───────────────────────────────────────────────────────────────────
+PHASE C: Execution
+───────────────────────────────────────────────────────────────────
+[NKC S4] Mutating
+  │  reactor = spawn_reactor()
+  │  reactor.execute(action, context, guards)
+         │
+         ▼
+[ACM] Hook Phase C fires (concurrent with reactor):
+  K-04: canon_immutability_guard → pass/deny (write ops)
+  K-05: multi_sig_verify         → pass/deny (Royal ops)
+  K-07: feh_integrity_verify     → pass/deny (artifact load)
+  J-05: pre_execution_audit      → observe (record only)
+  J-06: data_sovereignty_check   → pass/deny
+  A-04: rate_limit_enforce       → pass/deny
+  A-05: resource_quota_check     → pass/quota_exceed
+  F-04: a_tax_cross_realm        → pass/tax_apply
+  F-05: interop_protocol_check   → pass/deny/downgrade
+  F-06: data_residency_enforce   → pass/deny
+
+───────────────────────────────────────────────────────────────────
+PHASE D: Post-Execution
+───────────────────────────────────────────────────────────────────
+[NKC S5] Completed
+  │  AuthorizedAction emitted
+  │  aaga_state = Completed
+         │
+         ▼
+[ACM] Hook Phase D fires:
+  J-07: post_execution_compliance → allow/block_commit
+  A-06: output_policy_filter      → allow/modify_output
+  A-07: governance_log_emit       → observe (OSME + CAEM)
+  F-07: federation_audit_emit     → observe (cross-realm)
+         │
+         ▼
+[ACM] Aggregate AcmVerdict:
+  verdict: proceed | block | modify
+  scope_branch: PA|PD|PL|CA|CD|CL (locked từ Phase B)
+  hooks_fired: [list]
+
+───────────────────────────────────────────────────────────────────
+PHASE E: Evidence Settlement
+───────────────────────────────────────────────────────────────────
+[ACM] Hook Phase E fires (async, batched):
+  J-08: evidence_finalize         → observe + sign
+  A-08: evidence_scope_annotate   → observe + enrich
+  F-08: cross_realm_evidence_bind → observe (cross-realm)
+         │
+         ▼
+[ACM EE] Evidence Emitter:
+  evidence_bundle = {
+    action_id:      from AuthorizedAction
+    actor_id:       from AuthorizedAction
+    intent_hash:    from AuthorizedAction
+    scope_branch:   from Phase B
+    hooks_fired:    all hook results
+    verdict:        final AcmVerdict
+    evidence_id:    UUID stable identifier
+    timestamp:      Phase E settlement time
+    seal:           CSA digital signature (J-08)
+  }
+         │
+         ▼
+[PLB] Poly Ledger Block commit (immutable)
+  evidence_id → PLB entry
+  cross-realm: → META-SPINE binding (F-08)
+
+───────────────────────────────────────────────────────────────────
+```
+
+---
+
+## III. Phase-Hook Binding Contract
+
+```yaml
+phase_hook_binding:
+  law: >
+    Hook phải fire trong phase được assign.
+    Hook không được jump phase.
+    Hook không được re-fire trong phase đã qua.
+
+  invariants:
+    PHB-01:
+      rule: "Phase A hooks KHÔNG được access Phase C context"
+      reason: "Phase C context chưa tồn tại tại Phase A"
+
+    PHB-02:
+      rule: "Evidence (Phase E) KHÔNG được emit sớm hơn Phase E"
+      reason: "Evidence phải capture toàn bộ outcome — không partial"
+      source: "e/01-evidence-flow.md"
+
+    PHB-03:
+      rule: "Phase B scope_branch lock là bất biến sau Phase B"
+      reason: "Cho phép hooks Phase C-E dựa vào scope_branch đã confirm"
+
+    PHB-04:
+      rule: "Nếu Phase A hoặc B deny → Phase C-E không fire"
+      reason: "No execution without authority (NKC principle)"
+      exception: "J-08 (evidence finalize) vẫn fire để record denial"
+
+    PHB-05:
+      rule: "ACME consensus request (A-03) pause Phase B"
+      timing: "ACM wait max 30s cho ACME response"
+      on_timeout: "proceed với CA_WARNING annotation"
+
+  phase_skip_rules:
+    PA_scope: "Không fire F-* hooks (không cross-realm)"
+    PL_scope: "Không fire A-03, F-* hooks (không community)"
+    non_artifact: "Không fire K-07 (FEH không relevant)"
+    local_only: "Không fire F-07, F-08 (không federation audit)"
+```
+
+---
+
+## IV. ACME Integration tại Phase B
+
+```yaml
+acme_integration:
+  trigger: "A-03 output = require_acme (CA hoặc CD scope)"
+
+  flow:
+    1: "ACM → ACME consensus request"
+    request_type:
+      CA: "Full quorum required (N AO majority)"
+      CD: "Majority vote within domain participants"
+
+    2: "ACME evaluates in parallel"
+    acme_input:
+      - "AcmContext (scope_branch, operation, actor_id)"
+      - "Proposed action + outcome"
+      - "Phase metadata (from NKC)"
+
+    3: "ACME → ACM response"
+    acme_output:
+      approved: "consensus_token + phase_metadata"
+      denied:   "denial_reason + affected_parties"
+      timeout:  "no response trong 30s"
+
+    4: "ACM resume Phase B với ACME verdict"
+    on_approved: "scope_branch confirmed, Phase B continues"
+    on_denied:   "AcmVerdict = BLOCK (ACME overrule)"
+    on_timeout:  "AcmVerdict = proceed với CA_WARNING"
+
+  separation_invariant:
+    rule: "ACME output luôn đi qua ACM hooks — không bypass"
+    source: "g/01-governance-notes.md: ACME authorizes, ACM validates"
+    enforce: "F-02 federation_contract_verify vẫn fire kể cả sau ACME approve"
+```
+
+---
+
+## V. Evidence Model (Phase E)
+
+```yaml
+evidence_model:
+
+  stable_identifier:
+    format: "UUID v4 (generated tại Phase E, không trước)"
+    rationale: "evidence_id stable = immutable reference trong PLB"
+    source: "e/01-evidence-flow.md"
+
+  evidence_bundle_schema:
+    action_id:        "u64 — từ AuthorizedAction"
+    actor_id:         "string — user@realm"
+    intent_hash:      "[u8; 32] — SHA-256"
+    lease_id:         "u64 — bound lease"
+    authority_level:  "f32 — 0.0-1.0"
+    scope_branch:     "PA|PD|PL|CA|CD|CL"
+    hooks_fired:      "Vec<HookResult> — all 32 hook outcomes"
+    verdict:          "proceed|block|modify"
+    evidence_id:      "UUID — stable PLB reference"
+    timestamp:        "i64 UTC — Phase E settlement time"
+    seal:             "[u8; 64] — CSA Ed25519 signature (J-08)"
+    cross_realm:      "Option<MetaSpineRef> — F-08 binding"
+
+  plb_commit:
+    timing: "Batched — 100ms window"
+    guarantee: "At-least-once delivery to PLB"
+    immutability: "PLB entry không thể modify sau commit"
+
+  ledger_reference:
+    format: "PLB://evidence.<evidence_id>"
+    accessible_by: [actor, acm, audit_tools, compliance_officer]
+    retention: "Permanent (Poly Ledger)"
+
+  replay_capability:
+    requirement: "Evidence bundle đủ để reproduce AcmVerdict offline"
+    use_case: "Compliance audit, dispute resolution, debug"
+    determinism: "Same bundle → same replay result (DET-03)"
+```
+
+---
+
+## VI. Error Cases Per Phase
+
+```yaml
+error_cases:
+
+  Phase_A:
+    K-08_deny:
+      cause: "Actor or artifact in revocation list"
+      result: "Drop action immediately"
+      evidence: "Phase E fires J-08 anyway — records denial"
+
+    K-01_deny:
+      cause: "Constitutional violation (zone write, self-auth)"
+      result: "Block + escalate to CSA notification"
+
+    signature_invalid:
+      cause: "NKC S0 Received → Rejected"
+      result: "ACM không process — NKC already rejected"
+
+  Phase_B:
+    J-03_deny:
+      cause: "Authority level too low cho scope branch"
+      result: "Block + suggest authority upgrade"
+
+    K-06_deny:
+      cause: "Delegation chain too deep"
+      result: "Block + log delegation violation"
+
+    A-03_acme_denied:
+      cause: "ACME consensus refused"
+      result: "Block + evidence records ACME denial reason"
+
+    A-03_acme_timeout:
+      cause: "ACME không respond trong 30s"
+      result: "proceed với CA_WARNING annotation"
+
+  Phase_C:
+    K-07_feh_mismatch:
+      cause: "Artifact tampered"
+      result: "Block + SecurityAlertPanel + notify ASC"
+
+    A-04_rate_limit:
+      cause: "Actor exceeded ops/min limit"
+      result: "rate_limit_deny + retry_after header"
+
+    guard_violation:
+      cause: "NKC reactor violates guard (memory, timeout)"
+      result: "NKC Frozen + ACM records violation"
+
+  Phase_D:
+    J-07_block_commit:
+      cause: "Output violates compliance rules"
+      result: "Rollback execution + evidence records violation"
+
+  Phase_E:
+    plb_write_fail:
+      cause: "PLB unreachable"
+      result: "Retry với exponential backoff (max 3 attempts)"
+      fallback: "Local evidence cache → sync khi PLB available"
+```
+
+---
+
+## VII. Performance Budget (Per Phase)
+
+```yaml
+performance_budget:
+
+  phase_A:
+    target_ms: 3
+    hooks: 6
+    bottleneck: "K-01 constitutional check (regex policy match)"
+
+  phase_B:
+    target_ms: 5
+    hooks: 9
+    bottleneck: "A-03 ACME wait (up to 30s trong CA/CD scope)"
+    typical_without_acme: 3ms
+
+  phase_C:
+    target_ms: "GuardSet.timeout_ms (variable)"
+    hooks: 10
+    bottleneck: "J-06 data sovereignty (cross-DB query)"
+    hook_overhead: ~5ms
+
+  phase_D:
+    target_ms: 2
+    hooks: 4
+    bottleneck: "J-07 block_commit check"
+
+  phase_E:
+    target_ms: 5
+    hooks: 3
+    batching: "Async — không block execution"
+
+  total_acm_overhead_typical:
+    without_acme: "~15ms"
+    with_acme_CA: "~30s (consensus bound)"
+    hook_chain_cap: "200ms max (DET timing budget)"
+```
+
+---
+
+```yaml
+footer:
+  id: ACM://v3.nkc-phase-integration.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-26
+  sources:
+    - "T:/hace/.know/topics/acm-v3/d/02-nkc-phase-alignment.md"
+    - "T:/hace/.know/topics/acm-v3/e/01-evidence-flow.md"
+    - "T:/hace/.know/topics/acm-v3/r/01-implementation-notes.md"
+    - "T:/hace/.know/topics/nkc/c/csa-nkc-aaga-state-machine.ail"
+```

@@ -1,0 +1,125 @@
+---
+header:
+  id: RC://cosda.comet.runtime.quick-transport.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  authority: CSA
+---
+
+# Quick Refined Transport Engine
+
+## Base Technology
+QUIC (Google standard) refined for Era 5 with 3 major upgrades.
+
+## Core Enhancements
+
+### 1. HARIA-Aware Multiplexing
+```yaml
+feature: "Intent-ID embedded in header"
+benefit: "HARIA instant teleport without full decode"
+implementation: "3-byte header lookahead"
+```
+
+### 2. QIDE-Native Addressing
+```yaml
+traditional: "192.168.1.1:443"
+quick_refined: "ha:/node/rosa-01"
+benefit: "Connection migration seamless (WiFi↔5G)"
+implementation: "QIDE resolve in Handshake"
+```
+
+### 3. Grammar-Encoded Payloads
+```yaml
+agent: "Alliag pattern recognition"
+compression: "Pattern-ID replaces full Schema"
+benefit: "Reduced packet size"
+```
+
+## 0-RTT Authority Handshake
+
+Traditional QUIC:
+```
+Client → Server: Hello
+Server → Client: Hello + Cert
+Client → Server: Key Exchange
+[3 round trips]
+```
+
+Quick Refined:
+```
+Client → Server: Hello + Authority Evidence + QIDE
+Server → Client: Session Established
+[0 round trips for subsequent connections]
+```
+
+**Authority Evidence** từ Soul (Memory) - không cần re-authenticate.
+
+## Multiplexing Features
+
+### Stream Types
+```yaml
+ctrl_stream: "Lệnh điều khiển"
+data_stream: "Khối lượng lớn"
+sync_stream: "Đồng bộ trạng thái Delta"
+```
+
+### No Head-of-line Blocking
+- Mỗi stream độc lập
+- Loss trong stream A không ảnh hưởng stream B
+- Parallel transmission
+
+## Connection Migration
+
+### Scenario
+```
+Device: VR Glasses
+Path: WiFi → 5G (di chuyển)
+Session: Maintained < 100ms
+```
+
+### How It Works
+1. QIDE path không phụ thuộc IP
+2. Quick detect network change
+3. Re-establish với same QIDE path
+4. Session continue (no re-handshake)
+
+## Security Layer
+
+### RR-TLS Integration
+```
+Transport Encryption: RR-native (không dùng TLS riêng)
+Identity Bind: QIDE Signature per packet
+Authority: Injected in 0-RTT handshake
+```
+
+## Performance Metrics
+
+```yaml
+latency: "< 1ms (local), < 50ms (WAN)"
+throughput: "Limited by network, not protocol"
+migration: "< 100ms session recovery"
+multiplexing: "Unlimited concurrent streams"
+```
+
+## Integration with v1.2 Pipeline
+
+Quick Refined là **Stage 6: Stream Transport**
+
+Input: `alr_bound_stream` (from RC Execute)
+Process: Quick multiplexed transport
+Output: Delivered to AVS Surface
+
+**Critical**: Quick KHÔNG execute - chỉ transport ALR-bound payload.
+
+## Implementation
+
+### Rust Crate
+```
+quinn (base QUIC library)
++ comet-quick-proto (our refinements)
+```
+
+### Key Modifications
+- Header format: QIDE + Intent-ID
+- Handshake: Authority Evidence injection
+- Multiplexing: HARIA-aware stream routing

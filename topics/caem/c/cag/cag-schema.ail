@@ -1,0 +1,594 @@
+# CAG — Cosda Artifact Genome (Rosa Node) v1.0
+**DNA Standard for All Artifacts in Rosa Node**
+
+```yaml
+header:
+  id: COSDA://rosa.node.artifact.genome.v1
+  intent: DECLARE_SCHEMA
+  status: CANON
+  locale: vi-85
+  version: "1.0.0"
+  
+metadata:
+  fractal_name: "caem.cag.schema"
+  lazy_type: "genome_specification"
+  parent: "T:/hace/.hace/caem/index.ail"
+```
+
+---
+
+## 🎯 MỤC TIÊU
+
+**CAG-RN (Cosda Artifact Genome — Rosa Node)** định nghĩa **DNA tối thiểu** của mọi executable unit bên trong một Rosa node để **CAEM local có thể zoom và execute chính xác**.
+
+### Core Purpose
+
+```yaml
+purpose:
+  standardize: "DNA của Artifact/Engine/APE"
+  enable: "CAEM mapping & visualization"
+  ensure: "Deterministic execution"
+  facilitate: "Runtime introspection"
+```
+
+---
+
+## 🧬 GENOME LAYERS
+
+DNA của một Artifact trong Rosa gồm **5 gene layers** (G1-G5):
+
+```yaml
+genome_structure:
+  G1: identity        # Who I am
+  G2: authority       # What I can do
+  G3: execution       # How I run
+  G4: mapping         # Where I am (in CAEM)
+  G5: storage         # How I persist
+```
+
+---
+
+## G1 — IDENTITY GENE
+
+Identity là định danh duy nhất trong node.
+
+```yaml
+g1_identity:
+  required_fields:
+    name:
+      type: string
+      pattern: "{engine}.{subsystem}.{feature}.{version}"
+      example: "rada.core.pulse"
+      
+    type:
+      enum: [artifact, engine, ape, hyda, module]
+      description: "Loại executable unit"
+      
+    rfn:
+      type: string
+      description: "Royda Feature Name"
+      pattern: "{engine}.{subsystem}.{feature}"
+      example: "rada.core.pulse"
+      
+    afn:
+      type: string
+      description: "Artifact Feature Name (optional)"
+      
+    version:
+      type: semver
+      pattern: "major.minor.patch"
+      example: "1.0.0"
+
+  schema:
+    yaml: |
+      identity:
+        name: rada.core.pulse
+        type: artifact
+        rfn: rada.core.pulse
+        version: "1.0.0"
+```
+
+### Deterministic Identity Tuple
+
+```yaml
+identity_tuple:
+  formula: "ARTIFACT_ID = H(name || type || rfn || version)"
+  rule: "ARTIFACT_ID bất biến — không thể mutate"
+  collision: "Collision = fatal error"
+```
+
+---
+
+## G2 — AUTHORITY GENE
+
+Authority quyết định **ai được phép gọi artifact**.
+
+```yaml
+g2_authority:
+  required_fields:
+    mode:
+      enum: [none, ara, asc]
+      description:
+        none: "Không kiểm tra authority"
+        ara: "ARA (Actor Right Actions) enforced"
+        asc: "ASC (Authority Security Control) enforced"
+    
+    required_roles:
+      type: array
+      items: string
+      description: "Roles bắt buộc để execute"
+      examples:
+        - [system]
+        - [reactor, operator]
+        - [admin, user]
+    
+    aop_scope:
+      type: array
+      enum: [produce, execute, endorse, revoke, federate]
+      description: "AoP (Authority of Production) scope"
+      optional: true
+
+  schema:
+    yaml: |
+      authority:
+        mode: asc
+        required_roles:
+          - reactor
+          - operator
+        aop_scope:
+          - execute
+```
+
+### Authority Integration với RC Framework
+
+```yaml
+rc_integration:
+  rule: "Authority gene phải align với RC Section trong AMO"
+  validation: "RC-L1 validates authority lineage"
+  enforcement: "RCME enforces authority before execution"
+```
+
+---
+
+## G3 — EXECUTION GENE
+
+Execution gene liên kết artifact với **FES runtime**.
+
+```yaml
+g3_execution:
+  required_fields:
+    model:
+      enum: [ipo, fes, hybrid]
+      description:
+        ipo: "Input → Process → Output"
+        fes: "Fractal Engine Structure"
+        hybrid: "Combined model"
+    
+    entry:
+      type: string
+      description: "Entry point function/method"
+      example: "execute"
+    
+    reactor:
+      type: string
+      description: "Reactor binding (RR/ME/AS/etc)"
+      enum: [rr, me, as, sd, io]
+    
+    execution_class:
+      enum: [deterministic, oracle_bound, physical_attested, emergency_fastpath]
+      description: "Aligns với RC execution classes"
+      default: deterministic
+    
+    energy_limit:
+      type: integer
+      description: "Energy budget (AEP units)"
+      optional: true
+
+  schema:
+    yaml: |
+      execution:
+        model: ipo
+        entry: execute
+        reactor: rr
+        execution_class: deterministic
+        energy_limit: 1000
+```
+
+### FES Integration
+
+```yaml
+fes_binding:
+  structure: |
+    artifact/
+      core/{c, x, r}/
+      io/{c, x, r}/
+      x/{plg, adt, hok, wid, pkg}/
+      manifest.ail
+      meta/genome.yaml
+  
+  entry_resolution:
+    path: "core/c/{entry}.rs or core/c/{entry}.wasm"
+    fallback: "core/x/{entry}.rs"
+```
+
+---
+
+## G4 — CAEM MAPPING GENE
+
+Gene này giúp **CAEM hiển thị artifact trong map**.
+
+```yaml
+g4_mapping:
+  required_fields:
+    caem_node_type:
+      enum: [engine, artifact, actor, reactor, execution]
+      description: "Node type trong CAEM graph"
+    
+    caem_zone:
+      enum: [rr, me, as, sd, io, external]
+      description: "Execution zone"
+    
+    caem_layer:
+      enum: [execution, coordination, surface, storage, network]
+      description: "Layer trong fractal stack"
+    
+    coordinates:
+      type: object
+      description: "ACS coordinates (optional)"
+      fields:
+        acs_id: string
+        x: float
+        y: float
+        z: float
+
+  schema:
+    yaml: |
+      mapping:
+        caem_node_type: artifact
+        caem_zone: rr
+        caem_layer: execution
+        coordinates:
+          acs_id: "acs_7f3c19a2"
+          x: 0.0
+          y: 0.0
+          z: 0.0
+```
+
+### CAEM Integration
+
+```yaml
+caem_integration:
+  rendering:
+    zoom_out: "Show as single node in ME level"
+    zoom_mid: "Show connections via Ant Tubes"
+    zoom_in: "Show internal structure (NAP level)"
+  
+  node_data:
+    id: "Generated from G1.name"
+    zone: "From G4.caem_zone"
+    layer: "From G4.caem_layer"
+    status: "Runtime status (idle/running/blocked/error)"
+```
+
+---
+
+## G5 — STORAGE GENE
+
+Liên kết artifact với **SDM storage layer**.
+
+```yaml
+g5_storage:
+  required_fields:
+    resource_base:
+      enum: [frb, srb, mlb, external]
+      description:
+        frb: "Flat Resource Base — file system"
+        srb: "Sand Resource Base — isolated storage"
+        mlb: "Memory Ledger Book — event log"
+        external: "External storage (cloud/network)"
+    
+    persistence:
+      enum: [volatile, persistent, ephemeral]
+      description:
+        volatile: "RAM only — lost on restart"
+        persistent: "Disk — survives restart"
+        ephemeral: "Session-based — cleared on session end"
+    
+    storage_path:
+      type: string
+      description: "Path trong resource base"
+      optional: true
+
+  schema:
+    yaml: |
+      storage:
+        resource_base: frb
+        persistence: volatile
+        storage_path: "/var/rosa/artifacts/rada.core.pulse"
+```
+
+---
+
+## 📦 GENOME CONTAINER
+
+Genome của artifact nằm trong **meta/genome.yaml**:
+
+```yaml
+genome_container:
+  structure: |
+    artifact/
+      c/
+      x/
+      r/
+      schema/
+      meta/
+        genome.yaml    ← Genome file
+        manifest.ail
+        artifact.yaml
+```
+
+### Complete Genome Example
+
+```yaml
+# meta/genome.yaml
+genome:
+  identity:
+    name: rada.core.pulse
+    type: artifact
+    rfn: rada.core.pulse
+    version: "1.0.0"
+
+  authority:
+    mode: asc
+    required_roles:
+      - reactor
+    aop_scope:
+      - execute
+
+  execution:
+    model: ipo
+    entry: execute
+    reactor: rr
+    execution_class: deterministic
+    energy_limit: 1000
+
+  mapping:
+    caem_node_type: artifact
+    caem_zone: rr
+    caem_layer: execution
+
+  storage:
+    resource_base: frb
+    persistence: volatile
+```
+
+---
+
+## 🔗 INTEGRATION WITH CAEM
+
+### CAEM Parser Flow
+
+```yaml
+caem_parser:
+  step_1: "Scan artifacts in Rosa node"
+  step_2: "Load meta/genome.yaml from each"
+  step_3: "Extract G4.mapping data"
+  step_4: "Create CAEM node"
+  step_5: "Register in ARG (Allia Reality Graph)"
+  
+  node_creation:
+    id: "From G1.name"
+    type: "From G4.caem_node_type"
+    zone: "From G4.caem_zone"
+    layer: "From G4.caem_layer"
+    status: "Runtime query"
+```
+
+### Runtime Integration
+
+```yaml
+runtime_loader:
+  boot_sequence:
+    1: "Rosa boot"
+    2: "Scan artifacts"
+    3: "Load genome"
+    4: "Validate genome (all 5 layers)"
+    5: "Bind reactor (from G3.reactor)"
+    6: "Register CAEM node"
+    7: "Activate runtime"
+  
+  validation:
+    rule: "Missing any gene → artifact NOT activated"
+    error: "Log to MLB + alert HI"
+```
+
+---
+
+## ✅ GENOME VALIDATION
+
+### Validation Rules
+
+```yaml
+validation:
+  required_layers: 5
+  
+  checks:
+    g1_identity:
+      - "name matches pattern"
+      - "type in enum"
+      - "version is valid semver"
+    
+    g2_authority:
+      - "mode in enum"
+      - "required_roles is array"
+    
+    g3_execution:
+      - "model in enum"
+      - "entry is non-empty string"
+      - "reactor in enum"
+      - "execution_class aligns with RC"
+    
+    g4_mapping:
+      - "caem_node_type in enum"
+      - "caem_zone in enum"
+      - "caem_layer in enum"
+    
+    g5_storage:
+      - "resource_base in enum"
+      - "persistence in enum"
+  
+  action_on_fail: "Reject artifact activation"
+```
+
+---
+
+## 🎯 GENOME SCOPE
+
+```yaml
+scope:
+  applies_to:
+    - "Rosa Node artifacts"
+    - "Engine modules"
+    - "APE units"
+    - "Hyda mini-programs"
+  
+  does_not_apply_to:
+    - "Cluster-level artifacts"
+    - "Cosda federation artifacts"
+    - "Cross-domain artifacts"
+  
+  note: "CAG-RN is Rosa Node scoped, not civilization-wide"
+```
+
+---
+
+## 🔄 CAEM ZOOM LOGIC
+
+CAEM có thể zoom theo gene mapping:
+
+```yaml
+zoom_levels:
+  zoom_out:
+    level: node
+    sees: "RR reactor"
+    hides: "Internal artifacts"
+  
+  zoom_mid:
+    level: engine
+    sees: "rada.core.pulse as node"
+    shows: "Connections via Ant Tubes"
+  
+  zoom_in:
+    level: artifact
+    sees: "rada.core.pulse internals"
+    shows: "execute() function, NAP components"
+  
+  zoom_detail:
+    level: execution
+    sees: "Runtime state, energy usage"
+    shows: "Live execution trace"
+```
+
+---
+
+## 🚀 ROSA BOOT SEQUENCE
+
+```yaml
+rosa_boot:
+  sequence:
+    1: "Scan artifact directories"
+    2: "Load meta/genome.yaml from each"
+    3: "Validate genome (5 layers)"
+    4: "Bind reactor (G3.reactor)"
+    5: "Register CAEM node (G4.mapping)"
+    6: "Initialize storage (G5.storage)"
+    7: "Activate runtime"
+  
+  parallel_loading: true
+  failure_handling: "Continue boot, log failed artifacts"
+```
+
+---
+
+## 💡 RESULT
+
+Sau khi áp dụng **CAG-RN**, một Rosa node sẽ có:
+
+```yaml
+capabilities:
+  self_describing:
+    - "Mọi artifact có genome metadata"
+    - "CAEM tự động discover artifacts"
+  
+  self_mapped:
+    - "CAEM graph tự động build từ G4"
+    - "Không cần manual registration"
+  
+  deterministic_execution:
+    - "G3 execution gene ensures determinism"
+    - "RC alignment via execution_class"
+  
+  observable:
+    - "Runtime state via CAEM"
+    - "Event timeline via ART"
+    - "Reality graph via ARG"
+```
+
+### Digital Cell Metaphor
+
+```
+Hace device with CAG-RN
+  = self-organizing execution organism
+  = "digital cell" của Cosda
+```
+
+---
+
+## 🔗 INTEGRATION WITH ASG
+
+Artifact Shell Generator (ASG) phải tự động sinh **meta/genome.yaml** khi tạo artifact:
+
+```yaml
+asg_integration:
+  pipeline:
+    1: "Blueprint → Generator"
+    2: "Artifact Shell created"
+    3: "Genome attached (5 layers)"
+    4: "RC Frame binding"
+    5: "Ready for Rosa boot"
+  
+  genome_generation:
+    source: "Blueprint + RC Frame + FES template"
+    output: "meta/genome.yaml"
+```
+
+---
+
+## 📚 REFERENCES
+
+```yaml
+references:
+  rc_framework: "T:/hace/.hace/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  rc_models: "T:/hace/.hace/rc/240/RC-MODELS-v2.4.0.ail"
+  rc_integration: "T:/hace/.hace/rc/240/RC-INTEGRATION-SPEC-v1.0.ail"
+  amo_spec: "T:/hace/.hace/rc/240/AMO-SPEC-v1.0.ail"
+  caem_index: "T:/hace/.hace/caem/index.ail"
+```
+
+---
+
+```yaml
+footer:
+  compiler: "CSA (Chief System Architect)"
+  sealed: false
+  status: "CANON — DNA Standard"
+  version: "1.0.0"
+  
+  principle: >
+    "Every artifact is a living cell with DNA.
+     CAG is the genome that makes execution observable."
+```
+
+---
+
+**END OF CAG SCHEMA**

@@ -1,0 +1,100 @@
+# RACE — E2E Governance
+# Copied from: t:/hace/.know/me/race/race-e2e-governance.ail · CSA · Era 5
+
+```yaml
+header:
+  id: RC://race.e2e-governance.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  domain: race
+  dependencies:
+    - override-precedence-law.clo
+    - authority-boundary-law.clo
+    - v2/rac/01-bicat-foundation.ail
+    - v2/rac/05-sb3r-governance-invariant.ail
+    - me/arme/mod/air/air-verification-bridge.ail
+```
+
+---
+
+## Tổng quan RACE
+
+**RACE (RAC Engine)** là governance-aware RAC processor tích hợp ABC, ATS, AIR, ARME.
+
+Trách nhiệm:
+1. Nhận và parse RAC request
+2. Giao ARME compile + verify
+3. Điều phối AIR execution qua ARE
+4. Đảm bảo S-B3R throughout
+5. Commit kết quả vào Poly-Ledger
+
+---
+
+## RACE Architecture
+
+```yaml
+components:
+  rac_receiver:      "Nhận + validate RAC request, verify source actor identity"
+  governance_router: "Phân loại RAC → route đến pipeline phù hợp"
+  arme_bridge:       "Giao compile + verify cho ARME → AIR bytecode"
+  execution_coordinator: "Coordinate AIR execution qua ARE + AIR VerificationBridge"
+  ledger_committer:  "Commit tất cả RAC events vào Poly-Ledger (mandatory, 3 retries)"
+```
+
+---
+
+## E2E Pipeline
+
+```yaml
+step_1_receive:    "Parse RAC(caller, action, target, params, sb3r_proof)"
+step_2_sb3r_gate:  "SB3R_VERIFY — cổng đầu tiên. Fail → REJECT immediately"
+step_3_route:      "Match RAC type to pipeline"
+step_4_arme_compile: "ABC Proof + ATS Type + Theorem T1-T6 + AIR Emit"
+step_5_air_verify: "VerificationBridge.verify_air(air) — fail → REJECT + HI_ALERT"
+step_6_execute:    "ARE Execution — bind AIR, run with runtime monitors"
+step_7_ledger:     "Poly-Ledger Commit — ALWAYS, even on failure"
+step_8_respond:    "RACResponse(result, ledger_ref, timestamp)"
+
+invariant: "Không step nào được skip — thứ tự deterministic"
+```
+
+---
+
+## Pipeline Variants
+
+```yaml
+owner_pipeline:      "RAC A1→A3: Full OWN authority"
+operator_pipeline:   "RAC A2→A3: Delegation-scoped, TTL_VERIFY"
+federation_pipeline: "RAC A1↔A1: Mutual consent, HI oversight MANDATORY"
+org_cluster_pipeline: "RAC AO→AC: Hierarchical + consensus"
+```
+
+---
+
+## Error Handling
+
+```yaml
+INVALID_RAC_REQUEST:     { ledger: false }
+SB3R_INVARIANT_VIOLATION:{ ledger: true, severity: CRITICAL, action: "HI_ALERT" }
+ESCALATION_ATTEMPT:      { ledger: true, severity: CRITICAL, action: "HI_ALERT + flag actor" }
+COMPILE_ERROR:           { ledger: false }
+TTL_EXPIRED:             { ledger: true, action: "suggest delegation renewal" }
+EXECUTION_FAILED:        { ledger: true, action: "Rollback + notify caller" }
+```
+
+---
+
+## Governance Note
+
+```yaml
+principle: "RACE xử lý RAC — ARME kiểm chứng — HI giám sát"
+race_authority: PI (Physical Infrastructure)
+arme_authority: TI (Tech Infrastructure)
+hi_oversight: "HI monitors RACE for anomalous patterns"
+```
+
+---
+
+*Source: CSA · Era 5 · ROS v2.0*

@@ -1,0 +1,185 @@
+# ROSA Authority System: ACE, HKCS, ARM
+# SMF://csa.rosa-authority.v1.0
+# LOCALE: vi-85
+
+---
+
+## Authority Layer Overview
+
+Layer 4 of ROSA pipeline validates:
+1. **Constitutional Legality** (ACE)
+2. **Capability Validity** (HKCS)
+3. **Right Ownership** (ARM)
+
+Result: **AuthorityVerdict** with ADM score
+
+---
+
+## Component 1: ACE (Authority Constitutional Engine)
+
+**Purpose**: Verify action is constitutionally legal
+
+### Input
+- AuthorizedAction (with action_id, actor_id)
+- Constitutional rules (loaded from ha:/ha/rules)
+- Right class (e.g., READ=0, WRITE=1, EXECUTE=2)
+
+### Process
+```yaml
+steps:
+  1_load_rules: "ACE loads constitutional rules from CRD"
+  2_check_legality: "Is action category allowed by constitution?"
+  3_check_scope: "Is scope within allowed boundaries?"
+  4_return_verdict: "ACE returns true/false"
+```
+
+### Output
+- `ace_verdict: bool` — is action constitutionally legal?
+
+---
+
+## Component 2: HKCS (Hierarchical Key Capability System)
+
+**Purpose**: Verify actor has capability tokens
+
+### Hierarchy Levels
+```yaml
+levels:
+  L0_primitive:
+    - Atomic operations (read, write)
+    - Scope: single object
+    
+  L1_composite:
+    - Transactions (multi-step)
+    - Scope: resource group
+    
+  L2_governance:
+    - Policy changes
+    - Scope: system-wide
+    
+  L3_constitutional:
+    - Core rule changes
+    - Scope: civilization-level
+```
+
+### Process
+```yaml
+validation:
+  1_token_signature: "Verify capability token is signed"
+  2_expiry_check: "Is token still valid?"
+  3_scope_boundary: "Is requested action within scope?"
+  4_chain_check: "Is token issued by authorized authority?"
+```
+
+### Output
+- `hkcs_verdict: bool` — does actor have valid capability?
+
+---
+
+## Component 3: ARM (Authority Right Manager)
+
+**Purpose**: Verify actor owns resource and has mutation right
+
+### Right Model (Rust-like Ownership)
+
+```yaml
+ownership:
+  exclusive_own: "Actor owns and controls"
+  borrowed_mutable: "Actor can mutate during lease"
+  borrowed_immutable: "Actor can read only"
+  delegated: "Actor has delegation right to sub-actors"
+
+actions:
+  canRead: "read(resource, actor) → bool"
+  canWrite: "write(resource, actor) → bool"
+  canTransfer: "transfer(resource, from, to) → bool"
+```
+
+### Process
+```yaml
+checks:
+  1_ownership: "Does actor own the resource?"
+  2_right_type: "What is the right type (read/write/execute)?"
+  3_scope_validity: "Is action within ownership scope?"
+  4_lease_constraint: "Any active lease that limits action?"
+```
+
+### Output
+- `arm_verdict: bool` — does actor have right to perform action?
+
+---
+
+## Combined Authority Verdict
+
+### ADM Calculation
+
+```yaml
+authority_level = (
+  0.4 * ace_verdict +
+  0.4 * hkcs_verdict +
+  0.2 * arm_verdict
+)
+
+decision:
+  if authority_level >= 1.0:
+    verdict = "APPROVED"
+  elif authority_level >= 0.75:
+    verdict = "APPROVED_WITH_CONSTRAINTS"
+  elif authority_level >= 0.5:
+    verdict = "CONDITIONAL"
+  else:
+    verdict = "DENIED"
+```
+
+### AuthorityVerdict Output
+
+```rust
+struct AuthorityVerdict {
+    verdict: VerdictType,           // Approved/Denied/Conditional
+    authority_level: f32,           // [0.0, 1.0]
+    constraints: Vec<Constraint>,   // Applied limits
+    ace_verdict: bool,              // Constitutional check
+    hkcs_verdict: bool,             // Capability check
+    arm_verdict: bool,              // Right check
+    explanation: String,            // Why verdict
+}
+```
+
+---
+
+## Authority Constraints
+
+When verdict is conditional, constraints apply:
+
+```yaml
+constraint_examples:
+  time_limit: "Action must complete within 5s"
+  resource_limit: "Max 1GB memory allocation"
+  actor_limit: "Only Alice@alliance.ai can execute"
+  scope_limit: "Only objects in /user/alice/* folder"
+  frequency_limit: "Max 100 calls per hour"
+```
+
+---
+
+## Authority Fail-Safe
+
+### Rule: No Bypass
+
+**Constitutional Rule 01**: ACE, HKCS, ARM verdicts **CANNOT** be bypassed
+
+```yaml
+enforcement:
+  - NKC cannot skip authority check
+  - Cached verdict must match real computation
+  - Audit trail is immutable
+  - Failed auth cannot retry with lower standards
+```
+
+---
+
+## Cross-References
+
+- [Authority Right Manager Detail](./csa-authority-rules.ail) (Zone r)
+- [Governance Integration](../g/csa-governance-decision.ail)
+- [AAGA State Machine](./csa-rosa-core.ail)

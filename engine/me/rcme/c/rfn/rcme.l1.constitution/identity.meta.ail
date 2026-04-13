@@ -1,0 +1,70 @@
+# rcme.l1.constitution — Identity Meta
+# RFN: RCME L1 Constitution (Gốc hiến pháp)
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.l1.constitution.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  seal: PENDING_NKC
+  date: 2026-03-10
+  author: CSA
+
+metadata:
+  rfn_name: "rcme.l1.constitution"
+  rfn_type: "rfn"
+  rfn_class: "constitutional-root"
+  layer: "engine/me/rcme"
+  slot_binding: "ha/e/rcme/core/constitution"
+  priority: P0
+
+  description: >
+    Gốc hiến pháp của RCME. Lưu trữ và phục vụ Authority Lineage
+    từ mọi RC về tới RC-L1 (root of all authority). Mọi RC execution
+    phải pass qua đây để verify rằng authority chain không bị đứt.
+    Đây là nguồn sự thật duy nhất về tính hợp hiến của RC.
+
+  critical_note: >
+    RFN này phải boot TRƯỚC rcme.orch.boot. Nếu l1.constitution
+    chưa sẵn sàng → RCME không được nhận bất kỳ execution request nào.
+
+lineage:
+  parent_rfn: null       # Constitutional root — không có parent trong RCME
+  depends_on: []         # Self-sufficient — không depend vào RFN nào khác
+  authority_root: "RC-L1"
+  is_authority_root_mirror: true
+
+authority:
+  mode: "asc"
+  execution_class: "deterministic"
+  energy_class: "C1"     # Đơn giản nhất — lookup và verify only
+  aop_scopes: [endorse, read]
+  tee_required: true
+  tee_type: "ATE"        # Authority Trusted Execution — highest isolation
+
+particles:
+  required:
+    - id: "cep:rcme.l1.constitution.verify.v1"
+      format: ".wasm"
+      status: PENDING
+      description: "Lineage verification bytecode — sealed WASM"
+    - id: "lip:rcme.l1.constitution.rules.v1"
+      format: ".lip"
+      status: PENDING
+      description: "Constitutional rules logic intent"
+  optional:
+    - id: "kip:rcme.l1.authority.topology.v1"
+      format: ".kip"
+      status: PENDING
+      description: "Authority topology map — RC-L1 → tất cả branches"
+
+io:
+  input_schema_ref: "schema.input.ail"
+  output_schema_ref: "schema.output.ail"
+
+lifecycle:
+  status: DRAFT
+  next_step: "Cogen implement x/logic.rs → CSA review → NKC seal"
+```

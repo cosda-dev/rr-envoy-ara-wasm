@@ -1,0 +1,190 @@
+---
+header:
+  id: DRAFT://hace.haforce.rax-stream-sync-engine.draft.v1
+  intent: DECLARE_DRAFT
+  status: DRAFT
+  locale: vi-85
+  version: "0.1.0"
+  author: "CRD"
+  created: "2026-03-18"
+---
+
+# 📜 RAX Stream Sync Engine — Draft
+
+> **Transport layer chuẩn cho Distributed SDM**
+
+---
+
+## 📖 Narrative
+
+RAX Stream Sync Engine là lớp transport được thiết kế đặc biệt cho Distributed SDM, cung cấp:
+
+- **QUIC-based transport** với tối ưu hóa cho real-time sync
+- **Shard routing** để phân tải và scale
+- **Flow control** để tránh overload
+- **Event ordering** để maintain consistency
+
+---
+
+## 🎯 Vai trò
+
+RAX không chỉ là transport layer.
+
+> Nó là **"Highway for Reality State"** — đảm bảo trạng thái Thực tại lan truyền đúng thứ tự, không mất mát, và có thể phục hồi.
+
+---
+
+## 🧬 Technical Architecture
+
+```yaml
+transport:
+  protocol: "QUIC v1"
+  encryption: "TLS 1.3 + custom layer"
+  compression: "zstd level 3"
+
+routing:
+  mode: "shard-aware"
+  shard_key: "resource_namespace"
+  replication_factor: 3
+  consistency: "eventual"
+
+flow_control:
+  window_size: "1MB"
+  backpressure: "automatic"
+  priority_levels: 5
+
+event_ordering:
+  mechanism: "vector_clock + lamport"
+  deduplication: "event_id + node_id"
+  replay_protection: "sequence_number"
+```
+
+---
+
+## 📊 Performance Targets
+
+| Metric | Target | Rationale |
+|--------|--------|-----------|
+| Latency | < 10ms (local) | Real-time sync requirement |
+| Throughput | > 1GB/s | Large reality state transfer |
+| Recovery | < 30s | Network partition tolerance |
+| Overhead | < 5% | Efficient resource usage |
+
+---
+
+## 🔐 Security Model
+
+```yaml
+authentication:
+  method: "mutual TLS + AID signatures"
+  rotation: "daily"
+
+authorization:
+  model: "capability-based"
+  granularity: "per-event-type"
+
+integrity:
+  checksum: "SHA3-256"
+  signature: "Ed25519"
+```
+
+---
+
+## 🔄 Sync Modes
+
+### 1. Push Mode
+- Node chủ động gửi events
+- Dùng cho immediate propagation
+- Trigger: resource change
+
+### 2. Pull Mode
+- Node chủ động request sync
+- Dùng cho recovery/catch-up
+- Trigger: periodic + on-demand
+
+### 3. Gossip Mode
+- Nodes lan truyền events cho nhau
+- Dùng cho eventual consistency
+- Trigger: background daemon
+
+---
+
+## 🚨 Failure Handling
+
+```yaml
+network_partition:
+  detection: "heartbeat timeout"
+  action: "buffer + retry"
+  recovery: "replay missed events"
+
+node_failure:
+  detection: "missed heartbeats"
+  action: "reroute shards"
+  recovery: "state transfer from replicas"
+
+event_corruption:
+  detection: "checksum mismatch"
+  action: "request retransmit"
+  recovery: "fallback to last known good"
+```
+
+---
+
+## 🔮 Integration Points
+
+### With Distributed SDM
+```yaml
+interface:
+  - event_emitter
+  - event_receiver
+  - state_query
+  - conflict_notify
+```
+
+### With Haforce
+```yaml
+interface:
+  - reality_sync_trigger
+  - integrity_engine_feedback
+  - autoload_decision_input
+```
+
+---
+
+## 📋 Implementation Roadmap
+
+### Phase 1: Core Transport (Week 1-2)
+- [ ] QUIC server/client setup
+- [ ] Basic event framing
+- [ ] Simple sharding
+
+### Phase 2: Advanced Features (Week 3-4)
+- [ ] Vector clock implementation
+- [ ] Flow control
+- [ ] Security layer
+
+### Phase 3: Production Ready (Week 5-6)
+- [ ] Performance optimization
+- [ ] Failure recovery
+- [ ] Monitoring & metrics
+
+---
+
+## 🔍 Open Questions
+
+1. **Shard Strategy**: Nên shard theo resource type hay theo geographic location?
+2. **Compression**: Có nên compress events hay giữ raw cho speed?
+3. **Backpressure**: Algorithm nào phù hợp nhất cho variable network conditions?
+
+---
+
+## 📝 Next Steps
+
+1. Define detailed API surface
+2. Create test scenarios
+3. Benchmark against alternatives
+4. Security audit
+
+---
+
+*Status: DRAFT - Ready for review and feedback*

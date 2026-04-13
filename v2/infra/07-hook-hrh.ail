@@ -1,0 +1,294 @@
+---
+# ⚓ HRH — Hook Register Hook (Cơ quan Hành pháp Can thiệp)
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-hook-hrh"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-HRH-2026-0220"
+  physical_path: "t:/aa/infra/core/rc-core (HRH module)"
+
+---
+
+## I. Triết lý HRH
+
+Hook không phải callback thông thường.
+
+Hook là:
+> **Authority-Managed Intervention Object**
+> (Đối tượng Can thiệp được Thẩm quyền Quản lý)
+
+Hook phải có:
+- **AID** — danh tính chính danh
+- **Scope** — phạm vi can thiệp cụ thể
+- **Priority** — thứ tự ưu tiên
+- **Isolation boundary** — ranh giới cô lập
+
+---
+
+## II. HookPoint Spec — Các điểm Neo Can thiệp
+
+```rust
+pub enum HookPoint {
+    // Inference hooks
+    PreInference,    // Trước khi Refine bắt đầu suy luận
+    MidToken,        // Giữa quá trình token generation
+    PostInference,   // Sau khi Refine xong suy luận
+    
+    // Royal lifecycle hooks
+    PreSeal,         // Trước khi Target/Seal đóng dấu
+    PostSeal,        // Sau khi Seal xong
+    PreLoad,         // Trước khi Loader/Royal xác thực
+    PostLoad,        // Sau khi Loader xác thực thành công
+}
+```
+
+---
+
+## III. Hook Trait — Authority-Gated Interface
+
+```rust
+pub trait Hook: Send + Sync {
+    fn aid(&self) -> &AID;           // Hook phải có AID
+    fn scope(&self) -> HookPoint;    // Phạm vi can thiệp
+    fn priority(&self) -> u8;        // 0 = cao nhất
+
+    fn execute(&self, ctx: &HookContext) -> HookResult;
+    // Nhận immutable context — KHÔNG mutable reference vào kernel
+}
+```
+
+### HookContext — Bối cảnh Can thiệp (Immutable)
+
+```rust
+pub struct HookContext {
+    pub phase: HookPoint,
+    pub actor_aid: AID,
+    pub payload_snapshot: &[u8],    // Snapshot read-only
+    pub evidence_partial: &EvidenceRef,
+    pub timestamp: u64,
+}
+```
+
+### HookResult — Kết quả Can thiệp
+
+```rust
+pub enum HookResult {
+    Continue,                // Không can thiệp, tiếp tục
+    Modify(Vec<u8>),         // Thay thế payload/token (controlled)
+    Deny(String),            // Từ chối với lý do
+}
+```
+
+---
+
+## IV. HRH Struct
+
+```rust
+pub struct Hrh<A: AuthorityProvider> {
+    authority: A,
+    registry: HashMap<HookPoint, Vec<Arc<dyn Hook>>>,
+}
+```
+
+---
+
+## V. Registration Flow — Đăng ký Hook
+
+```rust
+pub fn register_hook(
+    &mut self,
+    hook: Arc<dyn Hook>
+) -> Result<(), HookError> {
+    
+    // Hook PHẢI được authority approve
+    if !self.authority.request_permit(
+        Actor::from_aid(hook.aid()),
+        Action::RegisterHook
+    ).0 {
+        return Err(HookError::Unauthorized);
+    }
+    
+    // Sắp xếp theo priority
+    self.registry
+        .entry(hook.scope())
+        .or_default()
+        .push(hook);
+    
+    Ok(())
+}
+```
+
+---
+
+## VI. Execution Flow — Thực thi Hook
+
+```rust
+pub fn execute_hooks(
+    &self,
+    point: HookPoint,
+    ctx: &HookContext,
+) -> Result<(), HookError> {
+
+    if let Some(hooks) = self.registry.get(&point) {
+        for hook in hooks.iter().sorted_by_key(|h| h.priority()) {
+            match hook.execute(ctx) {
+                HookResult::Continue => continue,
+                HookResult::Modify(_payload) => {
+                    // Thay thế payload theo controlled manner
+                    // Log vào DAGE
+                }
+                HookResult::Deny(reason) => {
+                    return Err(HookError::Denied(reason));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+```
+
+### Isolation Rule — Cô lập Panic
+
+```yaml
+panic_isolation:
+  rule: "Panic trong hook → catch_unwind → HookError"
+  purpose: "Không để hook sập RR Kernel"
+  implementation: "std::panic::catch_unwind"
+```
+
+---
+
+## VII. Fractal Invariance Enforcement (HRH Không được)
+
+```yaml
+hrh_forbidden:
+  - "Lưu dữ liệu persistent"
+  - "Ký signature"
+  - "Mutate AID"
+  - "Ghi SDM trực tiếp"
+  - "Truy cập private key"
+  - "Tạo AID mới"
+  - "Bypass Authority Gate"
+
+hrh_allowed:
+  - "Orchestrate hook execution"
+  - "Log intervention vào DAGE"
+  - "Đọc HookContext (immutable)"
+  - "Phát ra HookResult"
+```
+
+---
+
+## VIII. Cross-language Hook Support
+
+### Hook từ Wasm
+
+```yaml
+wasm_hook:
+  runtime: "Hacetime sandbox"
+  context_passing: "ABI-safe struct"
+  security: "Sandbox isolation"
+  wrapper: "Arc<dyn Hook>"
+```
+
+### Hook từ Python
+
+```yaml
+python_hook:
+  bridge: "rust_python bridge (Phase 2)"
+  forbidden: "Trực tiếp truy cập core"
+  wrapper: "Arc<dyn Hook>"
+  prerequisite: "rust_python bridge stable"
+```
+
+---
+
+## IX. Zero-Cost Guarantee
+
+Nếu không có hook đăng ký:
+
+```rust
+if registry.is_empty() {
+    return Ok(());  // Branch predict true — overhead ≈ 0
+}
+```
+
+Điều này đảm bảo HRH **không làm chậm hệ thống** khi không cần can thiệp.
+
+---
+
+## X. Hook Authority Matrix
+
+```yaml
+hook_authority_matrix:
+  register_hook:
+    T3_plus: "Có thể đăng ký hook (với AID hợp lệ)"
+    T2_minus: "Không được đăng ký hook"
+  
+  define_hookpoint:
+    T3G_L0: "Chỉ T3G (Logic Canon) mới được định nghĩa HookPoint mới"
+    T3C_L1: "T3C có thể đăng ký hook vào HookPoint đã có"
+    vendor_L2: "Không được định nghĩa HookPoint mới"
+  
+  consume_hook:
+    all_layers: "Mọi tầng đều có thể consume hook"
+```
+
+---
+
+## XI. HookError Taxonomy
+
+```rust
+pub enum HookError {
+    Unauthorized,              // AID không có quyền register
+    HookPointNotFound,         // HookPoint không tồn tại
+    Denied(String),            // Hook deny với lý do
+    PanicCaught(String),       // Panic trong hook bị bắt
+    EvidenceEmitFailed,        // Không thể log vào DAGE
+    RegistryFull,              // HookRegistry đạt giới hạn N
+}
+```
+
+---
+
+## XII. Tích hợp vào NKC Boot Sequence
+
+```yaml
+hrh_in_nkc_boot:
+  initialization:
+    step: "Trước Phase A"
+    action: "Khởi tạo HRH với AuthorityProvider từ ACM"
+    note: "HookRegistry bắt đầu empty"
+  
+  hook_registration:
+    window: "Sau initialization, trước first Phase A execution"
+    actors: "T3C layer registers canonical hooks"
+    hook_slots:
+      HOOK_PRE_EXEC: "L1 T3C registers"
+      HOOK_POST_EXEC: "L1 T3C registers"
+      HOOK_TELEPORT: "kernel registers (KERNEL-TP-01)"
+  
+  execution:
+    trigger: "NKC gọi hrh.execute_hooks(point, ctx)"
+    timing:
+      PreInference: "Trước khi CK ExecuteLayer chạy"
+      PostInference: "Sau Phase E settlement"
+      PreSeal: "Trước Target/Seal"
+      PostSeal: "Sau Target/Seal"
+      PreLoad: "Trước Loader/Royal verify"
+      PostLoad: "Sau Loader/Royal verify"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/hook-hrh`
+**Relates-to:** `ros:/infra/v2/core-spine`, `ros:/infra/v2/loader-royal`
+**Status:** CANONICAL DRAFT
+

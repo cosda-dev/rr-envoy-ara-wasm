@@ -1,0 +1,308 @@
+# ARS CORE — Surface Runtime + SRFN Resolver + Mount Pipeline
+
+```yaml
+header:
+  id: AVS://ars.core.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.system.ars.v1
+```
+
+## Cargo workspace layout
+
+```
+avs/runtime/
+├── Cargo.toml          <- workspace
+├── bridge/
+│   ├── ffi_contract.rs
+│   └── abi_types.rs
+├── core/
+│   ├── mod.rs
+│   ├── surface_runtime.rs   <- entry point
+│   ├── srfn_resolver.rs
+│   ├── state_graph.rs
+│   └── mount_pipeline.rs
+├── adapter/
+│   ├── mod.rs
+│   ├── rosa_adapter.rs
+│   ├── qpi_adapter.rs
+│   └── sdme_adapter.rs
+└── execution/
+    ├── mod.rs
+    ├── widget_executor.rs
+    ├── event_dispatcher.rs
+    └── dage_emitter.rs
+```
+
+## surface_runtime.rs — Entry Orchestrator
+
+```rust
+// avs/runtime/core/surface_runtime.rs
+use crate::bridge::abi_types::{ArsRequest, ArsResponse, ArsError};
+use crate::core::{srfn_resolver::SrfnResolver, state_graph::StateGraph,
+                  mount_pipeline::MountPipeline};
+use crate::adapter::{rosa_adapter::RosaAdapter, qpi_adapter::QpiAdapter};
+use crate::execution::dage_emitter::DageEmitter;
+
+pub struct SurfaceRuntime {
+    resolver: SrfnResolver,
+    graph:    StateGraph,
+    pipeline: MountPipeline,
+    dage:     DageEmitter,
+}
+
+impl SurfaceRuntime {
+    pub fn new() -> Self {
+        Self {
+            resolver: SrfnResolver::new(),
+            graph:    StateGraph::new(),
+            pipeline: MountPipeline::new(),
+            dage:     DageEmitter::new(),
+        }
+    }
+
+    pub async fn handle(&self, req: ArsRequest) -> Result<ArsResponse, ArsError> {
+        // 1. Resolve SRFN (from intent or direct)
+        let srfn = match req.modality {
+            ArsModality::DirectSrfn => req.intent.clone(),
+            _ => self.resolver.resolve_intent(&req.intent, &req.context_srfn)
+                    .map_err(|_| ArsError::invalid_srfn(&req.intent))?,
+        };
+
+        // 2. Validate SRFN format
+        if !srfn.starts_with("avs.") {
+            return Err(ArsError::invalid_srfn(&srfn));
+        }
+
+        // 3. Authority check
+        let weight = authority_weight(&req.actor);
+        let node   = self.resolver.lookup_node(&srfn)
+                         .ok_or_else(|| ArsError::invalid_srfn(&srfn))?;
+        if weight < node.region_authority_level() {
+            let ev = self.dage.emit("surface.error",
+                &format!("srfn={},actor={},reason=AUTHORITY_DENIED", srfn, req.actor));
+            return Err(ArsError::authority_denied(&srfn));
+        }
+
+        // 4. State graph transition
+        let state = self.graph.transition(&srfn, &req.actor)
+                        .map_err(|_| ArsError::state_constraint(&srfn))?;
+
+        // 5. Execute mount
+        let mount_result = self.pipeline.execute(&state).await
+                               .map_err(|e| ArsError::runtime_panic(&e.to_string()))?;
+
+        // 6. Emit DAGE evidence
+        let ev_id = self.dage.emit("surface.mount",
+            &format!("srfn={},component={},actor={}",
+                srfn, mount_result.component, req.actor));
+
+        Ok(ArsResponse {
+            component:   mount_result.component,
+            state:       mount_result.state,
+            i18n_keys:   mount_result.i18n_keys,
+            evidence_id: ev_id,
+            srfn,
+            error: None,
+        })
+    }
+}
+
+fn authority_weight(actor: &str) -> u8 {
+    match actor {
+        a if a.starts_with("core://")    => 100,
+        a if a.starts_with("system://")  => 80,
+        a if a.starts_with("partner://") => 50,
+        _                                => 10,
+    }
+}
+```
+
+## srfn_resolver.rs
+
+```rust
+// avs/runtime/core/srfn_resolver.rs
+use std::collections::HashMap;
+use crate::bridge::abi_types::ArsError;
+
+#[derive(Clone, Debug)]
+pub struct SurfaceNodeMeta {
+    pub srfn:           String,
+    pub component:      String,
+    pub region:         String,
+    pub namespace:      String,
+    pub authority_level: u8,
+}
+
+impl SurfaceNodeMeta {
+    pub fn region_authority_level(&self) -> u8 {
+        match self.region.as_str() {
+            "reg.overlay" => 100,
+            "reg.nav"     => 80,
+            "reg.dock"    => 70,
+            "reg.side.p"  => 50,
+            "reg.side.s"  => 40,
+            _             => 30,
+        }
+    }
+}
+
+pub struct SrfnResolver {
+    registry:    HashMap<String, SurfaceNodeMeta>,
+    intent_index: HashMap<String, Vec<String>>,  // keyword -> [srfn]
+}
+
+impl SrfnResolver {
+    pub fn new() -> Self {
+        let mut r = Self {
+            registry:    HashMap::new(),
+            intent_index: HashMap::new(),
+        };
+        r.register_defaults();
+        r
+    }
+
+    pub fn register(&mut self, node: SurfaceNodeMeta) {
+        // Index keywords for intent grounding
+        for word in node.component.split('_') {
+            self.intent_index.entry(word.to_lowercase())
+                .or_default().push(node.srfn.clone());
+        }
+        self.registry.insert(node.srfn.clone(), node);
+    }
+
+    pub fn lookup_node(&self, srfn: &str) -> Option<&SurfaceNodeMeta> {
+        self.registry.get(srfn)
+    }
+
+    pub fn resolve_intent(&self, intent: &str,
+                          context_srfn: &Option<String>) -> Result<String, ()> {
+        let words: Vec<&str> = intent.split_whitespace().collect();
+        let mut candidates: HashMap<&str, usize> = HashMap::new();
+
+        for word in &words {
+            let w = word.to_lowercase();
+            if let Some(srfns) = self.intent_index.get(&w) {
+                for srfn in srfns {
+                    *candidates.entry(srfn.as_str()).or_insert(0) += 1;
+                }
+            }
+        }
+
+        candidates.into_iter()
+            .max_by_key(|(_, score)| *score)
+            .map(|(srfn, _)| srfn.to_string())
+            .ok_or(())
+    }
+
+    fn register_defaults(&mut self) {
+        let defaults = vec![
+            SurfaceNodeMeta { srfn: "avs.hace.surface.navbar.reg.nav.qid".into(),
+                component: "StudioNavbar".into(), region: "reg.nav".into(),
+                namespace: "avs.hace.*".into(), authority_level: 80 },
+            SurfaceNodeMeta { srfn: "avs.hace.surface.editor.reg.main.dual_mode".into(),
+                component: "DualModeEditor".into(), region: "reg.main".into(),
+                namespace: "avs.hace.*".into(), authority_level: 30 },
+            SurfaceNodeMeta { srfn: "avs.hace.surface.shell.reg.dock.hace_cli".into(),
+                component: "AuthorityShell".into(), region: "reg.dock".into(),
+                namespace: "avs.hace.*".into(), authority_level: 70 },
+            SurfaceNodeMeta { srfn: "avs.core.authority.overlay.reg.overlay.enforce".into(),
+                component: "EnforceButton".into(), region: "reg.overlay".into(),
+                namespace: "avs.core.*".into(), authority_level: 100 },
+        ];
+        for node in defaults { self.register(node); }
+    }
+}
+```
+
+## state_graph.rs
+
+```rust
+// avs/runtime/core/state_graph.rs
+use std::collections::HashMap;
+
+#[derive(Clone, Debug)]
+pub struct SurfaceState {
+    pub srfn:       String,
+    pub state:      HashMap<String, String>,
+    pub version:    u64,
+    pub last_actor: String,
+}
+
+pub struct StateGraph {
+    states: HashMap<String, SurfaceState>,
+}
+
+impl StateGraph {
+    pub fn new() -> Self { Self { states: HashMap::new() } }
+
+    pub fn transition(&mut self, srfn: &str, actor: &str) -> Result<SurfaceState, String> {
+        let state = self.states.entry(srfn.to_string()).or_insert_with(|| {
+            SurfaceState {
+                srfn:       srfn.to_string(),
+                state:      HashMap::from([
+                    ("visible".into(), "true".into()),
+                    ("focused".into(), "false".into()),
+                ]),
+                version:    0,
+                last_actor: actor.to_string(),
+            }
+        });
+
+        // Apply focus transition
+        state.state.insert("focused".into(), "true".into());
+        state.version   += 1;
+        state.last_actor = actor.to_string();
+
+        Ok(state.clone())
+    }
+}
+```
+
+## mount_pipeline.rs
+
+```rust
+// avs/runtime/core/mount_pipeline.rs
+use std::collections::HashMap;
+
+pub struct MountResult {
+    pub component:  String,
+    pub state:      HashMap<String, String>,
+    pub i18n_keys:  Vec<String>,
+}
+
+pub struct MountPipeline;
+
+impl MountPipeline {
+    pub fn new() -> Self { Self }
+
+    pub async fn execute(&self, state: &super::state_graph::SurfaceState)
+        -> Result<MountResult, String>
+    {
+        if state.srfn.is_empty() {
+            return Err("Empty SRFN".into());
+        }
+
+        // Derive component name from SRFN last segment
+        let component = state.srfn
+            .split('.').last()
+            .unwrap_or("UnknownWidget")
+            .split('_').map(|w| {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_uppercase().collect::<String>() +
+                    c.as_str()).unwrap_or_default()
+            }).collect::<Vec<_>>().join("");
+
+        // Derive i18n keys
+        let i18n_keys = vec![
+            format!("{}.label", state.srfn),
+            format!("{}.tooltip", state.srfn),
+        ];
+
+        Ok(MountResult { component, state: state.state.clone(), i18n_keys })
+    }
+}
+```

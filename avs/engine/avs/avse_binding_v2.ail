@@ -1,0 +1,63 @@
+---
+header:
+  id: AVS://engine.avse.binding.v2
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: 2.0.0
+  updated: 2026-03-24
+  author: CTO
+  supersedes: AVS://ars.avse-binding.v1
+---
+
+# AVS ↔ AVSE Binding (v2)
+
+## Purpose
+- Chuẩn hóa entrypoint execution: **AVSE là cổng bắt buộc** trước ARS.
+- Hợp nhất authority gating + DAGE evidence + orchestration.
+
+## Binding Rule (Hard)
+- Surface **không** gọi ARS trực tiếp.
+- Mọi execution phải đi qua `AVSEEngine.handle()`.
+
+## Updated Invariant
+- OLD: Surface = Pure View (no logic execution)
+- NEW: Surface = Authority-aware Execution Interface
+  - no direct runtime call
+  - must go through AVSE
+
+## SRS Pipeline (After AVSE)
+1. Intent (SurfaceSignal)
+2. AVSE Execution (entrypoint)
+3. Context resolution
+4. ASO selection
+5. Hook execution
+6. Layout decision
+7. Render
+
+## Execution Chain
+Surface (Dart)
+→ AVSE FFI `avse_handle_intent`
+→ AVSEEngine.handle()
+→ ACM gate (pass-through / real)
+→ AVS Runtime (ARS)
+→ DAGE emit
+→ Surface update
+
+## FFI Contract (Entry)
+- Symbol: `avse_handle_intent`
+- ABI: request-response + stream safe
+- Error model: enum (AUTH_DENIED, INVALID_SRFN, RUNTIME_PANIC)
+
+## Required Components
+- `ACM gate` (stub ok, replaceable by ACME)
+- `DAGE emitter` (evidence)
+- `AVSEBridge` (routes to ARS)
+
+## Migration Notes
+- Replace `ArsRuntime.instance.call(...)`
+- Use `AvseSurface.instance.call(intent, actor)`
+
+## Evidence & Trace
+- Every execution emits DAGE evidence before UI update.
+- Poly ledger integration is optional but **AVSE-ready**.

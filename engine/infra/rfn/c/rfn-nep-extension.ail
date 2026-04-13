@@ -1,0 +1,564 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.rfn.nep_extension.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: RFN-NEP-EXTENSION
+  authority: CRD / CSA
+  seal_state: CANON
+  version: 1.0.0
+  canon_type: KNOWLEDGE_DOC
+  covers: [NEP_Extension, NAP_Resource, Partner_impl, HookPoint_taxonomy, Welding_flow, Crystallization]
+  wit_ref: "rfn/c/wit/interface_adapter.wit"
+
+---
+
+# 🧬 RFN NEP Extension Canon v1.0
+
+**Cơ chế mở rộng RFN qua NEP/NAP — Partner `impl` Royal RFN with Hooks**
+
+> "Royal giữ Skeleton + Hookpoints. Partner cung cấp NEP (bắp thịt). HRH điều phối."
+
+---
+
+## I. TRIẾT LÝ: FUNCTIONAL EVOLUTION (không phải OOP Inheritance)
+
+```yaml
+philosophy:
+  not_override: "Partner KHÔNG ghi đè (override) Mother Engine"
+  not_fork: "Partner KHÔNG fork Royal RFN"
+  correct_model: "Partner đăng ký NEP vào HookPoints của Royal pipeline"
+
+  analogy:
+    os_kernel: "Royal = kernel (bất biến). Partner = kernel module (gắn vào slot)."
+    human_body: "Royal = xương sống + thần kinh. Partner = bắp thịt. HRH = hệ thần kinh điều phối."
+    drupal: "Hookpoints sealed by Royal. Partner implements hook, cannot add hookpoints."
+
+  feh_invariant:
+    rule: "NEP mở rộng nhưng KHÔNG thay đổi FEH của Royal RFN"
+    reason: "FEH xác minh I/O Contract của Mother Engine — Extension không phá vỡ contract"
+    consequence: "Cùng u.tool.html-clean FEH dù có hay không có NEP extension"
+```
+
+---
+
+## II. CÚ PHÁP EXTENSION
+
+### 2.1 Partner RFN Extension Declaration
+
+```yaml
+# File: ha:/k/partners/<partner>/rfn/<extension_id>.ail
+rfn_extension:
+  # Identity
+  id: "<partner>.tool.html-clean-plus"     # extension id
+  extends: "u.tool.html-clean"              # Royal RFN (phải là valid registered RFN)
+  version: "1.0.0"
+  owner_afn: "u.allia.csa"
+
+  # IO Contract — PHẢI inherit từ Royal RFN
+  io_spec:
+    interface_id: "sys.v1.text_cleaner"     # kế thừa y nguyên
+    input_struct: "RC://k/schema/struct/html_input"
+    output_struct: "RC://k/schema/struct/ail_document"
+    note: "Không được thay đổi interface_id — FEH invariant"
+
+  # NEP particles — mảnh logic siêu nhỏ cấy vào pipeline
+  particles:
+    - nep_id: "nep.csa.translate"
+      type: TRANSFORM                        # TRANSFORM | FILTER | ENRICH | OBSERVE
+      hook_point: PostInference              # sealed hook point
+      runtime: "python3"                     # source runtime
+      crystallized: "nep.csa.translate.wasm" # sealed .wasm sau crystallize
+      fah: "SHA3_256:FAH-NEP-CSA-TRANSLATE-..."
+      capabilities: ["data.read", "infra.metric"]
+      priority: STANDARD
+      failure_mode: LOG_AND_CONTINUE
+      desc: "Dịch output sang ngôn ngữ locale của Actor sau khi Royal clean xong"
+
+    - nep_id: "nep.csa.summarize"
+      type: ENRICH
+      hook_point: PreSeal
+      runtime: "python3"
+      crystallized: "nep.csa.summarize.wasm"
+      fah: "SHA3_256:FAH-NEP-CSA-SUMMARIZE-..."
+      capabilities: ["data.read", "atom.invoke"]
+      priority: STANDARD
+      failure_mode: LOG_AND_CONTINUE
+      desc: "Thêm summary block vào AIL document trước khi Royal seal"
+
+  # NAP resources — dữ liệu/config đi kèm NEP
+  nap_resources:
+    - nap_id: "nap.csa.locale-map"
+      type: CONFIG                           # CONFIG | MEDIA | KNOWLEDGE | TEMPLATE
+      path: "ha:/k/partners/csa/nap/locale-map.cbor"
+      fah: "SHA3_256:FAH-NAP-LOCALE-..."
+      consumed_by: ["nep.csa.translate"]
+
+    - nap_id: "nap.csa.summary-template"
+      type: TEMPLATE
+      path: "ha:/k/partners/csa/nap/summary-tmpl.ail"
+      fah: "SHA3_256:FAH-NAP-SUMMARY-TMPL-..."
+      consumed_by: ["nep.csa.summarize"]
+
+  # Royal Standard Requirements — auto-injected (không cần khai báo)
+  # RS-1: e.meter.check ON_LOAD (samsung.ss24)
+  # RS-2: u.tool.seal ON_GENERATE (royal.official)
+  # RS-3: f.nkc.check ON_PUBLISH
+  # RS-4: g.audit.trail ON_COMPLETE
+```
+
+---
+
+## III. NEP — NANO ENGINE PARTICLE
+
+### 3.1 Định nghĩa
+
+```yaml
+nep_definition:
+  name: "Nano Engine Particle"
+  nature: "Logic thực thi siêu nhỏ — ONE focus, ONE hook point"
+  sealing: ".wasm (CEP — Crystallized Execute Particle)"
+  identity: "nep.<owner>.<function>.<version>"
+  examples:
+    - "nep.csa.translate.v1"
+    - "nep.vibe.beauty-filter.v1"
+    - "nep.partner.sentiment-score.v1"
+
+  properties:
+    single_responsibility: "Mỗi NEP chỉ làm MỘT việc tại MỘT hook point"
+    pure_function: "is_pure: true → no side effects (preferred)"
+    wasm_isolated: "Chạy trong WASM sandbox với resource limits"
+    fah_bound: "FAH verify bản chất NEP trước khi load"
+    feh_compatible: "IO Interface phải compatible với Royal RFN FEH"
+```
+
+### 3.2 NEP Types
+
+```yaml
+nep_types:
+  TRANSFORM:
+    desc: "Biến đổi payload — input và output cùng struct type"
+    hook_points: [PreInference, PostInference, PreSeal, PostSeal]
+    example: "Translate language, format conversion"
+    io: "same struct in → modified struct out"
+
+  FILTER:
+    desc: "Lọc/loại bỏ nội dung — có thể drop pipeline"
+    hook_points: [PreInference, PreAuthority, PreExecution]
+    example: "Content moderation, PII removal"
+    io: "payload in → pass(payload) | drop(error)"
+
+  ENRICH:
+    desc: "Bổ sung thêm dữ liệu vào payload"
+    hook_points: [PostInference, PreSeal]
+    example: "Add summary, add tags, add metadata"
+    io: "payload in → enriched payload out"
+
+  OBSERVE:
+    desc: "Quan sát không thay đổi — metrics/logging only"
+    hook_points: [PreExecution, PostExecution, PostCommit]
+    example: "Emit metrics, trace logging"
+    io: "payload in → emit-and-pass(payload, event)"
+
+  INTERCEPT:
+    desc: "Bẻ lái hoàn toàn — thay thế core logic (cần CRITICAL priority)"
+    hook_points: [PreExecution]
+    authority: "CRITICAL — cần ACME signature"
+    example: "A/B testing, shadow mode, debug override"
+    io: "payload in → transform(new_payload)"
+```
+
+### 3.3 NAP — Nano Artifact Particle
+
+```yaml
+nap_definition:
+  name: "Nano Artifact Particle"
+  nature: "Dữ liệu/tài nguyên hỗ trợ NEP — passive, không execute"
+  types:
+    CONFIG: "CBOR/JSON config cho NEP"
+    MEDIA: "Image/audio resource cho NEP"
+    KNOWLEDGE: "AIL knowledge fragment"
+    TEMPLATE: "Output template"
+    MODEL: "ML model weights (.wasm-nn compatible)"
+
+  identity: "nap.<owner>.<resource>.<version>"
+  binding: "NAP bind vào NEP qua consumed_by field"
+  sealing: "u.tool.seal → FAH verified trước khi NEP load"
+```
+
+---
+
+## IV. HOOK POINT TAXONOMY (Royal Sealed)
+
+```yaml
+hookpoint_taxonomy:
+  note: "Sealed by Royal — vendor/partner KHÔNG thể thêm hookpoint mới"
+  rule: "Partner chỉ implement hooks vào slots có sẵn"
+
+  # ── PARTNER / ME LAYER ──────────────────────────────────────
+  partner_layer:
+    PreInference:
+      desc: "Trước khi Royal core xử lý input"
+      allowed_types: [TRANSFORM, FILTER, ENRICH]
+      authority: T2+
+      use_case: "Input validation, pre-processing, format conversion"
+
+    PostInference:
+      desc: "Sau khi Royal core xử lý xong"
+      allowed_types: [TRANSFORM, ENRICH, OBSERVE]
+      authority: T2+
+      use_case: "Language translation, post-processing, result enrichment"
+
+    OnRefine:
+      desc: "Tinh luyện trong quá trình xử lý (mid-stream)"
+      allowed_types: [TRANSFORM, OBSERVE]
+      authority: T2+
+      use_case: "Token-level filtering, streaming refinement"
+
+    OnExtValidate:
+      desc: "Validation bổ sung từ Partner"
+      allowed_types: [FILTER]
+      authority: T2+
+      use_case: "Domain-specific validation, partner schema check"
+
+  # ── HACE / PLATFORM LAYER ────────────────────────────────────
+  hace_layer:
+    PrePlatformInit:
+      desc: "Trước khi platform/hardware init"
+      allowed_types: [OBSERVE, TRANSFORM]
+      authority: T3+
+
+    OnIoEvent:
+      desc: "Bridge OS signals (biometrics, hardware events)"
+      allowed_types: [TRANSFORM, FILTER]
+      authority: T3+
+
+    OnInjectAuthority:
+      desc: "Attach ATK / platform attestation"
+      allowed_types: [ENRICH]
+      authority: T4+
+
+  # ── RADA / ARE LAYER ─────────────────────────────────────────
+  are_layer:
+    PreAuthority:
+      desc: "Trước khi authority gate"
+      allowed_types: [FILTER, OBSERVE]
+      authority: T3+
+      use_case: "Custom policy pre-check"
+
+    PostAuthority:
+      desc: "Sau khi authority pass"
+      allowed_types: [ENRICH, OBSERVE]
+      authority: T3+
+
+    PreGovernance:
+      desc: "Trước khi governance/ACM"
+      allowed_types: [OBSERVE]
+      authority: T3+
+
+    PostGovernance:
+      desc: "Sau khi governance decision"
+      allowed_types: [OBSERVE]
+      authority: T3+
+
+  # ── ROYDA / RR LAYER ─────────────────────────────────────────
+  royda_layer:
+    PreExecution:
+      desc: "Trước khi deterministic execution"
+      allowed_types: [FILTER, INTERCEPT]
+      authority: T4+  # rất hạn chế
+      note: "INTERCEPT chỉ dùng với CRITICAL priority + ACME sig"
+
+    PostExecution:
+      desc: "Sau execution, trước commit"
+      allowed_types: [OBSERVE, ENRICH]
+      authority: T3+
+
+    PreSeal:
+      desc: "Trước khi Royal seal artifact"
+      allowed_types: [ENRICH, TRANSFORM]
+      authority: T2+
+      use_case: "Thêm summary, tags, partner metadata vào output"
+
+    PostSeal:
+      desc: "Sau khi sealed — read-only, chỉ observe"
+      allowed_types: [OBSERVE]
+      authority: T2+
+
+    PreCommit:
+      desc: "Trước khi commit vào Poly-Ledger"
+      allowed_types: [OBSERVE]
+      authority: T4+
+
+    PostCommit:
+      desc: "Sau khi committed — final"
+      allowed_types: [OBSERVE]
+      authority: T2+
+
+  # ── LIFECYCLE ────────────────────────────────────────────────
+  lifecycle:
+    OnInit:     {desc: "NEP init", types: [OBSERVE]}
+    OnTerminate: {desc: "NEP cleanup", types: [OBSERVE]}
+    OnSuccess:  {desc: "Pipeline success signal", types: [OBSERVE]}
+    OnFailure:  {desc: "Pipeline failure signal", types: [OBSERVE]}
+    OnEscalation: {desc: "Authority escalation event", types: [OBSERVE]}
+```
+
+---
+
+## V. WELDING FLOW — Python/Dart → WASM → Rust
+
+### 5.1 Cross-Runtime Welding Architecture
+
+```
+Partner Source Code (Python / Dart / TypeScript)
+    ↓
+[u.tool.seal-weld] — Crystallization Tool
+    ↓  reads interface_adapter.wit
+    ↓  validates BaseIO/FlutterHook matches WIT interface
+    ↓  compiles → .wasm CEP
+    ↓  u.tool.seal → FAH + Royal Header
+    ↓
+NEP (.wasm) — Crystallized Execute Particle
+    ↓
+[m.rfn.register] — NEP đăng ký vào HRH với HookManifest
+    ↓
+HRH Registry (hook_id, namespace, hook_points, FAH, capabilities...)
+    ↓
+[Runtime: RAC call → Mother Engine (Rust)]
+    ↓
+Hook Discovery: HRH query registered NEPs cho RFN namespace
+    ↓
+WASM VM load NEP (verify FAH) → apply-hook(point, payload, token)
+    ↓
+NEP execute in WASM sandbox (capability-checked, resource-limited)
+    ↓
+outcome: pass | transform | drop | emit-and-pass
+    ↓
+Mother Engine nhận outcome → tiếp tục pipeline
+```
+
+### 5.2 Python Source → NEP Wasm
+
+```python
+# Partner viết Python BaseIO subclass
+from royal.base_io import BaseIO, HookResult
+
+class HtmlTranslateNEP(BaseIO):
+    """NEP: Translate AIL output sang locale Actor"""
+    INTERFACE_ID = "sys.v1.text_cleaner"   # phải match Royal RFN
+    HOOK_POINT = "PostInference"
+    NEP_ID = "nep.csa.translate.v1"
+
+    def process(self, payload: dict) -> dict:
+        ail_content = payload["content"]
+        locale = payload["metadata"].get("actor_locale", "vi")
+        translated = self._translate(ail_content, locale)
+        return {**payload, "content": translated}
+
+    def _translate(self, content: bytes, locale: str) -> bytes:
+        # Translation logic...
+        ...
+```
+
+```bash
+# Crystallize Python → WASM
+u.tool.seal-weld \
+  --source nep_csa_translate.py \
+  --lang python3 \
+  --interface sys.v1.text_cleaner \
+  --wit rfn/c/wit/interface_adapter.wit \
+  --output nep.csa.translate.wasm
+
+# Verify WIT compliance + FAH
+u.tool.seal-weld verify nep.csa.translate.wasm \
+  --interface sys.v1.text_cleaner \
+  --expected-fah SHA3_256:FAH-NEP-CSA-TRANSLATE-...
+```
+
+### 5.3 Dart Source → NEP Wasm (Flutter Surface Hooks)
+
+```dart
+// Partner viết Dart hook cho Surface/UI layer
+import 'package:royal_hooks/royal_hooks.dart';
+
+class BeautyFilterNEP extends RoyalHook {
+  @override
+  String get interfaceId => "media.v1.image_raw";
+
+  @override
+  String get hookPoint => "PostInference";
+
+  @override
+  HookResult process(Payload payload) {
+    final imageBytes = payload.content;
+    final filtered = applyBeautyFilter(imageBytes);
+    return HookResult.transform(
+      payload.copyWith(content: filtered),
+    );
+  }
+}
+```
+
+### 5.4 Rust Core — Hook Invocation
+
+```rust
+// Mother Engine (Rust) gọi hook tại hook point
+impl HtmlCleanerEngine {
+    pub async fn execute(&self, input: HtmlInput) -> Result<AilDocument, ErrorEnvelope> {
+        // 1. Standard Royal process
+        let ail_doc = self.royal_clean(input)?;
+
+        // 2. HRH query: có NEP nào register cho PostInference của u.tool.html-clean?
+        let neps = HRH.discover_hooks(
+            namespace: "u.tool.html-clean",
+            hook_point: HookPoint::PostInference,
+        ).await?;
+
+        // 3. Execute NEP chain (deterministic ordering)
+        let mut payload = Payload::from(ail_doc);
+        for nep in neps.sorted_deterministic() {
+            let token = CapabilityToken::from_nep(&nep);
+            match WASM_VM.apply_hook(nep, HookPoint::PostInference, payload.clone(), token).await? {
+                Outcome::Pass(p)         => payload = p,
+                Outcome::Transform(p)    => payload = p,
+                Outcome::Drop(err)       => return Err(err),
+                Outcome::EmitAndPass(p, evt) => {
+                    CAEM.emit(evt).await;
+                    payload = p;
+                }
+            }
+        }
+
+        // 4. PreSeal NEPs
+        let neps_preseal = HRH.discover_hooks("u.tool.html-clean", HookPoint::PreSeal).await?;
+        for nep in neps_preseal {
+            payload = WASM_VM.apply_hook(nep, HookPoint::PreSeal, payload, ...).await?;
+        }
+
+        // 5. Royal Standard RS-2: u.tool.seal (auto-injected)
+        let sealed = ROYAL_SEAL.seal(payload)?;
+
+        Ok(sealed)
+    }
+}
+```
+
+---
+
+## VI. NEP REGISTRATION FLOW
+
+```yaml
+nep_registration_flow:
+  actor: "Partner (u.allia.csa)"
+
+  step_1_declare:
+    action: "Partner viết rfn_extension.ail"
+    output: "Extension declaration với NEP list"
+
+  step_2_crystallize:
+    action: "u.tool.seal-weld → compile Python/Dart → .wasm"
+    tool: "u.tool.seal-weld"
+    wit_ref: "rfn/c/wit/interface_adapter.wit"
+    output: "NEP .wasm binary với FAH"
+
+  step_3_seal:
+    action: "u.tool.seal → Royal seal NEP với Royal Header + FEH/FAH"
+    tool: "u.tool.seal (RS-2)"
+    output: "Sealed NEP .wasm (CEP)"
+
+  step_4_nkc_check:
+    action: "f.nkc.check → NKC-V2 conformance trial"
+    checks:
+      - "WIT interface compliance"
+      - "FEH compatible với extends-rfn"
+      - "Capability set declared"
+      - "is_pure verified"
+      - "Resource limits declared"
+    output: "Conformance certificate"
+
+  step_5_hrh_register:
+    action: "m.rfn.register → submit HookManifest vào HRH"
+    hrh_entry:
+      hook_id: "nep.csa.translate.v1.post_inference"
+      namespace: "u.tool.html-clean"
+      hook_type: POST_EXECUTE
+      implementation_rfn: "u.allia.csa/nep.translate.v1"
+      is_pure: true
+      no_std_compatible: false
+      failure_mode: LOG_AND_CONTINUE
+      registered_by: "u.allia.csa"
+      registration_signature: "Ed25519:..."
+
+  step_6_active:
+    action: "NEP sẵn sàng — HRH bắt đầu inject vào pipeline từ epoch tiếp theo"
+    note: "Epoch-stable: hook order không thay đổi trong suốt epoch"
+```
+
+---
+
+## VII. AUTHORITY CONSTRAINTS
+
+```yaml
+authority_constraints:
+  partner_cannot:
+    - "Thêm hookpoint mới (chỉ Royal sealed hookpoints)"
+    - "Assign priority CRITICAL mà không có ACME signature"
+    - "Override FEH của Royal RFN"
+    - "Bypass ROYDA circuit breaker"
+    - "Modify immutable hook context"
+    - "Escalate capabilities vượt actor authority level"
+
+  partner_can:
+    - "Implement hook tại bất kỳ sealed hookpoint nào (với đủ authority level)"
+    - "Chain nhiều NEP vào nhiều hookpoints"
+    - "Provide NAP resources cho NEP"
+    - "Request capability escalation qua RCM (với đúng process)"
+    - "Crystallize Python/Dart/TypeScript → WASM"
+
+  royda_supremacy:
+    rule: "ROYDA/RR Violation → stop toàn chain ngay lập tức"
+    reason: "Deterministic execution không thể bị partner override"
+    circuit_breaker: "Bất kể NEP nào đang chạy, Violation = ABORT"
+```
+
+---
+
+## VIII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  extension_format: |
+    rfn_extension:
+      id: "<partner>.tool.<name>"
+      extends: "Royal RFN id"
+      particles:
+        - nep_id: "<id>"
+          type: TRANSFORM|FILTER|ENRICH|OBSERVE|INTERCEPT
+          hook_point: <sealed hookpoint>
+          runtime: python3|dart|wasm|rust
+          crystallized: "<nep>.wasm"
+
+  hookpoint_layers:
+    Partner: [PreInference, PostInference, OnRefine, OnExtValidate]
+    HACE:    [PrePlatformInit, OnIoEvent, OnInjectAuthority]
+    ARE:     [PreAuthority, PostAuthority, PreGovernance, PostGovernance]
+    ROYDA:   [PreExecution, PostExecution, PreSeal, PostSeal, PreCommit, PostCommit]
+    Life:    [OnInit, OnTerminate, OnSuccess, OnFailure, OnEscalation]
+
+  nep_types: [TRANSFORM, FILTER, ENRICH, OBSERVE, INTERCEPT]
+  nap_types: [CONFIG, MEDIA, KNOWLEDGE, TEMPLATE, MODEL]
+
+  crystallize_cmd: "u.tool.seal-weld --source <file> --lang <lang> --interface <id> --wit interface_adapter.wit"
+
+  feh_invariant: "NEP extension KHÔNG thay đổi FEH của Royal RFN"
+  royda_rule: "ROYDA Violation → circuit break toàn chain"
+```
+
+---
+
+**END OF RFN NEP EXTENSION CANON v1.0**
+*CSA compilation — Era 5 CAFE*
+*wit_ref: rfn/c/wit/interface_adapter.wit*
+*Authority: CRD / CGE approval pending*

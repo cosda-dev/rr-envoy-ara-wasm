@@ -1,0 +1,97 @@
+---
+header:
+  id: OMINA://know.index.v1
+  intent: KNOWLEDGE_INDEX
+  status: ACTIVE
+  author: CSA
+  locale: vi-85
+  version: 1.2.0
+  updated: 2026-03-28
+---
+
+# hace-omina — Knowledge Index
+
+## What is Omina?
+
+```
+Omina = Observable Machine Intelligence Node Architecture
+      = Visualization runtime layer của COSDA
+      = NOT a UI framework
+      = GPU-accelerated graph renderer + surface hook system for AVS
+
+Core flow (target):
+  LocalExplorer → FileGraph → GpuLayoutBridge → OminaStateStore
+       ↓
+  InspectorDeltaRenderer (shook fragments) → Web/Tauri surface
+       ↓
+  LiveOminaDispatcher → AVSEEngine → DAGE → Authority Surface
+```
+
+## Workspace Structure
+
+```
+t:/hace/engine/hace/omina/
+├── core/         Camera, Surface, Interaction — CANONICAL (90%)
+├── render/       OminaState delta stream — NEEDS REFACTOR (55%)
+├── shook/        HookRegistry + AIL compiler + cache — SOLID (75%)
+├── hot/
+│   ├── layout/   Barnes-Hut GPU layout — SKELETON (40%)
+│   ├── widget/   Atomic widget types — STUB (30%)
+│   ├── theme/    ThemeEngine CSS vars — WORKING (70%)
+│   ├── panel/    HotPanel rules — THIN OK (65%)
+│   ├── form/     FormField validate — WORKING (70%)
+│   ├── style/    StyleResolver — CONTRACT (60%)
+│   ├── decora/   DAP resolver + seals — CONTRACT (60%)
+│   └── plg-editor/ EditorConfig — STUB (35%)
+├── hot-cache/    Multi-layer cache — COMPLETE (85%)
+├── explorer/     FileGraph + OminaExplorer trait — NO IMPL (45%)
+├── inspector/    Node introspection surface — STUB (25%)
+├── i18n/         I18nVault + ContextI18n — WORKING (75%)
+├── plg-ail-viewer/ AIL preview plugin — MINIMAL (35%)
+└── themes/       carbon.ail
+
+# AVS bridge
+ t:/hace/engine/hace/avs/omina/
+ ├── dispatcher.rs  PassthroughDispatcher (NEED LiveOminaDispatcher)
+ └── types.rs       OminaRequest, RuntimeKind
+
+# AVS SDK render path (uses omina hot-cache + shook)
+ t:/hace/engine/hace/avs/sdk/runtime_bridge/render.rs
+```
+
+## Fill Plan
+
+Xem: `hole-omina-fill.ail` — FAN với IPO đầy đủ
+
+| FAN | Name | Priority | Effort | Fixes |
+|-----|------|----------|--------|-------|
+| FAN-01 | OminaStateStore | CRITICAL | 2h | OMINA-VIOL-001 |
+| FAN-02 | LiveOminaDispatcher | CRITICAL | 4h | OMINA-VIOL-002 |
+| FAN-03 | InspectorDeltaRenderer | MEDIUM | 2h | OMINA-VIOL-003 |
+| FAN-04 | LocalExplorerImpl | MEDIUM | 3h | OMINA-VIOL-005 |
+| FAN-05 | GpuLayoutBridge | MEDIUM | 3h | OMINA-VIOL-004 |
+| FAN-06 | ShookRegistryLoader | MEDIUM | 2h | OMINA-VIOL-007 |
+| FAN-07 | OminaDeltaEndpoint | MEDIUM | 2h | OMINA-VIOL-006 |
+| FAN-08 | InspectorHotAdapter | LOW | 2h | OMINA-VIOL-008 |
+
+## CRD Canon Pack (Runtime Alignment)
+
+```yaml
+canon_pack:
+  name: OMINA_RUNTIME_ALIGNMENT
+  version: v1
+  artifacts:
+    - omina-runtime-binding.ail
+    - avs-surface-protocol.ail
+    - dage-ui-evidence.ail
+    - omina-state-projection.ail
+    - omina-hot-reload-governance.ail
+    - explorer-resource-bridge.ail
+```
+
+## Health Score
+
+```yaml
+before_fill: 57%
+after_fill:  88% (projected, with CRD canon alignment)
+```

@@ -1,0 +1,474 @@
+# RACE — TRANSPORT PLUGIN SPEC
+## RAC Adapter / Transport / Plugin Architecture
+
+```yaml
+header:
+  id: RC://race.transport-plugin.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.transport.plugin"
+  lazy_type: "knowledge_reference"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  knowledge:
+    - "ha:/k/engine/me/race/c/race-module-architecture.ail"
+    - "ha:/k/topics/rac/x/rac-over-mcp-adapter.ail"
+    - "ha:/k/topics/rac/r/rac-security-invariants.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN TRANSPORT PLUGIN
+
+```yaml
+transport_plugin_overview:
+  purpose: |
+    RAC Transport Plugin là extensible adapter layer cho phép
+    RACE nhận/gửi RAC frames qua bất kỳ transport nào
+    (MCP / gRPC / WebSocket / A2A / FFI / Hostcall)
+    mà không thay đổi core RACE logic.
+
+  plugin_contract:
+    rule: "Mọi transport plugin đều phải là carrier_only"
+    invariant: "Plugin không được parse RC, không execute IPO"
+    interface: "RaxTransport trait (Rust)"
+
+  plugin_taxonomy:
+    native:
+      - "A2A (Actor-to-Actor in-process)"
+      - "gRPC (remote service mesh)"
+      - "WebSocket (streaming)"
+    ai_bridge:
+      - "MCP carrier (Claude Desktop / Trae)"
+    embedded:
+      - "FFI (WASM/native interop)"
+      - "Hostcall (WASM sandbox)"
+    future:
+      - "P2P (libp2p)"
+      - "QUIC (ultra-low latency)"
+```
+
+---
+
+## 📦 RAC ADAPTER CORE INTERFACE
+
+```yaml
+rac_adapter_interface:
+  rust_trait:
+    name: "RacAdapter"
+    code: |
+      #[async_trait]
+      pub trait RacAdapter: Send + Sync {
+          /// Adapter identifier
+          fn adapter_id(&self) -> &'static str;
+
+          /// Transport tier this adapter operates on
+          fn tier(&self) -> TransportTier;
+
+          /// Send a RAC frame to target endpoint
+          async fn send(
+              &self,
+              target: Endpoint,
+              frame: RacFrame,
+          ) -> Result<(), AdapterError>;
+
+          /// Receive a RAC frame (server-side)
+          async fn recv(&self) -> Result<(Endpoint, RacFrame), AdapterError>;
+
+          /// Check if adapter is healthy
+          fn health(&self) -> AdapterHealth;
+      }
+
+  rac_frame_type:
+    code: |
+      pub struct RacFrame {
+          pub call_id: CallId,          // 16 bytes — for replay guard
+          pub message_type: &'static str, // always "rac_frame"
+          pub payload: Vec<u8>,          // opaque bytes — NEVER parsed
+      }
+
+      impl RacFrame {
+          pub fn message_type_valid(&self) -> bool {
+              self.message_type == "rac_frame"
+          }
+      }
+
+  transport_tier:
+    code: |
+      pub enum TransportTier {
+          Local,   // in-process / IPC
+          P2P,     // direct peer
+          Cluster, // gRPC mesh
+          Global,  // federated
+          MCP,     // AI agent bridge
+      }
+
+  adapter_error:
+    code: |
+      pub enum AdapterError {
+          InvalidMessageType,  // INV-01
+          SizeOverflow,        // INV-12
+          ReplayDetected,      // INV-06
+          MalformedFrame,      // INV-12
+          TransportFailure,    // network error
+          ForwardFailure,      // gateway unreachable
+      }
+```
+
+---
+
+## 📦 PLUGIN 1 — A2A ADAPTER (In-Process)
+
+```yaml
+a2a_adapter:
+  id: "a2a-local"
+  tier: "Local"
+  use_case: "Actor-to-Actor trong cùng Rosa node"
+  latency: "< 0.1ms"
+  protocol: "Shared memory channel / tokio::mpsc"
+
+  implementation:
+    code: |
+      pub struct A2AAdapter {
+          channels: Arc<DashMap<ActorId, mpsc::Sender<RacFrame>>>,
+      }
+
+      #[async_trait]
+      impl RacAdapter for A2AAdapter {
+          fn adapter_id(&self) -> &'static str { "a2a-local" }
+          fn tier(&self) -> TransportTier { TransportTier::Local }
+
+          async fn send(
+              &self, target: Endpoint, frame: RacFrame,
+          ) -> Result<(), AdapterError> {
+              // Type guard — INV-01
+              if !frame.message_type_valid() {
+                  return Err(AdapterError::InvalidMessageType);
+              }
+              let tx = self.channels.get(&target.actor_id)
+                  .ok_or(AdapterError::TransportFailure)?;
+              tx.send(frame).await.map_err(|_| AdapterError::ForwardFailure)
+          }
+      }
+
+  invariants_enforced:
+    - "INV-01: message_type guard"
+    - "INV-06: replay protection via RACE ReplayLedger"
+    - "INV-07: payload forwarded unchanged"
+```
+
+---
+
+## 📦 PLUGIN 2 — gRPC ADAPTER (Cluster)
+
+```yaml
+grpc_adapter:
+  id: "grpc-cluster"
+  tier: "Cluster"
+  use_case: "Service-to-service trong cluster / Helio Cloud"
+  latency: "~1-5ms"
+  protocol: "gRPC over HTTP/2 + mTLS"
+
+  proto_definition:
+    code: |
+      syntax = "proto3";
+      package race;
+
+      service RacTransport {
+        rpc SendFrame(RacFrameRequest) returns (RacFrameResponse);
+        rpc StreamFrames(stream RacFrameRequest) returns (stream RacFrameResponse);
+      }
+
+      message RacFrameRequest {
+        string call_id = 1;       // UUID bytes as hex
+        string message_type = 2;  // always "rac_frame"
+        bytes payload = 3;        // opaque — server MUST NOT parse
+      }
+
+      message RacFrameResponse {
+        string call_id = 1;
+        string status = 2;  // "ok" | "replay_detected" | "type_invalid" | "size_overflow"
+      }
+
+  server_invariants:
+    code: |
+      async fn send_frame(
+          &self, req: RacFrameRequest,
+      ) -> Result<RacFrameResponse> {
+          // INV-01: type guard
+          if req.message_type != "rac_frame" {
+              return Ok(RacFrameResponse {
+                  call_id: req.call_id,
+                  status: "type_invalid".to_string(),
+              });
+          }
+
+          // INV-12: size guard
+          if req.payload.len() > self.max_payload_bytes {
+              return Ok(RacFrameResponse {
+                  call_id: req.call_id,
+                  status: "size_overflow".to_string(),
+              });
+          }
+
+          // INV-06: replay guard
+          let call_id = parse_call_id(&req.call_id)?;
+          if self.ledger.seen(&call_id) {
+              return Ok(RacFrameResponse {
+                  call_id: req.call_id,
+                  status: "replay_detected".to_string(),
+              });
+          }
+          self.ledger.record(call_id);
+
+          // Forward to RACE — unchanged bytes
+          self.race_gateway.forward(req.payload).await?;
+
+          Ok(RacFrameResponse {
+              call_id: req.call_id,
+              status: "ok".to_string(),
+          })
+      }
+```
+
+---
+
+## 📦 PLUGIN 3 — MCP CARRIER ADAPTER (AI Bridge)
+
+```yaml
+mcp_carrier_adapter:
+  id: "mcp-carrier"
+  tier: "MCP"
+  use_case: "AI agent integration — Claude Desktop, Trae IDE"
+  latency: "~10-30ms (JSON-RPC overhead)"
+  protocol: "MCP JSON-RPC over stdio/HTTP"
+  mode: "carrier_only — KHÔNG parse RC, KHÔNG execute"
+
+  mcp_tool_surface:
+    expose_exactly_one_tool: "rac.call"
+    schema:
+      code: |
+        {
+          "name": "rac.call",
+          "description": "Forward RAC envelope to RACE Gateway (carrier mode only)",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "rac_frame": {
+                "type": "string",
+                "description": "Base64-encoded RAC envelope (opaque blob)"
+              }
+            },
+            "required": ["rac_frame"],
+            "additionalProperties": false
+          }
+        }
+    forbidden_tools:
+      - "tool.exec"
+      - "tool.resolve"
+      - "tool.authorize"
+      - "context.read"
+      - "graph.mutate"
+
+  python_implementation:
+    code: |
+      import base64
+      from uuid import UUID
+      import asyncio
+
+      class McpCarrierAdapter:
+          def __init__(self, race_gateway_url: str,
+                       max_bytes: int = 1_048_576):
+              self.gateway_url = race_gateway_url
+              self.max_bytes = max_bytes
+              self.ledger = ReplayLedger(window_seconds=300)
+
+          async def handle_rac_call(self, rac_frame_b64: str) -> str:
+              # Decode
+              try:
+                  payload = base64.b64decode(rac_frame_b64)
+              except Exception:
+                  raise ValueError("MALFORMED_FRAME: invalid base64")
+
+              # INV-12: size guard
+              if len(payload) > self.max_bytes:
+                  raise ValueError("SIZE_OVERFLOW")
+
+              # INV-12: minimum size
+              if len(payload) < 16:
+                  raise ValueError("MALFORMED_FRAME: too short")
+
+              # INV-06: extract call_id (first 16 bytes ONLY)
+              call_id = UUID(bytes=payload[:16])
+              if self.ledger.seen(call_id):
+                  raise ValueError("REPLAY_DETECTED")
+              self.ledger.record(call_id)
+
+              # INV-07: forward unchanged bytes to RACE gateway
+              response = await self._forward_to_race(payload)
+              return base64.b64encode(response).decode()
+
+          async def _forward_to_race(self, payload: bytes) -> bytes:
+              # HTTP POST to RACE gateway
+              # NEVER parse payload here
+              async with aiohttp.ClientSession() as session:
+                  async with session.post(
+                      self.gateway_url,
+                      data=payload,
+                      headers={"Content-Type": "application/octet-stream"},
+                  ) as resp:
+                      return await resp.read()
+
+  trae_config:
+    code: |
+      {
+        "mcpServers": {
+          "race-carrier": {
+            "command": "py",
+            "args": ["T:/hace/ext/mcp/rac-carrier/server.py"],
+            "env": {
+              "RACE_GATEWAY_URL": "http://localhost:8080/race",
+              "RACE_MODE": "carrier_only",
+              "RACE_MAX_BYTES": "1048576"
+            }
+          }
+        }
+      }
+
+  carrier_contract:
+    MUST_DO:
+      - "Decode base64 → bytes"
+      - "Check message_type (via payload[16] convention)"
+      - "Size guard"
+      - "Replay guard (call_id)"
+      - "Forward bytes to RACE gateway unchanged"
+    MUST_NOT:
+      - "Parse RC fields"
+      - "Read authority_token"
+      - "Validate actor_signature"
+      - "Execute any IPO lifecycle"
+      - "Route based on policy"
+```
+
+---
+
+## 📦 PLUGIN 4 — WASM HOSTCALL ADAPTER (Sandbox)
+
+```yaml
+hostcall_adapter:
+  id: "wasm-hostcall"
+  tier: "Local"
+  use_case: "CEP/NEP trong RMB sandbox gọi RACE"
+  protocol: "WASM host function import"
+  latency: "< 0.5ms"
+
+  host_function_signature:
+    code: |
+      // Exposed by ROSA host to WASM guests (CEP/NEP)
+      extern "C" {
+          fn race_call(
+              frame_ptr: *const u8,
+              frame_len: usize,
+              result_ptr: *mut u8,
+              result_len: *mut usize,
+          ) -> i32; // 0=ok, 1=replay, 2=type_invalid, 3=overflow
+      }
+
+  security_model:
+    rmb_isolation: "RMB (Micro Blackhole) wraps WASM execution"
+    capability_bound: "WASM guest only gets capability it was granted"
+    no_escape: "WASM cannot access host memory outside provided buffers"
+    race_validates: "RACE gateway validates all hostcall frames independently"
+```
+
+---
+
+## 📦 PLUGIN REGISTRY
+
+```yaml
+plugin_registry:
+  registration:
+    code: |
+      pub struct AdapterRegistry {
+          adapters: HashMap<TransportTier, Box<dyn RacAdapter>>,
+      }
+
+      impl AdapterRegistry {
+          pub fn register(&mut self, adapter: impl RacAdapter + 'static) {
+              self.adapters.insert(adapter.tier(), Box::new(adapter));
+          }
+
+          pub fn get(&self, tier: TransportTier) -> Option<&dyn RacAdapter> {
+              self.adapters.get(&tier).map(|a| a.as_ref())
+          }
+
+          pub fn route_by_address(&self, endpoint: &Endpoint) -> &dyn RacAdapter {
+              // RAM resolution result → TransportTier → adapter
+              let tier = endpoint.infer_tier();
+              self.get(tier).expect("No adapter for tier")
+          }
+      }
+
+  default_registration:
+    code: |
+      let mut registry = AdapterRegistry::new();
+      registry.register(A2AAdapter::new());
+      registry.register(GrpcAdapter::new(config.cluster_endpoints));
+      registry.register(McpCarrierAdapter::new(config.mcp_gateway_url));
+      // Hostcall registered per WASM instance at sandbox spawn time
+```
+
+---
+
+## 📊 ADAPTER SELECTION MATRIX
+
+```yaml
+adapter_selection:
+  table: |
+    | Scenario                   | Adapter       | Tier    | Latency  |
+    |----------------------------|---------------|---------|----------|
+    | Same node, same process    | A2A           | Local   | <0.1ms   |
+    | Same node, diff process    | A2A (IPC)     | Local   | <0.5ms   |
+    | Same cluster (Helio)       | gRPC          | Cluster | 1-5ms    |
+    | Claude Desktop / Trae      | MCP carrier   | MCP     | 10-30ms  |
+    | WASM CEP in RMB sandbox    | Hostcall      | Local   | <0.5ms   |
+    | Cross-space federation     | gRPC+ACM      | Global  | 50-500ms |
+    | P2P device mesh            | libp2p (TBD)  | P2P     | 1-50ms   |
+
+  selection_rule:
+    principle: "RAM resolver returns endpoint → infer tier → select adapter"
+    fallback: "If local adapter unavailable → cluster → global"
+    mcp_special: "MCP adapter selected only when caller is AI agent"
+```
+
+---
+
+## 🔐 PLUGIN SECURITY INVARIANTS (ALL ADAPTERS)
+
+```yaml
+universal_invariants:
+  INV_01: "message_type == 'rac_frame' — reject all else"
+  INV_06: "ReplayLedger — each call_id unique per adapter"
+  INV_07: "Forward payload unchanged — no byte mutation"
+  INV_12: "Size guard — payload_len <= max_bytes (default 1MB)"
+  INV_13: "No fallback behavior — fail fast on any violation"
+
+  note: |
+    Các invariant này là universal cho tất cả transport plugins.
+    Gateway (RACE) có thêm 10 invariants (INV-02 → INV-14)
+    nhưng carrier/adapter chỉ enforce 5 invariants trên.
+    Tham khảo: ha:/k/topics/rac/r/rac-security-invariants.ail
+```
+
+---
+
+**END: race/r/race-transport-plugin.ail v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

@@ -1,0 +1,364 @@
+---
+header:
+  id: AR://engine.arme.blueprint.v1
+  intent: EXECUTE_LOGIC
+  layer: Execution Engine
+  version: 1.0.0
+  status: production
+  locale: vi-85
+  depends_on:
+    - AR://ontology.glossary.v1
+    - AR://logic.authority-right-action.v1
+    - AR://system.ros-overview.v1
+  exposes:
+    - interface: ARMESpec
+      contract: "Spec production-ready của ARME macro engine — upstream của ARVM bridge"
+      stability: stable
+    - interface: IPORule
+      contract: "Input → Process → Output rule cho mọi macro expansion"
+      stability: stable
+  hookpoints:
+    - ros_kernel
+    - arvm_bridge
+  checksum: sha256:pending
+---
+
+# ⚙️ ARME Blueprint — Authority Rule Macro Engine
+> **Lớp:** Execution Engine | **Runtime:** no_std | **Phiên bản:** v1.0.0
+> **Yêu cầu cốt lõi:** Deterministic | Zero undefined behavior | Compile-time validation tối đa
+
+---
+
+## I. Định nghĩa ARME
+
+```yaml
+arme_definition:
+  tên_đầy_đủ: Authority Rule Macro Engine
+  vai_trò: >
+    Macro engine thực thi các quy tắc authority-bound theo mô hình IPO.
+    ARME là trái tim của ARE — mọi execution logic đều đi qua ARME
+    trước khi được giao cho ARVM coprocessor.
+  runtime: no_std
+  execution_model: deterministic
+  macro_expansion: compile-time preferred, runtime fallback với verification
+```
+
+---
+
+## II. IPO Rule (Input → Process → Output)
+
+```yaml
+ipo_rule:
+  mô_tả: "Quy tắc vàng của mọi ARME macro expansion"
+
+  input:
+    type: validated_authority_state
+    yêu_cầu:
+      - Authority đã được ABC (Authority Borrow Checker) xác nhận
+      - Property target tồn tại và accessible
+      - Lease token hợp lệ còn trong lifetime
+    reject_nếu:
+      - Authority không hợp lệ → AUTH_NOT_FOUND
+      - Lease expired → AUTH_EXPIRED
+      - Conflict → AUTH_CONFLICT_MUTABLE
+
+  process:
+    type: rule_evaluation
+    cơ_chế:
+      - Load RCME rule set phù hợp với action_type
+      - Evaluate authority constraints
+      - Check governance policy
+      - Deterministic logic execution (no side effects ngoài scope)
+    bảo_đảm:
+      - Không undefined behavior
+      - Không hidden state mutation
+      - Fully traceable
+
+  output:
+    type: artifact_state_transition
+    nội_dung:
+      - New state của property target
+      - Ledger entry (nếu required)
+      - Surface update signal (nếu AVS binding tồn tại)
+      - Audit trail entry
+    commit: "Poly-Ledger ghi nhận sau khi output verified"
+```
+
+---
+
+## III. ARME Architecture
+
+```yaml
+arme_architecture:
+
+  core_components:
+
+    Rule_Loader:
+      mô_tả: "Load và validate RCME rule set từ Authority Registry"
+      input: action_type + property_type + actor_scope
+      output: compiled_rule_set
+      cache: "Immutable cache per (action, property, scope) tuple"
+
+    Macro_Expander:
+      mô_tả: "Expand rule macro thành execution plan"
+      model: deterministic
+      optimization: "Compile-time expansion khi possible"
+      fallback: "Runtime expansion với verification gate"
+
+    Authority_Gate:
+      mô_tả: "Final authority check trước khi execution"
+      liên_kết: "Authority Borrow Checker (ABC)"
+      reject_on: "Bất kỳ invariant violation nào"
+
+    Execution_Kernel:
+      mô_tả: "Thực thi logic đã verified"
+      environment: no_std
+      isolation: "Per-invocation execution context"
+      state_access: "Chỉ property trong authority scope"
+
+    Transition_Emitter:
+      mô_tả: "Emit state transition và trigger downstream"
+      output_targets:
+        - Poly-Ledger (immutable record)
+        - ARVM (nếu cross-sovereignty)
+        - AVS Surface (UI update)
+        - Audit Trail
+
+  hookpoints:
+    ros_kernel:
+      mô_tả: "Hook vào ROS kernel để nhận authority context"
+      protocol: "Push từ ROS khi có execution request"
+
+    arvm_bridge:
+      mô_tả: "Bridge sang ARVM cho cross-sovereignty execution"
+      trigger: "Khi execution cần cross ACM boundary"
+      requirement: "Treaty token phải được validate trước bridge call"
+```
+
+---
+
+## IV. FES Rule (Fail-Execute-Seal)
+
+```yaml
+fes_rule:
+  mô_tả: >
+    Quy tắc vòng đời của mọi ARME macro invocation.
+    Tương đương Result<T, E> pattern trong Rust.
+
+  FAIL:
+    điều_kiện: "Bất kỳ check nào trong Authority Gate thất bại"
+    action:
+      - Halt execution ngay lập tức
+      - Log error với error code cụ thể
+      - Return failure state (không partial success)
+      - No side effects committed
+
+  EXECUTE:
+    điều_kiện: "Tất cả checks pass"
+    action:
+      - Run Execution Kernel
+      - Track mọi state change
+      - Không bao giờ execute partial — all or nothing
+
+  SEAL:
+    điều_kiện: "Execution thành công"
+    action:
+      - Alue seal trên output artifact
+      - Commit vào Poly-Ledger
+      - Emit surface update nếu cần
+      - Release mutable lease (nếu đang hold)
+
+  invariant: "Không bao giờ có trạng thái 'partially executed'"
+```
+
+---
+
+## V. RCME (Rule Contract Macro Engine) Integration
+
+```yaml
+rcme_integration:
+  mô_tả: >
+    RCME là bộ rule engine formal nằm trong ARME.
+    Mọi authority action đều phải được một RCME rule set authorize.
+
+  rule_set_structure:
+    - rule_id: Định danh duy nhất
+    - applies_to: [action_type, property_type, actor_role]
+    - preconditions: "Điều kiện phải đúng trước khi execute"
+    - execution_steps: "Sequence các bước deterministic"
+    - postconditions: "Invariant phải giữ sau execute"
+    - failure_policy: "Hành động khi precondition fail"
+
+  dynamic_binding:
+    mô_tả: "RCME hỗ trợ hot-swap rule set với CEO approval"
+    yêu_cầu:
+      - Multisig governance approval
+      - Version migration plan
+      - Backward compatibility check
+    không_được: "Hot-swap trong giữa active execution"
+```
+
+---
+
+## VI. Modular Hookpoints
+
+```yaml
+hookpoints_detail:
+
+  H1_ROS_Kernel:
+    id: ros_kernel
+    direction: bidirectional
+    protocol:
+      inbound: "ROS push AuthorityContext khi có execution request"
+      outbound: "ARME report execution result lên ROS"
+    data:
+      inbound: {actor_id, property_id, action_type, lease_token, context_metadata}
+      outbound: {execution_result, state_transition, audit_entry}
+
+  H2_ARVM_Bridge:
+    id: arvm_bridge
+    direction: outbound_primary
+    trigger: "Cross-sovereignty execution cần"
+    protocol:
+      pre_bridge: "Validate treaty token"
+      bridge_call: "Pass execution package sang ARVM cell"
+      post_bridge: "Receive cell result, verify, commit"
+    requirement: "Treaty token mandatory — không có treaty → bridge call rejected"
+
+  H3_AVS_Surface:
+    id: avs_surface
+    direction: outbound
+    trigger: "State transition có UI impact"
+    protocol: "Signal-based — ARME gửi signal, AVS pull update"
+    data: {surface_update_id, target_component, new_state_delta}
+
+  H4_Ledger:
+    id: poly_ledger
+    direction: outbound
+    trigger: "Mọi successful SEAL phase"
+    data: {execution_id, actor_id, action_type, property_id, state_transition_hash, timestamp, seal}
+```
+
+---
+
+## VII. Execution Safety Model
+
+```yaml
+safety_model:
+
+  no_std_constraints:
+    - Không heap allocation không bounded
+    - Không dynamic dispatch không kiểm soát
+    - Stack usage phải bounded và predictable
+    - Không panic trong execution path
+
+  undefined_behavior_prevention:
+    - Mọi input phải được validate trước execution
+    - Mọi state access phải có authority lease
+    - Mọi transition phải pass postcondition check
+    - Failure → clean rollback, không partial state
+
+  compile_time_validation:
+    - Rule set type-check at compile time
+    - Authority scope contract verification
+    - Hookpoint interface compliance
+    - IPO signature verification
+
+  runtime_checks:
+    - Lease validity (lifetime bound)
+    - Authority namespace match
+    - Cross-cell treaty validation
+    - Output state invariant check
+```
+
+---
+
+## VIII. ARME State Machine
+
+```yaml
+state_machine:
+  states:
+    IDLE: "Chờ execution request"
+    LOADING: "Load rule set từ RCME"
+    CHECKING: "Authority Gate validation"
+    EXECUTING: "Execution Kernel running"
+    SEALING: "Commit output, Poly-Ledger"
+    FAILED: "Failure — clean state, no side effects"
+    COMPLETED: "Execution hoàn tất"
+
+  transitions:
+    IDLE → LOADING: "Nhận execution request với valid lease"
+    LOADING → CHECKING: "Rule set loaded successfully"
+    CHECKING → EXECUTING: "Tất cả authority checks pass"
+    CHECKING → FAILED: "Bất kỳ check nào fail"
+    EXECUTING → SEALING: "Execution thành công"
+    EXECUTING → FAILED: "Runtime error hoặc postcondition fail"
+    SEALING → COMPLETED: "Poly-Ledger commit confirmed"
+    SEALING → FAILED: "Seal hoặc commit fail (rollback)"
+    FAILED → IDLE: "Error logged, cleanup complete"
+    COMPLETED → IDLE: "Release resources, ready for next"
+
+  invariant: "Không bao giờ ở trạng thái EXECUTING mà không có valid lease"
+```
+
+---
+
+## IX. Formal Invariants của ARME
+
+```yaml
+arme_invariants:
+  - id: ARME-INV-001
+    phát_biểu: "Không execution nào bắt đầu khi không có valid authority lease"
+
+  - id: ARME-INV-002
+    phát_biểu: "Mọi state transition đều deterministic — cùng input → cùng output"
+
+  - id: ARME-INV-003
+    phát_biểu: "Failure state không để lại partial side effects"
+
+  - id: ARME-INV-004
+    phát_biểu: "Mọi SEAL phải có Poly-Ledger commit — không seal offline"
+
+  - id: ARME-INV-005
+    phát_biểu: "Cross-sovereignty bridge call bắt buộc treaty token — không exception"
+
+  - id: ARME-INV-006
+    phát_biểu: "ARME không thể modify authority scope của chính nó"
+```
+
+---
+
+## X. Failure Cases
+
+```yaml
+failure_cases:
+  FC-001:
+    scenario: "Actor request execute với expired lease"
+    detection: "Authority Gate — lifetime check"
+    response: "REJECT với AUTH_EXPIRED, không log execution"
+    recovery: "Actor phải renew lease qua Owner"
+
+  FC-002:
+    scenario: "Concurrent mutable execution request trên cùng property"
+    detection: "ABC conflict check"
+    response: "Second request REJECT với AUTH_CONFLICT_MUTABLE"
+    recovery: "Waiter phải retry sau khi active lease release"
+
+  FC-003:
+    scenario: "ARVM bridge call thiếu treaty token"
+    detection: "ARVM Bridge hookpoint validation"
+    response: "Bridge call REJECTED, execution rolled back"
+    recovery: "Cần treaty token từ Cross-Sovereignty governance"
+
+  FC-004:
+    scenario: "Postcondition invariant fail sau execution"
+    detection: "Transition Emitter — postcondition check"
+    response: "Rollback state, emit FAILED, log với full trace"
+    recovery: "Rule set review required — có thể là RCME bug"
+
+  FC-005:
+    scenario: "Poly-Ledger commit timeout"
+    detection: "SEAL phase timeout"
+    response: "Rollback, mark execution as unconfirmed"
+    recovery: "Retry commit với exponential backoff"
+```

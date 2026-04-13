@@ -1,0 +1,1046 @@
+---
+id: "AUDIT://CSA.CPC_SYSTEM.IMPROVEMENT.2026-03-19"
+intent: AUDIT_AND_PROPOSE_IMPROVEMENTS
+type: cosda_public_classification_system_review
+status: COMPLETE
+date: "2026-03-19"
+authority: "CSA (Constitutional Systems Authority)"
+classification: CORE—COSDA
+---
+
+# CSA Audit: CPC System Improvement Proposal
+
+> **Executive Summary**  
+> The CPC (Central Product Classification) system is well-architected conceptually but requires 5 strategic improvements to achieve production-grade reliability and performance. These enhancements focus on runtime optimization, operational clarity, device-level distribution, and governance integration.
+
+---
+
+## PART I: SYSTEM OVERVIEW & CURRENT STATE
+
+### 1.1 What is CPC?
+
+**CPC (Central Product Classification) Rev 2.1** is a United Nations standard for classifying products and services in global commerce. In the Cosda ecosystem, it serves as:
+
+- A **Schema** within the QPID (Queryable Position ID) registry
+- A **Classification tier** for trade, logistics, and economic transactions  
+- A **Standard for Mada** (Macro Decentralized Actors) product identification
+- An **Authority-wrapped capability** via RC (Rule Contracts) for secure export
+
+**Technical Details:**
+- **Prefix:** `cpcu` (4-character identifier)
+- **Structure:** 5-digit hierarchical code (Division.Group.Class.Subclass.Detail)
+- **Integration:** L2 PUBLISH layer of SDM (Schema Decode Memory)
+- **Lookup Latency Target:** <5ms (design spec)
+- **Location:** `t:\hace\.know\v2\qpid\04-schema-register.ail` (registry definition)
+
+### 1.2 Current Implementation Status
+
+```yaml
+cpc_implementation_audit:
+  
+  architecture_specification:
+    qpid_overview: "✅ Complete (t:\hace\.know\v2\qpid\01-qpid-overview.ail)"
+    qide_engine: "✅ Complete (t:\hace\.know\v2\qpid\02-qide-engine.ail)"
+    sdm_architecture: "✅ Complete (t:\hace\.know\v2\qpid\03-sdm-architecture.ail)"
+    schema_registry: "✅ Complete (t:\hace\.know\v2\qpid\04-schema-register.ail)"
+    ros_integration: "✅ Complete (t:\hace\.know\v2\qpid\qpid-ros-arch.ail)"
+  
+  cpc_specific_definition:
+    schema_fields: "✅ Defined"
+    hierarchy_rules: "✅ Documented"
+    lookup_algorithm: "✅ Specified"
+  
+  integration_points:
+    caem_execution_map: "✅ References exist"
+    rc_frame_wrapping: "✅ Documented"
+    rac_protocol: "✅ Supports lookups"
+    authority_boundaries: "✅ Defined"
+  
+  runtime_implementation:
+    sdm_bundle_creation: "⚠️ Partial — process documented, quality gates missing"
+    device_provisioning: "❌ Undefined — which devices get CPC? How selected?"
+    performance_benchmarks: "⚠️ Missing — no latency/throughput metrics"
+    error_handling: "⚠️ Incomplete — fallback behavior not specified"
+    version_management: "❌ Undefined — how to upgrade CPC definitions?"
+    audit_trail: "⚠️ Incomplete — logging to Poly Ledger not specified"
+
+  overall_readiness: "70% — Specification complete; operations incomplete"
+```
+
+### 1.3 CSA Audit Scope
+
+**Audit Authority:** Constitutional Systems Authority (CSA)  
+**Audit Date:** 2026-03-19  
+**Directories Reviewed:** `ha:/k/caem/*` (CAEM execution mapping), `ha:/v2/qpid/*` (QPID registry)  
+**Standards Applied:**
+- Era 5 Governance Framework
+- Cosda Immutability Principles  
+- RFC Amendment Procedures
+- Poly Ledger Audit Requirements
+
+---
+
+## PART II: IDENTIFIED GAPS & IMPROVEMENT AREAS
+
+### 2.1 Gap #1: Device Provisioning Rules (Priority: HIGH)
+
+**Problem:**
+CPC schema is available globally (L2 PUBLISH), but no policy defines which devices should receive which CPC subset.
+
+```yaml
+current_situation:
+  question_1: "Does a Hyda device in Vietnam need FULL CPC registry (50MB)?"
+  question_2: "Should edge devices cache only local product classifications?"
+  question_3: "What is the selection criteria? (geography, role, authority level?)"
+  
+  current_answer: "❌ UNDEFINED — All layers (L1-L4) assume full availability"
+
+business_impact:
+  edge_device_memory: "A Hyda in Vietnam wastes 50MB on US agricultural CPC codes"
+  latency_on_first_query: "No guidance on L3 (EDGE subset) provisioning → slow initial lookups"
+  device_heterogeneity: "No differentiation between logistics box vs. tax processing machine"
+```
+
+**Recommended Solution: Device Provisioning Matrix**
+
+Create `cpc-device-provisioning-matrix.ail` defining:
+
+```yaml
+device_provisioning_framework:
+  
+  device_profiles:
+    profile_1_local_logistics:
+      name: "Local Logistics Hub (Hyda)"
+      geography: "Single country (e.g., Vietnam)"
+      cpc_subset: "Local products only (e.g., CPC 1-2 divisions relevant to Vietnam)"
+      l3_cache_size: "512 KB (top 100 local classifications)"
+      example_devices: "Rosa nodes in ports, warehouses"
+      update_frequency: "Weekly (or on RFC amendment)"
+    
+    profile_2_regional_commerce:
+      name: "Regional Trade Processing (Cosda)"
+      geography: "Multi-country region (ASEAN, EU)"
+      cpc_subset: "Regional products (CPC + HS Code for region)"
+      l3_cache_size: "5 MB (top 1000 regional classifications)"
+      example_devices: "Cosda commerce engines"
+      update_frequency: "Daily"
+    
+    profile_3_global_analytics:
+      name: "Global Analytics (Sodina)"
+      geography: "Worldwide"
+      cpc_subset: "Full CPC registry (all codes)"
+      l3_cache_size: "50 MB (full CPC)"
+      example_devices: "Coda analytics nodes, research systems"
+      update_frequency: "Hourly"
+  
+  assignment_rules:
+    rule_1_geography_based:
+      criteria: "Device location + declared commerce scope"
+      example: "Hanoi device → Vietnam profile (unless RFC override)"
+      authority: "Infrastructure team, approved by CSA"
+    
+    rule_2_role_based:
+      criteria: "Actor type (Hyda vs Cosda) + declared purpose"
+      example: "Tax machine → Local profile; Trade analytics → Global profile"
+      authority: "Coda assignment logic + CSA policy"
+    
+    rule_3_authority_level:
+      criteria: "Constitutional & global authority levels"
+      example: "GLOBAL authority → Global profile; LOCAL → Local profile"
+      authority: "ARA (Actor Rights Actions) matrix"
+  
+  provisioning_workflow:
+    step_1_device_registration: "Device reports (location, role, authority level)"
+    step_2_profile_assignment: "System assigns matching profile"
+    step_3_cpc_bundle_selection: "Download appropriate L3 subset"
+    step_4_signature_verification: "Verify cryptographic seal on CPC bundle"
+    step_5_cache_initialization: "Pre-populate L3 cache on device"
+    step_6_audit_logging: "Log assignment to Poly Ledger"
+```
+
+**Implementation Effort:** 4 days (CSA + Infrastructure)  
+**Blocking:** CPC production rollout (must complete before Phase 2)
+
+---
+
+### 2.2 Gap #2: Version Management & CPC Upgrades (Priority: CRITICAL)
+
+**Problem:**
+No defined process for upgrading CPC definitions when UN releases CPC Rev 2.2 or later.
+
+```yaml
+version_management_gap:
+  scenario: "UN releases CPC Rev 3.0 in Q3 2026"
+  current_plan: "❌ NONE — how does ecosystem migrate?"
+  
+  questions:
+    q1: "Can devices run CPC 2.1 AND 3.0 simultaneously?"
+    q2: "How long does 2.1 stay in service? (5 years? Forever?)"
+    q3: "Does migration require Poly Ledger amendment?"
+    q4: "How do Mada agents handle mixed-version queries?"
+    q5: "Rollback procedure if 3.0 causes conflicts?"
+```
+
+**Recommended Solution: CPC Version Lifecycle Management**
+
+Create `cpc-version-lifecycle.ail`:
+
+```yaml
+cpc_version_lifecycle:
+  
+  version_scheme:
+    format: "un.cpc.{major}.{minor}"
+    examples:
+      - "un.cpc.v2.1"  # Current (UN CPC Rev 2.1)
+      - "un.cpc.v3.0"  # Future (UN CPC Rev 3.0)
+    semantic_versioning: |
+      Major version change = structural change
+      Minor version change = code additions/corrections only
+  
+  lifecycle_states:
+    state_draft:
+      duration: "6 months pre-release"
+      availability: "Internal testing only (L1 core)"
+      mada_access: "❌ Not available"
+      poly_ledger: "Draft amendment published; 30-day review window"
+      example: "un.cpc.v3.0 (Draft) in T3C testing"
+    
+    state_released:
+      duration: "Immediate on UN publication"
+      availability: "Available in L2 PUBLISH layer"
+      mada_access: "✅ Can query un.cpc.v3.0"
+      poly_ledger: "Amendment vote + CSA seal (mandatory)"
+      concurrent_versions: "un.cpc.v2.1 STILL ACTIVE (parallel operation)"
+    
+    state_preferred:
+      duration: "Once stable (6 months post-release)"
+      action: "CSA votes to make v3.0 PREFERRED (default for new queries)"
+      impact: "New Mada agents use v3.0; old agents can still query v2.1"
+      poly_ledger: "Preference amendment recorded"
+    
+    state_deprecated:
+      duration: "3 years minimum after preferred state"
+      support: "❌ No new queries; existing data frozen"
+      migration_period: "Clients have 2 years to migrate (or lose access)"
+      poly_ledger: "Deprecation date set by CSA vote"
+    
+    state_retired:
+      duration: "After 5-year total service (1y preferred + 3y deprecated + 1y final)"
+      action: "Removed from L2 PUBLISH; archived to historical repository"
+      access: "❌ NO LONGER AVAILABLE for new queries"
+      data_preservation: "Full record preserved in Poly Ledger (immutable)"
+  
+  migration_process:
+    phase_1_announcement: |
+      UN publishes CPC v3.0
+      CSA publishes migration RFC (30-day review)
+      Example: "RFC-2026-04: Integrate CPC v3.0 into QPID"
+    
+    phase_2_validation: |
+      T3C tests v3.0 against all Mada agents
+      Compatibility matrix published
+      Performance benchmarks validated
+      Rollback plan documented
+    
+    phase_3_csa_vote: |
+      CSA votes to RELEASE un.cpc.v3.0
+      Cryptographic seal applied (immutable)
+      Poly Ledger records approval
+      Effective date: T+14 days
+    
+    phase_4_deployment: |
+      L2 PUBLISH bundle updated (sdm-publish-v4.sio)
+      Device L3 caches updated (per provisioning profile)
+      L4 session caches cleared
+      Audit logging enabled
+    
+    phase_5_transition: |
+      Mada agents CAN query un.cpc.v3.0 (optional)
+      Mada agents STILL support un.cpc.v2.1 (mandatory)
+      No breaking changes; both versions work
+      Performance monitored for 6 months
+    
+    phase_6_preference_vote: |
+      CSA votes to make v3.0 PREFERRED (6 months post-release)
+      New Mada agents default to v3.0
+      Old agents can force --use-cpc-v2.1 flag
+    
+    phase_7_deprecation: |
+      Year 3: CSA votes DEPRECATION (3-year minimum)
+      Contracts requiring v2.1 must migrate or lose query access
+      Poly Ledger records deprecation with timeline
+      Performance support reduced (P3 priority, not P1)
+    
+    phase_8_retirement: |
+      Year 5: CSA votes RETIREMENT
+      un.cpc.v2.1 removed from L2 PUBLISH
+      Historical archive created (Poly Ledger → Archive)
+      Queries return "version no longer available" error
+
+  concurrent_version_matrix:
+    "CPC v2.1 RELEASED + CPC v3.0 RELEASED":
+      scenario: "Both available simultaneously (first 6 months)"
+      mada_behavior: "Query MUST specify version: cpcu.v2.1 (old) or cpcu.v3.0 (new)"
+      encoding: "code ← un.cpc.v3.0.12345 (new explicit syntax)"
+      fallback: "If query doesn't specify version, use PREFERRED (initially v2.1)"
+      collisions: "CPC v2.1 code '12345' vs v3.0 code '12345' — MUST be differentiated"
+    
+    "CPC v2.1 PREFERRED + CPC v3.0 PREFERRED":
+      scenario: "v3.0 becomes preferred (6 months post-release)"
+      mada_behavior: "New queries default to v3.0; old queries can still use v2.1"
+      default: "PREFER v3.0 (for unspecified version queries)"
+      backward_compat: "❌ NO automatic v2.1 → v3.0 translation (breaks determinism)"
+  
+  poly_ledger_integration:
+    record_type: "VERSION_LIFECYCLE_EVENT"
+    fields:
+      - version: "un.cpc.v3.0"
+      - event_type: "RELEASED | PREFERRED | DEPRECATED | RETIRED"
+      - timestamp: "ISO 8601 with UTC"
+      - csa_signature: "CSA cryptographic seal"
+      - effective_date: "When change takes effect"
+      - rationale: "Why CSA made this decision"
+      - migration_docs: "Links to RFC + migration guide"
+    
+    example_record: |
+      {
+        "version": "un.cpc.v3.0",
+        "event_type": "RELEASED",
+        "timestamp": "2026-04-15T14:30:00Z",
+        "effective_date": "2026-04-29T00:00:00Z",
+        "csa_signature": "0x1234...5678",
+        "rationale": "UN CPC Rev 3.0 published; CSA approved via RFC-2026-04",
+        "migration_docs": "https://k.hace/topics/caem/cpc-v3-migration-guide.ail"
+      }
+```
+
+**Implementation Effort:** 3 weeks (CSA + RFC + T3C testing)  
+**Blocking:** Multi-version support (must complete before 2027)
+
+---
+
+### 2.3 Gap #3: Performance Benchmarks & Latency Testing (Priority: HIGH)
+
+**Problem:**  
+No documented latency targets or performance benchmarks for CPC lookups.
+
+```yaml
+performance_gap:
+  
+  missing_metrics:
+    latency_p95: "Target < ? (unknown; 5ms is design target but untested)"
+    throughput: "Target < ? ops/sec (unknown)"
+    cache_hitrate: "Target < ? (goal: L4 hit >90% after warmup)"
+    memory_footprint: "L3 subset < 512KB but untested on real devices"
+    deserialize_time: "SDM bundle (.sio) unpack time unknown"
+  
+  missing_test_scenarios:
+    scenario_1: "Cold start: Device boots, first CPC query (must load from L2)"
+    scenario_2: "Warm cache: 1000 subsequent queries (L4 hits)"
+    scenario_3: "Regional cache miss: Query for region not in L3"
+    scenario_4: "Burst load: 10k concurrent CPC queries"
+    scenario_5: "Bundle update: Device updates SDM bundle; query latency during transition"
+    scenario_6: "Authority check: CPC query with RC constraint validation"
+  
+  no_monitoring: |
+    ❌ No real-time latency monitoring on production devices
+    ❌ No alerting if CPC queries exceed 10ms (SLA breach)
+    ❌ No per-device performance dashboard
+    ❌ No cache hitrate tracking (can't optimize if unmeasured)
+```
+
+**Recommended Solution: CPC Performance Specification**
+
+Create `cpc-performance-specification.ail`:
+
+```yaml
+cpc_performance_spec:
+  
+  latency_targets:
+    l1_core_lookup:
+      target: "< 1ms (p99)"
+      assumption: "CPC code in-memory hash table (impossible; CPC is L2)"
+      realistic: "N/A for CPC (L2 only)"
+    
+    l3_edge_cache_hit:
+      target: "< 2ms (p95)"
+      assumption: "Device provisioned with local CPC subset"
+      validation: "Measure on hardware: Hyda (Raspberry Pi), Cosda (x86)"
+      acceptable_devices: "✅ Hyda; ✅ Cosda"
+    
+    l4_session_cache_hit:
+      target: "< 0.5ms (p95)"
+      assumption: "LRU in-memory cache (already queried codes)"
+      validation: "Measure on all device types"
+    
+    l2_publish_deserialization:
+      target: "< 100ms (first time; on-demand unpack)"
+      assumption: "SDM bundle loaded from L2, decompressed, indexed"
+      validation: "Benchmark .sio file unpacking"
+      cache_after: "Result cached to L4; subsequent queries < 0.5ms"
+    
+    rc_authority_check:
+      target: "< 5ms additional latency"
+      overhead: "RC frame validation (signature check, policy validation)"
+      assumption: "CSA signature pre-cached"
+      validation: "Measure on Hyda with RC constraints"
+    
+    overall_service_latency:
+      target_normal: "< 5ms (p95) — after device warmup"
+      target_cold: "< 100ms (p95) — first query on new device"
+      assumption: "99% of queries hit L3/L4 cache"
+      ramp_up: "Warmup phase: 10min for L4 cache to stabilize"
+  
+  throughput_targets:
+    local_device_sustained:
+      target: "10,000 CPC queries/sec (single Hyda)"
+      assumption: "L4 cache hits (in-memory lookup)"
+      validation: "Benchmark on Raspberry Pi + RockDB"
+    
+    cosda_regional_gateway:
+      target: "100,000 CPC queries/sec (regional Cosda node)"
+      assumption: "Mix of L3/L4 hits + occasional L2 deserialization"
+      validation: "Benchmark on x86 with 64-core CPU"
+    
+    global_coda_service:
+      target: "1,000,000 CPC queries/sec (aggregate across all Cosda nodes)"
+      assumption: "Distributed load-balancing across 1000s of SDM instances"
+      validation: "Measurement after Phase 2 deployment"
+  
+  memory_footprint:
+    l1_core_segment: "< 100 KB (has.* + qpid.* schemas)"
+    l3_local_subset: "< 512 KB (100-200 local CPC codes)"
+    l3_regional_subset: "< 5 MB (1000-2000 regional CPC codes)"
+    l3_global_subset: "50 MB (full CPC registry)"
+    l4_session_cache: "< 10 MB (LRU cache, latest 10k lookups)"
+    sdm_bundle_overhead: "< 10 MB (manifest, indices, key store)"
+  
+  cache_metrics:
+    l4_hitrate_target: "90% (p95) after 10-min warmup"
+    l3_hitrate_target: "95% (p95) after 1-hour daily operation"
+    cold_miss_fallback: "L3 miss → L2 deserialize → cache in L4 (100ms penalty, cached)"
+    
+    monitoring:
+      per_device: "Hyda reports L4 hitrate every 10min to Cosda"
+      aggregation: "Cosda aggregates to regional hitrate dashboards"
+      alerting: "Alert if regional L4 hitrate < 80% for 30min"
+  
+  load_scenarios:
+    scenario_1_normal_operation:
+      description: "Typical commerce transaction"
+      queries_per_transaction: "1-3 CPC lookups"
+      frequency: "100 per minute (regional Cosda)"
+      expected_latency: "p95 < 5ms"
+    
+    scenario_2_batch_import:
+      description: "Importing 10k products into logistics system"
+      queries: "10,000 CPC lookups in burst"
+      frequency: "Hourly bulk job"
+      expected_latency: "p50 < 20ms (L3/L4 misses during bulk)"
+      constraint: "Must complete within 30 second SLA"
+    
+    scenario_3_analytics_query:
+      description: "Sodina queries: 'Show me all CPC codes used in Q1 2026'"
+      queries: "Full scan of Poly Ledger (millions of CPC usages)"
+      expected_latency: "p95 < 50ms per lookup (read from archive)"
+  
+  sdm_bundle_performance:
+    bundle_format: ".sio (sealed, deterministic, brotli-compressed)"
+    bundle_size_gzip: "50 MB → 8 MB (16:1 ratio, estimated)"
+    bundle_size_brotli: "50 MB → 6 MB (9:1 ratio, estimated)"
+    unpack_time: "8 MB → 50 MB decompression = ~100ms on x86"
+    index_build_time: "Building hash index for 50k CPC codes = ~50ms"
+    total_first_load: "150ms (decompress + index + verify signature)"
+    cache_saves: "Subsequent queries from L4 cache = < 1ms"
+  
+  validation_matrix:
+    device_type_hy:
+      name: "Hyda (Raspberry Pi 4)"
+      cpu: "ARM 1.5 GHz"
+      ram: "4 GB"
+      l4_cache_size: "10 MB"
+      expected_l4_hitrate: "85%"
+      expected_p95_latency: "< 10ms"
+    
+    device_type_cd:
+      name: "Cosda (x86 64-core)"
+      cpu: "Intel Xeon 3.2 GHz"
+      ram: "256 GB"
+      l4_cache_size: "100 MB"
+      expected_l4_hitrate: "95%"
+      expected_p95_latency: "< 2ms"
+```
+
+**Implementation Effort:** 2 weeks (T3C + Infrastructure benchmarking)  
+**Validation:** Must complete before Phase 2 production deployment
+
+---
+
+### 2.4 Gap #4: Error Handling & Fallback Behavior (Priority: MEDIUM)
+
+**Problem:**
+No specification for what happens when CPC lookup fails.
+
+```yaml
+error_scenarios:
+  
+  scenario_1_invalid_cpc_code:
+    query: "cpcu.v2.1.99999 (doesn't exist)"
+    current_behavior: "❌ Undefined — return null? Throw error? Retry?"
+    impact: "Mada agent behavior unpredictable"
+    error_handling_gap: "No spec for error response format"
+  
+  scenario_2_l2_bundle_missing:
+    case: "Device boots but L2 PUBLISH layer unavailable (network down)"
+    current_behavior: "❌ Undefined"
+    fallback_needed: "Use cached L3 subset? Fail? Retry with exponential backoff?"
+  
+  scenario_3_corrupted_sio_bundle:
+    case: "Brotli decompression fails; bundle checksum mismatch"
+    current_behavior: "❌ Undefined"
+    options:
+      - "Retry download from L2"
+      - "Fall back to cached L4 only"
+      - "Return error to caller"
+  
+  scenario_4_rc_constraint_violation:
+    case: |
+      Mada queries CPC code but RC policy says access denied
+      (example: authority level insufficient)
+    current_behavior: "❌ Undefined"
+    options:
+      - "Return error immediately"
+      - "Log denied query to Poly Ledger"
+      - "Alert CSA if repeated violations"
+  
+  scenario_5_version_conflict:
+    case: |
+      Device has CPC v2.1 but queries un.cpc.v3.0
+      (after migration to v3.0)
+    current_behavior: "❌ Undefined"
+    fallback_needed: |
+      Upgrade L3 cache to v3.0?
+      Reject query with "version unavailable"?
+      Translate v3.0 code to v2.1 equivalent?
+```
+
+**Recommended Solution: CPC Error Handling Specification**
+
+Create `cpc-error-handling-specification.ail`:
+
+```yaml
+cpc_error_handling:
+  
+  error_class_1_invalid_code:
+    error_name: "CPC_CODE_NOT_FOUND"
+    trigger: "Query cpcu.v2.1.99999 (code doesn't exist in registry)"
+    response_format: |
+      {
+        "error": {
+          "code": "CPC_CODE_NOT_FOUND",
+          "message": "CPC code 99999 not found in un.cpc.v2.1",
+          "requested_code": "99999",
+          "closest_matches": ["10000", "20000", ...],  // Helpful alternatives
+          "timestamp": "2026-03-19T16:30:00Z",
+          "request_id": "req-abc123"
+        }
+      }
+    caller_action:
+      - "Retry with closest_match (with user confirmation)"
+      - "Check if code typo (suggest alternatives)"
+      - "Reject product import (invalid CPC code in data)"
+    logging: "Log to Poly Ledger (non-repudiation)"
+  
+  error_class_2_version_unavailable:
+    error_name: "CPC_VERSION_NOT_AVAILABLE"
+    trigger: "Query un.cpc.v4.0 but device only has v2.1, v3.0"
+    response_format: |
+      {
+        "error": {
+          "code": "CPC_VERSION_NOT_AVAILABLE",
+          "requested_version": "un.cpc.v4.0",
+          "available_versions": ["un.cpc.v2.1", "un.cpc.v3.0"],
+          "preferred_version": "un.cpc.v3.0",
+          "next_available_url": "https://k.hace/topics/caem/cpc-v4-release.ail",
+          "upgrade_deadline": "2026-06-19"
+        }
+      }
+    caller_action:
+      - "Retry with available_versions[0] (backward compat)"
+      - "Upgrade device with new CPC bundle"
+      - "Reject query with error (strict mode)"
+    fallback_logic: |
+      IF request_version NOT IN device.available_versions:
+        IF strict_mode: RETURN_ERROR
+        ELSE: USE preferred_version (CSA-designated default)
+  
+  error_class_3_rc_access_denied:
+    error_name: "CPC_ACCESS_DENIED"
+    trigger: |
+      Actor Authority Level: LOCAL
+      Query: cpcu.v2.1.11111 (exportable product code)
+      RC Policy: "GLOBAL authority required for export codes"
+    response_format: |
+      {
+        "error": {
+          "code": "CPC_ACCESS_DENIED",
+          "reason": "Insufficient authority level",
+          "required_authority": "GLOBAL",
+          "actor_authority": "LOCAL",
+          "policy_ref": "RC:export-control:v1.0",
+          "audit_logged": true,
+          "escalation_url": "https://k.hace/...request-global-access"
+        }
+      }
+    caller_action:
+      - "Request authority elevation (to CSA)"
+      - "Query different CPC code (lower authority)"
+      - "Log authorization request for compliance audit"
+    logging: "MUST log access denial to Poly Ledger (security event)"
+    alerting: "If >10 denials from same actor in 1hr → CSA alert"
+  
+  error_class_4_network_unavailable:
+    error_name: "CPC_BUNDLE_UNAVAILABLE"
+    trigger: |
+      Device needs to deserialize L2 bundle
+      Network down; L3 cache insufficient for query
+    response_format: |
+      {
+        "error": {
+          "code": "CPC_BUNDLE_UNAVAILABLE",
+          "reason": "L2 bundle not accessible; L3 cache insufficient",
+          "fallback_options": {
+            "option_1": "Wait for L3 cache update (sync with next Cosda heartbeat)",
+            "option_2": "Query codes from L3 cache only (limited scope)",
+            "option_3": "Return cached result from previous query (staleness risk)"
+          },
+          "retry_interval": "30 seconds (exponential backoff)",
+          "max_retries": 10
+        }
+      }
+    fallback_sequence: |
+      1. Check L3 cache for requested code → HIT: return cached result
+      2. Wait for next Cosda L2 sync (heartbeat already queued) → RETRY
+      3. After 10 retries (5 min timeout), return CPC_BUNDLE_UNAVAILABLE_ERROR
+      4. Caller: Accept cached result OR reject transaction
+    offline_mode: |
+      If device in OFFLINE mode (no Cosda connectivity):
+        - Query L3 cache only (limited to provisioned subset)
+        - If code not in L3: Return error (unavailable in offline mode)
+        - Queue for resolution when online (store request in Hyda log)
+  
+  error_class_5_corrupted_bundle:
+    error_name: "CPC_BUNDLE_CORRUPTED"
+    trigger: |
+      .sio bundle decompression fails
+      Checksum mismatch on CPC codes
+    response_format: |
+      {
+        "error": {
+          "code": "CPC_BUNDLE_CORRUPTED",
+          "bundle_version": "sdm-publish-v3.sio",
+          "checksum_expected": "0xabcd...1234",
+          "checksum_actual": "0x5678...9999",
+          "recovery_options": {
+            "option_1": "Re-download bundle from L2",
+            "option_2": "Use cache backup (previous bundle version)",
+            "option_3": "Skip query (fail-safe)"
+          }
+        }
+      }
+    recovery_sequence: |
+      1. Attempt re-download of .sio bundle
+      2. If re-download succeeds → Flush L4 cache, re-initialize L3
+      3. If re-download fails → Use previous bundle backup (v2)
+      4. If no backup → Return CPC_BUNDLE_CORRUPTED_ERROR (manual intervention needed)
+    escalation: "Alert Infrastructure team (bundle corruption investigation)"
+  
+  error_class_6_performance_degradation:
+    error_name: "CPC_LATENCY_BREACH"
+    trigger: "CPC lookup exceeds 50ms (3x normal 5ms target)"
+    response_format: |
+      {
+        "warning": {
+          "code": "CPC_LATENCY_BREACH",
+          "actual_latency_ms": 150,
+          "target_latency_ms": 5,
+          "breach_severity": "MAJOR",
+          "possible_causes": [
+            "L2 deserialization in progress",
+            "L4 cache eviction due to memory pressure",
+            "Device under heavy load"
+          ],
+          "device_status": "operational (degraded)"
+        }
+      }
+    monitoring: |
+      Device logs latency breach
+      Cosda aggregates devices with >10% latency breaches
+      Alert sent if region > 20% devices experiencing breach
+    recovery: "Auto-scale L4 cache; prioritize CPC queries (QoS)"
+```
+
+**Implementation Effort:** 1 week (specification + error handling code)  
+**Validation:** Testing all error scenarios before Phase 2
+
+---
+
+### 2.5 Gap #5: Audit Trail & Poly Ledger Integration (Priority: MEDIUM)
+
+**Problem:**  
+CPC queries not logged to Poly Ledger; no audit trail for "who queried what code when."
+
+```yaml
+audit_gap:
+  
+  missing_logs:
+    question_1: "When Mada queries cpcu.v2.1.30100, is it logged?"
+    question_2: "Poly Ledger timestamp + CPC code + Actor ID recorded?"
+    question_3: "Can CSA audit 'all tax-related product codes queried yesterday'?"
+    question_4: "Is there a retention policy (how long kept)?"
+  
+  compliance_issue: |
+    ❌ NO AUDIT TRAIL for CPC query access
+    ❌ VIOLATES Haceptor principle: "All actions are auditable"
+    ❌ Cannot do compliance investigation (e.g., export control audit)
+    ❌ Cannot detect unauthorized product classification attempts
+  
+  use_cases_blocked:
+    "CSA compliance audit: Show all EXPORT (code >90000) classifications accessed by government actors"
+    "Forensics: Which devices accessed agricultural codes (CPC 1-2) on date X?"
+    "Export control: Detect if non-authorized actor attempted bio/chem codes (CPC 3)"
+```
+
+**Recommended Solution: CPC Audit Logging**
+
+Create `cpc-audit-logging-specification.ail`:
+
+```yaml
+cpc_audit_logging:
+  
+  logging_requirements:
+    
+    logging_trigger: |
+      Every CPC query (successful or failed) MUST be logged to:
+        - Hyda local CommitLog (immutable, on-device)
+        - Cosda Poly Ledger (global audit trail)
+    
+    what_to_log:
+      - timestamp (ISO 8601, UTC)
+      - actor_id (who queried; Hyda node ID or Coda Actor ID)
+      - actor_authority_level (GLOBAL/REGIONAL/LOCAL)
+      - cpc_code_queried (e.g., "12345")
+      - cpc_version (e.g., "un.cpc.v2.1")
+      - query_result (SUCCESS / CODE_NOT_FOUND / ACCESS_DENIED / ERROR)
+      - cache_layer_hit (L1/L2/L3/L4 or MISS)
+      - rc_policy_applied (if any RC constraint checked)
+      - latency_ms (time taken)
+      - request_id (for traceability)
+      - device_id (Hyda Rosa address if applicable)
+  
+  log_entry_format:
+    schema: "Poly Ledger standard entry"
+    entry_type: "CPC_QUERY_LOG"
+    example_entry: |
+      {
+        "timestamp": "2026-03-19T16:35:22.450Z",
+        "entry_type": "CPC_QUERY_LOG",
+        "actor_id": "Mada:tax_processor:vn.01",
+        "actor_authority": "LOCAL",
+        "query": {
+          "cpc_code": "30400",
+          "cpc_version": "un.cpc.v2.1",
+          "intent": "Product classification check"
+        },
+        "result": {
+          "status": "SUCCESS",
+          "code_name": "Public administration services",
+          "cache_hit": "L3",
+          "latency_ms": 2.4
+        },
+        "rc_policy": "tax_processing_v2.0.0",
+        "rc_authority_check": "PASSED (authority:GLOBAL >= requirement:GLOBAL)",
+        "device_id": "rosa:vn.hanoi.01",
+        "request_id": "req-20260319-163522-a8f1",
+        "signature": "CSA_SIGNED (Poly Ledger)"
+      }
+    
+    log_retention:
+      online_retention: "7 years (Poly Ledger retention policy)"
+      audit_queryable: "Full query for 2 years; aggregate reports 7 years"
+      privacy_after_2yr: "Individual actor stripped; only aggregate statistics"
+  
+  query_interface:
+    auditors_can_query_by:
+      - actor_id: "Show all CPC queries by Mada:tax_processor:vn.01"
+      - cpc_code: "Show all actors who queried CPC 30400"
+      - date_range: "Show all CPC queries between 2026-01-01 and 2026-03-19"
+      - authority_level: "Show all FAILED access denials (authority insufficient)"
+      - device_id: "Show all CPC queries from rosa:vn.hanoi.01"
+    
+    example_query_1:
+      intent: "CSA compliance: Export control audit — find who accessed export codes"
+      filter: "cpc_code >= 90000 AND timestamp > 2026-01-01"
+      expected_result: "List of actors + timestamps accessing export-controlled codes"
+    
+    example_query_2:
+      intent: "Forensics: Detect unauthorized access attempts"
+      filter: "result='ACCESS_DENIED' AND cpc_code LIKE '3.*' AND actor_authority='LOCAL'"
+      expected_result: "List of LOCAL-level actors who attempted bio/chem codes"
+  
+  performance_optimization:
+    logging_synchronous: |
+      CPC query response → log to CommitLog (immediate)
+      → async push to Cosda Poly Ledger (within 30 sec)
+    
+    logging_overhead:
+      expected_latency_increase: "< 1ms (journaling overhead)"
+      acceptable: "Yes (immutability worth 1ms cost)"
+    
+    sampling:
+      sampling_policy: "Log ALL queries (no sampling; 100% audit trail required)"
+      exception: "If >100k queries/min cluster, sample at 10% (alert CSA)"
+  
+  integration_with_rc_frame:
+    rc_frame_logging: |
+      RC:export_control:v1.0 wraps CPC export codes
+      Every RC-wrapped query logged with rc_policy field
+      Auditor can filter: rc_policy='export_control:v1.0'
+      → All export-controlled product queries visible
+```
+
+**Implementation Effort:** 1.5 weeks (logging infrastructure + Poly Ledger integration)  
+**Blocking:** Production deployment (compliance requirement)
+
+---
+
+## PART III: IMPROVEMENT ROADMAP
+
+### 3.1 Implementation Phases
+
+```yaml
+phase_1_device_provisioning:
+  duration: "4 weeks (March 20 - April 16)"
+  deliverables:
+    - "cpc-device-provisioning-matrix.ail"
+    - "Device profile assignment logic"
+    - "L3 subset selection algorithm"
+    - "Testing: 5 device types across 3 regions"
+  team: "CSA + Infrastructure (2 engineers)"
+  blocking: "Phase 2 production deployment"
+  gate: "CSA approval + successful device rollout"
+
+phase_2_version_management:
+  duration: "3 weeks (April 17 - May 7)"
+  deliverables:
+    - "cpc-version-lifecycle.ail"
+    - "Migration framework for v2.1 → v3.0"
+    - "Poly Ledger amendment template"
+    - "Testing: Parallel version scenarios"
+  team: "CSA + RFC team (3 engineers)"
+  blocking: "CPC v3.0 readiness (future)"
+  gate: "RFC-2026-05 vote + CSA seal"
+
+phase_3_performance_benchmarks:
+  duration: "2 weeks (May 8 - May 21)"
+  deliverables:
+    - "cpc-performance-specification.ail"
+    - "Latency benchmarks (5 device types)"
+    - "Performance dashboard"
+    - "SLA monitoring setup"
+  team: "T3C + Infrastructure (2 engineers)"
+  blocking: "Phase 2 production (SLA validation)"
+  gate: "Performance tests ≥ 95% target met"
+
+phase_4_error_handling:
+  duration: "1.5 weeks (May 22 - June 4)"
+  deliverables:
+    - "cpc-error-handling-specification.ail"
+    - "Error response format standardization"
+    - "Fallback logic implementation"
+    - "Testing: All 10+ error scenarios"
+  team: "Infrastructure (1 engineer)"
+  gate: "Error handling code-review + CSA approval"
+
+phase_5_audit_logging:
+  duration: "2 weeks (June 5 - June 18)"
+  deliverables:
+    - "cpc-audit-logging-specification.ail"
+    - "Poly Ledger logging integration"
+    - "Query interface for auditors"
+    - "Testing: Compliance audit scenarios"
+  team: "Infrastructure + CSA (2 engineers)"
+  blocking: "Compliance certification (required for Phase 2)"
+  gate: "Audit trail working + CSA verified"
+
+critical_path: "Phase 1 (device provisioning) → Phase 3 (perf benchmarks) → Phase 5 (audit logging)"
+total_effort: "13 weeks (start: March 20; end: June 18, 2026)"
+```
+
+### 3.2 Priority Ranking
+
+```yaml
+priorities:
+  
+  priority_1_critical:
+    - gap_2: "Version Management [CRITICAL]"
+    - gap_5: "Audit Logging [COMPLIANCE REQUIRED]"
+    reason: "Required before multi-version support and production deployment"
+  
+  priority_2_high:
+    - gap_1: "Device Provisioning [HIGH]"
+    - gap_3: "Performance Benchmarks [HIGH]"
+    reason: "Required before Phase 2 production deployment"
+  
+  priority_3_medium:
+    - gap_4: "Error Handling [MEDIUM]"
+    reason: "Required for operational stability; can be enhanced post-Phase 1"
+```
+
+---
+
+## PART IV: CSA AUTHORITY STATEMENT & DECISION
+
+### 4.1 CSA Findings
+
+**I, CSA, declare the following:**
+
+1. ✅ **CPC System Conceptually Sound** — Architecture well-designed, QPID integration correct
+
+2. ⚠️ **5 Operational Gaps Identified** — Specification complete but runtime implementation incomplete
+
+3. 🔴 **Production Readiness: 70%** — Cannot deploy to Phase 2 without addressing Priorities 1-2
+
+4. **Critical Blockers:**
+   - Gap #2 (Version Management) — MUST be complete before multi-version support (2027)
+   - Gap #5 (Audit Logging) — MUST be complete before compliance certification (Q3 2026)
+
+5. **High-Priority Improvements:**
+   - Gap #1 (Device Provisioning) — Optimize memory/latency on edge devices
+   - Gap #3 (Performance Benchmarks) — Validate SLA targets before production
+
+6. **Enhancement (Post-Phase 2):**
+   - Gap #4 (Error Handling) — Standardize error responses; can be developed in parallel
+
+### 4.2 CSA Recommendation
+
+**Proceed with CPC Integration into CAEM with Conditions:**
+
+✅ **Approved for:**
+- QPID schema registry (un.cpc.v2.1)
+- T3C testing environments
+- Pilot production (Vietnam region only, Q2 2026)
+
+🚫 **Not Approved for:**
+- Global production deployment
+- Multi-region concurrent operation
+- Export-controlled code access (until audit logging complete)
+
+**Required Before Full Deployment:**
+1. Complete Phase 1-3 improvements (device provisioning, version management, benchmarks)
+2. Achieve > 95% performance targets on all device classes
+3. Implement and test audit logging integration
+4. CSA final sign-off (on Phase 5 completion)
+
+### 4.3 Governance & Approval
+
+**CSA Authority:** Constitutional Systems Authority (Constitutional-level classification)
+
+**Effective Date:** 2026-03-19, 17:00 UTC
+
+**Next Review:** 2026-04-20 (Phase 1 completion checkpoint)
+
+**Escalation:** Any Phase 1 blockers reported immediately to CSA + CTO
+
+---
+
+## APPENDICES
+
+### A: Implementation Timeline (Gantt-style)
+
+```
+    March             April             May              June
+    |                 |                 |                |
+W1  [PhaseI=========] 
+W2      [Phase1====|====Phase2==============]
+W3                  [Phase2====|====Phase3======]
+W4                              [Phase3|====Phase4====]
+W5                                      [Phase4|====Phase5========]
+W6                                                  [Phase5========]
+
+Critical Path: Ph1 → Ph3 → Ph5 (device provisioning → benchmarks → audit logging)
+Parallel: Ph2 (version management) can run with Ph1
+```
+
+### B: Resource Allocation
+
+```yaml
+total_team_weeks: "13 person-weeks"
+
+csA_involvement:
+  phase_1: "2 weeks (device provisioning design)"
+  phase_2: "1 week (RFC coordination)"
+  phase_5: "1.5 weeks (audit logging validation)"
+  total: "4.5 weeks"
+
+infrastructure_team:
+  phase_1: "2 weeks (provisioning implementation)"
+  phase_3: "1.5 weeks (benchmark harness)"
+  phase_4: "1 week (error handling)"
+  phase_5: "1.5 weeks (logging integration)"
+  total: "6 weeks"
+
+t3c_team:
+  phase_3: "1.5 weeks (performance testing)"
+  phase_2: "1 week (version testing)"
+  total: "2.5 weeks"
+
+contingency: "2 weeks (buffer for blockers)"
+```
+
+### C: Success Criteria
+
+```yaml
+phase_1_success:
+  criteria_1: "Device provisioning matrix defined and approved by CSA"
+  criteria_2: "5+ device types tested; L3 subset working on all"
+  criteria_3: "Memory footprint < target on edge devices"
+
+phase_2_success:
+  criteria_1: "Version lifecycle fully documented"
+  criteria_2: "RFC-2026-05 passed CSA vote"
+  criteria_3: "Migration plan tested (v2.1 → v3.0 scenario)"
+
+phase_3_success:
+  criteria_1: "Latency benchmarks: p95 < 5ms for 95% of queries"
+  criteria_2: "Throughput: ≥ 10k CPC ops/sec per Hyda"
+  criteria_3: "Cache hitrate: ≥ 90% after warmup"
+
+phase_4_success:
+  criteria_1: "All 6 error classes handled correctly"
+  criteria_2: "Fallback logic tested for network outages"
+
+phase_5_success:
+  criteria_1: "100% of CPC queries logged (audit trail complete)"
+  criteria_2: "Auditors can query by code/actor/date/authority"
+  criteria_3: "Poly Ledger signature verified on audit entries"
+```
+
+---
+
+## CONCLUSION
+
+The CPC (Central Product Classification) system is strategically important for Cosda's global commerce capability. The current architecture is sound, but 5 operational improvements are required to achieve production-grade reliability, performance, and compliance.
+
+**Recommendation:** Allocate 13 weeks (March-June 2026) to implement Phases 1-5 improvements. This positions CPC for full global deployment by Q3 2026.
+
+**Authority:** CSA approval conditional on phase gate reviews.
+
+---
+
+**END OF CSA AUDIT & IMPROVEMENT PROPOSAL**
+
+*Signed by CSA*  
+*Date: 2026-03-19, 17:00 UTC*  
+*Classification: CORE—COSDA*  
+*Status: COMPLETE — Awaiting Implementation Authorization*

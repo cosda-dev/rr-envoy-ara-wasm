@@ -1,0 +1,971 @@
+---
+header:
+  id: SMF://atrust.desktop-bridge.fan-dependencies.v1
+  intent: DECLARE_FAN_ARCHITECTURE
+  status: ANALYSIS_COMPLETE
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA + CRD
+  source: "T:/docs/rosa/reda/atrust/*.html"
+  extracted_date: 2026-03-15
+  model: IPO (Input → Process/Pass → Output)
+---
+
+# ATRUST DESKTOP BRIDGE — FAN DEPENDENCIES ANALYSIS v1.0
+
+## 🎯 PURPOSE
+
+Document này phân tích **Features Artifact Name (FAN)** và **Dependencies** của Atrust Desktop Bridge theo kiến trúc **IPO (Input → Process/Pass → Output)** để:
+
+1. Map toàn bộ features và dependencies
+2. Xác định IPO flow cho từng module
+3. Identify integration points với Hace Studio
+4. Establish CAEM (Computor Allia Execution Map) position
+
+---
+
+## 📊 FAN TAXONOMY
+
+### FAN Naming Convention
+
+```yaml
+fan_structure:
+  pattern: "{scope}.{domain}.{feature}.{variant}"
+  example: "atrust.aso.identity_adapter.google"
+  
+scope_values:
+  - atrust     # Authority Trust Guardian
+  - rada       # Runtime Executor
+  - avs        # Authority Visual Surface
+  - studio     # Hace Studio integration
+  
+domain_values:
+  - aso        # Authority Sign-On
+  - atk        # Authority Token Kernel
+  - ara        # Authority Rights Actions
+  - rcs        # Rule Contract System
+  - bridge     # Cross-device/platform bridge
+  - trust      # Device trust layer
+```
+
+---
+
+## 🏗️ MODULE ARCHITECTURE — IPO MODEL
+
+### Module 1: AVS (Authority Visual Surface)
+
+**FAN:** `atrust.avs.*`
+
+```yaml
+fan_id: atrust.avs.surface
+description: Authority Visual Surface — UI entry point
+type: component
+layer: presentation
+
+ipo_flow:
+  input:
+    - HI interaction (click, touch, biometric)
+    - Device state (trust level)
+    - Session state (existing ATK?)
+    
+  process:
+    - Render "Hello Rosa World"
+    - Display auth options
+    - Collect user choice
+    - Validate input
+    
+  output:
+    - Auth request → ASO module
+    - UI state update
+    - Loading indicator
+
+dependencies:
+  internal:
+    - atrust.aso.identity_adapter
+    - atrust.trust.device_verifier
+    
+  external:
+    - Flutter/Dart runtime
+    - OS window manager
+    - Graphics subsystem
+    
+  optional:
+    - atrust.bridge.mobile_qr (if QR selected)
+    - atrust.bridge.biometric (if fingerprint selected)
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.avs.home_screen:
+  ipo:
+    input: App launch event
+    process: Render initial UI
+    output: Display + option buttons
+
+atrust.avs.auth_options:
+  ipo:
+    input: User viewing home
+    process: List available auth methods
+    output: Clickable option buttons
+    
+atrust.avs.loading_state:
+  ipo:
+    input: Auth in progress
+    process: Animate spinner
+    output: Visual feedback
+
+atrust.avs.error_display:
+  ipo:
+    input: Auth failure
+    process: Format error message
+    output: Error UI + retry button
+```
+
+---
+
+### Module 2: ASO (Authority Sign-On)
+
+**FAN:** `atrust.aso.*`
+
+```yaml
+fan_id: atrust.aso.core
+description: Authority Sign-On — Identity bridge
+type: module
+layer: business_logic
+
+ipo_flow:
+  input:
+    - Auth request from AVS
+    - Identity provider response (OAuth/OIDC)
+    - Device fingerprint
+    - Biometric data (if applicable)
+    
+  process:
+    - Route to appropriate identity adapter
+    - Validate identity token
+    - Map Web2 ID → AOC (Allia Org Code)
+    - Check device trust level
+    - Generate session ID
+    
+  output:
+    - ATK (Authority Token Kernel)
+    - Session metadata
+    - Error (if failed)
+
+dependencies:
+  internal:
+    - atrust.aso.identity_adapter.*
+    - atrust.trust.device_verifier
+    - atrust.atk.minter
+    
+  external:
+    - Google OAuth API
+    - Apple Sign-In API
+    - Email/SMS gateway
+    - Helio Cloud API (AOC mapping)
+    
+  data:
+    - Identity mapping table (Web2 ID ↔ AOC)
+    - Session store (Redis/Memory)
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.aso.identity_adapter.google:
+  ipo:
+    input: Google OAuth callback
+    process: Extract Google ID, email
+    output: Normalized identity object
+
+atrust.aso.identity_adapter.apple:
+  ipo:
+    input: Apple Sign-In callback
+    process: Extract Apple ID, email
+    output: Normalized identity object
+    
+atrust.aso.identity_adapter.email:
+  ipo:
+    input: Email + OTP
+    process: Verify OTP code
+    output: Normalized identity object
+    
+atrust.aso.aoc_mapper:
+  ipo:
+    input: Web2 identity (Google/Apple/Email)
+    process: Lookup in Helio registry
+    output: AOC (Allia Org Code)
+    
+atrust.aso.session_manager:
+  ipo:
+    input: Authenticated identity
+    process: Create session record
+    output: Session ID + metadata
+```
+
+---
+
+### Module 3: Identity Adapter
+
+**FAN:** `atrust.aso.identity_adapter.*`
+
+```yaml
+fan_id: atrust.aso.identity_adapter
+description: Bridge between Web2 identity providers and AOC
+type: adapter_collection
+layer: integration
+
+ipo_flow:
+  input:
+    - OAuth/OIDC callback
+    - User credentials
+    - Provider-specific tokens
+    
+  process:
+    - Parse provider response
+    - Extract identity claims
+    - Normalize to common format
+    - Validate signature/token
+    
+  output:
+    - Normalized identity object
+    - Provider metadata
+    - Trust score
+
+dependencies:
+  external:
+    - google-auth-library (npm)
+    - apple-signin-api
+    - nodemailer (for email OTP)
+    - twilio (for SMS OTP)
+```
+
+---
+
+### Module 4: Cross-Device Bridge
+
+**FAN:** `atrust.bridge.*`
+
+```yaml
+fan_id: atrust.bridge.mobile_master_key
+description: Use mobile as "Master Key" for desktop auth
+type: bridge
+layer: integration
+
+ipo_flow:
+  input:
+    - QR code scan from mobile
+    - Biometric verification on mobile
+    - Device pairing request
+    
+  process:
+    - Generate challenge on desktop
+    - Display QR code (encrypted challenge)
+    - Mobile scans + signs challenge
+    - Desktop verifies signature
+    
+  output:
+    - Auth token signed by mobile
+    - Device trust bond
+    - Session establishment
+
+dependencies:
+  internal:
+    - atrust.trust.device_verifier
+    - atrust.atk.minter
+    
+  external:
+    - QR code library (qrcode.js)
+    - WebSocket (for real-time sync)
+    - Cryptography library (for challenge-response)
+    
+  protocols:
+    - Challenge-Response Protocol
+    - Device Pairing Protocol
+    - Secure Channel (TLS)
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.bridge.qr_generator:
+  ipo:
+    input: Challenge payload
+    process: Encode to QR
+    output: QR image
+
+atrust.bridge.qr_scanner:
+  ipo:
+    input: Camera stream
+    process: Detect + decode QR
+    output: Challenge payload
+    
+atrust.bridge.challenge_verifier:
+  ipo:
+    input: Signed challenge from mobile
+    process: Verify signature with public key
+    output: Verification result (pass/fail)
+    
+atrust.bridge.device_pairing:
+  ipo:
+    input: Mobile device ID + Desktop device ID
+    process: Create pairing record
+    output: Paired device bond
+```
+
+---
+
+### Module 5: Device Trust Layer
+
+**FAN:** `atrust.trust.*`
+
+```yaml
+fan_id: atrust.trust.device_verifier
+description: Verify device legitimacy and bind to hardware
+type: security_module
+layer: security
+
+ipo_flow:
+  input:
+    - Hardware fingerprint
+    - TPM/HSM attestation (if available)
+    - Device ID
+    - Previous trust history
+    
+  process:
+    - Collect hardware identifiers
+    - Hash device fingerprint
+    - Check against trust database
+    - Determine trust level
+    
+  output:
+    - Trust state (Green/Yellow/Red)
+    - Device ID (bound)
+    - Trust metadata
+
+dependencies:
+  platform_specific:
+    windows:
+      - TPM 2.0 API
+      - Windows Hello API
+    macos:
+      - Secure Enclave API
+      - Touch ID / Face ID API
+    linux:
+      - TPM library (tpm2-tools)
+      - Hardware UUID
+      
+  internal:
+    - atrust.trust.hardware_binder
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.trust.hardware_fingerprint:
+  ipo:
+    input: System info (CPU ID, MAC, disk serial)
+    process: Hash to unique fingerprint
+    output: Device fingerprint hash
+
+atrust.trust.tpm_attestation:
+  ipo:
+    input: TPM challenge
+    process: TPM signs attestation
+    output: Signed attestation certificate
+    
+atrust.trust.trust_scorer:
+  ipo:
+    input: Device metadata + history
+    process: Calculate trust score (0-100)
+    output: Trust level (Green ≥80, Yellow 50-79, Red <50)
+    
+atrust.trust.device_binder:
+  ipo:
+    input: Device fingerprint + AOC
+    process: Create binding record
+    output: Bound device ID
+```
+
+---
+
+### Module 6: ATK (Authority Token Kernel)
+
+**FAN:** `atrust.atk.*`
+
+```yaml
+fan_id: atrust.atk.minter
+description: Mint Authority Token for Rada runtime
+type: core_module
+layer: authority
+
+ipo_flow:
+  input:
+    - Authenticated identity (from ASO)
+    - Device trust state
+    - Requested scope
+    - Session metadata
+    
+  process:
+    - Resolve actor roles (from AOC)
+    - Load ARA permissions
+    - Embed device binding
+    - Sign token (with Atrust private key)
+    
+  output:
+    - ATK (Authority Token Kernel)
+    - Token expiry
+    - Refresh token (optional)
+
+dependencies:
+  internal:
+    - atrust.ara.role_resolver
+    - atrust.trust.device_verifier
+    
+  external:
+    - Helio Cloud (for AOC → roles mapping)
+    - Cryptography library (signing)
+    
+  data:
+    - Role definitions
+    - Permission mappings
+```
+
+**ATK Structure:**
+
+```yaml
+atk_structure:
+  actor_id: string        # alliah.ceo
+  aoc: string             # AOC-001-ALPHA
+  roles: array            # [ARCHITECT, OWNER]
+  device_id: string       # bound device hash
+  session_id: string      # unique session
+  issued_at: timestamp    # Ahron timestamp
+  expires_at: timestamp   # TTL
+  scope: string           # rada.runtime
+  signature: string       # EdDSA signature
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.atk.role_resolver:
+  ipo:
+    input: AOC
+    process: Lookup roles in Helio
+    output: Role array
+
+atrust.atk.permission_loader:
+  ipo:
+    input: Role array
+    process: Load ARA permissions for each role
+    output: Permission set
+    
+atrust.atk.token_signer:
+  ipo:
+    input: Token payload
+    process: Sign with Atrust private key
+    output: Signed ATK (JWT-like)
+    
+atrust.atk.validator:
+  ipo:
+    input: ATK from request
+    process: Verify signature + expiry
+    output: Valid/Invalid + decoded payload
+```
+
+---
+
+### Module 7: ARA (Authority Rights Actions)
+
+**FAN:** `atrust.ara.*`
+
+```yaml
+fan_id: atrust.ara.permission_engine
+description: Define what HI can do based on roles
+type: policy_engine
+layer: authorization
+
+ipo_flow:
+  input:
+    - Actor roles (from ATK)
+    - Requested action
+    - Target resource
+    
+  process:
+    - Load permission rules for roles
+    - Evaluate action against rules
+    - Check resource ownership
+    
+  output:
+    - Allow/Deny decision
+    - Detailed reason (if deny)
+
+dependencies:
+  internal:
+    - atrust.rcs.rule_contract (for governance)
+    
+  data:
+    - Permission definitions (YAML/JSON)
+    - Role hierarchy
+```
+
+**Permission Model:**
+
+```yaml
+roles:
+  ARCHITECT:
+    can:
+      - build_engine
+      - modify_rule
+      - deploy_reda
+      - view_caem
+      
+  OWNER:
+    can:
+      - approve_deployment
+      - governance_decision
+      - financial_approval
+      
+  OPERATOR:
+    can:
+      - execute_engine
+      - monitor_runtime
+      
+  VIEWER:
+    can:
+      - view_data
+      - read_logs
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.ara.role_hierarchy:
+  ipo:
+    input: Role name
+    process: Resolve inherited permissions
+    output: Full permission set
+
+atrust.ara.action_checker:
+  ipo:
+    input: Action + Actor roles
+    process: Check if any role allows action
+    output: Allow/Deny
+```
+
+---
+
+### Module 8: RCS (Rule Contract System)
+
+**FAN:** `atrust.rcs.*`
+
+```yaml
+fan_id: atrust.rcs.governance_firewall
+description: Governance firewall before runtime execution
+type: policy_engine
+layer: governance
+
+ipo_flow:
+  input:
+    - ATK
+    - Requested runtime action
+    - Target Reda/Engine
+    
+  process:
+    - Validate ATK signature + expiry
+    - Check ARA permissions
+    - Evaluate governance rules
+    - Check contract constraints
+    
+  output:
+    - Grant execution / Deny execution
+    - Execution constraints (if granted)
+
+dependencies:
+  internal:
+    - atrust.atk.validator
+    - atrust.ara.permission_engine
+    
+  data:
+    - Governance rules
+    - Contract definitions
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.rcs.contract_validator:
+  ipo:
+    input: Contract terms + current state
+    process: Check if terms satisfied
+    output: Valid/Invalid
+
+atrust.rcs.execution_gatekeeper:
+  ipo:
+    input: Execution request + ATK
+    process: Final authorization check
+    output: Grant/Deny + constraints
+```
+
+---
+
+### Module 9: Rada Connector
+
+**FAN:** `atrust.rada.*`
+
+```yaml
+fan_id: atrust.rada.runtime_activator
+description: Inject ATK into Rada runtime context
+type: connector
+layer: integration
+
+ipo_flow:
+  input:
+    - Valid ATK (from ATK minter)
+    - Rada runtime instance
+    
+  process:
+    - Serialize ATK
+    - Inject into Rada context
+    - Notify Rada runtime ready
+    
+  output:
+    - Runtime activated
+    - Authority context available
+    - Ready for execution
+
+dependencies:
+  internal:
+    - atrust.atk.minter
+    
+  external:
+    - Rada Runtime API
+    - IPC mechanism (pipe/socket)
+```
+
+**Sub-FANs:**
+
+```yaml
+atrust.rada.context_injector:
+  ipo:
+    input: ATK
+    process: Set runtime environment variable
+    output: Rada can access ATK
+
+atrust.rada.launcher:
+  ipo:
+    input: Reda app path + ATK
+    process: Spawn Reda with authority context
+    output: Running Reda process
+```
+
+---
+
+## 🔗 DEPENDENCY GRAPH
+
+### Primary Dependencies (Critical Path)
+
+```
+HI
+ ↓
+AVS (atrust.avs.*)
+ ↓
+ASO (atrust.aso.*)
+ ├→ Identity Adapter (atrust.aso.identity_adapter.*)
+ └→ Device Trust (atrust.trust.*)
+ ↓
+ATK Minter (atrust.atk.minter)
+ ├→ ARA (atrust.ara.*)
+ └→ RCS (atrust.rcs.*)
+ ↓
+Rada Connector (atrust.rada.*)
+ ↓
+Rada Runtime → Hace Studio
+```
+
+### Cross-Module Dependencies
+
+```yaml
+dependency_matrix:
+  atrust.avs:
+    depends_on:
+      - atrust.aso
+      - atrust.trust
+      - atrust.bridge (optional)
+      
+  atrust.aso:
+    depends_on:
+      - atrust.aso.identity_adapter.*
+      - atrust.trust
+      - atrust.atk.minter
+      - Helio Cloud API
+      
+  atrust.bridge:
+    depends_on:
+      - atrust.trust
+      - atrust.atk
+      - Mobile Atrust app
+      
+  atrust.trust:
+    depends_on:
+      - Platform APIs (TPM/Secure Enclave)
+      
+  atrust.atk:
+    depends_on:
+      - atrust.ara
+      - atrust.trust
+      - Helio Cloud
+      
+  atrust.ara:
+    depends_on:
+      - atrust.rcs (for governance)
+      
+  atrust.rcs:
+    depends_on:
+      - atrust.atk (for validation)
+      - atrust.ara (for permissions)
+      
+  atrust.rada:
+    depends_on:
+      - atrust.atk
+      - Rada Runtime
+```
+
+---
+
+## 🎭 INTEGRATION WITH HACE STUDIO
+
+### Studio Authority Flow
+
+```yaml
+studio_integration:
+  scenario: User opens Hace Studio
+  
+  flow:
+    step_1:
+      action: Studio checks for ATK
+      fan: studio.auth.atk_checker
+      
+    step_2_no_atk:
+      action: Studio calls Atrust
+      fan: studio.auth.atrust_caller
+      target: atrust.rada.launcher
+      
+    step_3_atrust_auth:
+      action: User completes auth in Atrust
+      fan: [all Atrust FANs]
+      
+    step_4_atk_injected:
+      action: Atrust injects ATK to Rada
+      fan: atrust.rada.context_injector
+      
+    step_5_studio_activated:
+      action: Studio reads ATK from context
+      fan: studio.auth.atk_reader
+      
+    step_6_features_unlocked:
+      action: Studio enables features per ARA
+      fan: studio.features.*
+```
+
+### Studio API Calls
+
+```yaml
+studio_to_atrust_api:
+  - studio.request_authority()
+    → atrust.rada.launcher
+    → returns: ATK
+    
+  - studio.check_permission(action)
+    → atrust.ara.action_checker
+    → returns: Allow/Deny
+    
+  - studio.refresh_token()
+    → atrust.atk.refresher
+    → returns: New ATK
+```
+
+---
+
+## 📦 EXTERNAL DEPENDENCIES
+
+### Platform-Specific
+
+```yaml
+windows:
+  required:
+    - Windows 10+ (for TPM 2.0)
+    - .NET Runtime (for Windows APIs)
+    - Windows Hello (optional, for biometric)
+    
+  libraries:
+    - Tpm2-tss (TPM library)
+    - Windows.Security.Credentials
+    
+macos:
+  required:
+    - macOS 11+ (for Secure Enclave)
+    - Security Framework
+    
+  libraries:
+    - LocalAuthentication (for Touch ID / Face ID)
+    - Security (for Keychain)
+    
+linux:
+  required:
+    - TPM 2.0 (optional)
+    - LSM (Linux Security Module)
+    
+  libraries:
+    - tpm2-tools
+    - libsecret (for credential storage)
+```
+
+### Third-Party Services
+
+```yaml
+external_services:
+  helio_cloud:
+    purpose: AOC mapping, role lookup
+    endpoints:
+      - /api/aoc/resolve
+      - /api/roles/get
+      - /api/device/register
+      
+  identity_providers:
+    - Google OAuth 2.0
+    - Apple Sign-In
+    - Email providers (SMTP)
+    - SMS gateways (Twilio)
+```
+
+### Libraries & Frameworks
+
+```yaml
+dependencies:
+  frontend:
+    - Flutter/Dart 3.x
+    - Material Design widgets
+    
+  backend:
+    - Rust (for core crypto + trust layer)
+    - Go (for native bindings)
+    
+  crypto:
+    - libsodium (EdDSA signing)
+    - OpenSSL (TLS)
+    
+  networking:
+    - tokio (async Rust)
+    - WebSocket library
+```
+
+---
+
+## 🗺️ CAEM POSITION
+
+```yaml
+caem_position:
+  scale: MICRO → MINI
+  
+  layers:
+    hi_layer:
+      position: Entry point
+      
+    atrust_layer:
+      position: Authority Bootstrap
+      scale: MICRO (single purpose)
+      
+    rada_layer:
+      position: Runtime Executor
+      scale: MINI
+      
+    studio_layer:
+      position: Build Surface
+      scale: MACRO (full IDE)
+      
+    cosda_layer:
+      position: Execution Universe
+      scale: TERA
+
+fractal_view:
+  zoom_in_atrust:
+    - AVS (UI atoms)
+    - ASO (auth molecules)
+    - ATK (token particles)
+    - ARA (permission cells)
+    - RCS (governance tissue)
+    
+  zoom_out_atrust:
+    - Atrust = single node
+    - Rada = execution cluster
+    - Studio = build constellation
+    - Cosda = universe
+```
+
+---
+
+## 📊 FAN STATISTICS
+
+```yaml
+total_fans: 35
+  
+by_category:
+  presentation: 5   # AVS
+  business_logic: 8  # ASO, ATK
+  integration: 12    # Bridge, Identity Adapters
+  security: 6        # Trust layer
+  policy: 4          # ARA, RCS
+  
+by_layer:
+  avs_layer: 5
+  aso_layer: 8
+  bridge_layer: 6
+  trust_layer: 6
+  atk_layer: 5
+  ara_layer: 2
+  rcs_layer: 2
+  rada_layer: 1
+  
+complexity:
+  high: 8    # ASO, ATK, Trust
+  medium: 15 # Bridges, Adapters
+  low: 12    # UI, Simple validators
+```
+
+---
+
+## ✅ VALIDATION CHECKLIST
+
+```yaml
+completeness:
+  - [✓] All modules identified
+  - [✓] IPO flows documented
+  - [✓] Dependencies mapped
+  - [✓] Integration points defined
+  - [✓] External dependencies listed
+  - [✓] CAEM position clarified
+  
+accuracy:
+  - [✓] FAN naming follows convention
+  - [✓] IPO model correctly applied
+  - [✓] Dependencies are realistic
+  - [✓] Integration feasible
+  
+actionability:
+  - [✓] Can guide implementation
+  - [✓] Can validate architecture
+  - [✓] Can track development
+  - [✓] Can estimate effort
+```
+
+---
+
+**STATUS:** ✅ ANALYSIS COMPLETE  
+**VERSION:** Atrust FAN Dependencies v1.0  
+**COVERAGE:** Full architecture (9 modules, 35 FANs)  
+**MODEL:** IPO (Input → Process/Pass → Output)  
+**DATE:** 2026-03-15  
+**AUTHORITY:** CSA + CRD

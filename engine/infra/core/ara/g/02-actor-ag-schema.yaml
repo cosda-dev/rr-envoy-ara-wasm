@@ -1,0 +1,441 @@
+# Actor AG — Authority Governance Schema
+# Artifact: infra/core/ara/g/csa/02-actor-ag-schema.yaml
+# Author: CSA | Version: v1.0 | Status: CANONICAL_DRAFT
+
+---
+
+meta:
+  description: >
+    Schema chuẩn hóa cho Actor AG (Authority Governance).
+    AG là super-actor nằm ngoài algebra federation thông thường,
+    sở hữu AR_ENFORCE và AR_OVER_RIGHT.
+  locale: vi-85 / EN core
+  version: "1.0"
+
+---
+
+# ============================================================
+# AG TYPE TAXONOMY
+# ============================================================
+ag_types:
+
+  sovereign_political:
+    code: GOV
+    description: "Chính phủ / Quốc gia có lãnh thổ và hệ thống pháp luật"
+    ar_enforce_strength: ABSOLUTE_IN_TERRITORY
+    ar_over_right_depth: FULL
+    enforcement_mechanism: [legal_penalty, military, police, dissolution]
+    examples: [ag:gov.VN, ag:gov.US, ag:gov.CN, ag:gov.IN, ag:union.EU]
+
+  military_alliance:
+    code: MIL
+    description: "Liên minh quân sự — cưỡng chế vũ lực trong điều kiện kích hoạt"
+    ar_enforce_strength: COERCIVE_FORCE
+    ar_over_right_depth: MEMBER_STATES_IN_CONFLICT
+    enforcement_mechanism: [collective_defense, military_action, sanctions]
+    examples: [ag:alliance.NATO, ag:alliance.CSTO, ag:alliance.AUKUS]
+    trigger_condition: "Activation required (e.g. Article 5 for NATO)"
+
+  standards_org:
+    code: STD
+    description: "Tổ chức tiêu chuẩn — cưỡng chế qua adoption dependency"
+    ar_enforce_strength: MARKET_EXCLUSION
+    ar_over_right_depth: TECHNICAL_DOMAIN_ONLY
+    enforcement_mechanism: [certification_denial, market_exclusion, non_compliance_flag]
+    examples: [ag:std.ISO, ag:std.IEC, ag:std.ITU, ag:std.W3C]
+
+  trade_finance:
+    code: TRD
+    description: "Tổ chức thương mại và tài chính quốc tế"
+    ar_enforce_strength: ECONOMIC_SANCTIONS
+    ar_over_right_depth: TRADE_FINANCE_DOMAIN
+    enforcement_mechanism: [tariffs, sanctions, conditionality, access_denial]
+    examples: [ag:intl.WTO, ag:intl.IMF, ag:intl.FATF]
+
+  professional_sports:
+    code: PRO
+    description: "Liên đoàn chuyên môn và thể thao — cưỡng chế membership"
+    ar_enforce_strength: MEMBERSHIP_EXCLUSION
+    ar_over_right_depth: PROFESSIONAL_DOMAIN_ONLY
+    enforcement_mechanism: [ban, suspension, disqualification]
+    examples: [ag:pro.FIFA, ag:pro.IOC, ag:pro.IATA, ag:intl.WHO]
+
+  cultural_religious:
+    code: CUL
+    description: "Tổ chức tín ngưỡng và văn hóa — normative override trên cá nhân"
+    ar_enforce_strength: NORMATIVE_SOCIAL_PRESSURE
+    ar_over_right_depth: IDENTITY_AND_MORAL_DOMAIN
+    enforcement_mechanism: [excommunication, shunning, fatwa, social_sanction]
+    examples: [ag:faith.ISLAM, ag:faith.CHRIST, ag:faith.HINDU]
+    note: "Không có lãnh thổ pháp lý nhưng có normative override mạnh nhất với cá nhân"
+
+  corporate_alliance:
+    code: CORP
+    description: "Liên minh doanh nghiệp — override kinh tế thực tế"
+    ar_enforce_strength: ECONOMIC_LEVERAGE
+    ar_over_right_depth: ECONOMIC_DOMAIN
+    enforcement_mechanism: [market_exclusion, supply_chain_control, platform_ban]
+    examples: [ag:corp.OPEC, ag:corp.SWIFT]
+    note: "Không sovereign về pháp lý nhưng có economic override effect"
+
+---
+
+# ============================================================
+# AG ENTITY SCHEMA
+# ============================================================
+AG:
+  description: "Authority Governance Actor — sovereign super-actor"
+  required: [aid, name, type, domain, power, enforcement, jurisdiction]
+
+  fields:
+
+    aid:
+      type: AID_AG
+      format: "ag:<type_code>.<identifier>"
+      description: "Authority Identity — global unique"
+      examples:
+        - "ag:gov.VN"
+        - "ag:gov.EU"
+        - "ag:alliance.NATO"
+        - "ag:std.ISO"
+        - "ag:faith.ISLAM"
+      immutable: true
+
+    name:
+      type: String
+      examples: ["Vietnam", "European Union", "NATO", "ISO", "FIFA"]
+
+    type:
+      type: AGType
+      values: [GOV, MIL, STD, TRD, PRO, CUL, CORP]
+
+    domain:
+      type: DomainVector
+      description: "Tập các domain mà AG có thẩm quyền"
+      fields:
+        primary: String        # Domain chính (e.g. "governance", "military")
+        secondary: [String]    # Domain phụ
+        exclusive: bool        # true = AG có exclusive authority trong domain này
+      examples:
+        ag_gov_VN:
+          primary: governance
+          secondary: [trade, data, financial, military]
+          exclusive: true      # Trong lãnh thổ VN
+        ag_std_ISO:
+          primary: technical_standards
+          secondary: [quality_management, environmental]
+          exclusive: false     # ISO không exclusive — có cạnh tranh từ national standards
+
+    power:
+      type: PowerSpec
+      fields:
+        ar_over_right_level:
+          type: Integer        # 0–10
+          description: "Mức AR_OVER_RIGHT — 10 = tuyệt đối trong jurisdiction"
+        ar_enforce_level:
+          type: Integer        # 0–10
+          description: "Mức AR_ENFORCE — 10 = coercive force"
+        override_depth:
+          type: Integer        # Số tầng governance bị override
+          values: [1, 2, 3, "FULL"]
+      examples:
+        sovereign_gov: { ar_over_right_level: 10, ar_enforce_level: 10, override_depth: "FULL" }
+        nato:          { ar_over_right_level: 8,  ar_enforce_level: 10, override_depth: 2 }
+        iso:           { ar_over_right_level: 6,  ar_enforce_level: 3,  override_depth: 1 }
+        fifa:          { ar_over_right_level: 5,  ar_enforce_level: 5,  override_depth: 1 }
+        religious_ag:  { ar_over_right_level: 7,  ar_enforce_level: 4,  override_depth: 1 }
+
+    enforcement:
+      type: EnforcementSpec
+      fields:
+        mechanisms: [EnforcementMechanism]
+        requires_consent: false    # ALWAYS false for AG
+        unilateral: true           # ALWAYS true — AG does not need permission
+        scope: String              # "territorial" | "membership" | "economic" | "normative"
+      enforcement_mechanisms:
+        - legal_penalty
+        - suspension_of_rights
+        - dissolution_of_entity
+        - economic_sanctions
+        - market_exclusion
+        - membership_ban
+        - military_coercion
+        - social_excommunication
+
+    jurisdiction:
+      type: JurisdictionSpec
+      fields:
+        geographic:
+          type: [ISO3166_Code]
+          nullable: true           # null = no geographic restriction (e.g. faith AG)
+        membership_based: bool     # true if jurisdiction = member states/orgs
+        extraterritorial: bool     # true if AG claims jurisdiction outside territory
+        domain_specific: bool      # true if jurisdiction = domain-gated
+      examples:
+        ag_gov_EU:
+          geographic: ["AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI",
+                       "FR","GR","HR","HU","IE","IT","LT","LU","LV","MT",
+                       "NL","PL","PT","RO","SE","SI","SK"]
+          membership_based: true
+          extraterritorial: true   # GDPR applies to non-EU entities
+          domain_specific: false
+        ag_std_ISO:
+          geographic: null         # global
+          membership_based: true
+          extraterritorial: false
+          domain_specific: true    # only in technical standards domain
+        ag_faith_ISLAM:
+          geographic: null
+          membership_based: true   # membership = ummah (community of believers)
+          extraterritorial: false
+          domain_specific: true    # moral/identity/worship domain
+
+    ar_enforce:
+      type: AREnforceSpec
+      description: "AR_ENFORCE definition for this AG"
+      fields:
+        targets: ActorFilter      # Who this AG can enforce against
+        actions: [EnforceAction]
+        consent_required: false   # Always false
+        notice_required: bool     # Legal systems require notice, military may not
+        appeal_mechanism:
+          exists: bool
+          body: String            # e.g. "European Court of Justice"
+      enforce_actions:
+        - code: enforce_penalty
+          description: "Phạt tiền / tịch thu"
+        - code: enforce_suspend
+          description: "Đình chỉ quyền hoạt động"
+        - code: enforce_dissolve
+          description: "Giải thể pháp nhân"
+        - code: enforce_sanction
+          description: "Cô lập kinh tế / embargo"
+        - code: enforce_exclude
+          description: "Loại khỏi thị trường / tổ chức"
+        - code: enforce_mandate
+          description: "Buộc thực hiện hành động"
+        - code: enforce_coerce
+          description: "Cưỡng bức vật lý (quân sự / cảnh sát)"
+
+    ar_over_right:
+      type: AROverRightSpec
+      description: "AR_OVER_RIGHT definition — meta-level rights modification"
+      fields:
+        scope: [OverRightScope]
+        requires_legislation: bool   # Gov AG typically yes; Military AG sometimes no
+        effective_immediately: bool
+        judicial_review: bool
+      over_right_scopes:
+        - code: over_ownership
+          description: "Thay đổi ownership rule — quốc hữu hóa, tịch thu"
+        - code: over_liability
+          description: "Thay đổi liability mapping — phá sản pháp lý"
+        - code: over_wrapper
+          description: "Hủy bỏ A1/authority wrapper"
+        - code: over_swarm
+          description: "Cấm hoặc quy định Swarm model"
+        - code: over_ara
+          description: "Thay đổi action rights của Actor"
+        - code: over_identity
+          description: "Thay đổi định danh pháp lý"
+
+    collision_profile:
+      type: CollisionProfile
+      description: "Profile dùng cho Multi-AG Collision Model"
+      fields:
+        collision_domains: [Domain]    # Domains nơi AG có overlap với other AGs
+        known_conflicts:               # Known rule conflicts với other AGs
+          type: ConflictRecord[]
+          fields:
+            - conflicting_ag: AID_AG
+            - conflict_type: [normative, jurisdiction, enforcement, identity]
+            - domain: Domain
+            - resolution_mechanism: String
+        treaty_bindings:               # Treaties that limit this AG's override
+          type: TreatyRecord[]
+          fields:
+            - treaty_name: String
+            - parties: [AID_AG]
+            - constraint: String
+
+---
+
+# ============================================================
+# AR_ENFORCE SPEC — Machine-executable check
+# ============================================================
+ar_enforce_check:
+  description: >
+    Logic kiểm tra AR_ENFORCE có thể được áp dụng không.
+    Federation runtime sử dụng để validate AG action.
+
+  preconditions:
+    - actor_in_jurisdiction: "actor ∈ Jurisdiction(AG)"
+    - domain_match: "action.domain ∈ AG.domain"
+    - enforcement_capacity: "AG.enforcement.level >= required_level"
+
+  postconditions:
+    - override_registered: "MLB logs AG enforce event"
+    - ara_modified: "target actor's ARA updated to reflect constraint"
+    - compliance_engine_notified: "A1.compliance_engine receives event"
+
+---
+
+# ============================================================
+# AR_OVER_RIGHT SPEC — Meta-level modification
+# ============================================================
+ar_over_right_check:
+  description: >
+    AG thực thi AR_OVER_RIGHT → thay đổi ARA của actor trong jurisdiction.
+
+  trigger_events:
+    - new_law_enacted
+    - sanctions_imposed
+    - emergency_decree
+    - treaty_enforcement
+    - standards_update
+
+  cascade_effects:
+    - all_affected_actors:
+        - ara_review_required: true
+        - compliance_status: "pending_review"
+        - notify: [a:owner, a:hi.sovereign]
+    - a1_wrappers_in_jurisdiction:
+        - residual_risk_recalculation: true
+        - ga1_escalation_if_unsatisfiable: true
+
+---
+
+# ============================================================
+# CANONICAL AG REGISTRY (v1.0)
+# ============================================================
+canonical_ag_registry:
+
+  political:
+    - aid: "ag:gov.VN"
+      name: "Vietnam"
+      type: GOV
+      domain: { primary: governance, secondary: [trade, data, military] }
+      power: { ar_over_right_level: 10, ar_enforce_level: 10, override_depth: FULL }
+      jurisdiction: { geographic: ["VN"], extraterritorial: true }
+
+    - aid: "ag:gov.US"
+      name: "United States"
+      type: GOV
+      domain: { primary: governance, secondary: [trade, financial, military, tech, data] }
+      power: { ar_over_right_level: 10, ar_enforce_level: 10, override_depth: FULL }
+      jurisdiction: { geographic: ["US"], extraterritorial: true }
+      note: "OFAC, ITAR, EAR — significant extraterritorial reach"
+
+    - aid: "ag:gov.CN"
+      name: "China"
+      type: GOV
+      domain: { primary: governance, secondary: [trade, data, tech, military] }
+      power: { ar_over_right_level: 10, ar_enforce_level: 10, override_depth: FULL }
+      jurisdiction: { geographic: ["CN","HK","MO"], extraterritorial: true }
+
+    - aid: "ag:union.EU"
+      name: "European Union"
+      type: GOV
+      domain: { primary: governance, secondary: [trade, data, competition, environment] }
+      power: { ar_over_right_level: 9, ar_enforce_level: 8, override_depth: FULL }
+      jurisdiction:
+        geographic: ["AT","BE","BG","CY","CZ","DE","DK","EE","ES","FI",
+                     "FR","GR","HR","HU","IE","IT","LT","LU","LV","MT",
+                     "NL","PL","PT","RO","SE","SI","SK"]
+        extraterritorial: true
+      note: "GDPR extraterritorial. Digital Markets Act. AI Act."
+
+    - aid: "ag:gov.IN"
+      name: "India"
+      type: GOV
+      domain: { primary: governance, secondary: [trade, data, financial] }
+      power: { ar_over_right_level: 10, ar_enforce_level: 10, override_depth: FULL }
+      jurisdiction: { geographic: ["IN"], extraterritorial: false }
+
+  military:
+    - aid: "ag:alliance.NATO"
+      name: "NATO"
+      type: MIL
+      domain: { primary: collective_defense, secondary: [cybersecurity, intelligence] }
+      power: { ar_over_right_level: 8, ar_enforce_level: 10, override_depth: 2 }
+      jurisdiction: { geographic: null, membership_based: true }
+      trigger_condition: "Article 5 activation or collective decision"
+
+  standards:
+    - aid: "ag:std.ISO"
+      name: "International Organization for Standardization"
+      type: STD
+      domain: { primary: technical_standards, secondary: [quality, environment, safety] }
+      power: { ar_over_right_level: 6, ar_enforce_level: 3, override_depth: 1 }
+
+    - aid: "ag:std.IEC"
+      name: "International Electrotechnical Commission"
+      type: STD
+      domain: { primary: electrical_electronics_standards }
+      power: { ar_over_right_level: 6, ar_enforce_level: 3, override_depth: 1 }
+
+    - aid: "ag:std.ITU"
+      name: "International Telecommunication Union"
+      type: STD
+      domain: { primary: telecom_standards, secondary: [spectrum, satellite] }
+      power: { ar_over_right_level: 7, ar_enforce_level: 4, override_depth: 1 }
+
+    - aid: "ag:std.W3C"
+      name: "World Wide Web Consortium"
+      type: STD
+      domain: { primary: web_standards }
+      power: { ar_over_right_level: 5, ar_enforce_level: 2, override_depth: 1 }
+
+  trade_finance:
+    - aid: "ag:intl.WTO"
+      name: "World Trade Organization"
+      type: TRD
+      domain: { primary: trade, secondary: [tariffs, IP, services] }
+      power: { ar_over_right_level: 7, ar_enforce_level: 6, override_depth: 2 }
+
+    - aid: "ag:intl.IMF"
+      name: "International Monetary Fund"
+      type: TRD
+      domain: { primary: financial_stability, secondary: [exchange_rates, debt] }
+      power: { ar_over_right_level: 8, ar_enforce_level: 7, override_depth: 2 }
+      note: "Conditionality = strong AR_OVER_RIGHT on national financial policy"
+
+    - aid: "ag:intl.FATF"
+      name: "Financial Action Task Force"
+      type: TRD
+      domain: { primary: aml_cft }
+      power: { ar_over_right_level: 7, ar_enforce_level: 7, override_depth: 2 }
+
+  professional:
+    - aid: "ag:pro.FIFA"
+      name: "FIFA"
+      type: PRO
+      domain: { primary: football_governance }
+      power: { ar_over_right_level: 5, ar_enforce_level: 5, override_depth: 1 }
+
+    - aid: "ag:intl.WHO"
+      name: "World Health Organization"
+      type: PRO
+      domain: { primary: global_health }
+      power: { ar_over_right_level: 6, ar_enforce_level: 4, override_depth: 1 }
+      note: "IHR (International Health Regulations) has enforcement mechanism"
+
+  faith:
+    - aid: "ag:faith.ISLAM"
+      name: "Islam (Sunni/Shia)"
+      type: CUL
+      domain: { primary: moral_identity, secondary: [finance_halal, diet, worship] }
+      power: { ar_over_right_level: 7, ar_enforce_level: 4, override_depth: 1 }
+      jurisdiction: { geographic: null, membership_based: true }
+
+    - aid: "ag:faith.CHRIST"
+      name: "Christianity (Catholic/Protestant)"
+      type: CUL
+      domain: { primary: moral_identity, secondary: [marriage, ethics, charity] }
+      power: { ar_over_right_level: 6, ar_enforce_level: 3, override_depth: 1 }
+
+    - aid: "ag:faith.HINDU"
+      name: "Hinduism"
+      type: CUL
+      domain: { primary: moral_identity, secondary: [caste_system, dharma, ritual] }
+      power: { ar_over_right_level: 6, ar_enforce_level: 3, override_depth: 1 }

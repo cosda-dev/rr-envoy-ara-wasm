@@ -1,0 +1,515 @@
+---
+header:
+  id: ACM://v3.hook-registry.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 3.0.0
+  date: 2026-03-26
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  cross_ref:
+    - ACM://v3.core-definition.canon.v1
+    - NKC://v1.5.1.aaga-state-machine
+    - ACM://v3.nkc-phase-integration.canon.v1
+---
+
+# ACM v3.0 — Hook Registry Canon
+## 32 Hook Points | Phase-Bound | Priority-Ordered | Deterministic
+
+> **Ý chí CSA:** Hook là "dây thần kinh" của ACM Governance.
+> Mọi enforcement đều đi qua Hook. 32 hooks được phân loại
+> thành 4 nhóm chức năng, gắn với NKC phases A-E.
+> Không Hook nào được bypass — đây là nguyên lý bất biến.
+
+---
+
+## I. Hook System Overview
+
+```yaml
+hook_system:
+  total_hooks: 32
+  categories: 4     # Judicial, CKA, ACM, Federation
+  hooks_per_category: 8
+  binding: "Phase-bound — mỗi hook gắn với NKC Phase A/B/C/D/E"
+  execution: "Priority-ordered within same phase"
+  timeout: "50ms max per hook (fail-closed on timeout)"
+
+  priority_order:
+    1: "Core hooks (system authority)"
+    2: "CKA hooks (constitutional)"
+    3: "ACM hooks (governance)"
+    4: "Federation hooks (cross-realm)"
+
+  hook_interface:
+    input: "HookContext { acm_context, phase, actor_id, operation }"
+    output: "HookDecision { allow | deny | modify | observe }"
+    timeout_result: "TIMEOUT_DENIED (fail-closed)"
+```
+
+---
+
+## II. Nhóm 1: Judicial Hooks (J-01 đến J-08)
+
+```yaml
+judicial_hooks:
+  category: JUDICIAL
+  role: "Enforcement pháp lý — compliance và audit"
+  priority_class: CORE
+
+  J-01:
+    id: J-01
+    name: "compliance_pre_check"
+    phase: A   # intent validation
+    trigger: "Trước khi intent được process"
+    action: "Check xem operation có tuân thủ governance rules không"
+    output: [allow, deny]
+    timeout_ms: 50
+    fail_closed: true
+
+  J-02:
+    id: J-02
+    name: "jurisdiction_scope_validate"
+    phase: A
+    trigger: "Intent đến từ actor"
+    action: "Validate actor jurisdiction cho operation scope"
+    output: [allow, deny]
+    note: "Private actor không thể operate trong Community scope nếu không có grant"
+
+  J-03:
+    id: J-03
+    name: "authority_boundary_enforce"
+    phase: B   # authority composition gate
+    trigger: "Authority level computed"
+    action: "Enforce rằng authority_level phù hợp với scope branch"
+    logic: |
+      if scope_branch in [CA, CD, CL] and authority_level < 0.5:
+        → deny (Community scope cần authority cao hơn)
+    output: [allow, deny]
+
+  J-04:
+    id: J-04
+    name: "lease_scope_compliance"
+    phase: B
+    trigger: "Lease đã bound tại NKC"
+    action: "Verify lease scope không exceed jurisdiction"
+    output: [allow, modify]
+    modify_action: "Clamp scope nếu vượt quá jurisdiction boundary"
+
+  J-05:
+    id: J-05
+    name: "pre_execution_audit"
+    phase: C   # pre-execution
+    trigger: "Ngay trước khi RR execute"
+    action: "Ghi pre-execution audit record"
+    output: [observe]   # không block — chỉ record
+    note: "Audit record cho compliance officer review"
+
+  J-06:
+    id: J-06
+    name: "data_sovereignty_check"
+    phase: C
+    trigger: "Operation liên quan đến data access"
+    action: "Verify data sovereignty rules (GDPR-style, RWL-aligned)"
+    output: [allow, deny]
+    note: "Data của Community A không được expose sang Community B mà không có RC"
+
+  J-07:
+    id: J-07
+    name: "post_execution_compliance"
+    phase: D   # post-execution
+    trigger: "Sau khi RR execute"
+    action: "Verify kết quả execution tuân thủ output compliance rules"
+    output: [allow, block_commit]
+    block_commit: "Rollback nếu output vi phạm compliance"
+
+  J-08:
+    id: J-08
+    name: "evidence_finalize"
+    phase: E   # evidence settlement
+    trigger: "Evidence bundle chuẩn bị ghi PLB"
+    action: "Finalize + sign evidence bundle trước PLB commit"
+    output: [observe]
+    sign: "CSA digital seal trên evidence bundle"
+```
+
+---
+
+## III. Nhóm 2: CKA Hooks (K-01 đến K-08)
+
+```yaml
+cka_hooks:
+  category: CKA
+  full_name: "Constitutional Key Authority"
+  role: "Bảo vệ constitutional boundaries và key management"
+  priority_class: SYSTEM
+
+  K-01:
+    id: K-01
+    name: "constitutional_check"
+    phase: A
+    trigger: "Mọi intent"
+    action: "Verify intent không vi phạm constitutional invariants"
+    invariants_checked:
+      - "Actor không tự cấp quyền (R5-NO-SELF-AUTH)"
+      - "T3C không write vào /c (R1-ZONE-AUTHORITY)"
+      - "Không bypass PEG (R8-PEG-WIRE)"
+    output: [allow, deny]
+    fail_closed: true
+
+  K-02:
+    id: K-02
+    name: "seal_ceiling_enforce"
+    phase: B
+    trigger: "Engine/Artifact operation"
+    action: "Verify seal ceiling không bị vượt (child seal ≤ parent)"
+    logic: "artifact.seal_level <= parent_engine.seal_ceiling"
+    output: [allow, deny]
+    note: "unified-supra-constitution.ail invariant"
+
+  K-03:
+    id: K-03
+    name: "key_access_gate"
+    phase: B
+    trigger: "Operation yêu cầu key material"
+    action: "Gate key access qua TEE (Trusted Execution Environment)"
+    output: [allow, deny]
+    note: "Không ai truy cập /keys/* trực tiếp — chỉ qua TEE"
+
+  K-04:
+    id: K-04
+    name: "canon_immutability_guard"
+    phase: C
+    trigger: "Write operation vào /c zone"
+    action: "Block write vào canon zone nếu không có CSA AR_SEAL"
+    output: [allow, deny]
+    allow_condition: "system_flag=true AND actor=CSA AND AR_SEAL present"
+
+  K-05:
+    id: K-05
+    name: "multi_sig_verify"
+    phase: C
+    trigger: "L4 Royal action"
+    action: "Verify multi-signature requirement (2+ Royal actors)"
+    output: [allow, deny]
+    note: "Royal actions cần multi-sig theo RGV-010"
+
+  K-06:
+    id: K-06
+    name: "delegation_depth_check"
+    phase: B
+    trigger: "Delegation chain detected"
+    action: "Verify delegation depth ≤ lease.max_delegation_depth"
+    output: [allow, deny]
+    note: "Chống privilege escalation qua delegation chain sâu"
+
+  K-07:
+    id: K-07
+    name: "feh_integrity_verify"
+    phase: C
+    trigger: "Artifact load operation"
+    action: "Verify FAH/FEH của artifact trước khi load"
+    algorithm: "BLAKE3(srfn + component + version)"
+    output: [allow, deny]
+    on_mismatch: "ArsError::FEH_MISMATCH → SecurityAlertPanel"
+
+  K-08:
+    id: K-08
+    name: "revocation_check"
+    phase: A
+    trigger: "Mọi operation"
+    action: "Check actor và artifact không trong revocation list"
+    output: [allow, deny]
+    note: "SealStatus::Revoked → immediate deny"
+```
+
+---
+
+## IV. Nhóm 3: ACM Hooks (A-01 đến A-08)
+
+```yaml
+acm_hooks:
+  category: ACM
+  role: "Policy enforcement core của ACM v3"
+  priority_class: GOVERNANCE
+
+  A-01:
+    id: A-01
+    name: "scope_branch_route"
+    phase: A
+    trigger: "Mọi intent"
+    action: "Determine PA/PD/PL/CA/CD/CL scope branch"
+    ref: "ACM://v3.scope-matrix.canon.v1"
+    output: [route_to_branch]
+    note: "Kết quả routing ảnh hưởng đến A-02 đến A-08"
+
+  A-02:
+    id: A-02
+    name: "private_scope_isolate"
+    phase: B
+    trigger: "scope_branch in [PA, PD, PL]"
+    action: "Enforce Private scope isolation — no community crossover"
+    output: [allow, deny]
+    rule: "Private actor output KHÔNG được expose Community scope"
+
+  A-03:
+    id: A-03
+    name: "community_consensus_require"
+    phase: B
+    trigger: "scope_branch in [CA, CD, CL] AND operation = mutate"
+    action: "Check ACME consensus requirement cho community mutation"
+    output: [allow, require_acme, deny]
+    note: "Community mutations thường cần ACME consensus"
+
+  A-04:
+    id: A-04
+    name: "rate_limit_enforce"
+    phase: C
+    trigger: "High-frequency operations"
+    action: "Apply rate limiting theo scope branch và actor type"
+    limits:
+      PA_actor: "100 ops/min"
+      CA_actor: "1000 ops/min"
+      system_actor: "unlimited"
+    output: [allow, rate_limit_deny]
+
+  A-05:
+    id: A-05
+    name: "resource_quota_check"
+    phase: C
+    trigger: "Resource-consuming operations"
+    action: "Check actor resource quota (energy, storage, compute)"
+    output: [allow, quota_exceeded]
+    note: "A-tax và infra fees liên quan đến quota"
+
+  A-06:
+    id: A-06
+    name: "output_policy_filter"
+    phase: D
+    trigger: "Output của operation"
+    action: "Filter output theo output policy (data masking, redaction)"
+    output: [allow, modify_output]
+    modify: "Mask sensitive fields theo sensitivity level trong Scope"
+
+  A-07:
+    id: A-07
+    name: "governance_log_emit"
+    phase: D
+    trigger: "Mọi completed operation"
+    action: "Emit governance log entry"
+    output: [observe]
+    dest: "OSME (telemetry) + CAEM ART timeline"
+
+  A-08:
+    id: A-08
+    name: "evidence_scope_annotate"
+    phase: E
+    trigger: "Evidence bundle creation"
+    action: "Annotate evidence với scope_branch, hook_decisions, policy_version"
+    output: [observe]
+    enriches: "EvidenceBundle → PLB"
+```
+
+---
+
+## V. Nhóm 4: Federation Hooks (F-01 đến F-08)
+
+```yaml
+federation_hooks:
+  category: FEDERATION
+  role: "Cross-realm authority và governance"
+  priority_class: FEDERATION
+
+  F-01:
+    id: F-01
+    name: "realm_boundary_check"
+    phase: A
+    trigger: "Cross-realm operation"
+    action: "Verify operation không vi phạm realm boundary"
+    output: [allow, deny]
+    note: "actor@realm-A không thể trực tiếp operate trong realm-B"
+
+  F-02:
+    id: F-02
+    name: "federation_contract_verify"
+    phase: B
+    trigger: "Cross-realm authority"
+    action: "Verify federation RC contract giữa realms"
+    output: [allow, deny]
+    ref: "RC_F (Federation RC contract type)"
+
+  F-03:
+    id: F-03
+    name: "cross_realm_lease_validate"
+    phase: B
+    trigger: "Delegated lease từ foreign realm"
+    action: "Validate cross-realm delegation is authorized"
+    checks:
+      - "Foreign lease có được realm-A chấp nhận không?"
+      - "Delegation depth trong cross-realm chain"
+    output: [allow, deny]
+
+  F-04:
+    id: F-04
+    name: "a_tax_cross_realm"
+    phase: C
+    trigger: "Cross-realm trade/resource operation"
+    action: "Apply A-tax cho cross-realm operation"
+    output: [allow, tax_applied]
+    note: "Infra fee + resource fee + trade fee theo EC layer"
+
+  F-05:
+    id: F-05
+    name: "interop_protocol_check"
+    phase: C
+    trigger: "RAC cross-realm call"
+    action: "Verify transport protocol compatibility"
+    output: [allow, deny, downgrade_transport]
+
+  F-06:
+    id: F-06
+    name: "data_residency_enforce"
+    phase: C
+    trigger: "Data movement cross-realm"
+    action: "Enforce data residency rules (data không được rời khỏi realm)"
+    output: [allow, deny]
+
+  F-07:
+    id: F-07
+    name: "federation_audit_emit"
+    phase: D
+    trigger: "Cross-realm operation completed"
+    action: "Emit federation audit event (shared với cả 2 realms)"
+    output: [observe]
+    dest: "Both realms' OSME + META-SPINE"
+
+  F-08:
+    id: F-08
+    name: "cross_realm_evidence_bind"
+    phase: E
+    trigger: "Cross-realm evidence settlement"
+    action: "Bind evidence với cross-realm PLB (both realms)"
+    output: [observe]
+    note: "Evidence có thể verify từ cả 2 sides"
+```
+
+---
+
+## VI. Hook Registry MTO (Quick Reference)
+
+```yaml
+# MTO: Hook ID × Category × Phase × Output
+hook_registry_mto:
+
+  id:    category     phase   output_type         critical
+  J-01:  JUDICIAL     A       allow|deny          YES
+  J-02:  JUDICIAL     A       allow|deny          YES
+  J-03:  JUDICIAL     B       allow|deny          YES
+  J-04:  JUDICIAL     B       allow|modify        NO
+  J-05:  JUDICIAL     C       observe             NO
+  J-06:  JUDICIAL     C       allow|deny          YES
+  J-07:  JUDICIAL     D       allow|block_commit  YES
+  J-08:  JUDICIAL     E       observe             NO
+  K-01:  CKA          A       allow|deny          YES
+  K-02:  CKA          B       allow|deny          YES
+  K-03:  CKA          B       allow|deny          YES
+  K-04:  CKA          C       allow|deny          YES
+  K-05:  CKA          C       allow|deny          YES
+  K-06:  CKA          B       allow|deny          YES
+  K-07:  CKA          C       allow|deny          YES
+  K-08:  CKA          A       allow|deny          YES
+  A-01:  ACM          A       route               YES
+  A-02:  ACM          B       allow|deny          YES
+  A-03:  ACM          B       allow|req_acme|deny NO
+  A-04:  ACM          C       allow|rate_deny     NO
+  A-05:  ACM          C       allow|quota         NO
+  A-06:  ACM          D       allow|modify        NO
+  A-07:  ACM          D       observe             NO
+  A-08:  ACM          E       observe             NO
+  F-01:  FEDERATION   A       allow|deny          YES
+  F-02:  FEDERATION   B       allow|deny          YES
+  F-03:  FEDERATION   B       allow|deny          YES
+  F-04:  FEDERATION   C       allow|tax           NO
+  F-05:  FEDERATION   C       allow|deny|dgrade   NO
+  F-06:  FEDERATION   C       allow|deny          YES
+  F-07:  FEDERATION   D       observe             NO
+  F-08:  FEDERATION   E       observe             NO
+```
+
+---
+
+## VII. Hook Firing Rules
+
+```yaml
+hook_firing_rules:
+
+  phase_ordering:
+    A: [K-08, K-01, J-01, J-02, F-01, A-01]     # 6 hooks
+    B: [K-06, K-02, K-03, J-03, J-04, K-02, F-02, F-03, A-02, A-03] # 8 hooks
+    C: [K-04, K-05, K-07, J-05, J-06, A-04, A-05, F-04, F-05, F-06] # 8 hooks
+    D: [J-07, A-06, A-07, F-07]                  # 4 hooks
+    E: [J-08, A-08, F-08]                        # 3 hooks
+    total_fired_typical: "~29/32 per action (F hooks chỉ fire cho cross-realm)"
+
+  priority_within_phase:
+    order: "CKA > JUDICIAL > ACM > FEDERATION"
+    rationale: "Constitutional checks trước policy checks"
+
+  short_circuit:
+    rule: "Nếu critical hook deny → dừng ngay, không fire hooks còn lại trong phase"
+    exception: "observe hooks luôn fire (không critical)"
+
+  hook_isolation:
+    rule: "Hook không được call hook khác trực tiếp"
+    pattern: "Hook emit decision → HD aggregate → next hook"
+    enforce: "Sealed trait pattern (giống IPO contract)"
+
+  acme_requirement:
+    trigger: "A-03 output = require_acme"
+    flow: "ACM → ACME consensus request → wait → resume ACM pipeline"
+    timeout: "ACME consensus timeout = 30s → verdict = proceed với warning"
+```
+
+---
+
+## VIII. NKC Invariants cho Hook System
+
+```yaml
+nkc_hook_invariants:
+
+  INV-HOOK-01:
+    rule: "Hook không được bypass AAGA — chỉ operate sau Completed state"
+    source: "NKC INV-NK-01"
+
+  INV-HOOK-02:
+    rule: "Hook không được modify lease_id"
+    source: "NKC INV-NK-02"
+
+  INV-HOOK-03:
+    rule: "Hook timeout = 50ms → TIMEOUT_DENIED (fail-closed)"
+    source: "r/01-implementation-notes.md"
+
+  INV-HOOK-04:
+    rule: "Hook decisions phải deterministic — same context → same decision"
+    source: "ACM DET-01..04"
+
+  INV-HOOK-05:
+    rule: "ACME integration không được bypass critical hooks"
+    source: "g/01-governance-notes.md + x/01-acme-extraction-notes.md"
+```
+
+---
+
+```yaml
+footer:
+  id: ACM://v3.hook-registry.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-26
+  sources:
+    - "T:/hace/.know/topics/acm-v3/d/03-acm-hook-registry.md"
+    - "T:/hace/.know/topics/acm-v3/a/01-aaga-hook-summary.md"
+    - "T:/hace/.know/topics/nkc/c/csa-nkc-aaga-state-machine.ail"
+    - "T:/hace/.know/topics/acm-v3/r/01-implementation-notes.md"
+```

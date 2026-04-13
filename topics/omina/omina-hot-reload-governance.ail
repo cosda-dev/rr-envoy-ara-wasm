@@ -1,0 +1,63 @@
+---
+header:
+  id: RC://hace.omina.hot.reload.gov.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  author: CRD
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-28
+  scope:
+    - omina-hot
+    - governance
+    - ros-infra-v2
+---
+
+# Omina Hot Reload Governance (CRD Canon)
+
+## Narrative
+
+Hot reload la **mutation co kiem soat**, khong phai dev shortcut.
+
+## Technical
+
+```yaml
+entity:
+  name: HotReloadAuthorityGate
+  intent: GOVERN_MUTATION
+  fields:
+    module_id:
+      type: string
+      label: "Module"
+
+    authority_weight:
+      type: float
+      label: "Trong so tham quyen"
+
+contracts:
+  verify_and_load:
+    input:
+      - module
+      - signature
+
+    process:
+      - verify_signature
+      - check_authority_weight
+      - sandbox_execution
+      - allow_or_deny
+
+    output:
+      - load_result
+
+    constraints:
+      - MUST_SANDBOX
+      - DENY_IF_NO_AUTHORITY
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - no hot reload without authority ticket
+  - all hot loads are sandboxed
+```

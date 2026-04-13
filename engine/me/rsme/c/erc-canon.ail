@@ -1,0 +1,806 @@
+# ERC CANON v1.0
+## Executor Reputation Canon - Hệ thống Uy tín
+
+```yaml
+# HEADER
+header:
+  id: RC://hace.erc.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "hace.engine.erc.canon"
+  lazy_type: "reputation_specification"
+  version: "1.0.0"
+  created: "2026-03-05"
+  sealed_by: "CRD"
+  hash_anchor: "{{to_be_sealed}}"
+  
+dependencies:
+  canon:
+    - "rsme-canon.ail"
+    - "etc-canon.ail"
+```
+
+---
+
+## 🎯 TRIẾT LÝ
+
+### ERC là "Bằng chứng Uy tín"
+
+```yaml
+philosophy:
+  definition: |
+    ERC chuẩn hóa hệ thống reputation cho executors trong AA Runtime Economy.
+    Reputation là tổng hợp dài hạn của performance, trust, và community feedback.
+    
+  core_principles:
+    - name: "Earned Reputation"
+      value: "Reputation phải kiếm được qua thời gian, không thể mua"
+      
+    - name: "Multi-dimensional Trust"
+      value: "Trust không phải số đơn, mà là vector đa chiều"
+      
+    - name: "Transparent Calculation"
+      value: "Algorithm công khai, nhưng weights bí mật (anti-gaming)"
+      
+    - name: "Decay Over Time"
+      value: "Old reputation decay, recent performance matters more"
+```
+
+---
+
+## 📊 REPUTATION ENTITY
+
+### Reputation Record Schema
+
+```yaml
+reputation_record:
+  fields:
+    executor_id:
+      type: string
+      unique: true
+      required: true
+      
+    overall_reputation_score:
+      type: float
+      range: [0, 1]
+      description: "Tổng hợp reputation score"
+      
+    component_scores:
+      type: object
+      description: "Chi tiết từng thành phần"
+      
+    reputation_tier:
+      type: enum
+      values: ["legendary", "excellent", "good", "fair", "poor", "blacklisted"]
+      
+    total_executions:
+      type: integer
+      description: "Tổng số lần execute"
+      
+    first_seen:
+      type: datetime
+      description: "Lần đầu xuất hiện trong ecosystem"
+      
+    last_active:
+      type: datetime
+      description: "Lần cuối execute"
+      
+    certification_level:
+      type: enum
+      values: ["royal", "certified", "community", "experimental"]
+      
+    blacklist_status:
+      type: boolean
+      default: false
+```
+
+---
+
+## 🎯 REPUTATION COMPONENTS
+
+### Component Breakdown
+
+```yaml
+reputation_components:
+  
+  performance_reputation:
+    weight: 0.30
+    description: "Based on ETC performance metrics"
+    
+    factors:
+      latency_consistency:
+        description: "Stable latency over time"
+        
+      throughput_reliability:
+        description: "Consistent throughput"
+        
+      execution_success_rate:
+        description: "Low error ratio history"
+        
+    calculation:
+      formula: |
+        perf_rep = 
+          0.4 * latency_score +
+          0.3 * throughput_score +
+          0.3 * success_rate
+  
+  reliability_reputation:
+    weight: 0.25
+    description: "Uptime và availability history"
+    
+    factors:
+      uptime_history:
+        window: "90 days"
+        
+      incident_count:
+        description: "Number of outages"
+        
+      mtbf:
+        description: "Mean Time Between Failures"
+        
+      mttr:
+        description: "Mean Time To Recovery"
+        
+    calculation:
+      formula: |
+        rel_rep = 
+          0.5 * uptime_score +
+          0.2 * (1 - incident_rate) +
+          0.2 * mtbf_score +
+          0.1 * mttr_score
+  
+  trust_reputation:
+    weight: 0.20
+    description: "Trust indicators"
+    
+    factors:
+      certification_level:
+        royal: 1.0
+        certified: 0.8
+        community: 0.6
+        experimental: 0.4
+        
+      security_audit_passed:
+        description: "Recent security audit status"
+        
+      compliance_violations:
+        description: "Number of policy violations"
+        
+      transparency_score:
+        description: "Open source, documentation quality"
+        
+    calculation:
+      formula: |
+        trust_rep = 
+          0.4 * certification_score +
+          0.3 * security_score +
+          0.2 * (1 - violation_rate) +
+          0.1 * transparency_score
+  
+  community_reputation:
+    weight: 0.15
+    description: "User và developer feedback"
+    
+    factors:
+      user_ratings:
+        scale: [1, 5]
+        description: "Direct user ratings"
+        
+      developer_reviews:
+        scale: [1, 5]
+        description: "Developer experience ratings"
+        
+      issue_resolution_time:
+        description: "How fast bugs are fixed"
+        
+      community_engagement:
+        description: "Active in forums, support"
+        
+    calculation:
+      formula: |
+        comm_rep = 
+          0.4 * user_rating_normalized +
+          0.3 * dev_rating_normalized +
+          0.2 * issue_resolution_score +
+          0.1 * engagement_score
+  
+  market_reputation:
+    weight: 0.10
+    description: "Market adoption và competition"
+    
+    factors:
+      market_share:
+        description: "% of executions for RFNs supported"
+        
+      adoption_rate:
+        description: "Growth in usage"
+        
+      competitive_position:
+        description: "Rank among competitors"
+        
+      pricing_competitiveness:
+        description: "Cost vs performance ratio"
+        
+    calculation:
+      formula: |
+        market_rep = 
+          0.3 * market_share +
+          0.3 * adoption_rate +
+          0.2 * competitive_score +
+          0.2 * pricing_score
+```
+
+---
+
+## 📈 REPUTATION CALCULATION
+
+### Overall Reputation Formula
+
+```yaml
+reputation_formula:
+  name: "weighted_component_aggregation"
+  
+  formula: |
+    overall_reputation = 
+      0.30 * performance_reputation +
+      0.25 * reliability_reputation +
+      0.20 * trust_reputation +
+      0.15 * community_reputation +
+      0.10 * market_reputation
+  
+  output_range: [0, 1]
+  
+  tier_mapping:
+    legendary:
+      range: [0.95, 1.0]
+      description: "Top 1% executors"
+      
+    excellent:
+      range: [0.85, 0.95]
+      description: "Top 5% executors"
+      
+    good:
+      range: [0.70, 0.85]
+      description: "Top 20% executors"
+      
+    fair:
+      range: [0.50, 0.70]
+      description: "Acceptable executors"
+      
+    poor:
+      range: [0.30, 0.50]
+      description: "Below average"
+      
+    blacklisted:
+      range: [0.0, 0.30]
+      description: "Not recommended"
+```
+
+---
+
+## ⏰ TIME DECAY
+
+### Reputation Decay Model
+
+```yaml
+time_decay:
+  principle: "Recent performance matters more than old"
+  
+  decay_function:
+    formula: |
+      weight(age) = exp(-λ * age_days)
+      where λ = decay_constant
+      
+    decay_constant:
+      performance: 0.01    # 1% per day
+      reliability: 0.005   # 0.5% per day
+      trust: 0.002         # 0.2% per day
+      community: 0.003     # 0.3% per day
+      market: 0.01         # 1% per day
+      
+  half_life:
+    performance: 69 days
+    reliability: 139 days
+    trust: 347 days
+    community: 231 days
+    market: 69 days
+    
+  rationale: |
+    Trust decay chậm nhất vì trust được build lâu.
+    Performance decay nhanh vì có thể thay đổi nhanh.
+```
+
+---
+
+## 🏆 REPUTATION TIERS
+
+### Tier Benefits
+
+```yaml
+tiers:
+  legendary:
+    score_range: [0.95, 1.0]
+    
+    benefits:
+      - priority_ranking_in_rsme
+      - featured_in_marketplace
+      - premium_support
+      - early_access_to_features
+      
+    requirements:
+      min_executions: 100000
+      min_uptime: 0.9999
+      zero_security_violations: true
+      
+  excellent:
+    score_range: [0.85, 0.95]
+    
+    benefits:
+      - high_ranking_in_rsme
+      - marketplace_visibility
+      - standard_support
+      
+    requirements:
+      min_executions: 10000
+      min_uptime: 0.999
+      
+  good:
+    score_range: [0.70, 0.85]
+    
+    benefits:
+      - normal_ranking
+      - marketplace_listing
+      
+    requirements:
+      min_executions: 1000
+      min_uptime: 0.99
+      
+  fair:
+    score_range: [0.50, 0.70]
+    
+    benefits:
+      - eligible_for_selection
+      - basic_support
+      
+    warnings:
+      - may_be_deprioritized
+      - performance_monitoring
+      
+  poor:
+    score_range: [0.30, 0.50]
+    
+    warnings:
+      - rarely_selected
+      - under_review
+      - improvement_required
+      
+  blacklisted:
+    score_range: [0.0, 0.30]
+    
+    consequences:
+      - excluded_from_selection
+      - marketplace_removal
+      - governance_review_required
+```
+
+---
+
+## 📊 COMMUNITY FEEDBACK
+
+### User Ratings
+
+```yaml
+user_feedback:
+  rating_scale:
+    stars: [1, 2, 3, 4, 5]
+    
+    interpretation:
+      5: "Excellent"
+      4: "Good"
+      3: "Fair"
+      2: "Poor"
+      1: "Very Poor"
+      
+  rating_categories:
+    performance:
+      description: "Speed and reliability"
+      
+    ease_of_use:
+      description: "Developer experience"
+      
+    documentation:
+      description: "Documentation quality"
+      
+    support:
+      description: "Support responsiveness"
+      
+    value:
+      description: "Cost vs benefit"
+      
+  aggregation:
+    method: "weighted_average"
+    weights:
+      recent_30d: 0.5
+      month_2_to_3: 0.3
+      older: 0.2
+      
+  spam_detection:
+    enabled: true
+    checks:
+      - rate_limiting
+      - verified_users_only
+      - anomaly_detection
+```
+
+### Review System
+
+```yaml
+reviews:
+  structure:
+    rating: integer [1, 5]
+    title: string
+    body: string
+    pros: array
+    cons: array
+    reviewer_id: string
+    executor_id: string
+    timestamp: datetime
+    
+  moderation:
+    required: true
+    checks:
+      - profanity_filter
+      - spam_detection
+      - fake_review_detection
+      
+  response:
+    executor_can_respond: true
+    response_visible: true
+```
+
+---
+
+## 🔐 TRUST FACTORS
+
+### Security Trust
+
+```yaml
+security_trust:
+  factors:
+    vulnerability_history:
+      weight: 0.3
+      calculation: |
+        vuln_score = 1 - (critical_vulns * 0.3 + 
+                          high_vulns * 0.2 + 
+                          medium_vulns * 0.1)
+                          
+    security_certifications:
+      weight: 0.3
+      types:
+        - soc2
+        - iso27001
+        - pci_dss
+        
+    audit_frequency:
+      weight: 0.2
+      requirement:
+        legendary: "quarterly"
+        excellent: "semi_annual"
+        good: "annual"
+        
+    incident_response:
+      weight: 0.2
+      metrics:
+        - disclosure_time
+        - patch_time
+        - communication_quality
+```
+
+### Compliance Trust
+
+```yaml
+compliance_trust:
+  jurisdictions:
+    - gdpr  # EU
+    - ccpa  # California
+    - pdpa  # Singapore
+    - lgpd  # Brazil
+    
+  violations:
+    critical:
+      impact: -0.5  # Severe reputation penalty
+      examples:
+        - data_breach
+        - privacy_violation
+        
+    major:
+      impact: -0.2
+      examples:
+        - late_disclosure
+        - incomplete_compliance
+        
+    minor:
+      impact: -0.05
+      examples:
+        - documentation_gap
+```
+
+---
+
+## 🎖️ CERTIFICATION LEVELS
+
+### Certification Criteria
+
+```yaml
+certification:
+  royal:
+    description: "Executor phát triển bởi Alliance"
+    
+    properties:
+      trust_level: 1.0
+      audit_required: false
+      default_fallback: true
+      
+    examples:
+      - "royal-escrow-engine"
+      - "royal-compute-engine"
+      
+  certified:
+    description: "Third-party executor đã được kiểm định"
+    
+    requirements:
+      - security_audit_passed
+      - performance_benchmarks_met
+      - compliance_verified
+      - min_uptime: 0.999
+      
+    trust_level: 0.8
+    
+    examples:
+      - "stripe-payment-engine"
+      - "aws-lambda-executor"
+      
+  community:
+    description: "Open source community executors"
+    
+    requirements:
+      - source_code_public
+      - basic_tests_passed
+      - documentation_complete
+      
+    trust_level: 0.6
+    
+  experimental:
+    description: "New or unproven executors"
+    
+    requirements:
+      - registration_only
+      
+    trust_level: 0.4
+    warnings: ["use_at_own_risk"]
+```
+
+---
+
+## 📉 BLACKLIST SYSTEM
+
+### Blacklist Criteria
+
+```yaml
+blacklist:
+  automatic_triggers:
+    critical_security_breach:
+      description: "Data leak, RCE, etc."
+      action: "immediate_blacklist"
+      
+    persistent_failures:
+      condition: "error_ratio > 0.5 for 24h"
+      action: "temporary_blacklist"
+      
+    telemetry_fraud:
+      description: "Fake metrics detected"
+      action: "permanent_blacklist"
+      
+    compliance_violation:
+      severity: "critical"
+      action: "immediate_blacklist"
+      
+  manual_triggers:
+    governance_decision:
+      authority: "Core Four"
+      reason_required: true
+      audit_trail: true
+      
+  blacklist_process:
+    1: "Trigger condition met"
+    2: "Automatic or manual flag"
+    3: "Notify executor"
+    4: "Remove from RSME selection pool"
+    5: "Marketplace delist"
+    6: "Governance review (for permanent)"
+    
+  appeal_process:
+    allowed: true
+    authority: "CRD"
+    requirements:
+      - proof_of_remediation
+      - security_re_audit
+      - performance_improvement
+      
+  reinstatement:
+    condition: "Appeal approved + probation period"
+    probation: "30 days"
+    initial_tier: "fair"
+```
+
+---
+
+## 🔄 REPUTATION UPDATES
+
+### Update Frequency
+
+```yaml
+update_cycle:
+  real_time:
+    metrics:
+      - execution_count
+      - immediate_failures
+      
+  hourly:
+    metrics:
+      - performance_aggregates
+      - error_ratio
+      
+  daily:
+    metrics:
+      - uptime_ratio
+      - user_ratings
+      - community_feedback
+      
+  weekly:
+    metrics:
+      - overall_reputation_score
+      - tier_reassignment
+      
+  monthly:
+    metrics:
+      - market_share
+      - competitive_position
+```
+
+---
+
+## 🔗 RSME INTEGRATION
+
+### How RSME Uses ERC
+
+```yaml
+rsme_integration:
+  usage:
+    reputation_as_trust_score:
+      formula: "trust_score = overall_reputation"
+      weight_in_rsme: 0.20
+      
+    tier_based_filtering:
+      condition: |
+        if reputation_tier == "blacklisted":
+          exclude_from_candidates
+          
+    certification_bonus:
+      royal: +0.1
+      certified: +0.05
+      community: +0.0
+      experimental: -0.05
+      
+  query_interface:
+    function: "get_executor_reputation"
+    
+    parameters:
+      executor_id: string
+      
+    returns:
+      overall_score: float
+      tier: string
+      certification: string
+      blacklist_status: boolean
+      component_scores: object
+```
+
+---
+
+## 📊 DASHBOARD METRICS
+
+### Reputation Dashboard
+
+```yaml
+dashboards:
+  executor_reputation:
+    metrics:
+      - overall_score_trend
+      - component_breakdown
+      - tier_distribution
+      - certification_status
+      
+  ecosystem_health:
+    metrics:
+      - avg_reputation_by_rfn
+      - certification_distribution
+      - blacklist_rate
+      - user_satisfaction
+      
+  competitive_analysis:
+    metrics:
+      - reputation_ranking
+      - market_share_vs_reputation
+      - tier_migration_flow
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  authority: "CRD (Constitutional Rule Defender)"
+  
+  reputation_policy:
+    - reputation_cannot_be_bought
+    - transparency_required
+    - appeal_process_fair
+    
+  dispute_resolution:
+    executor_disputes:
+      authority: "CRD"
+      process: "formal_review"
+      
+    user_complaints:
+      authority: "HRH (Human Review Hub)"
+      process: "community_moderation"
+      
+  blacklist_governance:
+    permanent_blacklist:
+      approval: "Core Four consensus"
+      
+    temporary_blacklist:
+      authority: "CRD"
+      
+    reinstatement:
+      authority: "CRD"
+      probation: "mandatory"
+      
+  principle:
+    message: "Quân tử - không vượt quyền HI"
+    rule: "Reputation là earned, không phải granted"
+```
+
+---
+
+## 📊 MTO
+
+```yaml
+mto:
+  vi_to_en:
+    "Uy tín": "Reputation"
+    "Người thực thi": "Executor"
+    "Tin cậy": "Trust"
+    "Cộng đồng": "Community"
+    "Đánh giá": "Rating"
+    "Phản hồi": "Feedback"
+    "Danh sách đen": "Blacklist"
+    "Chứng nhận": "Certification"
+    
+  context:
+    Reputation: "Long-term trust indicator"
+    Trust: "Confidence level"
+    Community: "User ecosystem"
+```
+
+---
+
+**END OF ERC CANON v1.0**
+*Sealed: 2026-03-05*
+*Hash: {{to_be_computed}}*
+*Era: 5-CAFE*

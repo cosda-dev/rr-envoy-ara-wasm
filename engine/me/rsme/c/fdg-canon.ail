@@ -1,0 +1,722 @@
+# FDG CANON v1.0
+## Feature Dependency Graph - Đồ thị Phụ thuộc Tính năng
+
+```yaml
+# HEADER
+header:
+  id: RC://hace.fdg.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "hace.engine.fdg.canon"
+  lazy_type: "dependency_specification"
+  version: "1.0.0"
+  created: "2026-03-05"
+  sealed_by: "CRD"
+  hash_anchor: "{{to_be_sealed}}"
+  
+dependencies:
+  canon:
+    - "fes-canon.ail"
+    - "rfn-rrp-canon.ail"
+    - "rsme-canon.ail"
+```
+
+---
+
+## 🎯 TRIẾT LÝ
+
+### FDG là "Dependency Map"
+
+```yaml
+philosophy:
+  definition: |
+    FDG định nghĩa quan hệ phụ thuộc giữa các Feature Entity.
+    Một feature không hoạt động độc lập, nó cần các feature khác.
+    
+  core_principles:
+    - name: "Explicit Dependencies"
+      value: "Mọi dependency phải khai báo rõ ràng"
+      
+    - name: "Acyclic Graph"
+      value: "Directed Acyclic Graph (DAG) - không circular"
+      
+    - name: "Dependency Resolution"
+      value: "RSME phải resolve dependencies trước khi execute"
+      
+    - name: "Transitive Closure"
+      value: "Hỗ trợ transitive dependency resolution"
+```
+
+---
+
+## 📊 GRAPH SCHEMA
+
+### Graph Structure
+
+```yaml
+fdg:
+  graph_type: "directed_acyclic_graph"
+  
+  node_type: "feature_entity"
+  
+  edge_type: "dependency"
+  
+  properties:
+    acyclic: true
+    deterministic: true
+    resolvable: true
+```
+
+---
+
+## 🔵 FEATURE NODE
+
+### Node Schema
+
+```yaml
+feature_node:
+  fields:
+    id:
+      type: string
+      pattern: "rfn:..."
+      required: true
+      description: "RFN feature path"
+      example: "rfn:e.fin.pay-escrow"
+      
+    feh:
+      type: string
+      pattern: "feh:..."
+      required: true
+      description: "Feature Entity Hash"
+      
+    capabilities:
+      type: array
+      items: string
+      description: "FCO capability vector"
+      example: ["payment", "escrow", "crypto.sign"]
+      
+    tier:
+      type: enum
+      values: ["hi", "sw", "hw", "os"]
+      description: "Execution tier"
+      
+    execution_mode:
+      type: enum
+      values: ["actor", "macro_engine", "service"]
+      
+    version:
+      type: string
+      semantic: true
+      
+    status:
+      type: enum
+      values: ["active", "deprecated", "experimental"]
+```
+
+### Node Examples
+
+```yaml
+node_examples:
+  payment_escrow:
+    id: "rfn:e.fin.pay-escrow"
+    feh: "feh:5ac9e83d..."
+    capabilities: ["payment", "escrow", "ledger"]
+    tier: "sw"
+    execution_mode: "macro_engine"
+    
+  crypto_sign:
+    id: "rfn:k.crypto.sign"
+    feh: "feh:9bce74a2..."
+    capabilities: ["crypto", "signature"]
+    tier: "os"
+    execution_mode: "service"
+    
+  storage_commit:
+    id: "rfn:s.storage.commit"
+    feh: "feh:1d5e92bf..."
+    capabilities: ["storage", "transaction"]
+    tier: "os"
+    execution_mode: "service"
+```
+
+---
+
+## ➡️ DEPENDENCY EDGE
+
+### Edge Schema
+
+```yaml
+dependency_edge:
+  fields:
+    source_feature:
+      type: string
+      pattern: "rfn:..."
+      required: true
+      description: "Feature cần dependency"
+      
+    target_feature:
+      type: string
+      pattern: "rfn:..."
+      required: true
+      description: "Feature được depend on"
+      
+    dependency_type:
+      type: enum
+      required: true
+      values:
+        - runtime        # Runtime service dependency
+        - capability     # Capability requirement
+        - data          # Data service
+        - security      # Security primitive
+        - governance    # Policy/rule execution
+        
+    dependency_strength:
+      type: enum
+      required: true
+      values:
+        - required      # Cannot work without
+        - optional      # Can degrade gracefully
+        - fallback      # Backup option
+        
+    resolution_policy:
+      type: enum
+      values:
+        - strict            # Must use specific version
+        - replaceable       # Can substitute
+        - best_of_market    # RSME chooses best
+        
+    version_constraint:
+      type: string
+      semantic: true
+      example: ">=1.0.0, <2.0.0"
+```
+
+### Edge Examples
+
+```yaml
+edge_examples:
+  escrow_depends_on_sign:
+    source_feature: "rfn:e.fin.pay-escrow"
+    target_feature: "rfn:k.crypto.sign"
+    dependency_type: "security"
+    dependency_strength: "required"
+    resolution_policy: "strict"
+    version_constraint: ">=2.0.0"
+    
+  escrow_depends_on_storage:
+    source_feature: "rfn:e.fin.pay-escrow"
+    target_feature: "rfn:s.storage.commit"
+    dependency_type: "data"
+    dependency_strength: "required"
+    resolution_policy: "best_of_market"
+    
+  escrow_optional_audit:
+    source_feature: "rfn:e.fin.pay-escrow"
+    target_feature: "rfn:e.audit.log"
+    dependency_type: "governance"
+    dependency_strength: "optional"
+    resolution_policy: "replaceable"
+```
+
+---
+
+## 🔀 DEPENDENCY CATEGORIES
+
+### Dependency Types
+
+```yaml
+dependency_categories:
+  runtime:
+    description: "Feature cần runtime service từ feature khác"
+    examples:
+      - "actor_spawn"
+      - "thread_pool"
+      - "event_loop"
+      
+  capability:
+    description: "Feature cần capability từ feature khác"
+    examples:
+      - "crypto_sign"
+      - "network_http"
+      - "storage_read"
+      
+  data:
+    description: "Feature sử dụng data service"
+    examples:
+      - "database_query"
+      - "cache_lookup"
+      - "storage_commit"
+      
+  security:
+    description: "Feature cần crypto/identity primitives"
+    examples:
+      - "authentication"
+      - "authorization"
+      - "encryption"
+      
+  governance:
+    description: "Feature cần policy/rule execution"
+    examples:
+      - "compliance_check"
+      - "audit_log"
+      - "rate_limit"
+```
+
+---
+
+## 🚫 GRAPH CONSTRAINTS
+
+### Acyclic Constraint
+
+```yaml
+constraints:
+  acyclic_required: true
+  
+  cycle_detection:
+    algorithm: "dfs_based"
+    enforcement: "compile_time"
+    action_on_cycle: "reject_graph"
+    
+  max_depth: 16
+  
+  cross_tier_rules:
+    higher_tier_can_depend_on_lower: true
+    lower_tier_cannot_depend_on_higher: false
+    
+    tier_order:
+      1: "os"    # Operating system / kernel
+      2: "hw"    # Hardware
+      3: "sw"    # Software / applications
+      4: "hi"    # Human interface
+      
+    rationale: |
+      OS không thể depend on Application.
+      Application có thể depend on OS.
+```
+
+### Validation Rules
+
+```yaml
+validation:
+  compile_time:
+    - acyclic_check
+    - tier_constraint_check
+    - feh_compatibility_check
+    - version_constraint_check
+    
+  runtime:
+    - dependency_availability_check
+    - circular_dependency_detection
+    - deadlock_prevention
+```
+
+---
+
+## 🔄 DEPENDENCY RESOLUTION
+
+### Resolution Algorithm
+
+```yaml
+resolution:
+  algorithm: "topological_sort"
+  
+  process:
+    1_collect_dependencies:
+      description: "Gather all dependencies recursively"
+      method: "breadth_first_traversal"
+      
+    2_check_cycles:
+      description: "Detect circular dependencies"
+      action_on_cycle: "reject"
+      
+    3_topological_order:
+      description: "Order features by dependency"
+      algorithm: "kahn_algorithm"
+      
+    4_resolve_versions:
+      description: "Resolve version constraints"
+      method: "semver_resolution"
+      
+    5_rsme_selection:
+      description: "RSME chọn executor cho mỗi feature"
+      
+    6_execution_plan:
+      description: "Tạo execution plan"
+      format: "dependency_ordered_list"
+      
+  example:
+    input:
+      root_feature: "rfn:e.fin.pay-escrow"
+      
+    step_1_dependencies:
+      - "rfn:k.crypto.sign"
+      - "rfn:s.storage.commit"
+      - "rfn:e.audit.log"
+      
+    step_3_order:
+      1: "rfn:k.crypto.sign"
+      2: "rfn:s.storage.commit"
+      3: "rfn:e.audit.log"
+      4: "rfn:e.fin.pay-escrow"
+      
+    step_5_executors:
+      "rfn:k.crypto.sign": "rrp://os/crypto/sign/v2"
+      "rfn:s.storage.commit": "rrp://postgres/storage/commit/v3"
+      "rfn:e.audit.log": "rrp://royal/audit/log/v1"
+      "rfn:e.fin.pay-escrow": "rrp://stripe/fin/escrow/v4"
+```
+
+---
+
+## 🎯 RESOLUTION POLICY
+
+### Policy Types
+
+```yaml
+resolution_policies:
+  strict:
+    description: "Phải dùng exact version"
+    use_case: "Critical dependencies với breaking changes"
+    
+    example:
+      dependency: "rfn:k.crypto.sign"
+      constraint: "=2.1.0"
+      
+  replaceable:
+    description: "Có thể substitute compatible versions"
+    use_case: "Stable APIs với backward compatibility"
+    
+    example:
+      dependency: "rfn:s.storage.commit"
+      constraint: "^3.0.0"  # >= 3.0.0, < 4.0.0
+      
+  best_of_market:
+    description: "RSME chọn executor tốt nhất"
+    use_case: "Nhiều providers cạnh tranh"
+    
+    example:
+      dependency: "rfn:e.fin.pay"
+      candidates:
+        - "rrp://stripe/fin/pay/v4"
+        - "rrp://paypal/fin/pay/v3"
+        - "rrp://wise/fin/pay/v2"
+      selection: "RSME ranking"
+```
+
+---
+
+## 🏗️ EXECUTION GRAPH
+
+### PEG Assembly
+
+```yaml
+peg_assembly:
+  description: |
+    FDG được compile thành PEG (Port-Engine-Gate) execution graph.
+    
+  model:
+    port: "actor_output"
+    engine: "macro_engine"
+    gate: "actor_input"
+    
+  execution_rule:
+    formula: |
+      actor_port → engine_process → actor_gate
+      
+  graph_construction:
+    1_dependency_resolution:
+      description: "Resolve tất cả dependencies"
+      
+    2_executor_selection:
+      description: "RSME chọn executor cho mỗi feature"
+      
+    3_port_binding:
+      description: "Bind output ports to input gates"
+      
+    4_pipeline_assembly:
+      description: "Assemble execution pipeline"
+      
+    5_optimization:
+      description: "Optimize execution order"
+      
+  example:
+    feature: "rfn:e.fin.pay-escrow"
+    
+    execution_graph:
+      - node: "crypto_sign_actor"
+        engine: "rrp://os/crypto/sign/v2"
+        inputs: ["message", "private_key"]
+        outputs: ["signature"]
+        
+      - node: "storage_commit_actor"
+        engine: "rrp://postgres/storage/commit/v3"
+        inputs: ["data", "signature"]
+        outputs: ["commit_id"]
+        
+      - node: "escrow_actor"
+        engine: "rrp://stripe/fin/escrow/v4"
+        inputs: ["transaction", "commit_id"]
+        outputs: ["escrow_id", "status"]
+```
+
+---
+
+## 🔄 TRANSITIVE DEPENDENCIES
+
+### Transitive Closure
+
+```yaml
+transitive:
+  support: true
+  
+  calculation:
+    algorithm: "warshall_algorithm"
+    complexity: "O(n³)"
+    
+  example:
+    direct_dependencies:
+      A: [B, C]
+      B: [D]
+      C: [E]
+      
+    transitive_closure:
+      A: [B, C, D, E]  # Includes transitives
+      B: [D]
+      C: [E]
+      
+  optimization:
+    caching: true
+    incremental_update: true
+```
+
+---
+
+## 🎨 GRAPH VISUALIZATION
+
+### Visual Representation
+
+```yaml
+visualization:
+  formats:
+    - dot  # Graphviz
+    - json # D3.js
+    - yaml # Human-readable
+    
+  layout_algorithms:
+    - hierarchical
+    - force_directed
+    - circular
+    
+  node_attributes:
+    shape: "box"
+    color_by_tier:
+      os: "blue"
+      hw: "green"
+      sw: "yellow"
+      hi: "red"
+      
+  edge_attributes:
+    style_by_type:
+      runtime: "solid"
+      capability: "dashed"
+      data: "dotted"
+      
+    color_by_strength:
+      required: "black"
+      optional: "gray"
+      fallback: "lightgray"
+```
+
+---
+
+## 🔗 RSME INTEGRATION
+
+### How RSME Uses FDG
+
+```yaml
+rsme_integration:
+  dependency_aware_selection:
+    process:
+      1: "RSME receives RFN request"
+      2: "RSME queries FDG for dependencies"
+      3: "RSME resolves dependency tree"
+      4: "RSME selects executors for all features"
+      5: "RSME returns execution plan"
+      
+  optimization:
+    parallel_execution:
+      description: "Execute independent features in parallel"
+      
+    executor_co_location:
+      description: "Prefer executors on same node"
+      
+    dependency_caching:
+      description: "Cache dependency resolution"
+      
+  example:
+    input:
+      rfn: "rfn:e.fin.pay-escrow"
+      
+    fdg_query:
+      dependencies:
+        - "rfn:k.crypto.sign"
+        - "rfn:s.storage.commit"
+        
+    rsme_selection:
+      "rfn:k.crypto.sign":
+        executor: "rrp://os/crypto/sign/v2"
+        
+      "rfn:s.storage.commit":
+        executor: "rrp://postgres/storage/commit/v3"
+        
+      "rfn:e.fin.pay-escrow":
+        executor: "rrp://stripe/fin/escrow/v4"
+        
+    execution_plan:
+      sequence:
+        1: ["rfn:k.crypto.sign", "rfn:s.storage.commit"]  # Parallel
+        2: ["rfn:e.fin.pay-escrow"]  # After dependencies
+```
+
+---
+
+## 🧪 DEPENDENCY TESTING
+
+### Testing Strategy
+
+```yaml
+testing:
+  unit_tests:
+    - single_dependency_resolution
+    - version_constraint_satisfaction
+    - cycle_detection
+    
+  integration_tests:
+    - transitive_dependency_resolution
+    - complex_graph_resolution
+    - executor_binding
+    
+  regression_tests:
+    - known_dependency_patterns
+    - edge_cases
+    - performance_benchmarks
+```
+
+---
+
+## ⚠️ ERROR HANDLING
+
+### Dependency Errors
+
+```yaml
+errors:
+  circular_dependency:
+    code: "FDG_CIRCULAR"
+    message: "Circular dependency detected"
+    action: "reject_graph"
+    
+  missing_dependency:
+    code: "FDG_MISSING"
+    message: "Required dependency not found"
+    action: "fail_resolution"
+    
+  version_conflict:
+    code: "FDG_VERSION_CONFLICT"
+    message: "Version constraints cannot be satisfied"
+    action: "fail_resolution"
+    
+  tier_violation:
+    code: "FDG_TIER_VIOLATION"
+    message: "Lower tier depends on higher tier"
+    action: "reject_graph"
+```
+
+---
+
+## 📊 ANALYTICS
+
+### Dependency Metrics
+
+```yaml
+analytics:
+  graph_metrics:
+    - node_count
+    - edge_count
+    - max_depth
+    - avg_dependencies_per_feature
+    - most_depended_features
+    
+  health_metrics:
+    - cycle_count (should be 0)
+    - orphan_features
+    - deprecated_dependency_usage
+    
+  performance_metrics:
+    - resolution_time
+    - execution_plan_size
+    - parallel_execution_opportunities
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  authority: "CRD (Constitutional Rule Defender)"
+  
+  dependency_policy:
+    - explicit_declaration_required
+    - circular_dependencies_forbidden
+    - tier_constraints_enforced
+    
+  versioning:
+    - semantic_versioning_required
+    - breaking_changes_documented
+    - deprecation_notice_required
+    
+  approval:
+    new_dependency:
+      authority: "Feature owner"
+      
+    cross_domain_dependency:
+      authority: "Domain owners consensus"
+      
+    critical_dependency_removal:
+      authority: "Core Four"
+      
+  principle:
+    message: "Quân tử - không vượt quyền HI"
+    rule: "Dependencies là explicit contracts"
+```
+
+---
+
+## 📊 MTO
+
+```yaml
+mto:
+  vi_to_en:
+    "Đồ thị": "Graph"
+    "Phụ thuộc": "Dependency"
+    "Tính năng": "Feature"
+    "Nút": "Node"
+    "Cạnh": "Edge"
+    "Giải quyết": "Resolution"
+    "Thứ tự topo": "Topological Order"
+    
+  context:
+    Graph: "Dependency structure"
+    Dependency: "Feature relationship"
+    Resolution: "Dependency satisfaction"
+```
+
+---
+
+**END OF FDG CANON v1.0**
+*Sealed: 2026-03-05*
+*Hash: {{to_be_computed}}*
+*Era: 5-CAFE*
