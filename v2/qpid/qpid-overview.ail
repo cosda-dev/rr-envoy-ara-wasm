@@ -1,0 +1,466 @@
+# QPID — QUERYABLE POSITION ID
+## Tổng quan & Biến thể: qid · qia · qed
+
+```yaml
+header:
+  id: SMF://hace.fiid.qpid-overview.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: "CSA"
+  date: "2026-02-28"
+  supersedes: "FIID 3.4.0 QPID section"
+```
+
+---
+
+## 🎯 I. ĐỊNH NGHĨA — QPID
+
+```yaml
+definition:
+  name: "Queryable Position ID"
+  essence: |
+    QPID là chuỗi định danh có cấu trúc vị trí (positional),
+    mỗi ký tự / segment đều có thể tra cứu (query) ý nghĩa
+    thông qua schema registry — không cần key name trong string.
+
+  core_principles:
+    schema_first:   "Schema được tham chiếu tại p0 → định nghĩa mọi vị trí sau"
+    value_only:     "Chuỗi chỉ chứa value — không chứa key"
+    position_query: "qpid[n] → segment tại vị trí n → schema giải nghĩa"
+    slug_based:     "Mỗi segment là slug ngắn, không có space"
+    uri_styled:     "Separator '-' hoặc '.' tuỳ platform/system"
+
+  formula: |
+    QPID = Schema_Ref (p0) + Ordered_Value_Segments (p1..pN)
+    Query: schema[p0].segments[n].decode(pN_value)
+```
+
+---
+
+## 🏗️ II. POSITION QUERY MODEL
+
+```yaml
+position_model:
+  concept: |
+    Cho chuỗi: qid://SRID/s0-p1-p2-p3-p4
+    → qpid[0] = s0  (schema ref)
+    → qpid[1] = p1  (crypto header)
+    → qpid[2] = p2  (hooks)
+    → qpid[3] = p3  (ze ref, optional)
+    → qpid[4] = p4  (signature, optional)
+
+  query_api:
+    by_index:   "qpid[2]           → 'ha-s'  → schema: hook_segment"
+    by_name:    "qpid['hooks']     → 'ha-s'  → same result"
+    by_schema:  "schema[s0][2]     → field: hooks, type: hook_list"
+    range:      "qpid[1:3]         → p1-p2 substring"
+
+  guarantee: "Position bất biến trong cùng schema version"
+```
+
+---
+
+## 📐 III. SEGMENT STRUCTURE (CANONICAL)
+
+```yaml
+segment_map:
+  separator:
+    default:  "."   # dot-separated (URI authority style)
+    alt:      "-"   # hyphen-separated (slug/path style)
+    platform:
+      web_url:  "."
+      cli_arg:  "-"
+      qr_code:  "-"
+      ledger:   "."
+
+  positions:
+    p0_schema:
+      index: 0
+      slug: "s{schema_id}"
+      example: "s1"
+      meaning: "Schema registry ref — định nghĩa toàn bộ p1..pN"
+      required: true
+
+    p1_crypto:
+      index: 1
+      slug: "{8-char hex}"
+      example: "13410a02"
+      meaning: "32-bit crypto header (version|alg|ze_type|flags)"
+      required: true
+
+    p2_hooks:
+      index: 2
+      slug: "h({hook_list})"
+      example: "h(a-s-m)"
+      meaning: "Active hooks — schema registry giải mã thứ tự"
+      required: true
+
+    p3_ze:
+      index: 3
+      slug: "z{circuit_id}"
+      example: "z10a"
+      meaning: "ZK circuit ref (optional)"
+      required: false
+      omit: "Bỏ qua nếu ze_type = 0x0"
+
+    p4_sig:
+      index: 4
+      slug: "{alg}:{base58_short}"
+      example: "e7:3xKpQ"
+      meaning: "Signature — alg code + truncated value"
+      required: true
+```
+
+---
+
+## 🪝 IV. HOOK NOTATION — REFINED
+
+```yaml
+hook_notation:
+
+  formats:
+    explicit:
+      pattern: "h(a-s-m)"
+      separator: "-"
+      example: "h(a-e-s)"
+      readable: true
+      use_when: "URI trong URL, CLI, human-facing"
+
+    compact:
+      pattern: "@asm"
+      separator: "none"
+      example: "@asm"
+      readable: false
+      use_when: "QR code, payload size critical"
+
+    registry_ref:
+      pattern: "h~{set_id}"
+      separator: "~"
+      example: "h~std01"
+      readable: true
+      use_when: "Hook set được đăng ký sẵn trong schema registry"
+
+  schema_registry:
+    purpose: "Map ký tự đơn → hook semantic"
+    entries:
+      a: "@a  → Accounting    (restricted, AES-256-GCM)"
+      e: "@e  → Environmental (public)"
+      i: "@i  → Identity      (public, no encrypt)"
+      m: "@m  → Movement      (limited, ChaCha20)"
+      q: "@q  → Quality       (internal)"
+      s: "@s  → Stock/State   (internal, optional encrypt)"
+      z: "@ze → Zero-Knowledge Evidence (proof-only)"
+
+  order_rule:
+    canonical: "Lexicographic theo registry key: a-e-i-m-q-s-z"
+    example:
+      input:    "h(s-a-m)"
+      canonical: "h(a-m-s)"
+    override: "schema registry có thể định nghĩa custom set order"
+    set_example:
+      id: "std01"
+      hooks: "a-e-i-m-q-s-z"
+      desc: "Full standard hook set, lexicographic"
+```
+
+---
+
+## 🔗 V. URI STRUCTURE — BA BIẾN THỂ
+
+```yaml
+uri_variants:
+  overview: |
+    Giao thức       Dạng SRID           Mục đích
+    ─────────────────────────────────────────────────
+    qid://          Full SRID           Interoperability, ledger
+    qia://          SRID Alias (0xNNNN) Compact, QR, IoT
+    qed://          Full SRID + ZE bắt  Evidence-first flow
+                    buộc tại URI level
+```
+
+### 5.1 `qid://` — Standard Queryable ID
+
+```yaml
+qid:
+  name: "Queryable ID — Standard"
+  srid: "Full format: VENDOR.ISIC.PRODUCT.COUNTRY.VERSION"
+  ze: "Optional (p3 có thể omit)"
+
+  pattern: "qid://<srid>/<p0>.<p1>.<p2>[.<p3>].<p4>"
+
+  examples:
+    full_with_ze:
+      uri: "qid://GOV.8430.9112.VN.v2i/s1.13410a02.h(a-m-s).z10a.e7:3xKpQ"
+      breakdown:
+        srid:   "GOV.8430.9112.VN.v2i"
+        schema: "s1"
+        crypto: "13410a02"
+        hooks:  "h(a-m-s) → @a @m @s"
+        ze:     "z10a → circuit 0x10A"
+        sig:    "e7:3xKpQ → ed25519 truncated"
+
+    no_ze:
+      uri: "qid://AAPL.2620.8471.US.v3p/s1.02400000.h(i-a).e7:9mNwR"
+      note: "p3 (ze) omit → p4 sig shift to index 3"
+
+  position_query:
+    "qid[0]": "s1          → schema v1"
+    "qid[2]": "h(a-m-s)    → hooks: accounting, movement, stock"
+    "qid[3]": "z10a        → ze circuit 0x10A (VN Border Verification)"
+```
+
+### 5.2 `qia://` — Alias ID (Compact)
+
+```yaml
+qia:
+  name: "Queryable ID with Alias"
+  srid: "Alias: 0x[A-F0-9]{4} — BLAKE3(srid_full + salt)[0:2]"
+  ze: "Optional"
+  use_case: "QR code, IoT, BLE beacon, NFC"
+
+  pattern: "qia://<alias>/<p0>-<p1>-<p2>[-<p3>]-<p4>"
+  separator: "-"   # hyphen default for compact form
+
+  examples:
+    standard:
+      uri: "qia://AF32/s1-13410a02-h(a-s)-e7:3xK"
+      breakdown:
+        alias:  "AF32 → maps to GOV.8430.9112.VN.v2i"
+        schema: "s1"
+        crypto: "13410a02"
+        hooks:  "h(a-s)"
+        sig:    "e7:3xK  (further truncated for space)"
+
+    ultra_compact:
+      uri: "qia://AF32/s1-13410a02-@as-e7:3xK"
+      note: "Compact hook notation @as thay vì h(a-s)"
+
+  size_comparison:
+    qid_full:   "~65 chars"
+    qia_alias:  "~38 chars  (42% smaller)"
+    qr_version: "v10 → v7   (30% fewer modules)"
+```
+
+### 5.3 `qed://` — Evidence ID (ZE-Mandatory)
+
+```yaml
+qed:
+  name: "Queryable Evidence ID"
+  srid: "Full SRID (evidence phải traceability đầy đủ)"
+  ze: "MANDATORY — không có ZE → URI không hợp lệ"
+  use_case: "Legal proof, audit trail, cross-border compliance"
+
+  pattern: "qed://<srid>/<p0>.<p1>.<p2>.<p3_ze_mandatory>.<p4>"
+  rule: "p3 KHÔNG được omit — validator REJECT nếu thiếu"
+
+  ze_extended:
+    single: "z10a"
+    multi:  "z10a+20a+30a"
+    note:   "Multi-proof dùng '+' separator (không trùng '.' hay '-')"
+
+  examples:
+    single_proof:
+      uri: "qed://GOV.8430.9112.VN.v2i/s1.13410a02.h(a-m-s-z).z10a.e7:3xKpQmBv"
+      note: "h() include z (ze hook) vì qed yêu cầu @ze active"
+
+    multi_proof:
+      uri: "qed://GOV.8430.9112.VN.v2i/s1.13410f03.h(a-m-s-z).z10a+20a+30a.e7:9nXrT"
+      breakdown:
+        ze: "z10a = Provenance | z20a = Quality | z30a = ESG"
+        flags: "13410f03 → bit_0=MULTI_PROOF set"
+
+    compliance_use_case:
+      scenario: "EUDR Coffee Export VN → EU"
+      uri: "qed://GOV.8430.0901.VN.v2i/s3.13410f02.h(a-e-m-q-z).z10b+30a.f5:7mKpXn"
+      note: "s3 = agri-export schema, z10b = EUDR circuit, z30a = Carbon"
+
+  state_enforcement:
+    ACTIVE_only: "qed:// chỉ hợp lệ khi FIID state = ACTIVE"
+    suspended:   "Fallback → qia:// với flag suspended"
+    revoked:     "URI trả về REJECT ngay tại DNS/resolver level"
+```
+
+---
+
+## 🔄 VI. SCHEMA REGISTRY — p0 Reference
+
+```yaml
+schema_registry:
+  purpose: "p0 định nghĩa mọi vị trí p1..pN — schema-first principle"
+
+  lookup: "schema_registry[s{id}].segments[n]"
+
+  schemas:
+    s1:
+      name: "Standard Commerce"
+      segments:
+        0: {field: schema_ref,     type: slug}
+        1: {field: crypto_header,  type: hex8}
+        2: {field: hooks,          type: hook_list}
+        3: {field: ze_ref,         type: circuit_ref, optional: true}
+        4: {field: signature,      type: sig_slug}
+
+    s2:
+      name: "IoT Minimal"
+      segments:
+        0: {field: schema_ref,     type: slug}
+        1: {field: crypto_header,  type: hex4}   # 16-bit abbreviated
+        2: {field: hooks,          type: compact} # @asm notation
+        3: {field: signature,      type: sig_short}
+
+    s3:
+      name: "Agriculture Export (Compliance)"
+      segments:
+        0: {field: schema_ref,     type: slug}
+        1: {field: crypto_header,  type: hex8}
+        2: {field: hooks,          type: hook_list}
+        3: {field: ze_multi,       type: circuit_multi, required: true}
+        4: {field: batch_ref,      type: slug}
+        5: {field: signature,      type: sig_slug}
+
+  versioning:
+    rule:  "Schema version bất biến sau LOCKED"
+    patch: "s1 → s1.1 khi minor field add (backward compatible)"
+    major: "s1 → s2 khi segment order thay đổi"
+```
+
+---
+
+## 📊 VII. CROSS-VARIANT COMPARISON
+
+```yaml
+comparison:
+  matrix:
+    ─────────────────────────────────────────────────────────────
+    Feature              qid://    qia://    qed://
+    ─────────────────────────────────────────────────────────────
+    SRID type            Full      Alias     Full
+    ZE mandatory         No        No        YES
+    Separator default    "."       "-"       "."
+    Compact hook         Optional  Preferred Optional
+    Human readable       High      Medium    High
+    QR efficiency        Medium    High      Low (large)
+    Legal validity       Yes       Partial   Primary
+    Ledger anchor        Yes       Alias→Full Yes
+    IoT/BLE              No        Yes       No
+    Cross-border         Yes       No        Yes (primary)
+    ─────────────────────────────────────────────────────────────
+
+  resolution_chain:
+    qia_to_qid: "alias resolver: 0xAF32 → GOV.8430.9112.VN.v2i"
+    qid_to_qed: "state check + ze inject → upgrade URI protocol"
+    qed_to_sul: "APE pipeline → SUL Entry → C-Block"
+```
+
+---
+
+## 🔍 VIII. POSITION QUERY — API SPEC
+
+```yaml
+query_api:
+  syntax:
+    index:    "qpid[n]           → value at position n"
+    name:     "qpid['field']     → lookup by schema field name"
+    range:    "qpid[n:m]         → segments n to m inclusive"
+    schema:   "qpid.schema       → returns s{id} schema object"
+    decode:   "qpid.decode(n)    → value + semantic from schema"
+
+  examples:
+    uri: "qid://GOV.8430.9112.VN.v2i/s1.13410a02.h(a-m-s).z10a.e7:3xK"
+
+    queries:
+      "qpid[0]":          "s1"
+      "qpid[1]":          "13410a02"
+      "qpid[2]":          "h(a-m-s)"
+      "qpid['hooks']":    "h(a-m-s)  → @a @m @s"
+      "qpid['ze_ref']":   "z10a      → circuit 0x10A"
+      "qpid[1:2]":        "13410a02.h(a-m-s)"
+      "qpid.decode(2)":   "{field: hooks, hooks: [@a,@m,@s], schema: s1}"
+
+  determinism:
+    rule: "Cùng schema version → cùng position index → cùng semantic"
+    test: "qpid[2] trên schema s1 LUÔN là hooks"
+```
+
+---
+
+## 🔐 IX. INTEGRITY & DETERMINISM
+
+```yaml
+integrity:
+  canonical_form:
+    hook_order:  "Lexicographic by registry key (a < e < i < m < q < s < z)"
+    segment_sep: "Canonical = '.'; alt '-' chỉ ở display layer"
+    ze_order:    "Ascending circuit_id hex: z10a < z20a < z30a"
+    sig_covers:  "SHA256(srid + p0 + p1 + p2 + p3) → sign"
+
+  hash_input: |
+    canonical_string = srid + ":" + p0 + "." + p1 + "." + canonical_hooks
+                       + (ze? "." + canonical_ze : "") + "." + p4_without_sig
+    sig = sign(sha256(canonical_string))
+
+  test:
+    rule: "Build 2 lần → cùng URI string (ngoại trừ sig timestamp nếu có)"
+```
+
+---
+
+## 📌 X. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  protocols:
+    "qid://": "Standard — full SRID, ze optional"
+    "qia://": "Alias — compact, IoT/QR"
+    "qed://": "Evidence — ZE mandatory, legal"
+
+  hook_formats:
+    explicit:  "h(a-s-m)   → readable"
+    compact:   "@asm        → minimal"
+    set_ref:   "h~std01     → registry set"
+
+  separators:
+    uri:      "."   # canonical
+    slug/qr:  "-"   # alt
+    ze_multi: "+"   # multi-proof only
+
+  positions_s1:
+    0: "s{id}        → schema"
+    1: "hex8         → crypto header"
+    2: "h(...)/@...  → hooks"
+    3: "z{hex}       → ze (optional)"
+    4: "alg:{val}    → signature"
+
+  mto_additions:
+    "QPID":       "Queryable Position ID"
+    "srid_alias": "Short alias 0xNNNN của SRID full"
+    "p{n}":       "Segment tại vị trí n trong QPID"
+    "schema_ref": "Con trỏ schema tại p0"
+    "slug":       "Chuỗi ngắn không có space, url-safe"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  status: "REFINED — supersedes FIID QPID section"
+  pending_mto:
+    - "srid_alias → bổ sung ros-master-canon-list.ail / term"
+    - "QPID, p{n}, schema_ref, slug → authority-terminology.clo"
+
+  backward_compat:
+    fiid_340: "QPID URI trong FIID 3.4.0 map sang qid:// với s1 schema"
+    migration: "SRID unchanged; QPID reformat với schema prefix p0"
+
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END OF QPID OVERVIEW v1.0**
+*CSA Refined — 2026-02-28*
+*Supersedes: FIID 3.4.0 QPID section*
+*Hash: {{to_be_sealed}}*

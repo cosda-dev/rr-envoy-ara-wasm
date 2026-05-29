@@ -1,0 +1,224 @@
+---
+id: "AIL://ha.know.topics.sodina.c.topology.v1"
+intent: DECLARE_SCHEMA
+status: CANON
+locale: vi-85
+version: "1.0.0"
+created: "2026-04-12"
+authority: CSA
+seal: pending
+---
+
+# Sodina Topology Canon — Multi-Sodina, Polyroot, Colony v1.0
+
+## Tổng quan
+
+Sodina là Root Polity nhưng không nhất thiết duy nhất trong Cosda.
+Tài liệu này formal hóa các topology có thể có và quy tắc ràng buộc.
+
+---
+
+## I. Single Sodina (Default Model)
+
+```yaml
+single_sodina:
+  description: "Một Sodina duy nhất làm Root của toàn Cosda instance"
+  structure: |
+    Sodina (Root)
+      ├── Biza (Mada cluster)
+      ├── Fina (Mada cluster)
+      ├── Econa (Mada cluster)
+      ├── Techa (Mada cluster)
+      └── Arua (Mada cluster)
+  invariants:
+    - "∃! Sodino trong domain"
+    - "Mọi cluster có Charter ⊆ Charter₀"
+    - "Sodine là governance compiler duy nhất"
+  use_case: "Bootstrap Cosda instance, early-stage ecosystem"
+```
+
+---
+
+## II. Polyroot Meta (Multi-Sovereign Federation)
+
+```yaml
+polyroot_meta:
+  description: |
+    Nhiều Sodina tồn tại song song với domain authority riêng biệt.
+    Meta layer chỉ là coordination substrate — KHÔNG phải polity.
+
+  rule:
+    domain_separation:
+      condition: "Sodina-A và Sodina-B có thể cùng tồn tại nếu:"
+      requirements:
+        - "Authority Domain A ≠ Authority Domain B"
+        - "RCS_A ≠ RCS_B (Root Charter Seal khác nhau)"
+        - "Không có override edge qua lại"
+
+  structure: |
+    [Meta Coordination Substrate — NOT a polity]
+      ├── Sodina-A (Root A — Domain: Vietnam Digital)
+      │     ├── RCS_A
+      │     └── Members_A[]
+      ├── Sodina-B (Root B — Domain: SEA Tech)
+      │     ├── RCS_B
+      │     └── Members_B[]
+      └── Sodina-C (Root C — Domain: Global Finance)
+            ├── RCS_C
+            └── Members_C[]
+
+  meta_role:
+    is_polity: false
+    is_sovereign: false
+    role: "Coordination Substrate / Treaty Mesh"
+    provides:
+      - "Cross-Sodina routing (Comet Network)"
+      - "Interoperability standards"
+      - "Treaty execution layer"
+    cannot:
+      - "Issue directives to any Sodina"
+      - "Override any Sodina's Charter"
+      - "Hold sovereignty over any domain"
+
+  inter_sodina_relations:
+    treaty_mesh:
+      description: "Sodina A và B ký treaty ngang hàng"
+      mechanism: "ACM cross-polity consensus"
+      scope: "Chỉ áp dụng trong treaty scope, không ảnh hưởng Charter"
+    embassy:
+      description: "Digital embassy — Actor representative"
+      type: "Alliax (Extra/Gov/Partners)"
+    mutual_recognition:
+      citizenship: "Rosizen cross-recognition"
+      business: "Alliab cross-registration"
+```
+
+---
+
+## III. Colony Formation Model
+
+```yaml
+colony_model:
+  description: |
+    Sodina-A (Parent) tạo ra Sodina-B (Colony/Child) qua Secession Protocol.
+    Sau khi tách, B là sovereign độc lập — không có override qua lại.
+
+  formation_sequence:
+    1_proposal:
+      actor: "Sodino-A quorum"
+      action: "Propose colony formation"
+      vote: "> 0.67 approval"
+
+    2_charter_derivation:
+      action: "Derive Colony Charter từ Charter₀"
+      rule: "Charter_B có thể bổ sung nhưng không được mâu thuẫn Charter_A at time of fork"
+      seal: "New RCS_B generated independently"
+
+    3_ownership_transfer:
+      rust_analog: "move semantics"
+      action: "State moved to new Sodino-B set"
+      result: "Old Sodina-A loses any claim over B's domain"
+
+    4_independence:
+      guarantee:
+        - "RCS_B ≠ RCS_A"
+        - "No override edge from Sodina-A to Sodina-B"
+        - "B is fully sovereign"
+      exception: "Treaty có thể thiết lập lại sau khi tách"
+
+  use_cases:
+    - "Regional expansion: Vietnam Sodina → SEA Sodina colony"
+    - "Sector fork: Techa domain muốn tự trị hoàn toàn"
+    - "Upgrade fork: Major version upgrade không backward-compatible"
+```
+
+---
+
+## IV. Supra-Sodina (Rejected Pattern)
+
+```yaml
+supra_sodina:
+  status: REJECTED
+  reason: |
+    Nếu có Supra-Sodina đứng trên, các Sodina bên dưới
+    không còn là absolute sovereign. Vi phạm Stance D.
+
+  alternative:
+    for_coordination: "Dùng Polyroot Meta (coordination substrate)"
+    for_hierarchy: "Dùng Colony Model với treaty"
+    for_governance: "Dùng ACM cross-polity consensus"
+```
+
+---
+
+## V. Monoroot Meta (Rejected Pattern)
+
+```yaml
+monoroot_meta:
+  status: REJECTED
+  reason: |
+    MetaRoot đứng trên các Sodina → các Sodina chỉ là sub-polity,
+    mất absolute sovereignty. Vi phạm định nghĩa Sodina.
+
+  example_of_violation: |
+    MetaRoot
+      ├── Sodina-A  ← NOT sovereign, just sub-polity
+      └── Sodina-B  ← NOT sovereign, just sub-polity
+```
+
+---
+
+## VI. Sodina Full Definition (Updated)
+
+```yaml
+formal_definition:
+  notation: "S = ⟨Sodino, Sodina, Sodine, Charter₀, Members, RCS⟩"
+  components:
+    Sodino: "Sovereign owner set (unique per domain)"
+    Sodina: "Constitutional authority"
+    Sodine: "Governance engine"
+    Charter₀: "Sealed constitution"
+    Members: "{ Mᵢ | Charterᵢ ⊆ Charter₀ }"
+    RCS: "Root Charter Seal (globally unique identifier)"
+
+  two_sodinas_coexist_iff:
+    - "Domain(S_A) ≠ Domain(S_B)"
+    - "RCS_A ≠ RCS_B"
+    - "¬∃ override_edge(S_A, S_B)"
+
+  fork_condition:
+    result_in_colony: "RCS_B ≠ RCS_A ∧ no override edge"
+    result_in_cluster: "RCS_B = RCS_A (still under parent charter)"
+```
+
+---
+
+## VII. Topology Decision Matrix
+
+```yaml
+decision_matrix:
+  question_1:
+    ask: "Cần nhiều polity không?"
+    no: "→ Single Sodina"
+    yes: "→ Tiếp tục"
+
+  question_2:
+    ask: "Các polity có chung sovereign không?"
+    yes: "→ Clusters (không phải nhiều Sodina)"
+    no: "→ Tiếp tục"
+
+  question_3:
+    ask: "Có quan hệ parent-child không?"
+    yes: "→ Colony Model"
+    no: "→ Polyroot Meta với Treaty Mesh"
+
+  never_do:
+    - "Tạo Supra-Sodina (violates sovereignty)"
+    - "Tạo Monoroot Meta (demotes Sodina to sub-polity)"
+    - "Share RCS giữa 2 Sodina (creates ambiguity)"
+```
+
+---
+
+*Seal pending CSA+CGE review*
+*"Cosda = f(Allia, Allio, Rosa) — Sodina là Root Polity không phải container"*

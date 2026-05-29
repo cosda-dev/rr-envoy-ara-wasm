@@ -1,0 +1,91 @@
+---
+id: "AIL://ha.know.topics.comet-quick.d.integration-rac-rax-qpid-qide.v1"
+intent: DECLARE_DRAFT
+status: DRAFT
+topic: "comet-quick"
+author: "CTO"
+date: "2026-03-17"
+promote_to: c
+review_by: "CTO"
+---
+
+# Comet Quick — Integration: RAC / RAX / QPID / QIDE (Draft v1.0.0)
+
+## Intent
+
+Dong bo boundary va giao tiep giua QIDE (resolver) va QUICK (transport),
+va dua RAX control plane vao execution stream governance.
+
+## References
+
+- `ha:/k/engine/infra/io/quick/quick-qide-connector.v1.ail`
+- `ha:/k/engine/infra/io/quick/infra-io-rax-control-plane.v1.0.0.ail`
+- `ha:/k/engine/infra/io/quick/c/identity-bridge.ail`
+- `ha:/k/engine/infra/io/quick/c/on-the-wire-encoding.ail`
+- `ha:/k/topics/rac/c/rac-rna-cvid-canon-v1.ail`
+- `ha:/k/topics/rac/r/rac-cvid-gating-runtime-v1.ail`
+- `ha:/k/topics/qpid/r/qpid-fiid-runtime-pipeline-v1.ail`
+- `ha:/k/topics/qpid/r/qpid-aide-cvid-cved-runtime-v1.ail`
+
+## Boundary Principles (CRD/CTO)
+
+```yaml
+principles:
+  - qide_is_single_resolver: true
+  - quick_is_transport_only: true
+  - no_string_leak_to_quick: true
+  - cvid_gate_before_stream: true
+```
+
+## Integration Map
+
+```yaml
+qide:
+  role: resolver
+  outputs:
+    - rna_id (bytes)
+    - rrp_pointer (bytes, opaque)
+    - cvid_fragment (atp/expiry/signature)
+
+quick:
+  role: transport kernel
+  inputs:
+    - QuickHandoff (binary-only)
+  actions:
+    - IO firewall (CVID gate)
+    - open QUIC stream
+    - inject binary header
+    - inject CVID ticket via identity-bridge (QIB/QOE)
+
+rax:
+  role: exchange + execution
+  inputs:
+    - rrp_pointer
+  control:
+    - rax-control-plane (cancel/pause/priority)
+```
+
+## CVID Gate Alignment
+
+```yaml
+gate_alignment:
+  source: rac
+  rule:
+    - ATP threshold check before stream
+    - drop or deny early (no RC bind)
+```
+
+## QPID / QIDE Alignment
+
+```yaml
+qpid_alignment:
+  srid: public metadata
+  qpid: private payload
+  rule: "resolution happens in QIDE only"
+  quick_visibility: "no SRID/QPID strings"
+```
+
+## Open Questions
+
+- [ ] Do we map RAC CVID error codes into QuickError or keep silent drop?
+- [ ] Do we propagate RAX control signals to Quick multiplexer directly?

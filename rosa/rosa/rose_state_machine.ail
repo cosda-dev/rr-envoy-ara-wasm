@@ -1,0 +1,534 @@
+# ROSE STATE MACHINE
+## Transaction & Concession Lifecycle Specification
+
+```yaml
+# HEADER (100% EN)
+header:
+  id: RC://rose.engine.state_machine.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "rose.engine.state_machine"
+  lazy_type: "engine_specification"
+  version: "1.0.0"
+  era: "5-CAFE"
+  artifact_group: "rose_engine"
+  layer: "execution"
+  
+dependencies:
+  engine:
+    - "RC://rose.engine.architecture.v1"
+  knowledge:
+    - "RC://rosa.knowledge.overview.v1"
+  
+i18n:
+  primary: vi
+  fallback: en
+```
+
+---
+
+## 🎯 STATE MACHINE OVERVIEW
+
+### Dual Lifecycle Management
+
+```yaml
+overview:
+  purpose: "Quản lý lifecycle của Transaction và Concession"
+  
+  dual_machine:
+    transaction_sm:
+      scope: "Single transaction execution"
+      lifetime: "Seconds to minutes"
+      
+    concession_sm:
+      scope: "Long-term sovereignty grant"
+      lifetime: "Days to years"
+  
+  determinism:
+    guarantee: "Same input state + transaction → Same output state"
+    enforcement: "Pure functions + no external I/O in core logic"
+```
+
+---
+
+## 🔄 TRANSACTION STATE MACHINE
+
+### Transaction Lifecycle
+
+```yaml
+transaction_states:
+  pending:
+    description: "Transaction submitted, awaiting validation"
+    entry_condition: "Transaction received via ABI"
+    exit_conditions:
+      - "VALIDATING (validation started)"
+      - "FAILED (malformed transaction)"
+    
+  validating:
+    description: "Authority check, balance check, compliance check"
+    entry_condition: "Transaction well-formed"
+    exit_conditions:
+      - "EXECUTING (all checks passed)"
+      - "FAILED (validation failed)"
+    
+  executing:
+    description: "State mutation in progress"
+    entry_condition: "Pre-execution hooks passed"
+    exit_conditions:
+      - "SETTLING (state mutation complete)"
+      - "FAILED (execution error)"
+    
+  settling:
+    description: "Financial settlement processing"
+    entry_condition: "State mutated successfully"
+    exit_conditions:
+      - "COMPLETED (settlement finalized)"
+      - "FAILED (settlement error)"
+    
+  completed:
+    description: "Transaction finalized, state anchored"
+    entry_condition: "Settlement successful"
+    terminal: true
+    
+  failed:
+    description: "Transaction rejected or error occurred"
+    entry_condition: "Any validation/execution/settlement failure"
+    terminal: true
+```
+
+### Transaction State Transitions
+
+```yaml
+transitions:
+  pending_to_validating:
+    trigger: "Validation engine started"
+    validation:
+      - "Transaction signature valid"
+      - "Nonce correct"
+      - "Timestamp within acceptable range"
+    
+  validating_to_executing:
+    trigger: "All pre-execution hooks passed"
+    validation:
+      - "Caller has required authority"
+      - "Sufficient balance"
+      - "Compliance checks passed"
+    hooks:
+      - "PreExecutionHook::validate()"
+    
+  executing_to_settling:
+    trigger: "State mutation committed"
+    side_effects:
+      - "Emit state change events"
+      - "Update Allix records"
+      - "Trigger post-execution hooks"
+    hooks:
+      - "PostExecutionHook::notify()"
+    
+  settling_to_completed:
+    trigger: "Payment settled, revenue distributed"
+    side_effects:
+      - "Deduct fees from caller balance"
+      - "Distribute revenue to stakeholders"
+      - "Anchor state to Poly-Ledger"
+    hooks:
+      - "SettlementHook::finalize()"
+    
+  any_to_failed:
+    trigger: "Error in any stage"
+    side_effects:
+      - "Rollback partial state changes"
+      - "Emit failure event"
+      - "Store error details"
+```
+
+### Transaction State Diagram
+
+```
+     [PENDING]
+         |
+         v
+   [VALIDATING] --[fail]--> [FAILED]
+         |
+         v
+    [EXECUTING] --[fail]--> [FAILED]
+         |
+         v
+     [SETTLING] --[fail]--> [FAILED]
+         |
+         v
+    [COMPLETED]
+```
+
+---
+
+## 🏛️ CONCESSION STATE MACHINE
+
+### Concession Lifecycle
+
+```yaml
+concession_states:
+  draft:
+    description: "Concession template created, not yet issued"
+    entry_condition: "AA initiates concession creation"
+    exit_conditions:
+      - "ISSUED (AA approves)"
+      - "CANCELLED (AA rejects)"
+    
+  issued:
+    description: "Concession issued, awaiting payment"
+    entry_condition: "AA approved concession"
+    exit_conditions:
+      - "ACTIVE (payment confirmed)"
+      - "EXPIRED (payment timeout)"
+    
+  active:
+    description: "Concession in force, holder has sovereignty"
+    entry_condition: "Payment confirmed"
+    exit_conditions:
+      - "SUSPENDED (compliance violation)"
+      - "REVOKED (termination triggered)"
+      - "TRANSFERRED (ownership transfer)"
+      - "EXPIRED (time limit reached)"
+    
+  suspended:
+    description: "Temporarily frozen, pending investigation"
+    entry_condition: "Compliance violation detected"
+    exit_conditions:
+      - "ACTIVE (violation cleared)"
+      - "REVOKED (violation confirmed)"
+    
+  revoked:
+    description: "Permanently terminated"
+    entry_condition: "Termination-AO decision"
+    terminal: true
+    
+  transferred:
+    description: "Ownership transferred to new holder"
+    entry_condition: "Transfer protocol completed"
+    terminal: true
+    
+  expired:
+    description: "Time limit reached, concession ended"
+    entry_condition: "End timestamp passed"
+    terminal: true
+```
+
+### Concession State Transitions
+
+```yaml
+transitions:
+  draft_to_issued:
+    trigger: "AA approval"
+    authority: "Concession-Issuance-AO"
+    validation:
+      - "AA has authority to issue in this domain/zone"
+      - "Concession terms valid"
+      - "No conflicting concessions"
+    
+  issued_to_active:
+    trigger: "Payment confirmed"
+    authority: "Settlement-AO"
+    validation:
+      - "Payment amount matches concession fee"
+      - "Payment from correct holder"
+      - "Balance sufficient"
+    side_effects:
+      - "Grant sovereignty to holder"
+      - "Activate resource access"
+      - "Emit concession active event"
+    
+  active_to_suspended:
+    trigger: "Compliance violation"
+    authority: "Audit-AO"
+    validation:
+      - "Violation documented"
+      - "Suspension justified under legal framework"
+    side_effects:
+      - "Freeze resource access"
+      - "Notify holder"
+      - "Start investigation timer"
+    
+  suspended_to_active:
+    trigger: "Violation cleared"
+    authority: "Audit-AO"
+    validation:
+      - "Investigation complete"
+      - "No violation confirmed OR violation remedied"
+    side_effects:
+      - "Restore resource access"
+      - "Notify holder"
+    
+  active_to_revoked:
+    trigger: "Termination decision"
+    authority: "Termination-AO"
+    validation:
+      - "Due process followed"
+      - "Notice period completed"
+      - "Compensation calculated"
+    side_effects:
+      - "Permanently revoke sovereignty"
+      - "Process compensation (if applicable)"
+      - "Archive concession record"
+    
+  active_to_transferred:
+    trigger: "Transfer protocol"
+    authority: "Concession-Issuance-AO"
+    validation:
+      - "Both parties consent"
+      - "New holder eligible"
+      - "Transfer fee paid"
+    side_effects:
+      - "Update holder AID"
+      - "Transfer resource access"
+      - "Emit transfer event"
+    
+  active_to_expired:
+    trigger: "Time limit reached"
+    authority: "System (automated)"
+    validation:
+      - "Current timestamp > end_timestamp"
+    side_effects:
+      - "Revoke resource access"
+      - "Archive concession record"
+      - "Notify holder"
+```
+
+### Concession State Diagram
+
+```
+     [DRAFT]
+         |
+         v
+     [ISSUED] --[timeout]--> [EXPIRED]
+         |
+         v
+     [ACTIVE] <--[cleared]-- [SUSPENDED]
+         |            |
+         |            v
+         |        [REVOKED]
+         |
+         +--[transfer]--> [TRANSFERRED]
+         +--[timeout]---> [EXPIRED]
+         +--[revoke]----> [REVOKED]
+```
+
+---
+
+## 🔐 AUTHORITY ENFORCEMENT
+
+### State Transition Authority
+
+```yaml
+authority_enforcement:
+  principle: "Each state transition requires specific authority"
+  
+  authority_map:
+    transaction:
+      pending_to_validating:
+        authority: "System"
+        check: false
+        
+      validating_to_executing:
+        authority: "Transaction caller AID"
+        check: true
+        validation: "Caller must have operation authority"
+        
+      executing_to_settling:
+        authority: "Settlement-AO"
+        check: true
+        validation: "Only Settlement-AO can trigger settlement"
+        
+      settling_to_completed:
+        authority: "System"
+        check: false
+    
+    concession:
+      draft_to_issued:
+        authority: "Concession-Issuance-AO"
+        check: true
+        validation: "Only AA with Issuance authority"
+        
+      issued_to_active:
+        authority: "Settlement-AO"
+        check: true
+        validation: "Payment verified by Settlement-AO"
+        
+      active_to_suspended:
+        authority: "Audit-AO"
+        check: true
+        validation: "Compliance violation documented"
+        
+      active_to_revoked:
+        authority: "Termination-AO"
+        check: true
+        validation: "Due process completed"
+        
+      active_to_transferred:
+        authority: "Concession-Issuance-AO"
+        check: true
+        validation: "Transfer conditions met"
+```
+
+---
+
+## 🚨 ERROR HANDLING
+
+### Failure Recovery
+
+```yaml
+error_handling:
+  transaction_failures:
+    validation_failure:
+      action: "Transition to FAILED"
+      rollback: "None (no state mutated yet)"
+      notification: "Emit validation error event"
+      
+    execution_failure:
+      action: "Transition to FAILED"
+      rollback: "Revert partial state changes"
+      notification: "Emit execution error event"
+      compensation: "No fee charged"
+      
+    settlement_failure:
+      action: "Transition to FAILED"
+      rollback: "State change committed, but settlement retried"
+      notification: "Alert Settlement-AO"
+      retry: "Up to 3 attempts"
+  
+  concession_failures:
+    payment_timeout:
+      action: "Transition ISSUED → EXPIRED"
+      cleanup: "Release reserved resources"
+      
+    compliance_violation:
+      action: "Transition ACTIVE → SUSPENDED"
+      investigation: "Mandatory Audit-AO review"
+      
+    termination_error:
+      action: "ACTIVE remains, alert Termination-AO"
+      manual_intervention: "Required"
+```
+
+---
+
+## ⏱️ TIMING & LIFECYCLE
+
+### Time Constraints
+
+```yaml
+timing:
+  transaction:
+    validation_timeout: "30 seconds"
+    execution_timeout: "5 minutes"
+    settlement_timeout: "10 minutes"
+    total_max: "15 minutes"
+    
+  concession:
+    payment_window: "7 days"
+    suspension_max: "90 days"
+    transfer_window: "30 days"
+    minimum_duration: "1 day"
+    maximum_duration: "10 years"
+  
+  automatic_transitions:
+    concession_expiry:
+      check_frequency: "Every hour"
+      action: "Transition ACTIVE → EXPIRED if time passed"
+      
+    payment_timeout:
+      check_frequency: "Every 6 hours"
+      action: "Transition ISSUED → EXPIRED if payment window passed"
+```
+
+---
+
+## 📊 STATE PERSISTENCE
+
+### Storage Strategy
+
+```yaml
+persistence:
+  transaction_state:
+    storage: "In-memory ring buffer"
+    retention: "Until terminal state (COMPLETED/FAILED)"
+    archival: "Terminal states to Poly-Ledger"
+    
+  concession_state:
+    storage: "Persistent database"
+    retention: "Entire lifecycle + 7 years post-termination"
+    archival: "Terminal states to Poly-Ledger"
+    
+  state_snapshot:
+    frequency: "Every 1000 transactions OR 1 hour"
+    format: "Merkle tree root hash"
+    destination: "Poly-Ledger"
+```
+
+---
+
+## 🧪 STATE MACHINE TESTING
+
+### Verification Strategy
+
+```yaml
+testing:
+  state_coverage:
+    goal: "100% state coverage"
+    method: "Visit every state at least once"
+    
+  transition_coverage:
+    goal: "100% transition coverage"
+    method: "Trigger every legal transition"
+    
+  illegal_transition_testing:
+    goal: "Verify all illegal transitions rejected"
+    method: "Attempt invalid state jumps, expect error"
+    
+  property_testing:
+    properties:
+      - "No orphaned states (every state reachable)"
+      - "All terminal states are terminating"
+      - "Authority checks enforced on every transition"
+      - "State transitions are atomic"
+      - "Rollback restores previous state correctly"
+```
+
+---
+
+## 📚 TERMINOLOGY
+
+```yaml
+mto:
+  state_machine: "Máy trạng thái - Lifecycle manager"
+  transaction: "Giao dịch - Single operation"
+  concession: "Đặc nhượng - Sovereignty grant"
+  terminal_state: "Trạng thái kết thúc - Final state"
+  rollback: "Hoàn tác - State reversion"
+```
+
+---
+
+## 🚦 STATUS & GOVERNANCE
+
+```yaml
+artifact_status:
+  current_status: "ACTIVE"
+  version: "1.0.0"
+  seal_status: "UNSEALED"
+  
+governance:
+  owner: "Rose Engine Team"
+  reviewer: "CSA"
+  approver: "CGE"
+```
+
+---
+
+**END OF ROSE STATE MACHINE**
+*Artifact ID: RC://rose.engine.state_machine.v1*
+*Status: ACTIVE*
+*Version: 1.0.0*

@@ -1,0 +1,64 @@
+---
+header:
+  id: RC://hace.omina.state.projection.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  author: CRD
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-28
+  scope:
+    - omina-state
+    - projection
+    - ros-infra-v2
+---
+
+# Omina State Projection (CRD Canon)
+
+## Narrative
+
+State != UI.
+UI la projection cua state theo RFN + viewport.
+
+## Technical
+
+```yaml
+entity:
+  name: StateProjectionEngine
+  intent: PROJECT_STATE
+  fields:
+    state_id:
+      type: string
+      label: "ID state"
+
+    viewport:
+      type: bytes
+      label: "Viewport config"
+
+contracts:
+  project:
+    input:
+      - omina_state
+      - viewport
+      - rfn
+
+    process:
+      - transform_state
+      - compute_delta
+      - compress_cbme
+
+    output:
+      - delta_stream
+
+    constraints:
+      - NO_FULL_RENDER_IF_NOT_DIRTY
+      - DELTA_ONLY
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - projection is deterministic for (state, viewport, rfn)
+  - delta-only stream is default
+```

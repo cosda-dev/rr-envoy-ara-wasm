@@ -1,0 +1,257 @@
+# RFN: rcme.orch.boot — Trái Tim Điều Phối
+# Blueprint Canon — CSA Sealed
+
+```yaml
+header:
+  id: "RFN://rcme.orch.boot.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  layer: "RCME — Orchestration Layer"
+  authority: "RC-L1 → CSA → CGE"
+  locale: vi-85
+  seal_required: true
+  cxr_zone: c/  # canon — chỉ CSA/CGE write
+```
+
+---
+
+## I. Identity & Intent
+
+```yaml
+rfn_identity:
+  name: "rcme.orch.boot"
+  type: rfn
+  codename: "Trái Tim Điều Phối"
+  
+  fundamental_intention: >
+    Khởi tạo và điều phối toàn bộ vòng đời thực thi của RCME —
+    từ lúc nhận RC artifact đến lúc emit sealed evidence.
+    Đây là entry point duy nhất, không thể bypass.
+  
+  role_in_rcme:
+    - "Khởi động RCME FSM từ trạng thái Idle"
+    - "Điều phối toàn bộ pipeline: Load → Validate → Execute → Seal"
+    - "Gắn hook vào mọi state transition của RCME"
+    - "Delegate xuống RCVM dispatcher per branch"
+    - "Emit ALR (Authority Ledger Record) sau execution"
+  
+  position_in_fes: "RCME / core / orch.rs entry point"
+  
+  criticality: P0  # Không có orch.boot → RCME không khởi động
+```
+
+---
+
+## II. IPO / PEG Spec
+
+```yaml
+ipo:
+  input:
+    port: "rcme.in.execution_request"
+    schema:
+      execution_request:
+        rc_artifact_ref:    "Hash256 — RCO artifact reference"
+        composite_mode:     "SINGLE_BRANCH | MULTI_BRANCH"
+        caller_actor_id:    "DID — identity của actor yêu cầu"
+        caller_aop_proof:   "AoPProof — chứng minh quyền gọi"
+        input_payload_hash: "Hash256 — hash của input data"
+        energy_budget:      "uint64 — AEP units được cấp"
+        execution_epoch:    "uint64 — monotonic epoch counter"
+    
+    validation_pre_entry:
+      - "caller_aop_proof phải hợp lệ TRƯỚC khi vào orch"
+      - "rc_artifact_ref phải resolvable"
+      - "energy_budget > 0"
+  
+  process:
+    engine: "rcme.orch.boot internal FSM"
+    steps:
+      1_load:         "Load RCO artifact, verify canonical hash"
+      2_seal_verify:  "Verify seal chain → RC-L1"
+      3_auth:         "Authority validate — lineage + AoP scope"
+      4_boundary:     "Boundary check — schema.json enforcement"
+      5_sca:          "Static Complexity Analyzer pass"
+      6_energy:       "Allocate AEP budget per branch"
+      7_graph:        "Build RC dependency DAG (nếu MULTI_BRANCH)"
+      8_sort:         "Topological sort → execution order"
+      9_dispatch:     "Dispatch vào RCVM per branch"
+      10_merge:       "Merge branch outputs (nếu MULTI_BRANCH)"
+      11_seal:        "Generate composite seal"
+      12_emit:        "Emit ALR → Poly Ledger"
+    
+    forbidden_in_process:
+      - "Mutate RC artifact"
+      - "Bypass bất kỳ step nào trong pipeline"
+      - "Self-expand energy budget"
+      - "Access RCVM internal state trực tiếp"
+  
+  output:
+    gate: "rcme.out.execution_result"
+    schema:
+      execution_result:
+        composite_rc_id:    "Hash256"
+        status:             "COMPLETED | ABORTED"
+        abort_reason:       "AbortReason | null"
+        unified_output_hash:"Hash256"
+        energy_used:        "uint64"
+        branch_count:       "uint8"
+        composite_seal:     "SealRecord"
+        alr_sequence:       "uint64 — Poly Ledger entry index"
+    
+    gate_routing:
+      pass_gate:   "→ GOVE | SRME | NKC (kết quả hợp lệ)"
+      error_gate:  "→ OSME | BSME (abort, partial failure)"
+      ignore_gate: "→ /dev/null (dry-run / simulation mode)"
+
+peg:
+  port:  "rcme.in.execution_request"
+  engine: "rcme.orch.boot"
+  gate:  "rcme.out.execution_result"
+```
+
+---
+
+## III. RCME FSM — Boot Orchestration
+
+```yaml
+rcme_fsm_boot:
+  orchestrated_states:
+    Idle:               "Chờ — orch.boot dormant"
+    Loading:            "Load RCO + verify seal"
+    AuthorityValidated: "Lineage + AoP đã pass"
+    BoundaryChecked:    "Schema boundary enforce xong"
+    SCA_Passed:         "Static complexity check xong"
+    EnergyAllocated:    "AEP budget locked"
+    GraphBuilding:      "DAG build + topological sort (MULTI only)"
+    ConflictScan:       "Pre-exec conflict resolution (MULTI only)"
+    Executing:          "RCVM đang chạy"
+    Compensating:       "Backward compensation (partial failure)"
+    Sealing:            "Composite seal generation"
+    Emitting:           "ALR → Poly Ledger"
+    Completed:          "[TERMINAL] — success"
+    Failed:             "[TERMINAL] — abort với reason"
+  
+  invariant: "Không transition nào được bỏ qua. Mọi transition emit evidence."
+  
+  hook_points:
+    on_state_enter:  "x/ hook có thể intercept — KHÔNG thể modify state"
+    on_state_exit:   "x/ hook có thể observe — KHÔNG thể delay"
+    on_error:        "x/ hook có thể log — KHÔNG thể suppress"
+```
+
+---
+
+## IV. Particles Required
+
+```yaml
+particles:
+  required:
+    - id: "cep:rcme.orch.boot.fsm.v1"
+      type: CEP
+      format: ".wasm"
+      description: "FSM orchestrator — sealed WASM module"
+      content_hint:
+        - "State machine loop"
+        - "Pipeline step dispatcher"
+        - "Energy allocation logic"
+        - "DAG builder + topological sorter (embedded)"
+    
+    - id: "lip:rcme.orch.boot.pipeline.v1"
+      type: LIP
+      description: "Logic intent — pipeline 12-step spec"
+      content_hint:
+        - "Step dependency declarations"
+        - "Rollback semantics per step"
+        - "Parallel group definitions"
+  
+  optional:
+    - id: "kip:rcme.orch.boot.health.v1"
+      type: KIP
+      description: "Health patterns — historical boot failure analysis"
+      content_hint:
+        - "Common abort patterns"
+        - "Energy exhaustion thresholds"
+        - "SCA rejection signatures"
+```
+
+---
+
+## V. Authority & Security
+
+```yaml
+authority:
+  mode: asc  # Authority Sign-On — security critical
+  
+  required_aop_scopes:
+    caller_must_have: [execute]
+    orch_operates_with: [execute, endorse]
+    orch_cannot: [produce, revoke, federate, delegate]
+  
+  tee_requirement:
+    rte: "Minimum — standard TEE"
+    ate: "Required nếu composite_mode = MULTI_BRANCH với RC-F/RC-P"
+  
+  boundary:
+    absolute_prohibitions:
+      - "Không thể skip AuthorityValidated state"
+      - "Không thể execute nếu seal_chain bị đứt"
+      - "Không thể emit ALR giả (non-sealed)"
+      - "Không thể tăng energy_budget trong runtime"
+```
+
+---
+
+## VI. Slot Binding
+
+```yaml
+slot_binding:
+  canonical_slot: "ha/e/me/rcme/core/orch"
+  
+  hookpoint_in_fes:
+    core/:  "orch.rs — WRITE CHỈ rr + CSA/CGE"
+    mod/:   "pipeline modules — big-tech partner có thể refine"
+    x/:     "observer hooks — vendor/cogen impl"
+  
+  manifest_ref: "ha:/.hace/engine/me/rcme/manifest.ail"
+```
+
+---
+
+## VII. Cogen Instructions
+
+```yaml
+cogen_instructions:
+  audience: "Alliance Cogen — T3C Combat Engineers"
+  zone: "x/ ONLY — không touch c/ hay core/"
+  
+  permitted_in_x:
+    - "Observer hooks: on_state_enter, on_state_exit, on_error"
+    - "Telemetry adapter (x/hok/telemetry.hook)"
+    - "Custom audit logger (x/plg/audit.plg)"
+    - "Dry-run simulator (x/plg/dryrun.plg)"
+  
+  forbidden_in_x:
+    - "Modify pipeline step logic"
+    - "Intercept và delay state transitions"
+    - "Inject new pipeline steps"
+    - "Access RCVM internal state"
+    - "Suppress error_gate output"
+  
+  implementation_guide:
+    step_1: "Đọc blueprint.ail này TRƯỚC"
+    step_2: "Generate shell tại ha:/e/<partner>/me/rcme/x/hok/"
+    step_3: "Implement hook interface theo lip:rcme.orch.boot.pipeline.v1"
+    step_4: "Submit cho CSA review → promote to c/ nếu approved"
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  rfn: "rcme.orch.boot.v1.0"
+  sealed_by: CSA
+  date: "2026-03-10"
+  next_artifact: "identity.meta"
+```

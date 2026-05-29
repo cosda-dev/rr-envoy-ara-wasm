@@ -1,0 +1,268 @@
+---
+id: "AIL://ha.know.topics.marda.c.marda-liquidity-engine.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: marda
+depends_on:
+  - "ha:/.know/topics/marda/d/marda-economic-model.ail"
+  - "ha:/.know/topics/marda/c/marda-concept.ail"
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+---
+
+# Marda Liquidity Engine — Đảm bảo thị trường không chết thanh khoản
+
+## Narrative
+
+**Liquidity Engine** giải quyết vấn đề cốt lõi của bất kỳ marketplace nào:
+**order book rỗng** khi market mới khởi động hoặc khi demand đột biến.
+
+Trong Cosda, thiếu thanh khoản = APE consumer không tìm được provider →
+execution fail → HI frustration → ecosystem chết.
+
+### 3 cơ chế bơm thanh khoản
+
+```
+1. Market Maker APE  — APE tự động luôn sẵn sàng cung cấp dịch vụ
+2. Liquidity Pool    — Pool APA dự trữ để subsidize underpriced APE
+3. Spread Control    — Giữ bid-ask spread trong ngưỡng chấp nhận được
+```
+
+### Analogy với DeFi — nhưng khác về bản chất
+
+```
+DeFi Liquidity Pool: cung cấp token để trading
+Marda Liquidity:     cung cấp APE execution capacity để task hoàn thành
+```
+
+Marda không phải speculation market — đây là **execution utility market**.
+Thanh khoản = APE availability, không phải token depth.
+
+---
+
+## Technical
+
+```yaml
+marda_liquidity_engine:
+  version: "1.0"
+  alias: "MLE"
+  full_name: "Marda Liquidity Engine"
+
+  # ============================================================
+  # CORE METRICS: Đo lường thanh khoản
+  # ============================================================
+  liquidity_metrics:
+    availability_rate:
+      desc: "% time có ít nhất 1 APE sẵn sàng cho mỗi skill domain"
+      target: "> 99%"
+      alert_threshold: "< 95%"
+      formula: "available_ape_count / total_registered_ape_count"
+
+    fill_rate:
+      desc: "% Intent Capsule được route thành công trong SLA"
+      target: "> 98%"
+      alert_threshold: "< 90%"
+
+    queue_depth:
+      desc: "Số IC đang chờ trong queue (chưa route được)"
+      target: "< 5 per skill domain"
+      alert_threshold: "> 20"
+
+    spread:
+      desc: "Chênh lệch giá giữa cheapest và most expensive APE cùng skill"
+      target: "< 3×"
+      alert_threshold: "> 10×"
+      note: "Spread quá rộng → consumer không biết chọn ai"
+
+    time_to_match:
+      desc: "Thời gian từ IC phát ra đến khi route thành công"
+      target_ms: 50
+      alert_threshold_ms: 500
+
+  # ============================================================
+  # CƠ CHẾ 1: MARKET MAKER APE (MMA)
+  # ============================================================
+  market_maker_ape:
+    desc: |
+      MMA là APE đặc biệt — cam kết luôn available trong giờ cam kết,
+      đổi lại nhận subsidized APA từ Liquidity Pool.
+      MMA không phải forced service — là voluntary commitment với incentive.
+
+    registration:
+      requirements:
+        - "ATP >= 0.85 (LOW risk class)"
+        - "Uptime history >= 99% trong 30 ngày"
+        - "Min commitment: 4h/day, 5 days/week"
+      benefits:
+        pool_subsidy: "10 APA/ngày nếu maintain commitment"
+        priority_listing: "Hiển thị đầu trong Marda search"
+        reduced_a_tax: "Giảm 0.5% A-tax trong commitment period"
+
+    commitment_schema:
+      mma_id: string
+      amid: string
+      skill_domains: list
+      commitment_schedule:
+        days: list          # ["Mon", "Tue", "Wed", "Thu", "Fri"]
+        hours_utc: string   # "02:00-10:00"
+      min_capacity:
+        max_concurrent: integer  # phải giữ ít nhất N task slots
+      price_ceiling:
+        desc: "MMA cam kết không charge quá ceiling trong commitment hours"
+        max_apa_per_exec: float
+
+    breach_policy:
+      minor_breach:
+        condition: "Downtime 1–4h trong commitment"
+        penalty: "Không nhận pool_subsidy ngày đó"
+      major_breach:
+        condition: "Downtime > 4h trong commitment"
+        penalty: "Mất MMA status 7 ngày"
+      repeated_breach:
+        condition: "Major breach 3× trong 30 ngày"
+        penalty: "Permanent MMA revocation"
+
+    mma_registry:
+      storage: "Marda registry + Poly Ledger"
+      public: true
+      query: "qia://marda/mma?domain={skill}&available_now=true"
+
+  # ============================================================
+  # CƠ CHẾ 2: LIQUIDITY POOL
+  # ============================================================
+  liquidity_pool:
+    desc: |
+      Pool APA dự trữ để:
+      1. Subsidize MMA (guaranteed incentive)
+      2. Emergency subsidize khi price spike (demand > supply)
+      3. Onboarding subsidy cho APE mới có chất lượng
+
+    pool_sources:
+      marda_fee_allocation:
+        desc: "30% của marketplace fee (2%) đưa vào pool"
+        formula: "0.30 × 0.02 × total_apa_transacted"
+        frequency: "Daily"
+      governance_allocation:
+        desc: "Mada governance vote phân bổ từ treasury"
+        frequency: "Monthly"
+      hi_donation:
+        desc: "HI/Allio tự nguyện donate để bootstrap market"
+        frequency: "On-demand"
+
+    pool_disbursement:
+      mma_subsidy:
+        priority: 1
+        amount: "Fixed per MMA per day (từ commitment schema)"
+      emergency_subsidy:
+        priority: 2
+        trigger: "fill_rate < 90% VÀ queue_depth > 10"
+        action: "Tạm thời subsidize bất kỳ APE nào execute với giá thấp"
+        amount: "max 50% base price, tối đa 24h"
+      onboarding_subsidy:
+        priority: 3
+        trigger: "APE mới, ATP chưa establish (< 30 executions)"
+        amount: "0.5 APA subsidy cho 20 executions đầu tiên"
+        condition: "APE phải qualify: FAH valid, LOW risk class"
+
+    pool_governance:
+      min_reserve: "10,000 APA (safety floor)"
+      max_single_disbursement: "500 APA/day"
+      transparency: "Pool balance public trên Marda dashboard"
+      audit: "Weekly Poly Ledger report"
+
+  # ============================================================
+  # CƠ CHẾ 3: SPREAD CONTROL
+  # ============================================================
+  spread_control:
+    desc: |
+      Kiểm soát chênh lệch giá trong cùng skill domain.
+      Spread quá rộng → consumer confusion + market inefficiency.
+
+    spread_calculation:
+      formula: "spread_ratio = max_price / min_price (cùng skill + quality tier)"
+      target_ratio: "< 3.0×"
+      alert_ratio: "> 5.0×"
+      emergency_ratio: "> 10.0×"
+
+    spread_intervention:
+      soft_intervention:
+        trigger: "spread_ratio > 5.0×"
+        action:
+          - "Tăng visibility của cheap-but-quality APE (boost listing rank)"
+          - "Notify expensive APE: 'Giá của bạn cao bất thường — xem xét lại'"
+        enforcement: false
+
+      hard_intervention:
+        trigger: "spread_ratio > 10.0× sustained > 2h"
+        action:
+          - "Cap giá tối đa tạm thời: min_price × 7.0"
+          - "Kích hoạt emergency liquidity subsidy"
+          - "Alert Marda governance"
+        duration: "Until spread_ratio < 5.0×"
+        authority: "Marda governance (không phải APE)"
+
+    price_floor_ceiling:
+      floor: "0.0001 APA (chống spam)"
+      ceiling_rule: "Không có absolute ceiling — chỉ spread control"
+      exception: "MMA có price_ceiling riêng (từ commitment)"
+
+  # ============================================================
+  # LIQUIDITY HEALTH MONITOR
+  # ============================================================
+  health_monitor:
+    check_frequency: "Every 60s"
+    per_skill_domain: true
+    alert_channels:
+      - "Marda governance dashboard"
+      - "HI notification (nếu critical)"
+      - "Poly Ledger event log"
+
+    health_states:
+      HEALTHY:
+        condition: "availability > 99% AND fill_rate > 98% AND spread < 3×"
+        action: "Normal operation"
+      WARNING:
+        condition: "availability 95–99% OR fill_rate 90–98% OR spread 3–5×"
+        action: "Monitor tăng cường + notify MMA pool"
+      CRITICAL:
+        condition: "availability < 95% OR fill_rate < 90% OR spread > 10×"
+        action: "Emergency subsidy + alert governance"
+      DEAD:
+        condition: "availability < 50% sustained > 1h"
+        action: "Escalate Mada governance + suspend A-tax 24h để attract APE"
+
+  # ============================================================
+  # COLD START PROTOCOL
+  # ============================================================
+  cold_start:
+    desc: "Protocol khi launch market mới hoặc skill domain mới"
+    phases:
+      phase_1_bootstrap:
+        duration: "30 days"
+        measures:
+          - "100% onboarding subsidy cho APE mới (0.5 APA × 20 exec)"
+          - "Reduced A-tax: 1% thay 3.5%"
+          - "HI manual MMA recruitment"
+      phase_2_growth:
+        duration: "30–90 days"
+        measures:
+          - "50% onboarding subsidy"
+          - "MMA subsidy đầy đủ"
+          - "Normal A-tax"
+      phase_3_mature:
+        duration: "90+ days"
+        measures:
+          - "Standard operation"
+          - "Pool self-sustaining từ fee allocation"
+
+  canon:
+    statement: "Liquidity Engine là hạ tầng sống còn — market chết nếu thiếu"
+    rule_1: "MMA = tự nguyện với incentive — không phải forced"
+    rule_2: "Pool tự nuôi từ marketplace fee — không phải injection liên tục"
+    rule_3: "Spread > 10× → hard intervention tự động (không cần HI)"
+    rule_4: "Transparency: pool balance và MMA list luôn public"
+```

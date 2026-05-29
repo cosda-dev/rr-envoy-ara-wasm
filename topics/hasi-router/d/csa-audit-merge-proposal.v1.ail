@@ -1,0 +1,389 @@
+---
+id: "AIL://ha.know.topics.hasi-router.d.csa-audit-merge-proposal.v1"
+intent: DECLARE_SCHEMA
+type: audit_report
+status: DRAFT
+topic: "hasi-router"
+related_topics: ["hasi", "hacetime"]
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-28"
+author: "CSA"
+promote_to: c
+---
+
+# CSA Audit — rr-infra-io-hasi vs rr-hacetime-hasi
+## Phân tích chức năng & Đề xuất Merge/Integration
+
+---
+
+## 1. Bản đồ Engine hiện tại
+
+```
+T:/hace/engine/rr/infra/
+├── io/
+│   ├── hasi/          ← [A] rr-infra-io-hasi   (built session trước)
+│   └── rac/, abi/...
+└── refine/
+    ├── hasi/          ← [B] crate `hasi`        (refine layer)
+    ├── hacetime/      ← [C] crate `hacetime`    (WASM executor)
+    ├── haceto/        ← [D] crate `haceto`      (scheduler)
+    └── hace_io/       ← [E] hace_io             (IO abstraction)
+```
+
+---
+
+## 2. Phân tích chức năng từng khối
+
+### [A] rr-infra-io-hasi  (`io/hasi/`)
+```yaml
+layer:    io (pre-dispatch)
+role:     Kernel Dispatcher — route incoming RAC envelopes
+input:    RacEnvelope (raw bytes)
+output:   ExecResult + ExecutionContext (evidence chain)
+
+pipeline:
+  1. decode()         → extract actor_id, nonce, authority_level, scope, epoch
+  2. AceGate          → constitution check (PassThrough stub)
+  3. HkcsGate         → capability check (PassThrough stub)
+  4. RfnResolver      → QPID hash → RfnRoute (canon_me, module, feature)
+  5. Dispatcher       → ExecResult { Ok | Passed | Teleported | Failed }
+
+key_types:
+  - PipelinePacket    : packet flowing through gates
+  - RfnRoute          : resolved canonical target
+  - ExecutionContext  : pre-dispatch ctx (actor_id, energy, scope, evidence)
+  - HasiRouter        : orchestrates full pipeline
+
+note: "ACE và HKCS là PassThrough stubs — real engines pending"
+```
+
+### [B] crate `hasi`  (`refine/hasi/`)
+```yaml
+layer:    refine (during-execution)
+role:     HASI Hostcall Interface — defines what WASM modules có thể gọi
+input:    (trait definitions only)
+output:   rb, rac, moment, tube module traits
+
+modules:
+  rb:     ResourceBase    — open/resolve capability-token resource
+  rac:    RemoteActorCall — actor-to-actor call từ trong WASM
+  moment: TimeSource      — logical clock (deterministic)
+  tube:   Tube            — messaging channel
+
+consumed_by: hacetime (extern crate hasi as hasi_ext)
+note: "Đây là SPEC của syscall surface, không phải router"
+```
+
+### [C] crate `hacetime`  (`refine/hacetime/`)
+```yaml
+layer:    refine (executor)
+role:     Deterministic WASM Execution Sandbox
+input:    WasmCapsule + HacetoContext (permit + fuel)
+output:   StepResult + FuelEvent + ExecutionHash → ALR
+
+core_structs:
+  HacetimeEngine<Pre,Seal,Meter,Fuel>:
+    - verify_module (PreExecutionValidator)
+    - verify_signature (SealVerifier)
+    - consume fuel (EnergyBudget)
+    - emit FuelEvent
+    - → StepResult { Ready | Pending | Failed(StepFault) }
+
+  HacetoContext:
+    - permit: PermitToken
+    - fuel_used / fuel_limit: EnergyBudget
+
+  types/ExecutionContext (std only):
+    - dim_snapshot: Vec<u8>
+    - ruleset: Vec<u8>
+    - asc: [f32; 4]
+    - payload: Vec<u8>
+
+internal_hasi_bridge:
+  wiring.rs:
+    HacetimeHasiBridge = TimeSource + ResourceBase + Tube
+  hasi/ subdir (std):
+    register_hasi() → wasmtime Linker: payload_read, tick_get, authority_query
+
+note: "hacetime/src/hasi/ là wasmtime hostcall registration,
+       KHÔNG phải refine/hasi crate, KHÔNG phải io/hasi router"
+```
+
+### [D] crate `haceto`  (`refine/haceto/`)
+```yaml
+layer:    refine (scheduler)
+role:     Deterministic Async Runtime
+purpose:  Task scheduling + energy-based priority (ASC-weighted round-robin)
+provides: WeightRoundRobinScheduler, logical tick, energy.rs
+sits_above: hacetime
+```
+
+### [E] `hace_io`  (`refine/hace_io/`)
+```yaml
+layer:    refine (IO abstraction)
+role:     Authority-protected I/O handle layer
+modules:  buffer, evidence, event, handle, policy
+consumed_by: refine/hasi (rb.rs uses hace_io::handle::IoHandle)
+```
+
+---
+
+## 3. Điểm nhầm lẫn / Naming Conflicts (CRITICAL)
+
+```yaml
+conflicts:
+  C1_naming_hasi:
+    problem: "Từ 'hasi' xuất hiện ở 3 nơi với vai trò khác nhau"
+    instances:
+      - "io/hasi/        = Router/Dispatcher (pre-dispatch)"
+      - "refine/hasi/    = Hostcall Interface Traits (in-execution)"
+      - "hacetime/src/hasi/ = Wasmtime hostcall registration (impl, std-only)"
+    risk: "T3C Cogen nhầm layer, wire sai dependency"
+    fix: "Đặt tên rõ ràng — xem Section 5"
+
+  C2_executioncontext_clash:
+    problem: "ExecutionContext định nghĩa ở 2 nơi, khác nhau"
+    instances:
+      - "io/hasi/src/context.rs::ExecutionContext
+           → pre-dispatch: actor_id, nonce, authority_level, energy, scope, evidence
+           → no_std, stack-allocated (fixed-size)"
+      - "hacetime/src/types/context.rs::ExecutionContext
+           → execution-time: dim_snapshot:Vec, ruleset:Vec, asc:[f32;4], payload:Vec
+           → std-only, heap-allocated"
+    risk: "Type confusion khi hai context được pass qua cùng interface"
+    fix: "Rename io/hasi version → RouterContext"
+
+  C3_dispatch_gap:
+    problem: "io/hasi Dispatcher chỉ có fn pointer executor — chưa biết cách gọi hacetime"
+    gap: "DirectAtom route cần execute WASM capsule nhưng không có bridge"
+    fix: "Thêm Executor trait vào dispatch.rs — hacetime implement"
+```
+
+---
+
+## 4. Kiến trúc Pipeline Chuẩn (Target)
+
+```
+[Actor/Device]
+    │ RAC Transport
+    ▼
+[io/rac] ← Transport layer
+    │
+    ▼
+[io/hasi HasiRouter] ← Decode + Gate + Route          ← [A]
+    │ RfnRoute { DirectAtom | IpoPass | TeleportOut }
+    │
+    ├──(IpoPass)────────────────────────────────────→ ExecResult::Passed
+    ├──(TeleportOut)──────→ [io/rac RAC layer] ──────→ ExecResult::Teleported
+    └──(DirectAtom)
+            │
+            ▼
+        Dispatcher → Executor trait
+            │
+            ├──(Native RFN, no_std)────────────────→ fn(raw) → [u8;32]
+            │                                         (Rust, zero-overhead)
+            └──(WASM capsule, std+feature)
+                    │
+                    ▼
+            [hacetime HacetimeEngine] ← [C]
+                    │ uses [B] refine/hasi hostcall traits
+                    │ uses [D] haceto scheduler tick
+                    │
+                    ▼
+            StepResult + FuelEvent + ExecutionHash
+                    │
+                    ▼
+            [ALR emitter] → evidence → NKC → Poly Ledger
+```
+
+---
+
+## 5. Đề xuất Merge / Integration (3 Options)
+
+### Option A — Clear Boundary, Wire Dispatcher (RECOMMENDED)
+```yaml
+approach: "Giữ 2 crate tách biệt, thêm Executor trait làm bridge"
+effort: LOW
+risk: LOW
+
+changes:
+  1_rename_RouterContext:
+    file: "io/hasi/src/context.rs"
+    old:  "pub struct ExecutionContext"
+    new:  "pub struct RouterContext"
+    reason: "Tránh clash với hacetime types/context.rs"
+
+  2_add_Executor_trait:
+    file: "io/hasi/src/dispatch.rs"
+    add: |
+      pub trait Executor {
+          fn execute_native(&self, raw: &[u8]) -> Result<[u8; 32], u8>;
+      }
+    replace: "fn pointer ExecutorFn → Box<dyn Executor> hoặc static dispatch"
+    note: "no_std: dùng &'static dyn Executor hoặc enum dispatch"
+
+  3_hacetime_implements_Executor:
+    crate: "hacetime"
+    add_feature: "io_dispatch"
+    impl: |
+      impl rr_infra_io_hasi::dispatch::Executor for HacetimeEngine { ... }
+    note: "optional feature — không force hacetime dep trong io/hasi"
+
+  4_update_workspace:
+    file: "engine/rr/infra/Cargo.toml"
+    add: '"io/hasi"' to members
+
+result: |
+  io/hasi router = pure routing (no_std, no wasmtime dep)
+  hacetime = pure execution (WASM, std)
+  Bridge = Executor trait (thin, stable)
+  Two layers cleanly separated, composable
+```
+
+### Option B — Unified Dispatch Table (Intermediate)
+```yaml
+approach: "Tạo rr-infra-dispatch crate trung gian, cả io/hasi và hacetime dep vào"
+effort: MEDIUM
+risk: MEDIUM
+
+crate: "rr-infra-dispatch"
+contains:
+  - Executor trait
+  - DispatchTable
+  - ExecKind { Native(fn ptr) | Wasm(WasmCapsule) }
+result: "Clean, nhưng thêm 1 crate dependency"
+```
+
+### Option C — Merge io/hasi into refine layer (NOT RECOMMENDED)
+```yaml
+approach: "Move io/hasi vào refine/, merge với hasi/"
+effort: HIGH
+risk: HIGH
+reason_against: |
+  - vi phạm layer separation (io layer ≠ refine layer)
+  - io/hasi phải no_std; hacetime có std feature
+  - merge sẽ force wasmtime dep vào io layer (unacceptable)
+verdict: REJECT
+```
+
+---
+
+## 6. Decision Matrix
+
+```yaml
+criterion:
+  layer_separation:
+    A: "✅ Clean — io/hasi stays no_std, hacetime stays std"
+    B: "✅ Clean — trung gian crate"
+    C: "❌ Violates — io layer pulls std/wasmtime"
+
+  no_std_compliance:
+    A: "✅ io/hasi = pure no_std"
+    B: "✅ dispatch crate có thể no_std"
+    C: "❌ Cannot — wasmtime needs std"
+
+  implementation_effort:
+    A: "LOW — chỉ thêm 1 trait + rename"
+    B: "MEDIUM — 1 new crate"
+    C: "HIGH — major refactor"
+
+  stability_risk:
+    A: "LOW — stable trait boundary"
+    B: "MEDIUM — new crate"
+    C: "HIGH — breaking change"
+
+recommendation: "Option A — implement ngay sprint này"
+```
+
+---
+
+## 7. Action Items (Option A)
+
+```yaml
+sprint_tasks:
+  T1:
+    owner: CSA
+    action: "Rename ExecutionContext → RouterContext trong io/hasi/src/context.rs"
+    file: "T:/hace/engine/rr/infra/io/hasi/src/context.rs"
+    effort: "15 min"
+    priority: HIGH
+
+  T2:
+    owner: CSA
+    action: "Thêm Executor trait vào io/hasi/src/dispatch.rs"
+    spec: |
+      pub trait Executor {
+          fn execute(&self, raw: &[u8]) -> ExecResult;
+      }
+      pub struct NativeFnExecutor { pub f: fn(&[u8]) -> Result<[u8;32], u8> }
+      impl Executor for NativeFnExecutor { ... }
+    effort: "30 min"
+    priority: HIGH
+
+  T3:
+    owner: T3C/CTO
+    action: "hacetime: add feature io_dispatch, impl Executor"
+    crate: "hacetime"
+    effort: "1 sprint"
+    priority: MEDIUM
+    depends_on: [T1, T2]
+
+  T4:
+    owner: CSA
+    action: "Update workspace Cargo.toml — add io/hasi member"
+    file: "T:/hace/engine/rr/infra/Cargo.toml"
+    effort: "5 min"
+    priority: HIGH
+
+  T5:
+    owner: CSA
+    action: "Seal spec này vào hasi-router/c/"
+    effort: "10 min"
+    priority: MEDIUM
+```
+
+---
+
+## 8. Bảng tóm tắt (Quick Reference)
+
+```
+┌──────────────────┬──────────────────────┬───────────────────────────────────┐
+│ Crate            │ Layer                │ Role                              │
+├──────────────────┼──────────────────────┼───────────────────────────────────┤
+│ rr-infra-io-hasi │ io/ (pre-dispatch)   │ Kernel Router: decode+gate+route  │
+│ hasi (refine/)   │ refine/ (in-exec)    │ Hostcall Interface: rb/rac/moment │
+│ hacetime         │ refine/ (executor)   │ WASM executor: fuel+ALR+evidence  │
+│ haceto           │ refine/ (scheduler)  │ Deterministic scheduler           │
+│ hace_io          │ refine/ (io-handle)  │ Authority-protected I/O handles   │
+└──────────────────┴──────────────────────┴───────────────────────────────────┘
+
+Pipeline: RacEnvelope → [io-hasi Router] → Dispatcher → Executor trait
+                                                              ├→ NativeFnExecutor (fn ptr)
+                                                              └→ HacetimeEngine (WASM)
+```
+
+---
+
+## 9. Kết luận CSA
+
+> `rr-infra-io-hasi` và `rr-hacetime-hasi` (= crate `hasi` trong refine) 
+> **không phải duplicate — chúng là 2 layer khác nhau trong cùng pipeline**.
+>
+> Vấn đề thực sự là:
+> 1. **Naming confusion** (3 thứ cùng tên "hasi" ở 3 layer)
+> 2. **Dispatch gap** (io/hasi router chưa biết cách gọi hacetime)
+> 3. **Type clash** (2 `ExecutionContext` khác nghĩa)
+>
+> **Option A** giải quyết tất cả với effort thấp nhất:
+> rename + Executor trait + workspace update.
+> No merge, no layer violation, clean composable pipeline.
+
+```yaml
+csa_decision:
+  merge: false
+  integrate: true
+  method: "Executor trait bridge (Option A)"
+  blocking_fix: ["T1: rename RouterContext", "T4: workspace update"]
+  next_sprint: ["T2: Executor trait", "T3: hacetime impl"]
+```

@@ -1,0 +1,407 @@
+---
+id: AIL://hace.know.rac.rac-uri-qpid-qide-ganr.canon.v1
+intent: DECLARE_KNOWLEDGE
+status: CANONICAL
+authority: CSA
+locale: vi-85
+version: 1.0.0
+sources:
+  - "T:/docs/work/infra2-AA-Infra-Sovereign-Addressing-SRID.ail"
+  - "T:/docs/work/infra2-AA-Infra-FAN-Schema-Execution.ail"
+  - CSA field audit 2026-04-02
+---
+
+# RAC URI Â· QPID Â· QIDE Â· GANR â€” Canon Knowledge v1
+
+---
+
+## I. RAC (Reality Actor Call) â€” Dinh Nghia Canon
+
+```yaml
+rac_definition:
+  full_name: "Reality Actor Call"
+  role: "Cross-node authority execution protocol"
+  NOT:
+    - "generic HTTP call"
+    - "RPC (Remote Procedure Call)"
+    - "gRPC / REST"
+  IS:
+    - "Authority-bound call (moi call duoc xac thuc ARA)"
+    - "Sovereign addressing (khong dung IP:Port)"
+    - "Deterministic + replayable"
+    - "Evidence-generating (moi call tao ra ALR)"
+
+  port_map_local:
+    3618: "RWJ Root Gate (Authority Entry, REH equivalent)"
+    3628: "RAC Stream Bus (co/rac)"
+    3638: "Royda Execution Runtime (acom/exec)"
+    3678: "Omina/Debug Surface"
+
+  gateway_3618_rules:
+    - "KHONG execute tai day"
+    - "KHONG route truc tiep xuong Royda"
+    - "Chi: nhan RAC + verify ASTC + normalize + dispatch"
+```
+
+---
+
+## II. RAC URI â€” Grammar Canon
+
+```
+rac:/<srid>/<rna>[:<dynamic>][/<ctx>]/<path>[.<suffix>][?<query>]
+```
+
+### 2.1 Thanh phan bat buoc
+
+```yaml
+srid:
+  desc: "Schema Registry ID - authority lens / protocol adapter"
+  regex: "[a-z][a-z0-9]{1,3}"
+  max_len: 4
+
+rna:
+  desc: "Rosa Node Address - global node identity"
+  regex: "r[1-9][a-z0-9]{5,}(?:-[a-z0-9]+)*"
+  example: "r1vndk-4hk9p"
+
+path:
+  desc: "Feature path / port destination (FAN path)"
+  regex: "[a-zA-Z0-9_\\-./]+"
+  examples: ["fam/bat/level", "proc/audit/start", "mem/cache/read"]
+```
+
+### 2.2 Thanh phan tuy chon
+
+```yaml
+dynamic:
+  desc: "Ephemeral proof (nonce + timestamp + one-time-token)"
+  regex: "[A-Za-z0-9]{8,64}"
+  ttl_seconds: 5
+  purpose: "Chong Replay Attack"
+  mandatory_for: "state-changing calls"
+
+ctx:
+  desc: "Execution context hint"
+  regex: "[a-z][a-z0-9-]{0,31}"
+  examples: ["exec", "test", "sync", "priority-high", "dry-run"]
+  position: "after dynamic, before path"
+
+suffix:
+  desc: "Output format OR HTTP method (khong ket hop)"
+  output_formats: [".zbo", ".json", ".wasm", ".stream", ".raw"]
+  http_methods: [".get", ".post", ".put", ".delete"]  # chi cho h2
+  rule: "khong ket hop 2 loai, dung ?method=post&format=zbo"
+
+query:
+  desc: "Non-sensitive parameters (key=value)"
+  rule: "KHONG dung cho password/token/secret (-> dynamic)"
+  normalize: "sort alphabetically, lowercase keys"
+```
+
+### 2.3 Vi du canon
+
+```yaml
+examples:
+  device_battery: "rac:/rd/r1vndk-4hk9p/fam/bat/level.zbo"
+  agent_audit: "rac:/ra/r1vnai-x9y2z:7F3A9B1C/proc/audit/start.json?mode=strict"
+  governance: "rac:/rg/r1vngv-00001/policy/trust/update"
+  http_wrap: "rac:/h2/r1vndk-4hk9p:token123/api.gateway.com/v1/pay.post?data=zbo_hex"
+  ws_stream: "rac:/ws/r1vndk-4hk9p/stream.binance.com:9443/ws/btcusdt.stream"
+  streaming: "rac+stream:/ra/r1vnai-x9y2z/stream/audit/live"
+  ultra_uri: "rac:/rd/r1vndk-4hk9p-s1t99c5:DYN_SIG/exec/fam/bat/level.zbo"
+```
+
+---
+
+## III. SRID (Schema Registry ID) â€” Registry Canon
+
+### 3.1 Native Rosa SRIDs
+
+```yaml
+rd:
+  name: "Rosa Device"
+  ara: "hardware/sensor/driver/firmware"
+  authority_threshold: 0.70
+  resolver: "Check_Hardware_Auth() -> Route to Firmware/Kernel"
+  example: "rac:/rd/r1vndk-4hk9p/fam/bat/level"
+
+ra:
+  name: "Rosa Actor / Agent"
+  ara: "agent/AIA/logic execution/memory"
+  authority_threshold: 0.75
+  resolver: "Check_Agent_Signature() -> Route to Python/Wasm Soul"
+  example: "rac:/ra/r1vnai-x9y2z/proc/audit/start"
+
+rg:
+  name: "Rosa Governance"
+  ara: "policy/charter/ASC override (all paths)"
+  authority_threshold: 0.90
+  override: true
+  example: "rac:/rg/r1vngv-00001/policy/trust/update"
+
+rs:
+  name: "Rosa Service"
+  ara: "service mesh / REST / internal API"
+  authority_threshold: 0.65
+  resolver: "Check_Service_License() -> Route to Go Network/API"
+```
+
+### 3.2 Protocol Wrapper SRIDs
+
+```yaml
+h2:
+  name: "HTTP/HTTPS Adapter"
+  wraps: [http, https]
+  added_value:
+    - "RNA identity bound to request (khong lo IP)"
+    - "Strip tracking headers"
+    - "Response crystallize to SDM cache"
+    - "Evidence bundle for judicial review"
+    - "Encrypt them lop ChaCha20"
+
+ws:
+  name: "WebSocket Adapter"
+  wraps: [ws, wss]
+  added_value: "Convert raw stream -> Atrino events"
+
+mx:
+  name: "Mail Adapter"
+  wraps: [smtp, imap, pop3]
+  added_value: "Auto-sign mail content by HI-Sig"
+
+g3:
+  name: "gRPC / Web3 Adapter"
+  wraps: [grpc, json-rpc, web3]
+  added_value: "Convert JSON-RPC -> Compact ZBO"
+
+mcp:
+  name: "MCP (Model Context Protocol) Adapter"
+  wraps: [mcp-stdio, mcp-sse]
+  added_value: "Carrier-only mode, authority in RAC Gateway"
+```
+
+### 3.3 Security Zone SRIDs
+
+```yaml
+tee:
+  name: "Trusted Execution Environment"
+  authority_threshold: 0.95
+
+sgx:
+  name: "Intel SGX Enclave"
+  authority_threshold: 0.95
+
+fw:
+  name: "Firmware / Bootloader"
+  authority_threshold: 0.80
+```
+
+---
+
+## IV. QPID (Querable Position ID)
+
+```yaml
+qpid_definition:
+  full_name: "Querable Position ID"
+  role: "Logical address of a feature/function/actor within the execution graph"
+  NOT: "physical IP:Port"
+  IS:
+    - "Semantic position address"
+    - "FAM-path-based (fam/bat/level)"
+    - "Queryable via GANR/HuriResolver"
+
+  formats:
+    internal: "ha://<domain>/<path>  (HURI format)"
+    external: "rac://<srid>/<rna>/<path>  (RAC URI)"
+
+  in_code:
+    haria: "Qpid::new(source_str)"
+    rac_request: "qpid: Qpid in RacRequest"
+    resolver: "QpidResolver trait -> Option<RacTarget>"
+
+  examples:
+    - "OMINA.UPDATE"
+    - "HASI.APPLY"
+    - "ACOM.EXEC"
+    - "ha://acom/order/create"
+    - "fam/bat/level"
+```
+
+---
+
+## V. QIDE (Querable ID Extension / Engine)
+
+```yaml
+qide_definition:
+  full_name: "Queryable ID Extension / Engine"
+  role: "Extended identity resolver - maps RNA hash to QideLocation (Local/Remote/Cluster)"
+
+  qide_location:
+    Local: "target is on same node"
+    Remote: {node: "target RNA string"}
+    Cluster: {service: "k8s service name"}
+    Unknown: "cannot resolve"
+
+  in_code:
+    haria: "Qide in rr/me/qide/*, engine/comet/haria/src/qide.rs"
+    resolver: "QideResolver trait -> QideLocation"
+    hash: "tgt_qide: [u8; 32] in QuickHeader"
+
+  rr_contract: "rr/me/qide/abi/qide-abi.ail"
+  hace_impl: "engine/hace/me/qide/ (core/ipo.rs + orch.rs)"
+
+  use_in_routing:
+    - "Haria.handle_quick_packet() dung tgt_qide de route"
+    - "FemBackedRouter.route() resolve qide -> amo_id -> RouteDecision"
+    - "ControlPlaneRouter dung QIDE hash de teleport"
+```
+
+---
+
+## VI. RNA (Rosa Node Address) â€” Compact Identity
+
+```yaml
+rna_spec:
+  format: "r{version}{region}{node_short}-{node_id}[-{state_tags}]"
+  regex: "r[1-9][a-z0-9]{5,}(?:-[a-z0-9]+)*"
+
+  components:
+    r: "prefix constant"
+    version: "1 digit (1=v1)"
+    region: "2 chars (vn=Vietnam, us=USA, sg=Singapore)"
+    node_short: "2 chars node type (dk=desktop, ai=agent, gv=governance)"
+    node_id: "4-5 hex chars unique ID"
+    state_tags: "optional Fossilized State (s1t99c5 = trust_level=1, trust_score=99, capability=5)"
+
+  examples:
+    - "r1vndk-4hk9p      # v1, Vietnam, desktop, id=4hk9p"
+    - "r1vnai-x9y2z      # v1, Vietnam, agent/AIA"
+    - "r1vngv-00001      # v1, Vietnam, governance"
+    - "r1vndk-4hk9p-s1t99c5  # + state tags"
+
+  state_tag_validation:
+    rule: "RR doi soat state tags voi SDM. Neu trust_score trong URI > thuc te -> Identity Inflation error"
+
+  global_registry: "GANR (Global Alliance Name Registry)"
+  resolution_chain: "RNA -> GANR lookup -> SocketAddr -> A2A transport"
+```
+
+---
+
+## VII. GANR (Global Alliance Name Registry)
+
+```yaml
+ganr_definition:
+  full_name: "Global Alliance Name Registry"
+  analogy: "Decentralized DNS cho Allia ecosystem"
+  NOT: "centralized DNS (single point of failure)"
+  IS:
+    - "Distributed name->address map"
+    - "RNA-keyed (r1vndk-4hk9p -> SocketAddr)"
+    - "Versioned (rd-v1 -> rd-v2 upgrade safe)"
+    - "Region-aware (r1vn prefix -> Vietnam cluster)"
+
+  routing_logic:
+    - "Ant Tubes chi nhin vao r1vn prefix de route xuyÃªn bien gioi"
+    - "Khong can biet IP hien tai cua node"
+    - "Multi-hop routing: A -> B -> C (neu direct khong kha dung)"
+
+  current_impl:
+    hace: "HuriResolver (domain->port, local only)"
+    haria: "QpidResolver/QideResolver (QPID->RacTarget)"
+    gap: "RNA global registry (rna://r1vndk -> SocketAddr) CHUA IMPLEMENT"
+    priority: "P1 for A2A testnet"
+
+  srid_versioning:
+    example: "rd-v1 co the upgrade len rd-v2 khong break old links"
+```
+
+---
+
+## VIII. IO/PEG Standard Mapping
+
+```yaml
+io_peg:
+  P: "Ports (duong vao tu Surface)"
+  E: "Execute (layer thuc thi)"
+  G: "Gates (duong ra tu Execute)"
+
+  port_patterns:
+    "fam/*": "Feature Authority Modules"
+    "proc/*": "Process execution"
+    "mem/*": "SDM Storage Data Memory"
+    "sys/*": "System calls"
+    "stream/*": "Streaming channels"
+
+  gate_srid_mapping:
+    rd: "Device Exit Gate (hardware access)"
+    ra: "Actor Exit Gate (agent logic)"
+    rg: "Governance Exit Gate (override all)"
+    rs: "Service Exit Gate"
+    h2: "HTTP/HTTPS bridge"
+
+  security_invariants:
+    - "Gate verification: Mandatory (ED25519 signature required)"
+    - "Port validation: Type-safe (Input Spec match)"
+    - "No unsigned message"
+    - "No replay nonce"
+    - "Fail-closed on invalid"
+```
+
+---
+
+## IX. MTO (Mapping Table Object) â€” curl to RAC
+
+```yaml
+curl_to_rac_mapping:
+  example_curl: "curl -X POST https://api.gateway.com:443/v1/pay -H 'Auth: token' -d '{json}'"
+  example_rac: "rac:/h2/r1vndk-4hk9p:token/api.gateway.com/v1/pay.post?data=zbo_hex"
+
+  field_mapping:
+    "https://": "srid = h2"
+    "-X POST": ".post (suffix)"
+    "api.gateway.com": "rna (virtual, host as RNA)"
+    ":443/v1/pay": "/v1/pay (path)"
+    "-H Auth...": ":token (dynamic segment)"
+    "-d '{json}'": ".zbo (body compressed to nano-bytes)"
+
+  ail_definition:
+    header_to_dynamic:
+      Authorization: "<dynamic>.auth_token"
+      User-Agent: "PURGE (privacy policy)"
+    body_to_suffix:
+      "application/json": ".zbo"
+      "multipart/form-data": ".bundle"
+    method_to_suffix:
+      GET: ".get"
+      POST: ".post"
+      PUT: ".put"
+```
+
+---
+
+## X. HURI vs RAC URI
+
+```yaml
+huri_vs_rac:
+  huri:
+    scheme: "ha://<domain>/<path>"
+    scope: "Internal node-local routing"
+    resolves_to: "http://127.0.0.1:<port>/<path>"
+    use_case: "FEM feature routing, local service call"
+    impl: "HuriResolver in engine/hace/fem/serve/src/huri.rs"
+
+  rac_uri:
+    scheme: "rac:/<srid>/<rna>/<path>"
+    scope: "Cross-node authority execution call"
+    resolves_to: "Target node via GANR + A2A transport"
+    use_case: "Inter-node RAC, external protocol wrapper"
+
+  relationship: "Parallel, NOT competing"
+  mapping:
+    - "ha://rac/<path> ~ rac:/rd/<local_rna>/<path> (same node)"
+    - "rac:/ra/<remote_rna>/<path> -> A2A -> ha://<domain>/<path> (remote)"
+```
+
+---
+CSA Knowledge â€” RAC URI / QPID / QIDE / GANR â€” v1.0 â€” 2026-04-03

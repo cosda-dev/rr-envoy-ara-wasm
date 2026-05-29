@@ -1,0 +1,450 @@
+---
+version: v1.5.1
+type: CANONICAL_RULES
+title: NKC Right Matrix & Rules
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# NKC Right Matrix & Authorization Rules v1.5.1
+
+## Overview
+
+Right matrix specification: multidimensional lookup for authorization decisions.
+
+---
+
+## Right Matrix Concept
+
+```
+Right Matrix = 3D lookup table
+
+Dimensions:
+  1. Actor (who)      — ActorID
+  2. Resource (what)  — Entity (type + instance)
+  3. Right (how)      — Operation class (READ, WRITE, EXEC, etc.)
+
+Result: Verdict (Allowed, Denied, Conditional)
+
+Query: matrix[actor][resource][right] = verdict
+```
+
+---
+
+## Right Classes
+
+```rust
+pub enum RightClass {
+  None    = 0b00000000,  // No rights
+  Read    = 0b00000001,  // Can read/query
+  Write   = 0b00000010,  // Can modify
+  Execute = 0b00000100,  // Can execute/invoke
+  Delete  = 0b00001000,  // Can remove
+  Share   = 0b00010000,  // Can delegate
+  Admin   = 0b11111111,  // All rights
+}
+```
+
+### Right Class Hierarchy
+
+```
+Admin (0xFF)
+  │
+  ├─ Share (can delegate)
+  │   └─ Execute (can run)
+  │       ├─ Write (can modify)
+  │       │   └─ Read (can view)
+  │       └─ Delete (can remove)
+  │           └─ Read (can view)
+  │
+  └─ Read (can view)
+
+Invariant: Share > Execute > Write > Read > None
+```
+
+---
+
+## Entity Structure
+
+```rust
+pub struct Entity {
+  pub entity_kind: String,     // "user", "document", "resource"
+  pub entity_path: String,     // "/entities/users/alice"
+  pub entity_id: String,       // unique identifier
+}
+
+pub struct Resource {
+  pub resource_type: String,   // "database", "file", "api"
+  pub resource_path: String,   // e.g., "/data/finance/ledger"
+  pub resource_id: String,
+  pub owner: ActorID,          // Who owns this resource
+}
+```
+
+---
+
+## Matrix Table Structure
+
+```rust
+pub struct RightMatrix {
+  /// [actor_id][resource_id][right_class] = verdict
+  matrix: HashMap<ActorID, HashMap<String, RightVerdictBoard>>,
+  
+  /// Default verdict for unknown entries
+  default_verdict: Verdict,
+}
+
+pub struct RightVerdictBoard {
+  /// Bitfield of allowed rights
+  allowed_rights: u8,
+  
+  /// Constraints on usage
+  constraints: Vec<Constraint>,
+  
+  /// When this right was granted
+  granted_at: Timestamp,
+  
+  /// Who granted it (issuer)
+  granted_by: ActorID,
+  
+  /// Expiry timestamp
+  expiry: Timestamp,
+}
+
+pub enum Verdict {
+  Allowed,
+  Denied,
+  Conditional(Vec<Condition>),
+}
+```
+
+---
+
+## Default Access Rules
+
+```
+Rule 1: Resource Owner
+  ├─ actor_id = resource.owner
+  └─ Permission: READ | WRITE | DELETE | SHARE
+
+Rule 2: Explicit Grant
+  ├─ Lookup matrix[actor][resource]
+  └─ Return verdict
+
+Rule 3: No Match
+  ├─ Return: Denied (deny-by-default)
+
+Rule 4: Expired Right
+  ├─ Check: expiry < now
+  ├─ If expired: Denied
+  └─ Otherwise: Return stored verdict
+```
+
+### Ownership Check
+
+```rust
+fn check_owner_permission(
+  actor_id: &ActorID,
+  resource: &Resource,
+  right: RightClass,
+) -> Result<bool> {
+  if actor_id == &resource.owner {
+    // Owner always has full rights
+    Ok(true)
+  } else {
+    // Fall through to matrix lookup
+    Ok(false)
+  }
+}
+```
+
+---
+
+## Delegation Rules
+
+```
+Rule: Who can delegate what?
+
+If actor has Share right:
+  └─ Can delegate any of their rights to another actor
+
+If actor has Write right (no Share):
+  └─ Cannot delegate to others
+
+Invariant: Cannot escalate
+  ├─ If delegating Read, delegatee gets Read (not Write)
+  ├─ If delegating Write, delegatee gets Write (not Admin)
+  └─ Scope can only shrink (not expand)
+```
+
+### Delegation Validation
+
+```rust
+fn validate_delegation(
+  delegator: &ActorID,
+  delegatee: &ActorID,
+  right: RightClass,
+  scope: &Scope,
+  matrix: &RightMatrix,
+) -> Result<()> {
+  // 1. Delegator must have Share right
+  let delegator_rights = matrix.lookup(delegator, &scope)?;
+  if !delegator_rights.contains(RightClass::Share) {
+    return Err("Delegator lacks Share right");
+  }
+  
+  // 2. Delegated right cannot exceed delegator's right
+  if right > delegator_rights.upper_bound() {
+    return Err("Cannot escalate rights via delegation");
+  }
+  
+  // 3. Delegated scope must be subset
+  let delegator_scope = delegator_rights.scope;
+  if !scope.is_subset_of(&delegator_scope) {
+    return Err("Cannot expand scope via delegation");
+  }
+  
+  Ok(())
+}
+```
+
+---
+
+## Privilege Escalation Prevention
+
+```
+Invariant: rights[actor][resource] cannot increase over time
+```
+
+### Rules
+
+```
+1. No Self-Escalation
+   ├─ Actor cannot grant themselves higher rights
+   ├─ Only authorized issuer can grant rights
+   └─ Changes recorded in audit log
+
+2. No Implicit Authority
+   ├─ If not explicitly granted: Denied
+   ├─ No "inherited" or "assumed" authority
+   └─ All authority must be traceable
+
+3. Mandatory Lease Binding
+   ├─ Right must be tied to active lease
+   ├─ Lease scope must cover resource
+   └─ Expired lease = lost right (automatic)
+
+4. One-Time Audit
+   ├─ Every right grant logged
+   ├─ Grant includes: who, what, when, why
+   └─ Cannot be unlogged
+```
+
+### Escalation Prevention Example
+
+```
+Case 1: Alice has Read right
+  Action: Alice modifies herself to have Write right
+  System: BLOCKED (self-modification forbidden)
+  Audit: "User attempted unauthorized self-escalation"
+
+Case 2: Alice gets Read, later gets Write
+  Process: 
+    ├─ Admin explicitly grants Write
+    ├─ Grant requires admin. approval
+    ├─ Recorded: (alice, /finance/ledger, WRITE, admin123, NOW)
+    └─ Now alice has both Read *and* Write
+
+Case 3: Lease expires
+  Process:
+    ├─ alice@alliance.ai, lease_id=100, expiry=2026-03-20
+    ├─ Now > expiry
+    ├─ All rights tied to lease 100 revoked
+    └─ New action rejected: "Lease expired"
+```
+
+---
+
+## Matrix Lookup Algorithm
+
+```rust
+fn lookup_right(
+  matrix: &RightMatrix,
+  actor: &ActorID,
+  resource: &Resource,
+  requested_right: RightClass,
+  lease: &Lease,
+) -> Result<Verdict> {
+  
+  // Step 1: Check if actor is resource owner
+  if actor == &resource.owner {
+    return Ok(Verdict::Allowed);  // Owner has all rights
+  }
+  
+  // Step 2: Check if lease scope covers resource
+  if !lease.scope.matches(resource) {
+    return Err("Lease scope does not cover resource");
+  }
+  
+  // Step 3: Lookup matrix
+  let board = matrix.lookup(actor, &resource.resource_id)?;
+  
+  // Step 4: Check if lease is expired
+  if board.expiry < now() {
+    return Ok(Verdict::Denied);  // Expired
+  }
+  
+  // Step 5: Check if right is in allowed set
+  if (board.allowed_rights & (requested_right as u8)) == 0 {
+    return Ok(Verdict::Denied);  // Right not granted
+  }
+  
+  // Step 6: Check constraints
+  if let Some(constraints) = &board.constraints {
+    for constraint in constraints {
+      if !constraint.check() {
+        return Ok(Verdict::Conditional(constraints));
+      }
+    }
+  }
+  
+  Ok(Verdict::Allowed)
+}
+```
+
+---
+
+## Conditional Rights
+
+```rust
+pub struct Conditional {
+  pub condition: ConditionType,
+  pub required_approval: bool,
+}
+
+pub enum ConditionType {
+  TimeWindow { start: Time, end: Time },
+  RateLimit { ops_per_hour: u32 },
+  HumanApproval,
+  AuditRequired,
+  NetworkOnly { allowed_cidrs: Vec<String> },
+  ResourceConstraint { max_size: u64 },
+}
+```
+
+### Conditional Right Example
+
+```
+Alice has Write right on /finance/transactions with conditions:
+
+Conditions:
+  1. TimeWindow: only 9am-5pm EST
+  2. RateLimit: max 100 transactions/hour
+  3. AuditRequired: must log all writes
+  4. HumanApproval: for amounts > $10,000
+
+Check:
+  ├─ Time is 2:30pm EST? ✓ allowed
+  ├─ Alice done 45 txns this hour? ✓ allowed (< 100)
+  ├─ Audit trail exists? ✓ required, enabled
+  ├─ Amount is $5,000? ✓ no approval needed
+  └─ Result: Allowed
+```
+
+---
+
+## System Privilege Rights
+
+```rust
+pub struct SystemPrivilege {
+  pub grantee: ActorID,
+  pub privilege: String,  // "root", "admin", "audit"
+  pub scope: String,      // What can they do
+  pub expiry: Timestamp,
+  pub issued_by: ActorID,
+}
+
+pub enum SystemPrivilegeType {
+  Root,           // Unlimited access (dangerous)
+  Admin,          // System administration
+  Audit,          // Read all logs
+  Governance,     // Modify rules
+  Emergency,      // For critical failures
+}
+```
+
+### System Privilege Safeguards
+
+```
+Safeguards:
+  1. Multiple approval required (quorum)
+  2. Short expiry (max 24 hours)
+  3. Logged separately (not in matrix)
+  4. Auditable down to individual operation
+  5. Human-gated (no automatic grant)
+```
+
+---
+
+## Matrix Serialization
+
+```json
+{
+  "actor_id": "alice@alliance.ai",
+  "resource_id": "/data/finance/ledger",
+  "rights": {
+    "read": {
+      "allowed": true,
+      "granted_by": "admin@system",
+      "granted_at": "2026-03-16T09:00:00Z",
+      "expiry": "2026-04-16T09:00:00Z"
+    },
+    "write": {
+      "allowed": true,
+      "constraints": [
+        { "type": "rate_limit", "value": 100 }
+      ],
+      "granted_by": "finance_lead@company.com",
+      "granted_at": "2026-03-16T10:00:00Z",
+      "expiry": "2026-03-23T10:00:00Z"
+    },
+    "delete": {
+      "allowed": false
+    }
+  }
+}
+```
+
+---
+
+## Performance Characteristics
+
+```
+Operation               Time        BigO
+─────────────────────────────────────────
+Owner check            ~0.1ms       O(1)
+Matrix lookup          ~0.3ms       O(1)
+Scope matching         ~0.5ms       O(n)
+Delegation tree walk   ~1.0ms       O(depth)
+System priv verify     ~0.2ms       O(1)
+
+Total per-right check:  ~1-2ms      O(depth)
+```
+
+---
+
+## Conclusion
+
+**NKC Right Matrix enforces mandatory authorization.**
+
+Key properties:
+- ✅ **Deny-by-default** — No implicit authority
+- ✅ **Traceable** — Every grant recorded
+- ✅ **Non-escalating** — Rights cannot increase unsupervised
+- ✅ **Lease-bound** — Rights expire with lease
+- ✅ **Auditable** — Full decision trail
+
+**Integration:** AAGA MatrixChecked state consults this matrix.
+
+**Guarantee:** Without presence in this matrix, no action executes.

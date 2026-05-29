@@ -1,0 +1,227 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.eng.xvc-xrm.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# XVC + XRM ENGINEERING — Implementation Spec
+
+## XVC Compiler (Dart)
+
+```dart
+// lib/core/xvc/xvc_compiler.dart
+class XvcCompiler {
+  final XvcValidator  validator;
+  final XvcOptimizer  optimizer;
+  final XvcEmitter    emitter;
+
+  XvcResult compile(Map<String, dynamic> canvasJson) {
+    // 1. Parse canvas to IR
+    final ir = _parse(canvasJson);
+
+    // 2. Validate
+    validator.validate(ir);
+
+    // 3. Optimize
+    final optimizedIr = optimizer.optimize(ir);
+
+    // 4. Emit artifacts
+    return emitter.emit(optimizedIr);
+  }
+
+  IR _parse(Map<String, dynamic> canvas) {
+    final nodes = (canvas['nodes'] as List)
+        .map((n) => IrNode.fromJson(n)).toList();
+    final edges = (canvas['edges'] as List)
+        .map((e) => IrEdge.fromJson(e)).toList();
+    final guards = (canvas['guards'] as List? ?? [])
+        .map((g) => IrGuard.fromJson(g)).toList();
+    final dim = Map<String, String>.from(canvas['dim'] ?? {});
+    return IR(nodes: nodes, edges: edges, guards: guards, dim: dim);
+  }
+}
+
+// XVC Validator
+class XvcValidator {
+  void validate(IR ir) {
+    _checkEntryNode(ir);     // XVC-001
+    _checkRuntimes(ir);      // XVC-002
+    _checkGuards(ir);        // XVC-003
+    _checkCycles(ir);        // XAEM-002
+    _checkTypes(ir);         // payload type compat
+  }
+}
+
+// XVC Optimizer
+class XvcOptimizer {
+  IR optimize(IR ir) {
+    final fused = _nodeFusion(ir);     // merge sequential AXE
+    final batched = _streamCoalesce(fused);
+    return _addShardHints(batched);
+  }
+}
+
+// XVC Emitter
+class XvcEmitter {
+  XvcResult emit(IR ir) {
+    final graphAil  = _emitXaemGraph(ir);
+    final manifestAil = _emitAbpManifest(ir);
+    return XvcResult(xaemGraph: graphAil, abpManifest: manifestAil);
+  }
+}
+```
+
+## XVC Canvas Widget (Flutter)
+
+```dart
+// lib/components/stage/cosda_xvc_canvas.dart
+class CosdaXvcCanvas extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<CosdaXvcCanvas> createState() => _XvcCanvasState();
+}
+
+class _XvcCanvasState extends ConsumerState<CosdaXvcCanvas> {
+  final List<CanvasNode> _nodes = [];
+  final List<CanvasEdge> _edges = [];
+  String? _selectedId;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(children: [
+      // Edge painter
+      CustomPaint(painter: _EdgePainter(_edges, _nodes)),
+
+      // Nodes
+      ..._nodes.map((n) => Positioned(
+        left: n.pos.dx, top: n.pos.dy,
+        child: _NodeBlock(
+          node: n,
+          isSelected: n.id == _selectedId,
+          onTap: () => setState(() => _selectedId = n.id),
+          onConnect: (targetId) {
+            setState(() => _edges.add(CanvasEdge(n.id, targetId)));
+          },
+        ),
+      )),
+
+      // Compile button
+      Positioned(bottom: 16, right: 16,
+        child: _CompileBtn(onCompile: _compile)),
+    ]);
+  }
+
+  Future<void> _compile() async {
+    final canvas = {
+      'nodes':  _nodes.map((n) => n.toJson()).toList(),
+      'edges':  _edges.map((e) => e.toJson()).toList(),
+    };
+    final result = XvcCompiler().compile(canvas);
+    final graph = XaemGraph.fromCanvas(result.xaemGraph);
+    ref.read(xaemGraphProvider.notifier).state = graph;
+  }
+}
+```
+
+## XRM Core (Dart)
+
+```dart
+// lib/core/xrm/xrm.dart
+class XRM {
+  final AxeDispatcher   axe;
+  final AuthorityGuard  guard;
+  final TeleportEngine  teleport;
+  final ShardRouter     router;
+  final SdmClient       sdm;
+
+  Future<ExecutionResult> execute(GraphNode node) async {
+    guard.validate(node);                          // XRM-001
+    final runtime = axe.resolve(node.axeId);
+    final target  = router.resolve(node);
+
+    ExecutionResult result;
+    if (target.isRemote) {
+      result = await teleport.dispatch(node, target);   // XRM-002
+    } else {
+      result = await axe.dispatch(runtime, node.payload);
+    }
+
+    sdm.commit(node.id, result);                   // XRM-003
+    return result;
+  }
+
+  Future<ExecutionResult> safeExecute(GraphNode node) async {
+    int attempts = 0;
+    while (attempts < 3) {                         // XRM-004
+      try { return await execute(node); }
+      catch (_) {
+        attempts++;
+        if (attempts >= 3) {
+          _alertHI(node);  // escalate to HI
+          rethrow;
+        }
+        await Future.delayed(Duration(milliseconds: 100 * attempts));
+      }
+    }
+    throw XrmMaxRetriesException(node.id);
+  }
+}
+
+// ShardRouter
+class ShardRouter {
+  Shard resolve(GraphNode node) {
+    if (node.hints.contains('latency_sensitive')) return Shard.local;
+    if (node.hints.contains('gpu_required'))      return Shard.hoGpu;
+    if (node.hints.contains('heavy_compute'))     return Shard.hoCluster;
+    return Shard.local;
+  }
+
+  Shard fallback(GraphNode node) {
+    // local -> ho:/ backup -> partner
+    if (_localAvailable) return Shard.local;
+    if (_hoAvailable)    return Shard.hoBackup;
+    return Shard.partnerNode;
+  }
+}
+```
+
+## XRM Provider (Riverpod)
+
+```dart
+// lib/providers/xrm_provider.dart
+final xrmProvider = Provider<XRM>((ref) {
+  return XRM(
+    axe:      ref.read(axeDispatcherProvider),
+    guard:    AuthorityGuard(ref.read(authorityProvider)),
+    teleport: TeleportEngine(),
+    router:   ShardRouter(),
+    sdm:      ref.read(sdmClientProvider),
+  );
+});
+
+// Use in XAEM executor:
+class MeshExecutor {
+  Future<void> trigger(String nodeId, SurfaceSignal signal) async {
+    final node  = registry.nodes[nodeId];
+    final xrm   = ref.read(xrmProvider);
+    final result = await xrm.safeExecute(node);
+    // propagate to next nodes
+    for (var edge in registry.edges[nodeId] ?? []) {
+      await trigger(edge.to, signal.copyWith(payload: result));
+    }
+  }
+}
+```
+
+## SLA Targets
+
+```yaml
+sla:
+  local_sync:    "< 16ms (1 frame at 60fps)"
+  local_async:   "< 500ms"
+  wasm_module:   "< 50ms startup"
+  ho_gpu_shard:  "< 200ms (incl. teleport)"
+  stream_frame:  "< 100ms per frame"
+  retry_backoff: "100ms, 200ms, 300ms (max 3x)"
+```

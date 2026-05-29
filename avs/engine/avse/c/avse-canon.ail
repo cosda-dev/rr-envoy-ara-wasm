@@ -1,0 +1,215 @@
+# AVSE — Authority Visual Surface Engine (Macro Engine) Canon v1
+
+```yaml
+header:
+  id: ME://avse.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: OLYM://me.v2.0.0
+  layer: "me (Macro Engine)"
+  source:
+    - CRD://avs.avse.binding.v1.0
+    - AVS://runtime.system.ars.v1
+    - T:/hace/.know/avs/r/core/ars-runtime-system.canon.ail
+```
+
+---
+
+## I. Narrative (VI)
+
+```
+AVSE = Authority Visual Surface Engine
+
+KHONG phai UI framework.
+KHONG phai Flutter wrapper.
+AVSE = Macro Engine xu ly logic bề mat (Surface logic) cua ERA 5.
+
+Neu AVS Runtime (ARS) la "co" thuc thi surface,
+thi AVSE la "nao" dieu phoi va giam sat surface.
+
+Vi tri trong ROS Trust Spine:
+  Surface (Flutter)
+    -> ARS (Rust - thuc thi truc tiep)
+    -> AVSE (ME layer - dieu phoi + authority)
+    -> NKC -> ACM -> DAGE -> Refine
+
+Khac biet co ban:
+  ARS  = execute surface intent (how)
+  AVSE = govern, route, orchestrate surface intent (who + when + why)
+
+AVSE la cau noi giua:
+  - AVS Surface (visual layer)
+  - ROS Trust Spine (authority + evidence)
+  - Multi-agent orchestration (future)
+```
+
+---
+
+## II. AVSE Architecture
+
+```yaml
+avse:
+  name: AuthorityVisualSurfaceEngine
+  id: ME://avse
+  version: "1.0.0"
+  layer: "me (Macro Engine)"
+  path: "ha:/e/rr/me/avse/"
+
+  subsystems:
+    engine:
+      desc: "AVSEEngine — main orchestrator"
+      file: src/engine.rs
+
+    bridge:
+      desc: "AVSEBridge — connects to ARS Runtime"
+      file: src/bridge.rs
+
+    dage_emitter:
+      desc: "Emit evidence to DAGE graph"
+      file: src/dage_emitter.rs
+
+    acm_gate:
+      desc: "Authority check (ACM) before execution"
+      file: src/acm_gate.rs
+
+    intent_queue:
+      desc: "Multi-intent queue for parallel surface ops"
+      file: src/intent_queue.rs
+
+    ffi:
+      desc: "C ABI entry point (avse_handle_intent)"
+      file: src/ffi.rs
+```
+
+---
+
+## III. AVSE Entity Contracts
+
+```yaml
+entity:
+
+  AVSEInput:
+    variants:
+      SurfaceIntent:  { payload: string,  desc: "Raw intent / SRFN" }
+      BatchIntent:    { payload: Vec<string>, desc: "Parallel surface ops" }
+      PluginHotLoad:  { payload: AsoBundle, desc: "Install .aso at runtime" }
+      PolicyCheck:    { payload: string,  desc: "NKC policy validation" }
+
+  AVSEOutput:
+    variants:
+      Success:        { data: string,  evidence_id: string }
+      Batch:          { results: Vec<AVSEOutput> }
+      PolicyDenied:   { reason: string, rule: string }
+      Error:          { code: string,  message: string }
+
+  AVSEContext:
+    fields:
+      actor:          { type: string,  desc: "QID of caller" }
+      locale:         { type: string }
+      authority_weight: { type: f32,   desc: "0.0-1.0" }
+      session_id:     { type: string,  desc: "For state continuity" }
+      tick:           { type: u64,     desc: "HACETO logical tick" }
+```
+
+---
+
+## IV. Execution Pipeline
+
+```yaml
+pipeline:
+
+  steps:
+    1_receive:
+      desc: "Receive AVSEInput from FFI or RAC"
+
+    2_context_build:
+      desc: "Build AVSEContext (authority + tick + locale)"
+      impl: "acm_gate.build_context(actor, locale)"
+
+    3_acm_gate:
+      desc: "Authority check before any execution"
+      impl: "acm_gate.validate(ctx, input)"
+      on_fail: "Return AVSEOutput::PolicyDenied"
+
+    4_route:
+      desc: "Route to correct handler"
+      logic:
+        SurfaceIntent: "bridge.execute_surface_intent()"
+        BatchIntent:   "intent_queue.execute_parallel()"
+        PluginHotLoad: "bridge.install_plugin()"
+        PolicyCheck:   "acm_gate.check_policy()"
+
+    5_execute:
+      desc: "ARS Runtime execution (via bridge)"
+      impl: "bridge.execute(input, ctx)"
+
+    6_dage_emit:
+      desc: "Emit evidence to DAGE (mandatory)"
+      impl: "dage_emitter.emit(event, payload, ctx)"
+
+    7_return:
+      desc: "Return AVSEOutput to caller"
+```
+
+---
+
+## V. Trust Spine Alignment
+
+```yaml
+trust_spine:
+  ros_standard: "Surface -> ME -> NKC -> DAGE -> Refine"
+
+  avse_mapping:
+    surface: "Flutter (Dart) — user interaction"
+    me:      "AVSE (this engine) — orchestration + authority"
+    nkc:     "acm_gate.rs — policy validation"
+    dage:    "dage_emitter.rs — evidence graph"
+    refine:  "ARS Runtime (Rust) — execution"
+
+  invariants:
+    - "Surface NEVER calls ARS directly — must go through AVSE"
+    - "AVSE NEVER executes without acm_gate pass"
+    - "Every AVSE call emits DAGE evidence"
+    - "AVSE is ME-layer — sits above ARS, below Trust Spine"
+```
+
+---
+
+## VI. Multi-Agent Orchestration
+
+```yaml
+multi_agent:
+  current: "Single actor, single intent"
+
+  planned:
+    batch_execution:
+      desc: "Multiple surface intents in parallel"
+      impl: "AVSEInput::BatchIntent -> IntentQueue"
+
+    agent_delegation:
+      desc: "HIA (Sodina/Hace/Trae) delegates surface ops"
+      impl: "AVSEContext.actor = 'hia://sodina'"
+
+    policy_chain:
+      desc: "Multiple NKC policies checked in sequence"
+      impl: "acm_gate.check_chain([policy1, policy2])"
+```
+
+---
+
+## VII. NKC Rules (AVSE)
+
+```yaml
+nkc_rules:
+  AVSE-001: "Surface NEVER bypasses AVSE to call ARS directly"
+  AVSE-002: "Every AVSEInput must carry valid actor QID in context"
+  AVSE-003: "ACM gate runs BEFORE any execution — no bypass"
+  AVSE-004: "Every call emits DAGE event (mandatory evidence)"
+  AVSE-005: "BatchIntent max parallelism = 8 (prevent resource starvation)"
+  AVSE-006: "PluginHotLoad requires Alue seal verify before install"
+  AVSE-007: "AVSE FFI entry points use avse_* prefix (not avs_*)"
+  AVSE-008: "AVSE is stateless — no session state stored in engine itself"
+```

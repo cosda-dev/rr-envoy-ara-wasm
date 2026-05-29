@@ -1,0 +1,414 @@
+---
+id: "AIL://hacecli.voice.command-mapping.x1"
+intent: DECLARE_REFERENCE
+type: voice_reference
+status: EXPERIMENTAL
+domain: "hace-cli-voice-interface"
+authority: "CSA"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 🗣️ Voice Command Mapping Reference
+
+**Document ID:** `AIL://hacecli.voice.command-mapping.x1`  
+**Status:** EXPERIMENTAL  
+**Authority:** CSA  
+**Topic:** topics/hace-cli/x/voice-command-mapping.ail  
+**Scope:** Natural language utterance → CLI command translation
+
+---
+
+## I. Execution Commands
+
+### Execute Inference
+
+**Natural Language:**
+- "Run inference on [topic]"
+- "Infer about [context]"
+- "Think about [subject]"
+- "Analyze [what]"
+
+**CLI Command:**
+```bash
+hace infer --prompt "[extracted_topic]" --session [current] --authority-context [actor]
+```
+
+**HASI Syscall:**
+```rust
+request_execution_permit(
+    ExecutionIntent {
+        action: INFERENCE,
+        prompt: "[topic]",
+        authority_level: T1,
+        resource_limit: STANDARD
+    }
+)
+```
+
+---
+
+### Execute Workflow
+
+**Natural Language:**
+- "Run the [workflow_name] workflow"
+- "Start [workflow]"
+- "Execute [workflow] on [scope]"
+- "Trigger [workflow] with [parameters]"
+
+**CLI Command:**
+```bash
+hace workflow run [workflow_name] --scope [scope] --priority [priority]
+```
+
+**Examples:**
+
+| Voice | Workflow | Parameters |
+|---|---|---|
+| "Run ROSA" | `rosa` | default |
+| "Run ROSA with high priority" | `rosa` | `--priority HIGH` |
+| "Execute ROSA on 12 nodes" | `rosa` | `--target-nodes 12` |
+| "Start HYDA deterministic" | `hyda` | `--deterministic` |
+
+---
+
+### Execute Script
+
+**Natural Language:**
+- "Run the [script_name] script"
+- "Execute [script]"
+- "Trigger [script_file]"
+
+**CLI Command:**
+```bash
+hace script exec [script_path] --args "[voice_extracted_args]"
+```
+
+---
+
+## II. Query Commands
+
+### Status Query
+
+**Natural Language:**
+- "What's the system status?"
+- "Show me the current state"
+- "Is everything running?"
+- "Status report"
+
+**CLI Command:**
+```bash
+hace status --format audio
+```
+
+**Voice Output Example:**
+```
+"System healthy. 8 cores active. 2 inference jobs running. 
+ Storage: 45% full. Latest update 2 hours ago."
+```
+
+---
+
+### History Query
+
+**Natural Language:**
+- "Show recent executions"
+- "What did I run?"
+- "Give me the inference history"
+- "List the last [N] commands"
+
+**CLI Command:**
+```bash
+hace history --limit [N] --filter [type] --output audio
+```
+
+---
+
+### Log Query
+
+**Natural Language:**
+- "Show me the logs"
+- "What errors happened?"
+- "Were there any failures?"
+- "Check the latest warning"
+
+**CLI Command:**
+```bash
+hace logs --level [ERROR|WARN] --limit 5 --format audio
+```
+
+---
+
+## III. Management Commands
+
+### Resource Management
+
+**Natural Language:**
+- "Increase CPU to maximum"
+- "Give me more memory"
+- "Limit bandwidth to 100 Mbps"
+- "Reset all resources"
+
+**Mapping:**
+
+```
+Resource Increase:
+hace resource set --cpu max
+hace resource set --memory max
+hace resource set --bandwidth [value]
+
+Confirmation Gate:
+System: "Increase CPU to maximum? (May affect other users)"
+Voice Reset:
+hace resource reset [resource_type]
+```
+
+---
+
+### Process Management
+
+**Natural Language:**
+- "Kill the hung process"
+- "Stop the current job"
+- "Abort inference"
+- "Restart Zeus"
+
+**CLI Commands:**
+
+```bash
+# Soft stop
+hace process stop --pid [pid] --signal SIGTERM
+
+# Force kill
+hace process kill --pid [pid] --force
+
+# Restart service
+hace service restart [service_name]
+```
+
+---
+
+### Service Control
+
+**Natural Language:**
+- "Start Zeus"
+- "Stop the ROSA service"
+- "Restart HYDA"
+- "Enable ARE logging"
+
+**CLI Format:**
+
+```bash
+hace service start [service]
+hace service stop [service]
+hace service restart [service]
+hace config set [service].[option] [value]
+```
+
+---
+
+## IV. Authority Commands
+
+### Check Authority
+
+**Natural Language:**
+- "Can I run deterministic code?"
+- "Do I have permission for [action]?"
+- "What's my access level?"
+- "Check my rights"
+
+**CLI Command:**
+
+```bash
+hace auth check --capability [capability]
+```
+
+**Voice Output:**
+
+```
+"You are T2 authority level. 
+ Can execute: Deterministic code, ROSA workflows, Inference.
+ Cannot execute: Core modifications, Governance changes."
+```
+
+---
+
+### Request Authority Upgrade
+
+**Natural Language:**
+- "Upgrade my access"
+- "Request T3 authority"
+- "I need higher permissions"
+- "Promote me"
+
+**CLI Command:**
+
+```bash
+hace auth request --target-level [T2|T3|T4] --reason "[voice_input]"
+```
+
+**Process:**
+1. Recognize intent: REQUEST_AUTHORITY_UPGRADE
+2. Extract target level (from voice or query)
+3. Capture reason from user context
+4. Route to CSA approval workflow
+5. Audio notification on approval/denial
+
+---
+
+## V. Context-Sensitive Mappings
+
+### Implicit Session Reference
+
+```
+Voice: "Run inference"
+Implicit: Current active session
+CLI: hace infer --prompt "[implicit_context]" --session [current]
+```
+
+### Implied Scope
+
+```
+Voice: "What's the status?"
+Implied: Local system (or last accessed remote)
+CLI: hace status --target [last_target]
+```
+
+### Time-Based Reference
+
+```
+Voice: "Show me what failed in the last hour"
+Extracted: Time range = last_hour
+CLI: hace logs --level ERROR --since "1 hour ago"
+```
+
+---
+
+## VI. Confirmation Dialogs
+
+### Low-Risk Operations (Auto-Proceed)
+- Query commands (status, history, logs)
+- Read-only operations
+- Information requests
+
+### Medium-Risk (Voice Confirmation)
+- Resource allocation changes
+- Process termination
+- Service restart
+
+**Pattern:**
+```
+User: "Kill the stuck process"
+Voice: "Terminate process [PID] named 'inference'? [YES/NO]"
+User: "Yes"
+System: Proceed
+```
+
+### High-Risk (Multi-Factor)
+- Authority upgrades
+- Governance changes
+- Data deletion
+- Security policy modification
+
+**Pattern:**
+```
+User: "Request T3 access"
+Voice: "Request T3 promotion? This requires CSA approval."
+User: "Confirm"
+System: "Reason for upgrade request?"
+User: "I need to run deterministic code"
+System: Route to CSA + voice authentication
+```
+
+---
+
+## VII. Error Recovery Patterns
+
+### Ambiguous Intent
+
+```
+Voice: "Run it"
+System: "I'm not sure what to run. Did you mean:
+         1. Run inference
+         2. Run ROSA workflow
+         3. Run the last command"
+User: "Option 1 - inference"
+System: Execute
+```
+
+### Missing Required Parameter
+
+```
+Voice: "Run the workflow"
+System: "Which workflow? Available:
+         - ROSA
+         - HYDA
+         - REDA"
+User: "ROSA"
+System: Execute
+```
+
+### Invalid Authority
+
+```
+Voice: "Enable debug mode"
+System: "You lack DEBUG_ADMIN authority (requires T4).
+         Request upgrade or contact administrator."
+```
+
+---
+
+## VIII. Voice Output Templates
+
+### Execution Started
+```
+"{Action} started on {target}. Estimated time: {duration}."
+```
+
+### Execution Complete
+```
+"{Action} complete. {result_summary}. Log ID: {log_id}."
+```
+
+### Authority Denied
+```
+"You lack {permission} authority (requires {level}). 
+ {options: request upgrade / contact admin / try different action}."
+```
+
+### Status Report
+```
+"System {health_status}. 
+ Active jobs: {count}. 
+ Resources: {cpu}% CPU, {mem}% memory. 
+ Latest: {recent_event}."
+```
+
+---
+
+## IX. Multi-Language Support
+
+### English Examples
+- "Run inference on this topic"
+- "Show me the status"
+- "Increase CPU to maximum"
+
+### Vietnamese Examples (Future)
+- "Chạy suy luận về chủ đề này"
+- "Hiển thị trạng thái"
+- "Tăng CPU lên tối đa"
+
+---
+
+## X. Reference & Integration
+
+**See Also:**
+- `voice-intent-parsing.ail` (Intent recognition)
+- `voice-authority-context.ail` (Authority handling)
+- `../hace-cli-commands.md` (Full command reference)
+
+---
+
+**Status:** 🟡 EXPERIMENTAL  
+**Testing Window:** 30 days  
+**Authority:** CSA

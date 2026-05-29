@@ -1,0 +1,249 @@
+---
+header:
+  id: SMF://rr.infra.dna.master_trait.v2.0.0
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  version: 2.0.0
+  locale: vi-85 / en-core
+  crd_audit: 2026-03-22
+  changes: >
+    v1 → v2: Strip execution from Trait.
+    safe_init / royal_execute / safe_shutdown REMOVED from DNA.
+    Orchestration MOVED to kernel_executor.rs (CKA → NKC → RC).
+    Added: ASTC binding, RC frame link, IO schema, CAEM IPO+PEG.
+  write_authority: [CSA, CRD, CGE, CTO]
+---
+
+# RoyalPartnerDNA — Master Trait Canon (CRD-Sealed v2.0)
+
+## I. Nguyên lý cốt lõi (Post-CRD Audit)
+
+```
+DNA = Reality Seed      (declare capabilities, constraints, contracts)
+Kernel = Execution      (enforce ASTC, run RC, mint APA)
+
+DNA MUST:   declare capability + authority constraint + RC binding + CAEM map
+DNA MUST NOT: contain runtime logic, authority enforcement, orchestration
+```
+
+**CRD Separation Law:**
+
+```
+Partner code (DNA impl)
+      ↓ declare
+RoyalPartnerDNA trait
+      ↓ loaded by
+CKA Adapter
+      ↓ calls
+kernel_execute(dna, input, astc)
+      ↓
+ASTC Validate → DIM Build → RC Load → Ruleset Compile
+      ↓
+dna.execute_logic(input)   ← ONLY HERE
+      ↓
+APA Mint → Poly Ledger
+```
+
+---
+
+## II. 8 Abstract Fields (MUST implement)
+
+```yaml
+B1_identity:
+  dna_id(&self)   → &'static str   # "namespace.name.vN"
+  version(&self)  → &'static str   # semver
+  owner_ao(&self) → &'static str   # owning Allio org
+
+B2_authority_constraint:
+  required_astc(&self)      → AstcProfile
+    AstcProfile:
+      min_level:           AuthorityLevel  # L1_nano..L4_gov
+      min_asc_weight_x100: u8             # weight × 100 (no float)
+      tee_required:        bool
+  required_authority(&self) → AuthorityLevel
+
+B3_rc_contract:
+  rc_frame_id(&self)     → &'static str   # RC frame to load
+  ruleset_profile(&self) → Option<str>    # optional ruleset override
+
+B4_io_schema:
+  io_schema(&self) → IoSchema
+    IoSchema: { input_type, output_type, max_input, max_output }
+
+B5_hooks:
+  hooks(&self) → &'static [HookPoint]
+    HookPoint: PreExecute | PostExecute | OnError | OnShutdown | Custom(str)
+
+B6_caem_ipo:
+  ipo(&self) → IpoDescriptor
+    IpoDescriptor: { input_source, process_mode, output_target }
+
+B7_caem_peg:
+  peg(&self) → PegDescriptor
+    PegDescriptor: { ports, executor, gate: AstcProfile }
+
+B8_execute_logic:
+  execute_logic(&self, input: &Self::In) → Result<Self::Out, Self::Err>
+  ⚠️  CALLED BY RC ENGINE ONLY — never call directly
+```
+
+---
+
+## III. CAEM IPO + PEG Mapping
+
+```yaml
+caem_ipo:
+  input:
+    source: RAC | API | ABI
+    type: Payload (DNA declares io_schema.input_type)
+  process:
+    mode: RC_BOUND
+    handler: execute_logic (via kernel_execute)
+    constraint: [ASTC validation, Ruleset enforcement]
+  output:
+    type: Output → transformed to ALR
+
+caem_peg:
+  port: [RAC.A2A, ABI.CKA, API.HTTP]
+  execute:
+    engine: RC_Instance
+    location: NKC.ARE | NKC.TEE
+  gate:
+    authority: [ASTC match, ASC weight ≥ threshold]
+    security:  [APA signature, TEE attestation optional]
+```
+
+---
+
+## IV. kernel_execute Flow (sole execution path)
+
+```
+kernel_execute(dna, input, astc)
+      ↓
+[1] validate_astc(astc, dna.required_astc())
+      FAIL → emit_violation → KernelError::AstcInvalid
+      ↓ Valid
+[2] input_feh = feh_of(input)
+    dim = build_dim(astc, input_feh)
+      ↓
+[3] rc_frame = rc_loader(dna.rc_frame_id())
+      FAIL → KernelError::RcFrameNotFound
+      ↓
+[4] ruleset = compile_ruleset(dim)
+      FAIL → KernelError::RulesetViolation
+      ↓
+[5] output = dna.execute_logic(input)    ← ONLY INVOCATION
+      FAIL → KernelError::PartnerPanic
+      ↓
+[6] alr = ALR { actor_id, rc_frame_id, dim_id, input_feh, output_feh, tick }
+    apa = sign_apa(alr) → push_apa ring buffer → PL flush
+      ↓
+[7] return Ok(Apa)
+```
+
+---
+
+## V. Partner Impl (Minimal)
+
+```rust
+impl RoyalPartnerDNA for ClaudeAtom {
+    type In = ClaudePayload; type Out = ClaudeOutput; type Err = ClaudeError;
+
+    fn dna_id(&self)    -> &'static str    { "claude.atom.v1" }
+    fn version(&self)   -> &'static str    { "1.0.0" }
+    fn owner_ao(&self)  -> &'static str    { "ao.anthropic.claude" }
+
+    fn required_astc(&self) -> AstcProfile {
+        AstcProfile { min_level: Partner, min_asc_weight_x100: 30, tee_required: false }
+    }
+    fn required_authority(&self) -> AuthorityLevel { Partner }
+
+    fn rc_frame_id(&self) -> &'static str  { "rc.claude.compute.v1" }
+    fn io_schema(&self)   -> IoSchema      { IoSchema { ... } }
+    fn hooks(&self)       -> &[HookPoint]  { &[PreExecute, PostExecute] }
+    fn ipo(&self)         -> IpoDescriptor { IpoDescriptor { input_source: "RAC", ... } }
+    fn peg(&self)         -> PegDescriptor { PegDescriptor { ports: &["RAC.A2A"], ... } }
+
+    // ONLY business logic here — Kernel controls invocation
+    fn execute_logic(&self, input: &ClaudePayload) -> Result<ClaudeOutput, ClaudeError> {
+        Ok(ClaudeOutput(b"result"))
+    }
+}
+
+// ✅ Correct usage:
+// kernel_execute(&atom, &input, &astc) → Ok(Apa)
+```
+
+---
+
+## VI. CRD Enforcement Rules
+
+```yaml
+DNA_NO_EXECUTION:
+  rule: DNA must not contain runtime orchestration or authority enforcement
+  check: no safe_init, no royal_execute, no state transitions
+
+RC_ONLY_EXECUTION:
+  rule: All execution through RC_Instance via kernel_execute
+  check: execute_logic only called from kernel_executor.rs
+
+ASTC_REQUIRED:
+  rule: Every execution validates ASTC before RC load
+  check: validate_astc() called before dna.execute_logic()
+
+APA_MANDATORY:
+  rule: All outputs produce APA (via sign_apa + push_apa)
+  check: kernel_execute always calls sign_apa on success
+
+CKA_GATE:
+  rule: No direct partner logic call outside kernel_execute
+  check: partner_example.rs shows ❌/✅ usage comments
+```
+
+---
+
+## VII. What MOVED out of DNA (v1 → v2)
+
+```yaml
+removed_from_trait:
+  safe_init:
+    was: default fn with authority_level check
+    moved_to: kernel_executor::validate_astc()
+
+  safe_shutdown:
+    was: default fn emitting ALR
+    moved_to: kernel_executor (post-execution evidence emit)
+
+  royal_execute:
+    was: orchestrator fn calling execute_logic
+    moved_to: kernel_executor::kernel_execute()
+
+  make_authority_error:
+    was: required fn to produce error
+    removed: KernelError enum in kernel_executor handles this
+
+added_to_trait:
+  required_astc:      ASTC profile declaration
+  rc_frame_id:        RC frame binding
+  io_schema:          IO schema for CAEM
+  ipo / peg:          CAEM IPO+PEG descriptors
+  capability_fingerprint: default derived fn (no execution)
+```
+
+---
+
+## VIII. Source Files
+
+```yaml
+source:
+  master_trait: ha:/engine/rr/infra/dna/src/master_trait.rs  (v2, SEALED)
+  kernel_exec:  ha:/engine/rr/infra/core/runtime/src/kernel_executor.rs
+  partner_ex:   ha:/engine/rr/infra/dna/src/partner_example.rs  (ClaudeAtom v2)
+  cka_binding:  ha:/engine/hace/infra/kernel/adapter/cka.ail
+  dna_lib:      ha:/engine/rr/infra/dna/src/lib.rs
+
+knowledge:
+  this:         ha:/k/engine/infra/dna/master-trait-canon.ail  (v2.0, SEALED)
+  cka:          ha:/k/engine/infra/core/runtime/c/runtime-kernel.ail
+  execution:    ha:/engine/rr/infra/dna/execution_contract.ail
+```

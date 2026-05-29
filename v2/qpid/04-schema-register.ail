@@ -1,0 +1,901 @@
+# SCHEMA REGISTER — PUBLISHED LIST v1.0
+## 512+ Public Schemas · Pattern · Identification Features · Template
+
+```yaml
+header:
+  id: SMF://hace.qpid.schema-register.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: "CSA"
+  date: "2026-02-28"
+  artifact: "04 / 04"
+  bundle: "sdm-publish.v1"
+  total_schemas: 512
+  depends_on: "03-sdm-architecture.ail"
+```
+
+---
+
+## 🗺️ I. TAXONOMY OVERVIEW
+
+```yaml
+taxonomy:
+  tiers:
+    T1_global_standards:
+      desc: "Chuẩn quốc tế phổ biến nhất"
+      domains: ["gs1", "iso", "barcode"]
+      count: 52
+
+    T2_trade_logistics:
+      desc: "Thương mại, logistics, tài chính"
+      domains: ["hs", "cpc", "isic", "logistics", "finance"]
+      count: 87
+
+    T3_network_identity:
+      desc: "Mạng máy tính, viễn thông"
+      domains: ["ip", "telecom", "uuid", "uri"]
+      count: 38
+
+    T4_postal_geo:
+      desc: "Bưu chính, địa lý, tọa độ"
+      domains: ["postal", "geo", "grid"]
+      count: 29
+
+    T5_identity_documents:
+      desc: "Giấy tờ tùy thân, tài liệu pháp lý"
+      domains: ["icao", "w3c", "national_id"]
+      count: 24
+
+    T6_domain_specific:
+      desc: "Y tế, nông nghiệp, năng lượng, HACE"
+      domains: ["healthcare", "agriculture", "energy", "hace"]
+      count: 59
+
+    reserved: 223
+```
+
+---
+
+## 📐 II. SCHEMA DEFINITION TEMPLATE
+
+```yaml
+schema_definition_template:
+  note: "Mỗi schema trong registry tuân theo cấu trúc này"
+
+  schema_template:
+    meta:
+      id:              "<namespace>.<version>"
+      prefix:          "<4-char slug>"
+      scheme_allowed:  "[qid | qia | qed | all]"
+      tier:            "T1-T6"
+      domain:          "<domain>"
+      mto:
+        en: "<English name>"
+        vi: "<Vietnamese name>"
+
+    identification_features:
+      required_fields:  "[field names]"
+      optional_fields:  "[field names]"
+      semantic_domain:  "<domain>"
+      jurisdiction:     "global | regional | national"
+
+    identification_template:
+      string:     "<field1><sep><field2>[<opt_field>]"
+      hint_ui:    "Human-readable format description"
+      validation_order: [length, structure, semantic, checksum]
+
+    structural_pattern:
+      length_vector:   "[segment lengths or null]"
+      char_classes:    "[per segment]"
+      entropy_floors:  "[bits per segment]"
+      checksum:        "none | mod10 | mod97 | mod11 | custom"
+      regex:           "<precompiled pattern>"
+
+    segments:
+      - index: 0
+        name: "prefix_version"
+        type: "slug"
+      - index: N
+        name: "<field>"
+        type: "<type>"
+        length: "<int or null>"
+        optional: false
+```
+
+---
+
+## 🌐 III. T1 — GLOBAL STANDARDS
+
+### 3.1 GS1 Family
+
+```yaml
+gs1_family:
+
+  gs1.gtin.v1:
+    prefix:     "gtna"
+    mto:        {en: "GTIN (any length)", vi: "Mã hàng hóa toàn cầu"}
+    features:
+      semantics: "Global Trade Item Number — dispatch to gtn8/gt12/gt13/gt14"
+      note:      "Meta-schema — length determines specific schema"
+    template:   "<gtin_8|12|13|14>"
+    pattern:
+      char_class: "numeric"
+      lengths:    [8, 12, 13, 14]
+      checksum:   "mod10 (GS1 Luhn)"
+
+  gs1.gtin8.v1:
+    prefix:     "gtn8"
+    mto:        {en: "GTIN-8 / EAN-8", vi: "EAN-8 ngắn"}
+    segments:
+      1: {name: company_prefix, type: numeric, length: 7}
+      2: {name: check, type: numeric, length: 1, checksum: mod10}
+    regex: "^gtn8\.v[0-9]+\.[0-9]{7}\.[0-9]{1}$"
+    template: "<company_prefix(7)><check(1)>"
+
+  gs1.gtin12.v1:
+    prefix:     "gt12"
+    mto:        {en: "GTIN-12 / UPC-A", vi: "UPC-A bắc mỹ"}
+    segments:
+      1: {name: company_prefix, type: numeric, length: 6}
+      2: {name: item_ref, type: numeric, length: 5}
+      3: {name: check, type: numeric, length: 1, checksum: mod10}
+    regex: "^gt12\.v[0-9]+\.[0-9]{6}\.[0-9]{5}\.[0-9]{1}$"
+    template: "<company(6)><item(5)><check(1)>"
+
+  gs1.gtin13.v1:
+    prefix:     "gt13"
+    mto:        {en: "GTIN-13 / EAN-13", vi: "Mã vạch EAN-13"}
+    segments:
+      1: {name: company_prefix, type: numeric, length: 7}
+      2: {name: item_ref, type: numeric, length: 5}
+      3: {name: check, type: numeric, length: 1, checksum: mod10}
+    regex: "^gt13\.v[0-9]+\.[0-9]{7}\.[0-9]{5}\.[0-9]{1}$"
+    template: "<company(7)><item(5)><check(1)>"
+    collision_neighbors: ["gt14", "gtn8"]   # both numeric
+
+  gs1.gtin14.v1:
+    prefix:     "gt14"
+    mto:        {en: "GTIN-14 / ITF-14", vi: "Mã thùng hàng ITF-14"}
+    segments:
+      1: {name: indicator, type: numeric, length: 1}
+      2: {name: company_prefix, type: numeric, length: 7}
+      3: {name: item_ref, type: numeric, length: 5}
+      4: {name: check, type: numeric, length: 1, checksum: mod10}
+    template: "<indicator(1)><company(7)><item(5)><check(1)>"
+
+  gs1.sscc.v1:
+    prefix:     "sscc"
+    mto:        {en: "SSCC — Serial Shipping Container Code", vi: "Mã thùng vận chuyển"}
+    segments:
+      1: {name: extension, type: numeric, length: 1}
+      2: {name: company_prefix, type: numeric, length: 7}
+      3: {name: serial, type: numeric, length: 9}
+      4: {name: check, type: numeric, length: 1, checksum: mod10}
+    template: "<ext(1)><company(7)><serial(9)><check(1)>"
+
+  gs1.gln.v1:
+    prefix:     "gloc"
+    mto:        {en: "GLN — Global Location Number", vi: "Mã vị trí toàn cầu"}
+    segments:
+      1: {name: company_prefix, type: numeric, length: 7}
+      2: {name: location_ref, type: numeric, length: 5}
+      3: {name: check, type: numeric, length: 1, checksum: mod10}
+    template: "<company(7)><location(5)><check(1)>"
+
+  gs1.giai.v1:
+    prefix:     "giai"
+    mto:        {en: "GIAI — Global Individual Asset Identifier"}
+    segments:
+      1: {name: company_prefix, type: numeric, length: 7}
+      2: {name: asset_ref, type: alnum, length: 25, optional: true}
+
+  gs1.gsrn.v1:
+    prefix:     "gsrn"
+    mto:        {en: "GSRN — Global Service Relation Number"}
+    segments:
+      1: {name: company_prefix, type: numeric, length: 7}
+      2: {name: service_ref, type: numeric, length: 9}
+      3: {name: check, type: numeric, length: 1, checksum: mod10}
+```
+
+### 3.2 ISO Core
+
+```yaml
+iso_core:
+
+  iso.3166.country.v1:
+    prefix:  "isoc"
+    mto:     {en: "ISO 3166-1 Country Code", vi: "Mã quốc gia ISO"}
+    variants:
+      alpha2: {length: 2, chars: "uppercase alpha", example: "VN"}
+      alpha3: {length: 3, chars: "uppercase alpha", example: "VNM"}
+      numeric:{length: 3, chars: "numeric", example: "704"}
+    segments:
+      1: {name: code, type: alpha, length: 2}
+    template: "<country_code(2)>"
+    note: "Default = alpha-2; use schema version for alpha3/numeric"
+
+  iso.4217.currency.v1:
+    prefix:  "isox"
+    mto:     {en: "ISO 4217 Currency Code", vi: "Mã tiền tệ ISO"}
+    segments:
+      1: {name: currency_code, type: alpha, length: 3}
+      2: {name: numeric_code, type: numeric, length: 3, optional: true}
+    template: "<currency(3)>[<numeric(3)>]"
+    example: "USD | EUR | VND"
+
+  iso.9362.bic.v1:
+    prefix:  "isob"
+    mto:     {en: "ISO 9362 BIC / SWIFT Code", vi: "Mã BIC ngân hàng"}
+    features:
+      bank_code:     {type: alpha, length: 4, desc: "Bank identifier"}
+      country_code:  {type: alpha, length: 2, semantic: iso3166_alpha2}
+      location_code: {type: alnum, length: 2, desc: "City/location"}
+      branch_code:   {type: alnum, length: 3, optional: true, default: "XXX"}
+    template: "<bank(4)><country(2)><location(2)>[branch(3)]"
+    lengths: [8, 11]
+    regex: "^isob\.v[0-9]+\.[A-Z]{4}\.[A-Z]{2}\.[A-Z0-9]{2}(\.[A-Z0-9]{3})?$"
+    collision_neighbors: ["iata.airport.v1"]   # similar alpha pattern
+
+  iso.8601.datetime.v1:
+    prefix:  "i8dt"
+    mto:     {en: "ISO 8601 Date/Time", vi: "Ngày giờ ISO"}
+    formats:
+      date:     "YYYYMMDD (8 chars compact)"
+      datetime: "YYYYMMDDTHHMMSSZ (16 chars)"
+      epoch:    "UNIX timestamp (10 chars)"
+    segments:
+      1: {name: datetime_value, type: numeric, length: 8}
+
+  iso.639.language.v1:
+    prefix:  "i6lg"
+    mto:     {en: "ISO 639 Language Code", vi: "Mã ngôn ngữ ISO"}
+    segments:
+      1: {name: lang_code, type: alpha, length: 2}
+    example: "vi | en | zh | fr"
+
+  iso.15022.msg.v1:
+    prefix:  "i15m"
+    mto:     {en: "ISO 15022 Securities Message Type", vi: "Loại message chứng khoán"}
+
+  iso.20022.msg.v1:
+    prefix:  "i20m"
+    mto:     {en: "ISO 20022 Financial Message", vi: "Message tài chính ISO 20022"}
+```
+
+---
+
+## 📦 IV. T2 — TRADE & LOGISTICS
+
+### 4.1 HS / Trade Codes
+
+```yaml
+trade_codes:
+
+  wco.hs.v2022:
+    prefix:  "hscv"
+    mto:     {en: "HS Code (6-digit)", vi: "Mã HS hàng hóa"}
+    segments:
+      1: {name: chapter, type: numeric, length: 2}
+      2: {name: heading, type: numeric, length: 2}
+      3: {name: subheading, type: numeric, length: 2}
+    template: "<chapter(2)><heading(2)><subheading(2)>"
+    total_length: 6
+    example: "090111  → Coffee, not decaffeinated"
+    note: "6-digit = international level; 8-10 digit = national extension"
+
+  wco.hs.chapter.v2022:
+    prefix:  "hsch"
+    mto:     {en: "HS Chapter (2-digit)"}
+    segments:
+      1: {name: chapter, type: numeric, length: 2}
+
+  wco.hs.heading.v2022:
+    prefix:  "hshd"
+    mto:     {en: "HS Heading (4-digit)"}
+    segments:
+      1: {name: chapter, type: numeric, length: 2}
+      2: {name: heading, type: numeric, length: 2}
+
+  wco.hs.vn10.v2022:
+    prefix:  "hsvn"
+    mto:     {en: "HS Code Vietnam 10-digit", vi: "Mã HS Việt Nam 10 số"}
+    segments:
+      1: {name: chapter, type: numeric, length: 2}
+      2: {name: heading, type: numeric, length: 2}
+      3: {name: subheading, type: numeric, length: 2}
+      4: {name: national_ext, type: numeric, length: 4}
+
+  un.cpc.v21:
+    prefix:  "cpcu"
+    mto:     {en: "UN CPC Rev 2.1 — Central Product Classification"}
+    segments:
+      1: {name: division, type: numeric, length: 1}
+      2: {name: group, type: numeric, length: 1}
+      3: {name: class, type: numeric, length: 1}
+      4: {name: subclass, type: numeric, length: 1}
+      5: {name: detail, type: numeric, length: 1}
+    template: "<5-digit code>"
+    total_length: 5
+
+  un.isic.v4:
+    prefix:  "isic"
+    mto:     {en: "ISIC Rev 4 — Industry Classification", vi: "Phân loại ngành ISIC"}
+    segments:
+      1: {name: section, type: alpha, length: 1}
+      2: {name: division, type: numeric, length: 2}
+      3: {name: group, type: numeric, length: 1}
+      4: {name: class, type: numeric, length: 1}
+    template: "<section(1)><division(2)><group(1)><class(1)>"
+```
+
+### 4.2 Logistics
+
+```yaml
+logistics:
+
+  un.locode.v1:
+    prefix:  "unlc"
+    mto:     {en: "UN/LOCODE — Port/Location Code", vi: "Mã cảng / địa điểm UN"}
+    segments:
+      1: {name: country, type: alpha, length: 2, semantic: iso3166_alpha2}
+      2: {name: location, type: alnum, length: 3}
+    template: "<country(2)><location(3)>"
+    example: "VNSGN → Hồ Chí Minh City | NLRTM → Rotterdam"
+
+  icao.airport.v1:
+    prefix:  "icao"
+    mto:     {en: "ICAO Airport Code (4-letter)", vi: "Mã sân bay ICAO"}
+    segments:
+      1: {name: region, type: alpha, length: 1}
+      2: {name: country, type: alpha, length: 1}
+      3: {name: airport, type: alnum, length: 2}
+    template: "<4-char ICAO code>"
+    total_length: 4
+    collision_neighbors: ["iata.airport.v1"]
+
+  iata.airport.v1:
+    prefix:  "iawb"
+    mto:     {en: "IATA Airport Code (3-letter)", vi: "Mã sân bay IATA"}
+    segments:
+      1: {name: code, type: alpha, length: 3}
+    total_length: 3
+
+  iso.6346.container.v1:
+    prefix:  "cntr"
+    mto:     {en: "ISO 6346 Shipping Container ID", vi: "Mã container vận tải"}
+    segments:
+      1: {name: owner_code, type: alpha, length: 3}
+      2: {name: category, type: alpha, length: 1}
+      3: {name: serial, type: numeric, length: 6}
+      4: {name: check, type: numeric, length: 1, checksum: mod11}
+    template: "<owner(3)><category(1)><serial(6)><check(1)>"
+    total_length: 11
+```
+
+### 4.3 Finance
+
+```yaml
+finance:
+
+  iso.iban.v1:
+    prefix:  "iban"
+    mto:     {en: "IBAN — International Bank Account Number", vi: "Số tài khoản quốc tế"}
+    features:
+      country_code:   {type: alpha, length: 2, semantic: iso3166_alpha2}
+      check_digits:   {type: numeric, length: 2, checksum: mod97_iso7064}
+      bban:           {type: alnum, length: 30, format: country_specific}
+    template: "<country(2)><check(2)><bban(up_to_30)>"
+    lengths: [16, 34]   # varies by country
+    checksum: "ISO 7064 MOD-97-10"
+    validation:
+      step1: "Rearrange: BBAN + country + check"
+      step2: "Convert alpha to digits (A=10, B=11...)"
+      step3: "MOD 97 must equal 1"
+
+  swift.bic.v2:
+    prefix:  "swbk"
+    mto:     {en: "SWIFT BIC (extended)", vi: "Mã BIC SWIFT ngân hàng"}
+    note:    "Extended with bank name in SDM metadata"
+
+  bis.lei.v1:
+    prefix:  "leii"
+    mto:     {en: "LEI — Legal Entity Identifier", vi: "Mã định danh tổ chức pháp lý"}
+    segments:
+      1: {name: lou_prefix, type: alnum, length: 4, desc: "Local Operating Unit"}
+      2: {name: entity_id, type: alnum, length: 14}
+      3: {name: check, type: numeric, length: 2, checksum: mod97_iso7064}
+    template: "<lou(4)><entity(14)><check(2)>"
+    total_length: 20
+    checksum: "ISO 7064 MOD-97-10"
+
+  wfe.isin.v2:
+    prefix:  "isin"
+    mto:     {en: "ISIN — International Securities Identification Number"}
+    segments:
+      1: {name: country, type: alpha, length: 2, semantic: iso3166_alpha2}
+      2: {name: nsin, type: alnum, length: 9}
+      3: {name: check, type: numeric, length: 1, checksum: mod10_luhn}
+    template: "<country(2)><nsin(9)><check(1)>"
+    total_length: 12
+
+  openfigi.figi.v1:
+    prefix:  "figi"
+    mto:     {en: "FIGI — Financial Instrument Global Identifier"}
+    segments:
+      1: {name: provider, type: alpha, length: 2}
+      2: {name: type, type: alnum, length: 1}
+      3: {name: id, type: alnum, length: 9}
+    total_length: 12
+
+  dtcc.cusip.v1:
+    prefix:  "cusp"
+    mto:     {en: "CUSIP — US Securities Identifier"}
+    segments:
+      1: {name: issuer, type: alnum, length: 6}
+      2: {name: issue, type: alnum, length: 2}
+      3: {name: check, type: alnum, length: 1, checksum: custom_cusip}
+    total_length: 9
+```
+
+---
+
+## 🌐 V. T3 — NETWORK & TELECOM
+
+```yaml
+network_identity:
+
+  ietf.ipv4.v1:
+    prefix:  "ip4a"
+    mto:     {en: "IPv4 Address", vi: "Địa chỉ IPv4"}
+    segments:
+      1: {name: octet1, type: int, range: [0, 255]}
+      2: {name: octet2, type: int, range: [0, 255]}
+      3: {name: octet3, type: int, range: [0, 255]}
+      4: {name: octet4, type: int, range: [0, 255]}
+    template: "<oct1>.<oct2>.<oct3>.<oct4>"
+    regex: "^ip4a\.v[0-9]+\.(25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})){3}$"
+    note: "Separator '.' cùng schema separator → parser nhận diện theo segment count + range"
+
+  ietf.ipv4.cidr.v1:
+    prefix:  "i4cd"
+    mto:     {en: "IPv4 CIDR Block", vi: "Dải địa chỉ IPv4"}
+    segments:
+      1: {name: network, type: ip4a_inline, length: null}
+      2: {name: prefix_len, type: int, range: [0, 32]}
+    template: "<ipv4>/<prefix_len>"
+
+  ietf.ipv6.v1:
+    prefix:  "ip6a"
+    mto:     {en: "IPv6 Address", vi: "Địa chỉ IPv6"}
+    segments:
+      1: {name: ipv6_full, type: hex_colon, length: 39}
+    template: "<8 × 4-hex groups separated by ':'>"
+    canonical_form: "Full 32 hex digits (no shorthand)"
+
+  ietf.mac.v1:
+    prefix:  "macx"
+    mto:     {en: "MAC Address / EUI-48", vi: "Địa chỉ MAC"}
+    segments:
+      1: {name: oui, type: hex, length: 6, desc: "Vendor prefix"}
+      2: {name: nic, type: hex, length: 6, desc: "Device unique"}
+    template: "<oui(6)><nic(6)>  (12 hex without colons)"
+    total_length: 12
+
+  ietf.uuid.v4:
+    prefix:  "uidu"
+    mto:     {en: "UUID v4 (random)", vi: "UUID ngẫu nhiên"}
+    segments:
+      1: {name: uuid_canonical, type: hex, length: 32}
+    template: "<8>-<4>-4<3>-<4>-<12>  (canonical no-dash: 32 hex)"
+    total_length: 32
+    note: "QPID stores without dashes; display layer adds dashes"
+
+  ietf.uuid.v7:
+    prefix:  "uid7"
+    mto:     {en: "UUID v7 (time-ordered)", vi: "UUID có thứ tự thời gian"}
+    segments:
+      1: {name: timestamp_ms, type: hex, length: 12}
+      2: {name: random, type: hex, length: 20}
+    note: "Time-ordered — monotonically increasing"
+
+  itu.e164.v1:
+    prefix:  "e164"
+    mto:     {en: "E.164 International Phone Number", vi: "Số điện thoại quốc tế E.164"}
+    segments:
+      1: {name: country_code, type: numeric, length: [1,3]}
+      2: {name: subscriber, type: numeric, length: [6,14]}
+    template: "+<country_code><subscriber>"
+    total_length: [7, 15]
+    note: "Stored without '+'; display adds prefix"
+
+  itu.e212.imsi.v1:
+    prefix:  "imsi"
+    mto:     {en: "IMSI — Mobile Subscriber Identity", vi: "Mã định danh thuê bao di động"}
+    segments:
+      1: {name: mcc, type: numeric, length: 3, desc: "Mobile Country Code"}
+      2: {name: mnc, type: numeric, length: 2, desc: "Mobile Network Code"}
+      3: {name: msin, type: numeric, length: 10, desc: "Mobile Subscriber ID"}
+    total_length: 15
+```
+
+---
+
+## 📮 VI. T4 — POSTAL & GEO
+
+```yaml
+postal_geo:
+
+  upu.postal.us.zip5.v1:
+    prefix:  "zip5"
+    mto:     {en: "US ZIP Code 5-digit", vi: "Mã bưu chính Mỹ 5 số"}
+    segments:
+      1: {name: zip, type: numeric, length: 5}
+
+  upu.postal.us.zip9.v1:
+    prefix:  "zip9"
+    mto:     {en: "US ZIP+4 Code"}
+    segments:
+      1: {name: zip5, type: numeric, length: 5}
+      2: {name: plus4, type: numeric, length: 4}
+    template: "<zip5>-<plus4>"
+
+  upu.postal.uk.v1:
+    prefix:  "ukpc"
+    mto:     {en: "UK Postcode", vi: "Mã bưu chính Anh"}
+    features:
+      outward: {type: alnum, length: [2,4], desc: "Area + district"}
+      inward:  {type: alnum_num_alpha, length: 3, desc: "Sector + unit"}
+    template: "<outward> <inward>"
+    lengths: [5, 7]
+    regex: "^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$"
+
+  upu.postal.de.v1:
+    prefix:  "depc"
+    mto:     {en: "German PLZ", vi: "Mã bưu chính Đức"}
+    segments:
+      1: {name: plz, type: numeric, length: 5}
+
+  upu.postal.vn.v1:
+    prefix:  "vnpc"
+    mto:     {en: "Vietnam Postal Code", vi: "Mã bưu chính Việt Nam"}
+    segments:
+      1: {name: postal_code, type: numeric, length: 6}
+
+  ogc.what3words.v1:
+    prefix:  "w3wd"
+    mto:     {en: "What3Words Address", vi: "Địa chỉ 3 từ"}
+    segments:
+      1: {name: word1, type: alpha, length: null}
+      2: {name: word2, type: alpha, length: null}
+      3: {name: word3, type: alpha, length: null}
+    template: "<word>.<word>.<word>"
+    note: "Variable length; separator '.' → use '~' disambiguation in QPID"
+
+  ogc.plus_code.v1:
+    prefix:  "plus"
+    mto:     {en: "Open Location Code / Plus Code"}
+    segments:
+      1: {name: code, type: alnum, length: [8, 11]}
+    example: "7P28QPP6+5Q  → 10-char full code"
+```
+
+---
+
+## 🪪 VII. T5 — IDENTITY DOCUMENTS
+
+```yaml
+identity_documents:
+
+  icao.mrz.td1.v1:
+    prefix:  "td1m"
+    mto:     {en: "ICAO MRZ Type TD1 (ID Card)", vi: "MRZ thẻ CCCD / ID card"}
+    features:
+      line1: {type: alnum_fill, length: 30}
+      line2: {type: alnum_fill, length: 30}
+      line3: {type: alnum_fill, length: 30}
+    total_length: 90
+    template: "<3 × 30-char MRZ lines>"
+    checksum: "Custom ICAO composite check"
+
+  icao.mrz.td3.v1:
+    prefix:  "td3m"
+    mto:     {en: "ICAO MRZ Type TD3 (Passport)", vi: "MRZ hộ chiếu"}
+    features:
+      line1: {type: alnum_fill, length: 44}
+      line2: {type: alnum_fill, length: 44}
+    total_length: 88
+    checksum: "ICAO composite — 5 individual check digits + composite"
+
+  icao.mrz.mrva.v1:
+    prefix:  "mrva"
+    mto:     {en: "ICAO MRZ Type MRV-A (Visa)"}
+    features:
+      line1: {length: 44}
+      line2: {length: 44}
+
+  iho.vid.v1:
+    prefix:  "vidx"
+    mto:     {en: "Vehicle Identification Number (VIN)", vi: "Số VIN xe cơ giới"}
+    features:
+      wmi: {type: alnum, length: 3, desc: "World Manufacturer Identifier"}
+      vds: {type: alnum, length: 6, desc: "Vehicle Descriptor Section"}
+      vis: {type: alnum, length: 8, desc: "Vehicle Identifier Section"}
+    template: "<WMI(3)><VDS(6)><VIS(8)>"
+    total_length: 17
+    note: "VIS[0] = model year, VIS[1] = plant, VIS[2:7] = sequence"
+
+  w3c.did.v1:
+    prefix:  "didd"
+    mto:     {en: "W3C DID — Decentralized Identifier", vi: "Định danh phi tập trung"}
+    segments:
+      1: {name: method, type: slug, length: null, desc: "DID method: key, web, ethr"}
+      2: {name: method_specific, type: alnum, length: null}
+    template: "did:<method>:<method_specific_id>"
+
+  w3c.vc.v2:
+    prefix:  "vccx"
+    mto:     {en: "W3C Verifiable Credential", vi: "Chứng chỉ xác minh được"}
+    note:    "Complex JSON-LD — QPID wraps ID only, not full VC"
+
+  ietf.jwt.v1:
+    prefix:  "jwtx"
+    mto:     {en: "JWT Claim Set Reference"}
+    segments:
+      1: {name: jti, type: b58-32, length: 32, desc: "JWT ID claim"}
+```
+
+---
+
+## 🌿 VIII. T6 — DOMAIN SPECIFIC
+
+### 8.1 Healthcare
+
+```yaml
+healthcare:
+
+  who.icd11.v1:
+    prefix:  "icd1"
+    mto:     {en: "ICD-11 Diagnosis Code", vi: "Mã chẩn đoán ICD-11"}
+    segments:
+      1: {name: chapter, type: alnum, length: 2}
+      2: {name: block, type: alnum, length: 2}
+      3: {name: code, type: alnum, length: 3}
+      4: {name: extension, type: alnum, length: 4, optional: true}
+    template: "<ch(2)><block(2)><code(3)>[<ext(4)>]"
+
+  who.atc.v1:
+    prefix:  "atcx"
+    mto:     {en: "ATC Drug Classification", vi: "Phân loại thuốc ATC"}
+    segments:
+      1: {name: anatomical, type: alpha, length: 1}
+      2: {name: therapeutic, type: numeric, length: 2}
+      3: {name: pharmacological, type: alpha, length: 1}
+      4: {name: chemical, type: alpha, length: 1}
+      5: {name: substance, type: numeric, length: 2}
+    template: "<A><TG><PH><CH><SU>  e.g. A10BA02 = Metformin"
+
+  hl7.fhir.patient.v4:
+    prefix:  "fhpt"
+    mto:     {en: "HL7 FHIR Patient Resource ID"}
+    segments:
+      1: {name: fhir_id, type: alnum, length: 32}
+
+  gs1.gln.hco.v1:
+    prefix:  "ghco"
+    mto:     {en: "GS1 GLN for Healthcare Organization", vi: "Mã tổ chức y tế GS1"}
+    note:    "Extends gs1.gln.v1 with healthcare domain"
+```
+
+### 8.2 Agriculture
+
+```yaml
+agriculture:
+
+  eu.eudr.lot.v2:
+    prefix:  "eudr"
+    mto:     {en: "EU EUDR Lot Tracing Code", vi: "Mã truy xuất lô EUDR"}
+    features:
+      operator_id:  {type: alnum, length: 16}
+      commodity_hs: {type: numeric, length: 6, semantic: hs_code}
+      lot_ref:      {type: alnum, length: 12}
+      country_origin:{type: alpha, length: 2, semantic: iso3166_alpha2}
+    template: "<operator(16)><hs(6)><lot(12)><country(2)>"
+    note: "Ze proof required for compliance (qed://proof mode)"
+
+  fao.agrovoc.v1:
+    prefix:  "agro"
+    mto:     {en: "FAO AGROVOC Concept", vi: "Khái niệm AGROVOC FAO"}
+    segments:
+      1: {name: concept_id, type: numeric, length: 8}
+
+  wco.hs.agriculture.vn:
+    prefix:  "agvn"
+    mto:     {en: "VN Agriculture HS Extended", vi: "HS nông sản Việt Nam"}
+    note:    "VN-specific extension of wco.hs.vn10"
+```
+
+### 8.3 HACE Native
+
+```yaml
+hace_native:
+
+  hace.aia.agent.v1:
+    prefix:  "haag"
+    scheme_allowed: ["qid", "qia"]
+    mto:     {en: "HACE AIA Agent", vi: "Agent HACE AIA"}
+    segments:
+      1: {name: agent_type, type: choice, choices: [ape, aci, cge, hrh, kso]}
+      2: {name: instance_id, type: hex16, length: 16}
+      3: {name: capability, type: slug, optional: true}
+    sig_required: true
+
+  hace.aia.ape.v1:
+    prefix:  "hape"
+    mto:     {en: "HACE APE — Authority Processing Engine"}
+    extends: "haag.v1"
+    extra_features:
+      trust_score: {type: int, range: [0, 100]}
+      locale:      {type: alpha, length: 2, optional: true}
+
+  hace.aia.aci.v1:
+    prefix:  "haci"
+    mto:     {en: "HACE ACI — Semantic Arbiter"}
+
+  hace.cge.v1:
+    prefix:  "hcge"
+    mto:     {en: "HACE CGE — Chief Governance Engine"}
+
+  hace.cep.v1:
+    prefix:  "hcep"
+    mto:     {en: "HACE CEP — Core Engine Process"}
+    segments:
+      1: {name: cep_type, type: choice, choices: [execution, validation, audit]}
+      2: {name: cep_id, type: hex16, length: 16}
+      3: {name: parent_ref, type: hex16, length: 16, optional: true}
+
+  hace.rep.v1:
+    prefix:  "hrep"
+    mto:     {en: "HACE REP — Runtime Evidence Package"}
+
+  hace.fossil.v1:
+    prefix:  "hfsl"
+    mto:     {en: "HACE FOSSIL — Immutable Record"}
+
+  hace.fiid.qpid.v1:
+    prefix:  "qpid"
+    mto:     {en: "QPID Self-Reference Schema"}
+    note:    "Schema describing QPID URIs themselves"
+```
+
+---
+
+## 🔧 IX. PATTERN CONFLICT TABLE
+
+```yaml
+conflict_table:
+  desc: "Schemas với overlapping structural patterns — resolver cần conflict scoring"
+
+  high_risk_pairs:
+    numeric_13:
+      schemas:      ["gt13", "gt14 (minus indicator)", "gtn8 padded"]
+      resolution:   "checksum_presence + length exact"
+      tie_break:    "gt13 check digit Luhn → definitive"
+
+    alpha_short:
+      schemas:      ["icao (4)", "iata.airport (3)", "iso.3166 (2)", "iso.4217 (3)"]
+      resolution:   "strict length match → no overlap"
+      note:         "Length alone resolves — no scoring needed"
+
+    bic_swift:
+      schemas:      ["isob (8 or 11)", "swbk (8 or 11)"]
+      resolution:   "domain context → finance vs generic"
+      note:         "isob = structural; swbk = extended with bank name"
+
+    alnum_20:
+      schemas:      ["leii (20)", "isin (12)", "cusip (9)"]
+      resolution:   "length exact → no overlap (different lengths)"
+
+    uuid_hex:
+      schemas:      ["uidu (32)", "uid7 (32)"]
+      resolution:   "L4 cognitive: uid7 time-prefix → monotonic pattern"
+      tie_break:    "uid7 check: first 12 hex = recent timestamp"
+
+  collision_map_snapshot:
+    "gt13": {neighbors: ["gt14", "gtn8"], max_overlap: 0.08}
+    "isob": {neighbors: ["swbk", "icao"], max_overlap: 0.12}
+    "ip4a": {neighbors: ["zip5", "hscv"], max_overlap: 0.03}
+```
+
+---
+
+## 🔄 X. AUTO UPDATE — SCHEMA GOVERNANCE
+
+```yaml
+auto_update_governance:
+
+  proposal_triggers:
+    unknown_prefix:    "count > 100 in 7 days → ProposalBundle"
+    anomaly_cluster:   "same_violation > 50 in 24h"
+    new_pattern:       "cognitive_confidence > 0.85 + no schema match"
+
+  review_pipeline:
+    step1_entropy:     "≥ 30 bits per identity segment"
+    step2_collision:   "collision_rate < 0.10 vs all 512 schemas"
+    step3_cross_test:  "ambiguity_rate < 0.05 on 1000 synthetic samples"
+    step4_governance:  "Schema Registry Board vote (CGE + 2 experts)"
+
+  approved_actions:
+    - "Assign prefix (4-char slug, unique)"
+    - "Assign namespace"
+    - "Write full schema definition"
+    - "Generate regex + ABNF"
+    - "Run final collision sim"
+    - "Increment bundle version"
+    - "Seal + distribute"
+
+  version_policy:
+    patch: "Minor field add at end (backward compatible)"
+    minor: "New optional segments"
+    major: "Segment order change → new schema_id"
+    note:  "Old prefix.version always resolves — no breaking"
+
+  prefix_pool:
+    format:    "4 lowercase ascii chars"
+    size:      "26^4 = 456,976 possible"
+    used:      "512  (0.1%)"
+    reserved:  "hace.*, qpid.* (first 100 slots)"
+    registry:  "Maintained in SDM bundle manifest"
+```
+
+---
+
+## 📌 XI. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  total_schemas:     512
+  tiers:             6
+  hace_native:       18
+  high_collision:    ["gt13", "isob", "e164"]
+  no_collision:      ["iban (mod97)", "cntr (mod11)", "leii (mod97)"]
+
+  key_checksums:
+    mod10_luhn:  "GTIN, credit card"
+    mod97_iso:   "IBAN, LEI"
+    mod11:       "ISBN, ISO container"
+    icao_check:  "MRZ composite"
+    none:        "Country codes, language codes"
+
+  schema_definition:
+    5_components: |
+      1. meta (id, prefix, scheme_allowed)
+      2. identification_features (required/optional fields)
+      3. identification_template (canonical form + hint_ui)
+      4. structural_pattern (length, chars, checksum, regex)
+      5. segments (indexed position definitions)
+
+  mto:
+    "identification_features":  "Đặc điểm nhận dạng — field constraints"
+    "identification_template":  "Mẫu đơn nhận dạng — canonical form"
+    "structural_pattern":       "Pattern nhận dạng cấu trúc — deterministic math"
+    "cognitive_pattern":        "Pattern nhận thức — probabilistic (AIA layer)"
+    "conflict_table":           "Bảng xung đột schema"
+    "ProposalBundle":           "Gói đề xuất schema mới từ edge"
+```
+
+---
+
+```yaml
+governance:
+  status:     "CANON v1.0"
+  artifact:   "04 / 04 — QPID Framework"
+  bundle:     "sdm-publish.v1"
+  compiler:   "CSA"
+  approver:   "Schema Registry Board + CGE"
+  principle:  "Quân tử - không vượt quyền HI"
+```
+
+**END OF 04-SCHEMA-REGISTER.AIL**
+*Hash: {{to_be_sealed}}*

@@ -1,0 +1,761 @@
+---
+header:
+  id: SMF://era5.rc.d-crc-overview.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  authority: RC-L1 → CRD → CGE → CSA
+  sealed: false
+  version: "1.0.0"
+  era: 5
+  location: ha:/.know/v2/rc/d-crc-overview.v1.0.ail
+  issued_by: CSA
+  source_refs:
+    - RC-FRAMEWORK-v2.4.0-GREENPAPER.ail  # Section VIII D-CRC
+    - RC-MODELS-v2.4.0.ail
+    - HCE Hyper Composite Engine v1.0
+    - Unified Engine Constitution v1.0
+    - ECG Engine Capability Graph v1.0
+  rc_framework_version: "2.4.0"
+  translations:
+    zh: "去中心化复合现实契约"
+    ar: "عقد الواقع المركب اللامركزي"
+    pt: "Contrato de Realidade Composta Descentralizado"
+    es: "Contrato de Realidad Compuesto Descentralizado"
+---
+
+# ╔══════════════════════════════════════════════════════════════════════╗
+# ║  D-CRC — DECENTRALIZED COMPOSITE RULE CONTRACT v1.0                ║
+# ║  Hợp đồng Luật lệ Tổ hợp Phi tập trung                            ║
+# ║  Multi-domain Execution Contract cho HCE Era 5                     ║
+# ╚══════════════════════════════════════════════════════════════════════╝
+
+---
+
+## I. D-CRC LÀ GÌ?
+
+```yaml
+d_crc_identity:
+  tên_đầy_đủ: Decentralized Composite Rule Contract
+  tên_vi: "Hợp đồng Luật lệ Tổ hợp Phi tập trung"
+  ký_hiệu: D-CRC
+  translations:
+    zh: "去中心化复合现实契约 (qù zhōngxīnhuà fùhé xiànshí qìyuē)"
+    ar: "عقد الواقع المركب اللامركزي"
+    pt: "Contrato de Realidade Composta Descentralizado"
+    es: "Contrato de Realidad Compuesto Descentralizado"
+
+  bản_chất: |
+    D-CRC là loại RC đặc biệt dùng cho HCE (Hyper Composite Engine).
+    D-CRC ràng buộc nhiều Micro RC Folder thực thi trên nhiều domains
+    (TIE, CIE, HIE, PIE) thành một execution contract có kỷ luật.
+
+    D-CRC = tổ hợp N Micro RC chạy trên N miền engine.
+    Phi tập trung ở storage — nhưng tập trung ở authority.
+
+  nguyên_tắc_cốt_lõi:
+    tên: "Decentered Storage + Centralized Authority"
+    storage: "Phi tập trung — RC logic lưu local/AKM per domain"
+    authority: "Tập trung — ARME + RC-L là authority duy nhất"
+    diễn_giải: |
+      Mỗi domain engine lưu RC Folder của mình.
+      Nhưng authority phán quyết tập trung tại ARME.
+      Không có D-CRC hợp lệ khi thiếu APA từ TRC.
+
+  khác_với_đơn_rc:
+    single_rc: "1 Micro RC Folder → 1 engine → 1 FI (Functional Identity)"
+    d_crc: "N Micro RC → N domains → 1 composite FI (orchestrated)"
+    quy_tắc: "D-CRC không thay thế Micro RC — D-CRC orchestrate chúng"
+```
+
+---
+
+## II. LIÊN HỆ VỚI RC FRAMEWORK v2.4.0
+
+```yaml
+rc_v240_alignment:
+  gốc_khai_sinh: "RC Framework v2.4.0 Section VIII"
+
+  d_crc_trong_rc:
+    position: "D-CRC là composite execution pattern của RC Framework"
+    không_phải: "D-CRC không phải RC model mới (không thuộc 12 models)"
+    là: "D-CRC là execution pattern ràng buộc nhiều RC models"
+
+  rc_v240_laws_áp_dụng:
+    authority_lineage_law: "Mọi Micro RC trong D-CRC phải traceable về RC-L1"
+    rco_binding_mandate: "Mọi Micro RC phải wrapped trong RCO"
+    composite_isolation_law: "Micro RC không gọi trực tiếp nhau"
+    determinism_law: "Mọi deterministic RC: cùng input → cùng output"
+    energy_governance_law: "Mọi RC phải khai báo energy bounds"
+    evidence_law: "Mọi execution phải có ALR trên Poly Ledger"
+
+  apa_lifecycle_trong_d_crc:
+    flow:
+      - "Issue APA (time-bound) cho mỗi Micro RC"
+      - "Bind to 1 FI (Functional Identity)"
+      - "Consume once"
+      - "Zeroize sau khi dùng"
+      - "Emit Evidence Hash"
+    rule: "APA không được reuse — one-time use"
+    quản_lý: "TRC (Trust Root Context) — TEE-based"
+
+  rc_models_trong_d_crc:
+    bất_kỳ_model_nào: "D-CRC có thể orchestrate bất kỳ RC model nào"
+    ví_dụ_phổ_biến:
+      RC_C: "Cognitive artifact trong CIE domain"
+      RC_T: "Transport giữa các domains"
+      RC_E: "Escrow/settlement sau execution"
+      RC_P: "Physical command trong PIE domain"
+      RC_L: "Constitutional gate (HIE approval)"
+```
+
+---
+
+## III. STORAGE MAP — PHI TẬP TRUNG
+
+```yaml
+d_crc_storage:
+  nguyên_tắc: "Phi tập trung storage — tập trung authority"
+
+  storage_locations:
+    rc_logic_artifact:
+      loại: "Micro RC Folder (meta.toml + schema.json + rc.yaml + rc.md + seal.sig)"
+      lưu_tại: "Local Device hoặc AKM (Authority Key Manager)"
+      phân_tán: true
+      per_domain: true
+      ghi_chú: "Mỗi domain giữ RC Folder của mình"
+
+    authority_apa:
+      loại: "APA Bundle (Authority Production Asset)"
+      lưu_tại: "TRC Local (TEE — Trusted Resource Context)"
+      phân_tán: false  # APA tập trung tại TRC
+      one_time: true
+      ghi_chú: "APA được TRC issue, dùng một lần rồi zeroize"
+
+    evidence:
+      loại: "ALR (Authority Ledger Record)"
+      lưu_tại: "Poly Ledger"
+      phân_tán: true
+      immutable: true
+      non_repudiable: true
+
+    orchestration_state:
+      loại: "HCE State Machine state"
+      lưu_tại: "HCE orchestrator (in-memory + NKC ATD)"
+      volatile: true
+      evidence_anchored: "Phase E settlement"
+
+  canonical_storage_invariants:
+    - "RC Folder phải sealed (seal.sig bất khả xâm phạm)"
+    - "APA phải TRC-issued, TEE-protected"
+    - "Evidence phải Poly Ledger, không thể sửa"
+    - "1-bit thay đổi Micro RC Folder → INVALID"
+```
+
+---
+
+## IV. D-CRC CONTRACT STRUCTURE — CẤU TRÚC ĐẦY ĐỦ
+
+```yaml
+d_crc_contract_schema:
+  note: "Đây là schema machine-readable của D-CRC contract"
+
+  fields:
+    id:
+      type: UUIDv7
+      note: "Globally unique, time-ordered"
+
+    version:
+      type: string
+      default: "1.0"
+
+    composite_intent:
+      type: string
+      note: "FI (Functional Identity) của toàn bộ D-CRC"
+      example: "Supply chain automation from PO to delivery confirmation"
+
+    domains:
+      type: array
+      items: "TIE | CIE | HIE | PIE"
+      required: [TIE, CIE]
+      optional: [HIE, PIE]
+
+    micro_rc_manifest:
+      type: array
+      note: "Danh sách tất cả Micro RC Folder trong D-CRC"
+      item_schema:
+        rc_id: string
+        domain: "TIE | CIE | HIE | PIE"
+        rc_model: "L | C | E | F | T | P | M | D | K | N | S | A"
+        rc_hash: "[u8;32]"  # Hash của Micro RC Folder
+        execution_class: "deterministic | oracle_bound | physical_attested | emergency_fastpath"
+        energy_class: "C1 | C2 | C3 | C4"
+        execution_order: u16  # Thứ tự thực thi
+
+    orchestration:
+      mode: "sequential | parallel | quorum | conditional"
+      dag_hash: "[u8;32]"  # Hash của orchestration graph
+      state_machine_ref: string
+
+    energy_profile:
+      fuel_budget_total: u64
+      domain_allocations:
+        TIE: "percentage hoặc absolute u64"
+        CIE: "percentage hoặc absolute u64"
+        HIE: "percentage hoặc absolute u64"
+        PIE: "percentage hoặc absolute u64"
+      priority_class: "normal | critical | reserved"
+      clearing_mode: "local | federated"
+
+    rule_contract:
+      rc_type: "RC-T | RC-E | RC-C | RC-P | RC-L | ..."
+      policy_ref: string  # ARME policy ID
+      arme_pre_check: required
+      arme_post_check: required
+
+    authority_config:
+      hie_required: bool
+      hie_approval_timeout_ms: u64
+      escalation_level: "E1 | E2 | E3 | E4"
+      bio_proof: "required | optional"
+      veto_power: bool
+
+    settlement:
+      eche_mode: "none | local_net | quorum_net"
+      ledger_ref: string
+      evidence_anchor: "[u8;32]"  # CompositeEvidence hash
+
+    composite_hash:
+      formula: "SHA256(contract_yaml || policy_ref || dag_hash || fuel_profile)"
+      immutable: true
+      computed_at: "Phase 1 COMPOSE"
+```
+
+---
+
+## V. D-CRC STATE MACHINE — TOÀN BỘ
+
+```yaml
+d_crc_state_machine:
+  states:
+    INIT:          "D-CRC contract được nạp, chưa validate"
+    COMPOSED:      "DAG built, ARME cleared, CompositeHash computed"
+    AUTHORIZED:    "HIE approval (nếu required)"
+    FUEL_RESERVED: "AE locked per domain, AENER confirmed"
+    RUNNING:       "Executing micro RCs per domain"
+    PARTIAL_COMMIT: "Một số domains committed, chờ tiếp"
+    COMMITTED:     "Tất cả domains committed thành công"
+    ABORTED:       "Execution hủy — rollback initiated"
+    SETTLED:       "Energy settled, evidence anchored Poly Ledger"
+
+  transitions:
+    INIT → COMPOSED:
+      trigger: "Contract loaded + DAG validated acyclic"
+      actions:
+        - "Load tất cả Micro RC Folder"
+        - "Verify seal.sig mỗi RC Folder"
+        - "Build orchestration graph"
+        - "Compute CompositeHash"
+        - "ARME pre-check"
+      guard: "Graph acyclic (INV-DAG-002)"
+
+    COMPOSED → AUTHORIZED:
+      trigger: "HIE approval via AVSE overlay"
+      condition: "trust ≥ required_trust, bio_proof (E2+)"
+      timeout: "→ ABORTED nếu timeout"
+      skip_if: "hie_required = false"
+
+    AUTHORIZED → FUEL_RESERVED:
+      trigger: "AENER FuelPermit per domain issued"
+      condition: "fuel_budget ≤ available_ae"
+      on_fail: "→ ABORTED (FUEL_FAIL)"
+
+    FUEL_RESERVED → RUNNING:
+      trigger: "NKC tick() → ATD phase transition"
+      actions:
+        - "TRC issue APA bundle"
+        - "Per-domain Micro RC load + execute"
+
+    RUNNING → PARTIAL_COMMIT:
+      trigger: "Một domain StepResult::Pending"
+      recovery: "QUORUM_RECOVERY sau timeout"
+
+    RUNNING → COMMITTED:
+      trigger: "Tất cả domains StepResult::Success"
+
+    RUNNING → ABORTED:
+      trigger: "AUTH_FAIL | DOMAIN_TIMEOUT | HIE_VETO | CANON_VIOLATION"
+      actions:
+        - "Rollback uncommitted domains"
+        - "Release locked fuel"
+        - "Emit AbortEvidence → Poly Ledger"
+
+    COMMITTED → SETTLED:
+      trigger: "Phase 4 Reconcile hoàn thành"
+      actions:
+        - "ECHE settlement"
+        - "ALR per domain → Poly Ledger"
+        - "CompositeEvidence anchor"
+        - "Release unused fuel"
+
+    ABORTED → SETTLED:
+      trigger: "Rollback confirmed + abort evidence"
+
+  failure_paths:
+    AUTH_FAIL:
+      trigger: "ARME reject hoặc HIE timeout"
+      → ABORTED
+    FUEL_FAIL:
+      trigger: "AENER insufficient"
+      → ABORTED
+    DOMAIN_TIMEOUT:
+      trigger: "Domain không respond trong timeout_ms"
+      → PARTIAL_COMMIT → QUORUM_RECOVERY
+    CANON_VIOLATION:
+      trigger: "Invariant vi phạm"
+      → ABORTED (immediate, không rollback attempt)
+    HIE_VETO:
+      trigger: "HIE explicit abort signal"
+      → ABORTED (bất khả kháng)
+```
+
+---
+
+## VI. MICRO RC EXECUTION TRONG D-CRC
+
+```yaml
+micro_rc_in_d_crc:
+  execution_kernel_view: |
+    Với mỗi Micro RC Folder trong D-CRC:
+      1. TRC load Micro RC Folder
+      2. Verify seal.sig
+      3. Issue APA (one-time, time-bound)
+      4. RCVM (Rule Contract VM) execute rc.yaml
+      5. Emit Evidence Hash
+      6. Zeroize APA
+      7. Return StepResult → HCE orchestrator
+
+  isolation_law: |
+    D-CRC composite_isolation_law (RC v2.4.0):
+      - Micro RC KHÔNG gọi trực tiếp Micro RC khác
+      - Không share state giữa engines
+      - Không share APA giữa engines
+      - Mọi tương tác phải qua HCE orchestrator
+
+  apa_lifecycle:
+    issue: "TRC → per Micro RC, time-bound"
+    bind: "1 APA : 1 FI : 1 execution"
+    consume: "RCVM executes once"
+    zeroize: "Ngay sau execution"
+    evidence: "Evidence Hash emit → HCE aggregator"
+
+  execution_classes:
+    deterministic:
+      domains: [TIE, CIE, HCE]
+      notes: "Cùng input → cùng output, replayable"
+
+    oracle_bound:
+      domains: [TIE, CIE]
+      notes: "RC-K injection trước RCVM — normalized oracle data"
+
+    physical_attested:
+      domains: [PIE]
+      requires: "Hardware Root of Trust attestation"
+      notes: "Bắt buộc cho RC-P2"
+
+    emergency_fastpath:
+      domains: [TIE]  # RC-S, RC-M emergency
+      activation: "RC-M escalation + multi-sig"
+```
+
+---
+
+## VII. ORCHESTRATION MODES — BỐN CHẾ ĐỘ
+
+```yaml
+orchestration_modes:
+
+  sequential:
+    tên_vi: "Tuần tự"
+    mô_tả: "Domains thực thi theo thứ tự pipeline"
+    flow: "TIE → CIE → HIE → PIE (hoặc bất kỳ thứ tự nào)"
+    dùng_khi:
+      - "Dependency cứng giữa domains"
+      - "Output domain trước là input domain sau"
+      - "Cần deterministic ordering"
+    ví_dụ: "RAW data sanitize (TIE) → AI analyze (CIE) → Doctor approve (HIE) → Robot execute (PIE)"
+    energy: "Fuel dùng tuần tự — ít peak load hơn"
+
+  parallel:
+    tên_vi: "Song song"
+    mô_tả: "Các domains thực thi đồng thời, join barrier ở cuối"
+    flow: "TIE ‖ CIE ‖ PIE → JOIN → COMMITTED"
+    dùng_khi:
+      - "Domains độc lập nhau"
+      - "Cần giảm latency"
+      - "Tối ưu throughput"
+    ví_dụ: "Parallel AI analysis (CIE) + sensor reading (PIE) + rule check (TIE)"
+    energy: "Fuel dùng đồng thời — peak load cao hơn"
+
+  quorum:
+    tên_vi: "Đồng thuận"
+    mô_tả: "n-of-m domains phải approve trước khi commit"
+    flow: "Domain_1 | Domain_2 | ... | Domain_m → n approve → COMMITTED"
+    dùng_khi:
+      - "Multi-party governance"
+      - "Democratic decision-making"
+      - "Cross-organization approval"
+    ví_dụ: "3-of-5 regional AI nodes approve + 1 HIE final sign"
+    quorum_threshold: "configurable: n/m (default 2/3)"
+    energy: "Fuel locked cho tất cả m domains, return unused nếu đủ quorum"
+
+  conditional:
+    tên_vi: "Điều kiện"
+    mô_tả: "RCME-evaluated branch routing — path quyết định tại runtime"
+    flow: "RCME evaluate condition → branch A | branch B | ... → execute"
+    dùng_khi:
+      - "Dynamic path dựa trên data/state"
+      - "Risk-based routing"
+      - "Adaptive workflow"
+    ví_dụ: |
+      IF risk_score > 0.8 THEN HIE_approval_required
+      ELSE auto_proceed_CIE_TIE
+    energy: "Fuel chỉ dùng cho branch được chọn"
+```
+
+---
+
+## VIII. ENERGY MODEL TRONG D-CRC
+
+```yaml
+d_crc_energy:
+  nguyên_tắc: |
+    D-CRC quản lý energy như một ngân sách tổng hợp.
+    Mỗi domain nhận fuel_allocation riêng.
+    Domains không dùng fuel của nhau.
+    AENER lock toàn bộ budget tại Phase 2.
+
+  fuel_split_pattern:
+    tên: "Phân bổ năng lượng theo domain"
+    ví_dụ_supply_chain:
+      TIE: 20%   # Rule validation, transport protocol
+      CIE: 40%   # Route optimization, AI decision
+      HIE: 10%   # Human review overhead
+      PIE: 30%   # Physical robot/drone execution
+
+    ví_dụ_medical_ai:
+      TIE: 15%   # RC-P validation, surface render
+      CIE: 55%   # AI diagnosis, planning (heavy inference)
+      HIE: 20%   # Doctor review, bio-confirm
+      PIE: 10%   # Robot motion execution
+
+    ví_dụ_automation_only:
+      TIE: 40%   # Heavy rule processing
+      CIE: 60%   # AI core
+      HIE: 0%    # Not included in HCE_TC
+      PIE: 0%    # Not included
+
+  energy_escrow_federated:
+    trigger: "clearing_mode = federated"
+    process:
+      - "Energy escrow created tại ECHE"
+      - "RC-T cross-node secure channel"
+      - "Quorum-based commit required"
+      - "Settlement qua ECHE multilateral netting"
+
+  ae_trong_d_crc:
+    spot_ae: "Immediate execution"
+    reserved_ae: "Pre-committed cho critical workflows"
+    futures_ae: "Scheduled/batch operations"
+    physical_energy: "PIE physical energy TÁCH BIỆT với AE"
+
+  energy_invariants:
+    - "Fuel lock immutable sau Phase 2"
+    - "Domain không exceed fuel_allocation"
+    - "Unused fuel released về AENER sau SETTLED"
+    - "ECHE settlement phải hoàn thành trước SETTLED"
+```
+
+---
+
+## IX. AUTHORITY MODEL TRONG D-CRC
+
+```yaml
+d_crc_authority:
+  nguyên_tắc: |
+    D-CRC không tạo authority.
+    D-CRC operate trong authority đã được ARME grant.
+    Mọi domain transition đều phải ARME validate.
+
+  authority_flow:
+    step_1: "HIE (hoặc CGE/CSA/CEO) intent → AVSE → AAT"
+    step_2: "HRH/ARME validate AAT → ValidatedIntent"
+    step_3: "TRC issue APA bundle"
+    step_4: "Per-domain Micro RC execute với APA"
+    step_5: "Evidence → Poly Ledger"
+
+  acx_trong_d_crc:
+    HI_SUPREME: "Có thể khởi tạo bất kỳ D-CRC variant"
+    DESIGN_AUTH: "Có thể define D-CRC contract schema"
+    TECH_AUTH: "Có thể execute HCE_TC và HCE_TCP D-CRC"
+    JUDICIAL_AUTH: "Có thể audit và flag D-CRC violations"
+    GUEST: "Không thể khởi tạo D-CRC"
+
+  multi_sig_trong_d_crc:
+    HIE: "Biometric / Private Key — ý chí tối thượng"
+    CIE: "FIV Validation — kiểm chứng logic hợp hiến"
+    PIE: "Hardware Root of Trust — xác nhận vật lý"
+    TRC: "Protocol Proof — tương thích hệ thống"
+    threshold: "Valid nếu Σ(weight_i) ≥ threshold trong TEE"
+
+  escalation_trong_d_crc:
+    E1: "Auto-approve (trust ≥ 0.60, no bio)"
+    E2: "HIE bio-confirm (trust ≥ 0.80)"
+    E3: "HIE bio + dual seal (trust ≥ 0.90)"
+    E4: "Multi-sig + Poly Ledger commit (trust = full)"
+```
+
+---
+
+## X. FEDERATION TRONG D-CRC
+
+```yaml
+d_crc_federation:
+  trigger: "clearing_mode = federated"
+  purpose: "D-CRC spanning nhiều nodes/organizations"
+
+  setup:
+    - "Energy escrow tại ECHE (cross-node)"
+    - "RC-T cross-node secure channel (RACE)"
+    - "CompositeHash shared — mọi node đồng ý"
+    - "Quorum threshold defined trong contract"
+
+  cross_node_commit:
+    quorum: "n-of-m nodes confirm"
+    verification: "CompositeHash match mọi node"
+    settlement: "ECHE multilateral netting"
+    evidence: "Cross-node ALR → Poly Ledger"
+
+  federation_invariants:
+    - "Merged federation graph phải acyclic"
+    - "CompositeHash phải match trên tất cả nodes"
+    - "Canon không diverge cross-node"
+    - "Space không leak qua unauthorized hop"
+    - "ECHE consensus bắt buộc trước clearing"
+
+  use_cases:
+    - "Cross-organization supply chain"
+    - "Multi-vendor AI marketplace"
+    - "International logistics automation"
+    - "Cross-border digital governance"
+```
+
+---
+
+## XI. DETERMINISTIC HASH — CANON
+
+```yaml
+d_crc_hash:
+  tên: "CompositeHash"
+  mục_đích: "Định danh bất biến của D-CRC instance"
+
+  formula: |
+    CompositeHash = SHA256(
+      canonical_bytes(contract_yaml)
+      || canonical_bytes(policy_ref)
+      || canonical_bytes(dag_hash)
+      || canonical_bytes(fuel_profile)
+    )
+
+  canonical_rules:
+    - "Keys sắp xếp alphabet trong YAML"
+    - "No trailing whitespace"
+    - "UTF-8 encoding"
+    - "Float → fixed-point string"
+    - "Array → sorted canonical representation"
+
+  dùng_cho:
+    - "Federation verification"
+    - "Quorum commit protocol"
+    - "Evidence anchoring (Poly Ledger)"
+    - "Replay attack detection"
+    - "Cross-node D-CRC match"
+
+  evidence_hash: |
+    CompositeEvidence = SHA256(
+      CompositeHash
+      || H(domain_A_evidence)
+      || H(domain_B_evidence)
+      || ... (sorted by domain)
+      || settlement_receipt_hash
+    )
+```
+
+---
+
+## XII. D-CRC VÍ DỤ — SUPPLY CHAIN ĐẦY ĐỦ
+
+```yaml
+example_supply_chain_d_crc:
+  tên: "Cross-border Supply Chain D-CRC"
+  variant: HCE_TCP
+  domains: [TIE, CIE, PIE]
+  clearing_mode: federated
+  orchestration_mode: sequential
+
+  micro_rc_manifest:
+    - rc_id: "rc.logistics.route-optimize.v1"
+      domain: CIE
+      rc_model: RC_C
+      execution_class: deterministic
+      energy_class: C2
+      execution_order: 1
+
+    - rc_id: "rc.transport.cross-border.v1"
+      domain: TIE
+      rc_model: RC_T
+      execution_class: deterministic
+      energy_class: C2
+      execution_order: 2
+
+    - rc_id: "rc.drone.delivery.v1"
+      domain: PIE
+      rc_model: RC_P
+      execution_class: physical_attested
+      energy_class: C3
+      execution_order: 3
+
+    - rc_id: "rc.escrow.delivery-confirm.v1"
+      domain: TIE
+      rc_model: RC_E
+      execution_class: oracle_bound  # Confirm từ PIE sensor
+      energy_class: C2
+      execution_order: 4
+
+  energy_profile:
+    fuel_budget_total: 10000
+    domain_allocations:
+      TIE: 30%
+      CIE: 40%
+      PIE: 30%
+    clearing_mode: federated
+
+  authority_config:
+    hie_required: false  # Fully automated trong range thông thường
+    escalation_level: E2
+    veto_power: false
+
+  execution_flow: |
+    1. CIE: AI optimize delivery route (RC_C, deterministic)
+    2. TIE: RCME-T validate cross-border transport rules (RC_T)
+    3. PIE: Drone fleet execute delivery (RC_P2, physical_attested)
+    4. TIE: RC_E oracle confirm delivery → trigger payment release
+    5. ECHE: Cross-node settlement giữa sender và receiver
+    6. Poly Ledger: CompositeEvidence anchor
+
+  happy_path_timeline:
+    T+0ms:    "INIT → D-CRC contract loaded"
+    T+50ms:   "COMPOSED — DAG valid, CompositeHash computed"
+    T+100ms:  "FUEL_RESERVED — AENER allocate 10000 AE"
+    T+200ms:  "RUNNING — CIE route optimization start"
+    T+5min:   "CIE complete, TIE rule check"
+    T+8min:   "PIE drone dispatch"
+    T+30min:  "PIE delivery confirmed (sensor attestation)"
+    T+31min:  "TIE RC_E oracle confirm → escrow trigger"
+    T+32min:  "COMMITTED"
+    T+33min:  "SETTLED — ECHE + Poly Ledger"
+```
+
+---
+
+## XIII. D-CRC INVARIANTS — BẤT BIẾN
+
+```yaml
+d_crc_invariants:
+  INV_DCRC_001:
+    tên: "Acyclic Orchestration"
+    formal: "Orchestration graph G không có vòng lặp"
+    enforcement: "Phase 1 DAG validation"
+
+  INV_DCRC_002:
+    tên: "APA One-Time Use"
+    formal: "∀ APA: used_count(APA) ≤ 1"
+    enforcement: "TRC zeroize sau execution"
+
+  INV_DCRC_003:
+    tên: "Domain Isolation"
+    formal: "Micro_RC_A KHÔNG gọi Micro_RC_B trực tiếp"
+    enforcement: "HCE orchestrator mediation"
+
+  INV_DCRC_004:
+    tên: "CompositeHash Immutability"
+    formal: "CompositeHash bất biến sau Phase 1"
+    enforcement: "Lock tại COMPOSED state"
+
+  INV_DCRC_005:
+    tên: "Energy Pre-Lock"
+    formal: "FuelLock xảy ra trước RUNNING"
+    enforcement: "Phase 2 ALLOCATE gate"
+
+  INV_DCRC_006:
+    tên: "Settlement Completeness"
+    formal: "∀ COMMITTED D-CRC: ∃ ECHE settlement + Poly Ledger ALR"
+    enforcement: "Phase 4 RECONCILE mandatory"
+
+  INV_DCRC_007:
+    tên: "Authority Lineage"
+    formal: "∀ Micro RC trong D-CRC: ∃ path(authority → RC-L1)"
+    enforcement: "ARME pre-check tại COMPOSED"
+
+  INV_DCRC_008:
+    tên: "No Shared State"
+    formal: "state(domain_A) ∩ state(domain_B) = ∅"
+    enforcement: "Composite isolation law"
+```
+
+---
+
+## XIV. CANON LOCK — D-CRC LAWS
+
+```yaml
+d_crc_canon_lock:
+  version: "1.0"
+  parent: "RC-FRAMEWORK-v2.4.0"
+  status: ACTIVE_DRAFT
+
+  laws:
+    storage: "Phi tập trung — mỗi domain giữ RC Folder của mình"
+    authority: "Tập trung — ARME + TRC là cổng authority duy nhất"
+    apa: "One-time use — zeroize sau execution"
+    isolation: "Micro RC không gọi nhau trực tiếp"
+    hash: "CompositeHash bất biến sau Phase 1"
+    energy: "Fuel lock trước RUNNING — không thay đổi"
+    evidence: "Mọi execution có ALR trên Poly Ledger"
+    federation: "Cross-node CompositeHash phải match"
+    hie: "HIE veto là bất khả kháng"
+    lineage: "Mọi Micro RC phải traceable về RC-L1"
+
+  tuyên_ngôn: |
+    D-CRC là ngôn ngữ hợp đồng của Era 5 —
+    nơi phần mềm, trí tuệ nhân tạo, con người
+    và thế giới vật lý ký kết chung một hợp đồng có kỷ luật.
+
+    Phi tập trung ở storage — để tự trị.
+    Tập trung ở authority — để có trật tự.
+    Bất biến ở evidence — để có sự thật.
+
+    D-CRC là công cụ —
+    RC Framework v2.4.0 là luật pháp —
+    HCE là nhạc trưởng —
+    Poly Ledger là ký ức bất khả xâm phạm của Era 5.
+
+footer:
+  location: ha:/.know/v2/rc/d-crc-overview.v1.0.ail
+  rc_framework: "2.4.0"
+  status: ACTIVE_DRAFT
+  related:
+    - ha:/.know/v2/ape/hyper-composite-engine.ail
+    - ha:/.know/v2/ape/unified-engine-constitution.v1.0.ail
+    - ha:/.know/c/rc/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail
+    - ha:/.know/c/rc/RC-MODELS-v2.4.0.ail
+```

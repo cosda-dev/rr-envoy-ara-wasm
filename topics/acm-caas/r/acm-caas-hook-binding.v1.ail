@@ -1,0 +1,126 @@
+---
+id: "AIL://ha.know.topics.acm-caas.r.caas-hook-binding.v1"
+intent: DECLARE_RUNTIME
+status: DRAFT
+topic: "acm-caas"
+version: "1.1.0"
+locale: vi-85
+created: "2026-03-26"
+updated: "2026-03-26"
+author: "CTO"
+promote_to: "ha:/e/rr/infra/acm/"
+ref:
+  - "ha:/k/topics/acm-v3/c/acm-v3-nkc-phase-integration.ail"
+  - "ha:/k/topics/acm-v3/c/acm-v3-hook-registry.ail"
+  - "ha:/e/rr/infra/acm/"
+---
+
+# ACM CaaS — Hook Binding Map (Runtime v1.1)
+
+## 0) Engine Tie-in (rr-infra-acm)
+
+**Scaffold target:** `engine/rr/infra/acm/`
+
+```yaml
+binding_engine:
+  core:
+    - "engine/rr/infra/acm/src/core/mod.rs"
+    - types: [AcmContext, NkcPhase, ScopeBranch]
+  trust:
+    - "engine/rr/infra/acm/src/trust/mod.rs"
+    - traits: [TrustEvaluator]
+    - verdicts: [TrustVerdict]
+  acm:
+    - "engine/rr/infra/acm/src/acm/mod.rs"
+    - traits: [HookDispatcher]
+    - decisions: [HookDecision, AcmVerdict]
+    - fn: aggregate_decision
+```
+
+CaaS runtime **phải** map về các traits ở trên:
+- CaaS module = `HookDispatcher` implementation
+- TrustScore = `TrustEvaluator` implementation (optional/extend)
+
+---
+
+## 1) Phase Binding (NKC → ACM)
+
+- **Phase B** is the canonical integration point for CaaS modules.
+- Modules must attach to **Phase B hooks** (Authority Composition Gate).
+
+---
+
+## 2) Hook Classes (proposed mapping)
+
+```yaml
+binding:
+  pre_vote:
+    phase: B
+    purpose: "weighting / scope checks"
+    map_to: HookDecision::Modify | Allow
+
+  on_voting:
+    phase: B
+    purpose: "sensor validation (HI, GPS)"
+    map_to: HookDecision::Allow | Deny
+
+  on_proposal:
+    phase: B
+    purpose: "legal compliance check"
+    map_to: HookDecision::Allow | Deny
+
+  on_finalize:
+    phase: B
+    purpose: "monetary or energy execution gate"
+    map_to: HookDecision::Allow | Deny | Modify
+```
+
+---
+
+## 3) Determinism Contract
+
+```yaml
+determinism:
+  no_random: true
+  no_wall_clock: true
+  replayable: true
+  timeout_ms: 50
+```
+
+---
+
+## 4) IPO Surface (engine-bound)
+
+```yaml
+ipo:
+  input:
+    - nkc_phase: B
+    - acm_context: AcmContext
+    - caas_module_output
+  process:
+    - map_to_hook_decision
+    - optional_trust_evaluation
+    - aggregate_decision
+  output:
+    - AcmVerdict
+    - evidence_hint
+```
+
+---
+
+## 5) Output Contract (stub)
+
+```yaml
+output:
+  consensus_result:
+    decision: allow | deny | modify
+    weight: f32
+    trace_hash: bytes32
+```
+
+---
+
+## 6) Implementation Notes
+
+- CaaS must not bypass ACM hook ordering or NKC phase gates.
+- Evidence is **Phase E only** (ACM emits; CaaS only supplies hints).

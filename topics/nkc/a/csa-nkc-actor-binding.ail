@@ -1,0 +1,422 @@
+---
+version: v1.5.1
+type: CANONICAL_ACTOR
+title: NKC Actor Identity & Binding
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# NKC Actor Model v1.5.1
+
+## Overview
+
+Actor identity resolution and binding in NKC.
+
+NKC maps `ActorEnvelope.actor_id` → Delegation records → Current lease.
+
+---
+
+## Actor ID Format
+
+```
+actor_id = name@realm
+
+Valid examples:
+  alice@alliance.ai          # Human
+  agent-007@system           # AI agent
+  service-payment@cluster    # Technical service
+  root@core                  # System privilege
+
+Constraints:
+  name: [a-z0-9_-]{1,64}
+  realm: [a-z0-9.-]{1,128}
+  Total length: < 200 chars
+  Case: lowercase only
+```
+
+---
+
+## Actor Types
+
+```rust
+pub enum ActorKind {
+  Human = 0,          // AH - Alice, Bob, humans
+  Agent = 1,          // AG - Claude, ChatGPT, AI agents
+  Technical = 2,      // AT - Services, APIs, systems
+}
+```
+
+### AH: Human Actor
+
+```
+Characteristics:
+  - Real person with identity documents
+  - Can delegate authority
+  - Subject to bio-causal attestation (BCA)
+  - Single-factor: password + MFA
+  - Authority cap: cannot exceed AS (Aligned Sovereign)
+
+Examples: alice@alliance.ai, bob@company.com
+```
+
+### AG: Agent Actor
+
+```
+Characteristics:
+  - AI system (LLM, classifier, bot)
+  - Receives delegation from Human or System
+  - Cannot self-escalate authority
+  - Requires explicit approval for actions
+  - Authority capped by issuer
+
+Examples: claude@api.anthropic.com, agent@system
+```
+
+### AT: Technical Actor
+
+```
+Characteristics:
+  - Service, API, sensor, device
+  - Registered with system authority
+  - Network-accessible execution
+  - High availability, low latency required
+  - System privilege available but audited
+
+Examples: service@cluster, sensor-007@iot, api@gateway
+```
+
+---
+
+## Actor Record Structure
+
+```rust
+pub struct ActorRecord {
+  /// Actor ID (name@realm)
+  pub actor_id: ActorID,
+  
+  /// Actor type (AH=0, AG=1, AT=2)
+  pub actor_kind: u8,
+  
+  /// Current active lease
+  pub current_lease_id: LeaseID,
+  
+  /// Delegation history
+  pub delegation_chain: Vec<DelegationLink>,
+  
+  /// Authority ceiling (max authority_level permitted)
+  pub authority_ceiling: f32,
+  
+  /// When record created
+  pub created_at: Timestamp,
+  
+  /// Last activity timestamp
+  pub last_activity: Timestamp,
+  
+  /// Status (Active, Suspended, Revoked)
+  pub status: ActorStatus,
+  
+  /// Public key (for signature verification)
+  pub public_key: PublicKey,
+}
+
+pub enum ActorStatus {
+  Active,
+  Suspended,      // Temporary deactivation
+  Revoked,        // Permanent disbarring
+}
+```
+
+---
+
+## Delegation Table
+
+```rust
+pub struct DelegationTable {
+  /// Fast lookup by actor_id
+  records: HashMap<ActorID, ActorRecord>,
+  
+  /// Index by realm (for realm-wide queries)
+  by_realm: HashMap<String, Vec<ActorID>>,
+  
+  /// Index by actor_kind (for type queries)
+  by_kind: HashMap<u8, Vec<ActorID>>,
+}
+
+impl DelegationTable {
+  pub fn get(&self, actor_id: &ActorID) -> Option<ActorRecord> {
+    self.records.get(actor_id).cloned()
+  }
+  
+  pub fn update_lease(
+    &mut self,
+    actor_id: &ActorID,
+    new_lease_id: LeaseID,
+  ) -> Result<()> {
+    let record = self.records.get_mut(actor_id)?;
+    record.current_lease_id = new_lease_id;
+    record.last_activity = now();
+    Ok(())
+  }
+}
+```
+
+---
+
+## Delegation Semantics
+
+### Direct Delegation
+
+```
+Actor A
+  ├─ gets lease_id=100
+  ├─ delegates to Actor B
+  │   └─ creates NEW lease_id=101
+  │       ├─ delegated_from: A
+  │       ├─ parent_lease: 100
+  │       └─ scope: subset of 100
+  │
+  └─ B's record.current_lease_id = 101
+```
+
+### Delegation Chain
+
+```
+A (lease=100, system priv)
+  │
+  ├→ B (lease=101, delegated from A)
+  │   │
+  │   └→ C (lease=102, delegated from B)
+  │       │
+  │       └→ D (lease=103, delegated from C)
+  │
+Depth chain: A → B → C → D
+Max depth per lease: prevents infinite delegation
+```
+
+---
+
+## Identity Verification
+
+### Signature Verification
+
+```rust
+fn verify_actor_envelope(envelope: &ActorEnvelope) -> Result<()> {
+  // 1. Look up actor's public key
+  let actor_record = delegation_table.get(&envelope.actor_id)?;
+  
+  // 2. Verify signature
+  ed25519::verify(
+    &actor_record.public_key,
+    &envelope.payload,
+    &envelope.signature,
+  )?;
+  
+  // 3. Verify intent hash
+  let computed_hash = Hash256::from_data(&envelope.payload);
+  if computed_hash != envelope.intent_hash {
+    return Err("Intent hash mismatch");
+  }
+  
+  Ok(())
+}
+```
+
+### Realm Verification
+
+```rust
+fn verify_realm(actor_id: &ActorID, realm_controller: &RealmController) -> Result<()> {
+  let realm = actor_id.split('@').nth(1).ok_or("Invalid actor ID")?;
+  
+  // Check realm is registered
+  let realm_config = realm_controller.get_config(realm)?;
+  
+  // Check realm is active (not suspended/revoked)
+  if realm_config.status != RealmStatus::Active {
+    return Err("Realm not active");
+  }
+  
+  Ok(())
+}
+```
+
+---
+
+## Authority Ceiling
+
+```
+Authority Ceiling = Max authority_level permitted for actor
+
+Examples:
+  Alice (Human):         ceiling = 1.0  (full authority possible)
+  Claude (Agent):        ceiling = 0.8  (always capped below human)
+  Service (Technical):   ceiling = 0.6  (limited system authority)
+
+Invariant: 
+  Any AuthorizedAction.authority_level ≤ actor.authority_ceiling
+```
+
+### Ceiling Enforcement
+
+```rust
+fn enforce_ceiling(
+  actor_record: &ActorRecord,
+  verdict: &AuthorityVerdict,
+) -> Result<f32> {
+  let final_level = verdict.authority_level.min(actor_record.authority_ceiling);
+  
+  if final_level < verdict.authority_level {
+    // Authority was capped by ceiling
+    log!("Authority capped by ceiling: {} → {}", 
+      verdict.authority_level, final_level);
+  }
+  
+  Ok(final_level)
+}
+```
+
+---
+
+## Actor Lifecycle
+
+### Creation
+
+```
+1. User/Admin registers actor
+   └─ POST /actors/register
+       ├─ actor_id = alice@alliance.ai
+       ├─ actor_kind = AH (human)
+       ├─ public_key = <ed25519 key>
+       └─ authority_ceiling = 1.0
+
+2. System creates ActorRecord
+   ├─ status = Active
+   ├─ current_lease_id = (default lease)
+   └─ created_at = now
+
+3. Stored in DelegationTable
+```
+
+### Activation
+
+```
+Initial lease issued to actor:
+  ├─ lease_id = 1000
+  ├─ actor_id = alice@alliance.ai
+  ├─ scope = [default permissions]
+  ├─ expiry = 24h from now
+  └─ Actor ready to use
+```
+
+### Suspension
+
+```
+Admin suspends actor:
+  └─ ActorRecord.status = Suspended
+
+Effect:
+  - No new actions accepted
+  - In-flight actions continue
+  - Leases not revoked yet
+```
+
+### Revocation
+
+```
+Admin revokes actor:
+  └─ ActorRecord.status = Revoked
+
+Effect:
+  - No action accepted
+  - All current leases marked REVOKED
+  - Delegation chain broken
+  - Full audit of all actor actions
+```
+
+---
+
+## Key Binding Verification
+
+### Per-Action Verification
+
+```rust
+fn verify_actor_for_action(
+  envelope: &ActorEnvelope,
+  action: &ArAction,
+  delegation_table: &DelegationTable,
+) -> Result<()> {
+  
+  // 1. Get actor record
+  let actor_record = delegation_table.get(&envelope.actor_id)?;
+  
+  // 2. Check status
+  if actor_record.status != ActorStatus::Active {
+    return Err(format!("Actor {} not active", envelope.actor_id));
+  }
+  
+  // 3. Verify signature (already done in Received state)
+  verify_actor_envelope(envelope)?;
+  
+  // 4. Check lease binding
+  let lease = lease_table.get(actor_record.current_lease_id)?;
+  if lease.actor_id != envelope.actor_id {
+    return Err("Lease actor mismatch");
+  }
+  
+  // 5. Check authority ceiling
+  // (done later in Authority Layer)
+  
+  Ok(())
+}
+```
+
+---
+
+## Multi-Actor Patterns
+
+### Human → AI Agent
+
+```
+Alice (human, lease=100)
+  │
+  └→ Delegates to Claude (agent)
+       ├─ new lease=101
+       ├─ scope: [analyze documents, write reports]
+       ├─ time: [9am-5pm EST]
+       └─ rate: [max 100 ops/hour]
+
+Claude's action:
+  ├─ envelope.actor_id = claude@api.anthropic
+  ├─ signature from Claude
+  ├─ lease_id = 101 (delegated from Alice)
+  └─ AAGA gate validates: scope covers operation
+```
+
+### Multi-Service Coordination
+
+```
+Service A (technical, lease=200)
+  │
+  ├→ needs data from Service B
+  └→ Service B (technical, lease=201)
+       └─ A requests authorization from B
+           ├─ B creates delegation lease=202 for A
+           ├─ scope: [read accounting table]
+           ├─ duration: [1 hour]
+           └─ A can now access B's data with lease=202
+```
+
+---
+
+## Conclusion
+
+**NKC Actor Model provides fine-grained identity binding.**
+
+Key properties:
+- ✅ **Identity-first** — Every action traced to actor
+- ✅ **Authority-bounded** — Ceilings prevent escalation
+- ✅ **Delegatable** — Clear chain of authority
+- ✅ **Multi-type** — Humans, agents, systems
+- ✅ **Auditable** — Full delegation history
+
+**Integration:** AAGA LeaseBound state validates actor ownership of lease.

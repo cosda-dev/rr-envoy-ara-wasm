@@ -1,0 +1,553 @@
+---
+header:
+  id: SMF://atrust.desktop-bridge.architecture-diagram.v1
+  intent: DECLARE_ARCHITECTURE
+  status: DESIGN_COMPLETE
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA + CRD
+  date: 2026-03-15
+---
+
+# ATRUST DESKTOP BRIDGE — ARCHITECTURE DIAGRAMS v1.0
+
+## 🏛️ SYSTEM ARCHITECTURE
+
+### Layer Stack (Vertical)
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 4: HI (Human Intelligence)                        │
+│ • Click, Touch, Biometric                              │
+└────────────────────┬────────────────────────────────────┘
+                     │
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 3: ATRUST (Authority Bootstrap BIOS)              │
+│                                                         │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
+│  │ AVS          │  │ ASO          │  │ ATK          │  │
+│  │ (UI Surface) │  │ (Auth)       │  │ (Token)      │  │
+│  └──────────────┘  └──────────────┘  └──────────────┘  │
+│                                                         │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  │
+│  │ Bridge       │  │ Trust        │  │ ARA/RCS      │  │
+│  │ (X-Device)   │  │ (Device)     │  │ (Policy)     │  │
+│  └──────────────┘  └──────────────┘  └──────────────┘  │
+└────────────────────┬────────────────────────────────────┘
+                     │ ATK (Authority Token)
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 2: RADA (Authority Runtime Executor)              │
+│ • Royda Reactor                                         │
+│ • NEP Execution                                         │
+│ • APE Engines                                           │
+└────────────────────┬────────────────────────────────────┘
+                     │ Runtime Context
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 1: HACE STUDIO (Build Surface)                    │
+│ • Engine Tree                                           │
+│ • CAEM Map                                              │
+│ • Execution Console                                     │
+└────────────────────┬────────────────────────────────────┘
+                     │ Execution
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 0: COSDA (Execution Universe)                     │
+│ • Macro Engines                                         │
+│ • Ecosystem Execution                                   │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🔄 ATRUST INTERNAL ARCHITECTURE
+
+### Module Interaction (Horizontal)
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                        ATRUST DESKTOP                           │
+│                                                                 │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ AVS (Authority Visual Surface)                           │  │
+│  │ • Flutter UI                                             │  │
+│  │ • Auth option buttons                                    │  │
+│  │ • Loading states                                         │  │
+│  └───────────────────────┬──────────────────────────────────┘  │
+│                          │ Auth Request                        │
+│                          ▼                                      │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ ASO (Authority Sign-On)                                  │  │
+│  │ ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  │  │
+│  │ │ Google   │  │ Apple    │  │ Email    │  │ Mobile   │  │  │
+│  │ │ Adapter  │  │ Adapter  │  │ Adapter  │  │ QR Bridge│  │  │
+│  │ └──────────┘  └──────────┘  └──────────┘  └──────────┘  │  │
+│  │                          │                               │  │
+│  │                          ▼ Identity                      │  │
+│  │                    ┌──────────┐                          │  │
+│  │                    │ AOC      │                          │  │
+│  │                    │ Mapper   │                          │  │
+│  │                    └──────────┘                          │  │
+│  └───────────────────────┬──────────────────────────────────┘  │
+│                          │ AOC + Session                       │
+│                          ▼                                      │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ Device Trust Layer                                       │  │
+│  │ ┌──────────┐  ┌──────────┐  ┌──────────┐                │  │
+│  │ │ Hardware │  │ TPM      │  │ Trust    │                │  │
+│  │ │ Fingerpr.│  │ Attest.  │  │ Scorer   │                │  │
+│  │ └──────────┘  └──────────┘  └──────────┘                │  │
+│  └───────────────────────┬──────────────────────────────────┘  │
+│                          │ Device ID + Trust Level             │
+│                          ▼                                      │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ ATK (Authority Token Kernel)                             │  │
+│  │ ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐  │  │
+│  │ │ Role     │  │ ARA      │  │ Token    │  │ Signer   │  │  │
+│  │ │ Resolver │  │ Perms    │  │ Assembly │  │          │  │  │
+│  │ └──────────┘  └──────────┘  └──────────┘  └──────────┘  │  │
+│  └───────────────────────┬──────────────────────────────────┘  │
+│                          │ Signed ATK                          │
+│                          ▼                                      │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ RCS (Rule Contract System)                               │  │
+│  │ • Validate ATK                                           │  │
+│  │ • Check ARA permissions                                  │  │
+│  │ • Apply governance rules                                 │  │
+│  └───────────────────────┬──────────────────────────────────┘  │
+│                          │ Approved                            │
+│                          ▼                                      │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │ Rada Connector                                           │  │
+│  │ • Inject ATK into runtime context                        │  │
+│  │ • Signal "authority_ready"                               │  │
+│  └───────────────────────┬──────────────────────────────────┘  │
+└──────────────────────────┼──────────────────────────────────────┘
+                           │ ATK in Rada Context
+                           ▼
+                    ┌──────────────┐
+                    │ Hace Studio  │
+                    │ (with Auth)  │
+                    └──────────────┘
+```
+
+---
+
+## 🌐 CROSS-DEVICE BRIDGE FLOW
+
+```
+┌────────────────────┐                    ┌────────────────────┐
+│ DESKTOP            │                    │ MOBILE             │
+│ (Atrust Desktop)   │                    │ (Atrust Mobile)    │
+└────────────────────┘                    └────────────────────┘
+         │                                          │
+         │ 1. User clicks "Use Mobile"              │
+         ▼                                          │
+  ┌─────────────┐                                   │
+  │ Generate    │                                   │
+  │ Challenge   │                                   │
+  └─────────────┘                                   │
+         │                                          │
+         │ 2. Display QR Code                       │
+         ▼                                          │
+  ┌─────────────┐                                   │
+  │ QR Code     │◄──────────────────────────────────┤
+  │ (Challenge) │  3. Mobile scans QR               │
+  └─────────────┘                                   │
+         │                                          ▼
+         │                                   ┌─────────────┐
+         │                                   │ Decode      │
+         │                                   │ Challenge   │
+         │                                   └─────────────┘
+         │                                          │
+         │                                          │ 4. Biometric prompt
+         │                                          ▼
+         │                                   ┌─────────────┐
+         │                                   │ Sign with   │
+         │                                   │ Mobile Key  │
+         │                                   └─────────────┘
+         │                                          │
+         │  5. Send signed challenge via WebSocket  │
+         │◄─────────────────────────────────────────┤
+         ▼                                          │
+  ┌─────────────┐                                   │
+  │ Verify      │                                   │
+  │ Signature   │                                   │
+  └─────────────┘                                   │
+         │                                          │
+         │ 6. Success → Continue auth              │
+         ▼                                          │
+  ┌─────────────┐                                   │
+  │ Device      │                                   │
+  │ Pairing     │                                   │
+  └─────────────┘                                   │
+         │                                          │
+         │ 7. Trust level upgraded to Green        │
+         ▼                                          │
+  ┌─────────────┐                                   │
+  │ ATK Minted  │                                   │
+  └─────────────┘                                   │
+```
+
+---
+
+## 🔐 SECURITY ARCHITECTURE
+
+### Trust Levels & States
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ DEVICE TRUST STATES                                        │
+├────────────────────────────────────────────────────────────┤
+│                                                            │
+│  ┌──────────────────┐                                     │
+│  │ GREEN (≥80)      │                                     │
+│  │ • TPM/TEE bound  │ → Full access                       │
+│  │ • Paired mobile  │ → All features                      │
+│  │ • Clean history  │                                     │
+│  └──────────────────┘                                     │
+│                                                            │
+│  ┌──────────────────┐                                     │
+│  │ YELLOW (50-79)   │                                     │
+│  │ • No TPM/TEE     │ → Limited access                    │
+│  │ • New device     │ → Basic features only               │
+│  │ • First time     │ → Warning displayed                 │
+│  └──────────────────┘                                     │
+│                                                            │
+│  ┌──────────────────┐                                     │
+│  │ RED (<50)        │                                     │
+│  │ • Watchlisted    │ → Deny or very restricted           │
+│  │ • Compromised    │ → Read-only mode                    │
+│  │ • Suspicious     │ → Require admin approval            │
+│  └──────────────────┘                                     │
+└────────────────────────────────────────────────────────────┘
+```
+
+### Security Layers
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 7: HI Sovereign Control                           │
+│ • Hard-cut authority                                    │
+│ • Recall approval                                       │
+└────────────────────┬────────────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 6: Helio Command & Control                        │
+│ • Remote recall commands                                │
+│ • Evidence validation                                   │
+└────────────────────┬────────────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 5: ATRUST Guardian                                │
+│ • ATK lifecycle control                                 │
+│ • Resource isolation                                    │
+│ • Anomaly detection                                     │
+└────────────────────┬────────────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 4: RCS/ARA (Policy Layer)                         │
+│ • Permission checking                                   │
+│ • Governance rules                                      │
+└────────────────────┬────────────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 3: ATK Cryptography                               │
+│ • EdDSA signing                                         │
+│ • Token validation                                      │
+└────────────────────┬────────────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 2: Device Trust (TPM/TEE)                         │
+│ • Hardware attestation                                  │
+│ • Secure key storage                                    │
+└────────────────────┬────────────────────────────────────┘
+                     ▼
+┌─────────────────────────────────────────────────────────┐
+│ LAYER 1: OS Substrate                                   │
+│ • Process isolation                                     │
+│ • Filesystem permissions                                │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 🎯 DATA FLOW ARCHITECTURE
+
+### Identity → Authority → Execution
+
+```
+┌─────────────┐
+│ Web2        │
+│ Identity    │  (Google, Apple, Email)
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ Identity    │  Normalize
+│ Adapter     │  ├─ provider: "google"
+└──────┬──────┘  ├─ id: "12345"
+       │         └─ email: "user@example.com"
+       ▼
+┌─────────────┐
+│ AOC         │  Map to Era 5
+│ Mapper      │  Web2 ID → AOC-001-ALPHA
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ Device      │  Bind to hardware
+│ Trust       │  ├─ fingerprint: hash_abc
+└──────┬──────┘  └─ trust: Green
+       │
+       ▼
+┌─────────────┐
+│ Role        │  Resolve roles
+│ Resolver    │  AOC → [ARCHITECT, OWNER]
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ ARA         │  Load permissions
+│ Permissions │  Roles → [build_engine, deploy_reda, ...]
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ ATK         │  Mint token
+│ Minter      │  Sign(AOC + Roles + Perms + Device)
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ RCS         │  Validate
+│ Validation  │  Check governance rules
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ Rada        │  Inject
+│ Connector   │  ATK → Runtime context
+└──────┬──────┘
+       │
+       ▼
+┌─────────────┐
+│ Hace        │  Execute
+│ Studio      │  Build with authority
+└─────────────┘
+```
+
+---
+
+## 🗂️ STORAGE ARCHITECTURE
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ ATRUST LOCAL STORAGE                                    │
+├─────────────────────────────────────────────────────────┤
+│                                                         │
+│  ┌────────────────────────────────────────────────┐    │
+│  │ Session Store (Memory/Redis)                   │    │
+│  │ • session_id → {aoc, device_id, created_at}    │    │
+│  │ • TTL: 24h                                      │    │
+│  └────────────────────────────────────────────────┘    │
+│                                                         │
+│  ┌────────────────────────────────────────────────┐    │
+│  │ Device Bindings (SQLite/PostgreSQL)            │    │
+│  │ • device_fingerprint → {aoc, trust, timestamp} │    │
+│  │ • Persistent                                    │    │
+│  └────────────────────────────────────────────────┘    │
+│                                                         │
+│  ┌────────────────────────────────────────────────┐    │
+│  │ Identity Mappings (Database)                   │    │
+│  │ • web2_id_hash → aoc                            │    │
+│  │ • Persistent                                    │    │
+│  └────────────────────────────────────────────────┘    │
+│                                                         │
+│  ┌────────────────────────────────────────────────┐    │
+│  │ Crypto Keys (OS Keychain/TPM)                  │    │
+│  │ • Atrust private key (EdDSA)                    │    │
+│  │ • Device keys                                   │    │
+│  └────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────┐
+│ HELIO CLOUD STORAGE                                     │
+├─────────────────────────────────────────────────────────┤
+│                                                         │
+│  • AOC Registry (Actor → Roles)                        │
+│  • Role Definitions (Role → Permissions)               │
+│  • Device Registry (All bound devices)                 │
+│  • Audit Logs (All auth events)                        │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 📡 NETWORK ARCHITECTURE
+
+```
+┌────────────────┐                      ┌────────────────┐
+│ ATRUST DESKTOP │                      │ HELIO CLOUD    │
+└────────────────┘                      └────────────────┘
+         │                                       │
+         │ 1. AOC Resolution                     │
+         ├──────────────────────────────────────►│
+         │   POST /api/aoc/resolve               │
+         │   { web2_id: "hash..." }              │
+         │◄──────────────────────────────────────┤
+         │   { aoc: "AOC-001" }                  │
+         │                                       │
+         │ 2. Role Lookup                        │
+         ├──────────────────────────────────────►│
+         │   GET /api/roles?aoc=AOC-001          │
+         │◄──────────────────────────────────────┤
+         │   { roles: ["ARCHITECT", "OWNER"] }   │
+         │                                       │
+         │ 3. Device Registration                │
+         ├──────────────────────────────────────►│
+         │   POST /api/device/register           │
+         │   { fingerprint, aoc, trust }         │
+         │◄──────────────────────────────────────┤
+         │   { device_id: "..." }                │
+         │                                       │
+         │ 4. Audit Event                        │
+         ├──────────────────────────────────────►│
+         │   POST /api/audit/log                 │
+         │   { event: "auth_success", ... }      │
+         │                                       │
+
+┌────────────────┐                      ┌────────────────┐
+│ ATRUST DESKTOP │                      │ OAuth Provider │
+└────────────────┘                      │ (Google/Apple) │
+         │                              └────────────────┘
+         │ 1. Initiate OAuth                     │
+         ├──────────────────────────────────────►│
+         │   Redirect to provider                │
+         │                                       │
+         │ 2. User authenticates                 │
+         │                                       │
+         │ 3. OAuth callback                     │
+         │◄──────────────────────────────────────┤
+         │   ?code=abc&state=xyz                 │
+         │                                       │
+         │ 4. Exchange code for token            │
+         ├──────────────────────────────────────►│
+         │   POST /token                         │
+         │◄──────────────────────────────────────┤
+         │   { id_token, access_token }          │
+```
+
+---
+
+## 🔀 INTEGRATION ARCHITECTURE
+
+### Atrust ↔ Studio Integration
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ HACE STUDIO                                             │
+├─────────────────────────────────────────────────────────┤
+│                                                         │
+│  ┌────────────────────────────────────────────────┐    │
+│  │ Studio Startup Sequence                        │    │
+│  │                                                 │    │
+│  │ 1. Check for ATK in environment                │    │
+│  │    ├─ If found: Parse + validate               │    │
+│  │    └─ If not found: Call Atrust                │    │
+│  │                                                 │    │
+│  │ 2. If calling Atrust:                          │    │
+│  │    ├─ IPC call: atrust.request_authority()     │    │
+│  │    ├─ Wait for Atrust window                   │    │
+│  │    └─ Receive ATK after user auth              │    │
+│  │                                                 │    │
+│  │ 3. Store ATK in Studio context                 │    │
+│  │                                                 │    │
+│  │ 4. Enable features based on ARA permissions    │    │
+│  │    ├─ ARCHITECT: Show engine builder           │    │
+│  │    ├─ OWNER: Show governance panel             │    │
+│  │    ├─ OPERATOR: Show execution console         │    │
+│  │    └─ VIEWER: Read-only mode                   │    │
+│  └────────────────────────────────────────────────┘    │
+│                                                         │
+│  ┌────────────────────────────────────────────────┐    │
+│  │ Studio Runtime Checks                          │    │
+│  │                                                 │    │
+│  │ Before any action:                             │    │
+│  │ 1. Extract ATK from context                    │    │
+│  │ 2. Call RCS.check_permission(action, ATK)      │    │
+│  │ 3. If allowed: Execute                         │    │
+│  │ 4. If denied: Show error message               │    │
+│  └────────────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 📈 SCALABILITY ARCHITECTURE
+
+### CAEM Position (Fractal Model)
+
+```
+TERA SCALE
+└─ Cosda Ecosystem
+   │
+   ▼
+MACRO SCALE
+└─ Sodina / Feda (Digital Nations)
+   │
+   ▼
+MEGA SCALE
+└─ Mada (Macro Alliances, DAO 2.0)
+   │
+   ▼
+MINI SCALE
+└─ Hace Studio (Build Surface)
+   │
+   ▼
+MICRO SCALE ← ATRUST IS HERE
+└─ Atrust (Authority Bootstrap)
+   ├─ AVS (UI)
+   ├─ ASO (Auth)
+   ├─ ATK (Token)
+   └─ ... (9 modules total)
+   │
+   ▼
+NANO SCALE
+└─ Individual Functions
+   ├─ Hash device fingerprint
+   ├─ Verify signature
+   └─ ... (atomic operations)
+```
+
+---
+
+## ✅ ARCHITECTURE VALIDATION
+
+```yaml
+architectural_quality:
+  - [✓] Clear layer separation
+  - [✓] Well-defined interfaces
+  - [✓] Security in depth
+  - [✓] Scalable design
+  - [✓] Platform agnostic (with adapters)
+  - [✓] Testable components
+  - [✓] Observable (audit trails)
+  - [✓] Resilient (error handling)
+  
+implementation_readiness:
+  - [✓] Can be implemented incrementally
+  - [✓] Modules can be parallelized
+  - [✓] Integration points clear
+  - [✓] Testing strategy defined
+```
+
+---
+
+**STATUS:** ✅ ARCHITECTURE COMPLETE  
+**VERSION:** Atrust Architecture Diagrams v1.0  
+**COVERAGE:** Complete system (9 modules + integrations)  
+**DATE:** 2026-03-15  
+**AUTHORITY:** CSA + CRD

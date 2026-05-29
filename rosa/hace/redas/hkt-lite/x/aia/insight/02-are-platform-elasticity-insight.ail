@@ -1,0 +1,128 @@
+---
+header:
+  id: SMF://hkt.lite.insight.platform-elasticity.v0.1.0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  version: "0.1.0"
+  domain: hkt-lite.insight
+  source_docs:
+    - "T:/docs/rda/hkt-lite/HKT-lite Integration Design v1.5.html"
+  tags: [hkt-lite, platform-elasticity, are, ara, rda, insight]
+  created: "2026-03-01"
+---
+
+# Insight: Platform Elasticity Model — ARE là Execution Semantics, Platform là Substrate
+
+## Từ v1.5: Sự Thay Đổi Mô Hình Tư Duy
+
+Tài liệu v1.5 mở rộng RDA architecture từ Windows-centric (v1.2) sang **Platform Elasticity Model**.
+
+Luận điểm cốt lõi:
+
+> RDA không phụ thuộc platform. RDA phụ thuộc ARE Contract Layer.
+
+```
+Physical Platform (Android / Windows / Linux / Web / SoC)
+        ↓
+Host OS Runtime
+        ↓
+ARE Contract Layer (NKC + CKC + ARA + DIM)
+        ↓
+RDA (A3 Artifact)
+```
+
+Platform là **Execution Substrate**. ARE mới là **Sovereign Execution Semantics**.
+
+## Ma Trận RDA Platform (v1.5)
+
+| Variant | Type | Host | ARE Mode |
+|---------|------|------|----------|
+| android-original | Original | Android | SDK via JNI |
+| windows-original | Original | Windows | SDK via COM/DLL |
+| linux-original | Original | Linux | SDK via .so |
+| ios-original | Original | iOS | SDK via Swift/ObjC |
+| web-original | Original | Browser | WASM via Emscripten |
+| halios | Refined | Linux | Linux as hypervisor for ARE |
+| marios | Refined | Android | Android as hypervisor for ARE |
+
+**Key:** Android-original ≠ Android app thông thường. Nó là Android host + ARE enclave.
+Halios ≠ Linux distro. Nó là Linux làm hypervisor cho ARE.
+
+## ARA — Judicial Envelope (Thêm mới trong v1.5)
+
+ARA (Authority Right Action) là lớp bao trùm toàn bộ logic quyền:
+
+```
+ARE State Machine States (v1.5):
+  BOOTSTRAP → READY → REQUEST_RECEIVED → ARA_REVIEW
+     → ARA_REJECTED | AUTHORIZED → SCHEDULED → EXECUTING
+     → SUSPENDED | COMMIT_PENDING → COMMITTED
+```
+
+ARA không phải module phụ. ARA là **lớp bao trùm logic quyền**:
+- Không có ARA → ARE = WASM runtime tối ưu
+- Có ARA → ARE = **Digital Judicial Execution Engine**
+
+## ABC Borrow Rules (ARME) — Mới trong v1.5
+
+Property borrow model sử dụng Rust-inspired borrow rules:
+
+```yaml
+RULE_1_NO_MUTABLE_CONFLICT:
+  id: R1
+  phát_biểu: Không thể tồn tại 2 mutable lease cùng lúc trên cùng property
+  enforcement: ARE rejects mutable lease request nếu lease hiện tại còn active
+  failure_mode: REJECT với error code AUTH_CONFLICT_MUTABLE
+
+RULE_2_NO_MIXED_CONFLICT:
+  id: R2
+  # khi có immutable reader đang active, không được cấp mutable lease
+```
+
+## Action Type System (v1.5)
+
+```yaml
+action_types:
+  READ:       # Immutable borrow, có thể song song
+  EXECUTE:    # Immutable hoặc scoped execute
+  MUTATE:     # Exclusive mutable lease, không song song
+  CONFIGURE:  # Operator authority required
+  PUBLISH:    # Owner authority + Alue seal
+  TRANSFER:   # Move ownership
+  REVOKE:     # Owner hoặc Royal
+  DESTROY:    # Root authority, auto-revoke all leases
+```
+
+## Implication cho HKT-Lite
+
+### HKT-Lite dưới Platform Elasticity Model:
+
+1. HKT-Lite Phase-0 (Windows) đã cover `windows-original` case
+2. Phase-1+ cần extend sang `linux-original` và potentially `halios`
+3. ARE bootstrapping cho HKT-Lite phải có `ARA_REVIEW` gate trước mỗi refine session
+
+### Dangling Authority Prevention trong HKT Context:
+
+```yaml
+triggers:
+  - Refine session bị abort
+  - Artifact bị delete trước khi seal
+  - Authority transfer giữa T3C actors
+
+actions_khi_trigger:
+  - Auto revoke tất cả active lease trong refine EC
+  - Log immutable trace
+  - Không để orphan authority tồn tại
+```
+
+## Kết Luận
+
+v1.5 không thay đổi HKT-lite core storage model nhưng thêm **3 lớp context quan trọng**:
+1. Platform Elasticity — HKT-Lite cần plan cho multi-platform (không chỉ Windows)
+2. ARA gate — mọi refine session phải có judicial review trước execution
+3. ABC borrow rules — property lease model cho artifact store phải ARME-compliant
+
+---
+
+*AIA Insight — không promote, không seal. Chờ HI review.*

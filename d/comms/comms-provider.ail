@@ -1,0 +1,96 @@
+aid: comms-provider
+name: Comms MCP Provider (Slack/Teams)
+version: v1.0.0
+translate:
+  vi: "Nhà cung cấp MCP truyền thông (Slack/Teams)"
+  zh: "通讯 MCP 提供者（Slack/Teams）"
+  ar: "موفّر الاتصالات MCP (Slack/Teams)"
+mcp:
+  transport: stdio
+  command: ha:/bin/mcp-comms
+  tools:
+    - id: chat.post
+      mode: write
+      enabled: false
+      intent: "Gửi message theo template (require consent + evidence)"
+    - id: chat.history
+      mode: readonly
+      intent: "Đọc lịch sử kênh/đoạn hội thoại"
+    - id: chat.list.channels
+      mode: readonly
+      intent: "Liệt kê kênh được phép (allowlist)"
+    - id: threads.reply
+      mode: write
+      enabled: false
+      intent: "Trả lời trong thread (giữ ngữ cảnh, consent gate)"
+security:
+  readonly_default: true
+  allowlist:
+    enabled: true
+    channels:
+      - "ops-alerts"
+      - "engineering-ci"
+      - "alliance-hi"
+    recipients:
+      - "ops@alliance.local"
+      - "hi@alliance.local"
+  rate_limit:
+    per_minute: 6
+  template_enforce:
+    required: true
+    fields:
+      - "title"
+      - "body"
+      - "ref_to"
+      - "ledger_id"
+env:
+  COMM_PLATFORM: "${env:COMM_PLATFORM}" # slack|teams
+  SLACK_TOKEN: "${env:SLACK_TOKEN}"
+  TEAMS_TOKEN: "${env:TEAMS_TOKEN}"
+  DEFAULT_CHANNEL: "ops-alerts"
+reference:
+  canon_master: go:/.olym/aia/master-rules.md
+  ledger_root: "pl:/"
+usage:
+  examples:
+    - tool: chat.post
+      enabled: false
+      args:
+        channel: "ops-alerts"
+        template:
+          title: "Build Failed"
+          body: "Crate X failed on step cargo test. See evidence bundle."
+          ref_to: "go:/.olym/infra/build-pipeline.md"
+          ledger_id: "pl:/records/2026/02/24/abcd1234"
+    - tool: chat.history
+      args:
+        channel: "engineering-ci"
+        since: "2026-02-01T00:00:00Z"
+policy:
+  write_requires:
+    - "Human confirm (HIE) + consent"
+    - "Attach evidence (ledger_id)"
+  pii_guard:
+    redaction: true
+---
+
+# Comms MCP (Slack/Teams) – Hybrid AIL
+
+Mục tiêu: Cầu nối người-thật trong Alliance để phê duyệt nhanh, cảnh báo CI/CD, điều phối nhiệm vụ, và ghi nhận quyết định vào sổ cái bất biến.
+
+Tỷ lệ ngôn ngữ: 80% Việt – 20% English terms.
+
+## Thành phần
+- chat.post: gửi message theo template; require consent; auto-attach ref_to và ledger_id.
+- chat.history: đọc lịch sử kênh để tóm tắt/insight (readonly).
+- chat.list.channels: liệt kê kênh trong allowlist để tránh gửi sai nơi.
+- threads.reply: giữ ngữ cảnh trong thread; vẫn require consent.
+
+## Quy tắc
+- Readonly mặc định; mọi write có gate (Human confirm + evidence).
+- Template enforce: buộc title/body/ref_to/ledger_id.
+- Rate-limit; allowlist channel/recipients; PII redaction trước khi gửi.
+
+## Tuân thủ
+- Địa chỉ ảo ha:/ ho:/ go:/ pl:/; không path vật lý.
+- EFC -> EFA -> FEH; artefact là vật liệu, logic là linh hồn.

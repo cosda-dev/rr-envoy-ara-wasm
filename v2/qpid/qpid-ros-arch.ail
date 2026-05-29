@@ -1,0 +1,991 @@
+# QPID — ROS RUNTIME ARCHITECTURE CANON v1.0
+## QIPE · SDM · Pattern Registry · AIA Learn · Audit
+
+```yaml
+header:
+  id: SMF://hace.qpid.ros-arch.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: "CSA"
+  date: "2026-02-28"
+  depends_on: "qpid-canon.ail v1.1"
+```
+
+---
+
+## 🗺️ I. VỊ TRÍ TRONG ROS STACK
+
+```yaml
+ros_placement:
+  layer:   "ARE / k.mother — pre-validation phase"
+  scope:   "Identity parsing + semantic decoding"
+  not_a:   "Storage layer / DB / Registry API"
+
+  integration_points:
+    before:  "FAP validation (step_1)"
+    used_by: ["ARE", "ERPE", "RCME", "AIA", "k.mother", "CEP"]
+    emits:   "QPID_PARSE_EVENT → ERPE evidence stream"
+
+  pipeline_position: |
+    [INPUT] → QIPE → SDM → PatternRegistry
+           → Canonicalize → SigVerify → Decode
+           → HookDispatch → AIA.learn → AuditEmit
+           → [ARE / k.mother downstream]
+```
+
+---
+
+## 🏗️ II. KIẾN TRÚC TỔNG THỂ
+
+```yaml
+components:
+  QIPE:
+    full: "Queryable Identity Processing Engine"
+    role: "Orchestrator — parse / validate / canonicalize / dispatch"
+    properties: [stateless, deterministic, no_network, side_effect_free_core]
+
+  SDM:
+    full: "Schema Decode Memory"
+    role: "In-memory schema registry — replaces runtime DB lookup"
+    layers: [core, publish, edge, cache]
+
+  PatternRegistry:
+    role: "Grammar + pattern rules cho edge detect & validation"
+    content: ["ABNF grammars", "regex patterns", "fixed-length tables"]
+
+  Canonicalizer:
+    role: "Enforce canonical form trước khi sign / hash"
+
+  SignatureVerifier:
+    role: "Verify ed25519 / FALCON / ECDSA per schema"
+
+  HookDispatcher:
+    role: "Emit typed events sau decode thành công"
+
+  AIAObserver:
+    role: "Passive learning — consume parse metadata"
+    constraint: "NEVER modify schema / QPID"
+
+  AuditEmitter:
+    role: "Push QPID_PARSE_EVENT vào ERPE stream"
+```
+
+---
+
+## ⚙️ III. QIPE — PROCESSING ENGINE
+
+### 3.1 State Machine
+
+```yaml
+qipe_state_machine:
+  states:
+    S0_START:      "Nhận raw identity string"
+    S1_DETECT:     "Edge detect scheme + prefix"
+    S2_TOKENIZE:   "Split theo separator hierarchy"
+    S3_SDM_LOAD:   "Resolve schema từ SDM (O1 lookup)"
+    S4_VALIDATE:   "Pattern match / fixed-len / choice check"
+    S5_CANONICALIZE: "Enforce canonical form"
+    S6_VERIFY_SIG: "Signature verify nếu schema yêu cầu"
+    S7_DECODE:     "Map positions → typed field_map"
+    S8_DISPATCH:   "Emit hooks → ARE / k.mother"
+    S9_LEARN:      "Push metadata → AIA Observer"
+    S10_AUDIT:     "Emit QPID_PARSE_EVENT → ERPE"
+    S11_END:       "Return decoded QPID object"
+    S_REJECT:      "Hard reject + audit_fail + alert"
+
+  transitions:
+    S0 → S1:  "always"
+    S1 → S2:  "scheme or pattern detected"
+    S1 → S_REJECT: "unknown / malformed"
+    S2 → S3:  "tokens valid"
+    S3 → S4:  "schema found in SDM"
+    S3 → S_REJECT: "prefix unknown → SDM miss"
+    S4 → S5:  "pattern valid"
+    S4 → S_REJECT: "violation: length / count / type"
+    S5 → S6:  "schema.sig_required = true"
+    S5 → S7:  "schema.sig_required = false"
+    S6 → S7:  "sig valid"
+    S6 → S_REJECT: "sig invalid"
+    S7 → S8:  "decode success"
+    S8 → S9:  "always (async)"
+    S9 → S10: "always (async)"
+    S10 → S11: "always"
+```
+
+### 3.2 Pipeline Steps — Chi Tiết
+
+```yaml
+qipe_pipeline:
+
+  S1_edge_detect:
+    modes:
+      strict:   "Requires scheme prefix: qid:// | qia:// | qed://"
+      loose:    "4-char prefix + v{N} + segment pattern"
+      embedded: "Scan text stream — tìm QPID pattern trong prose"
+    order:
+      1: "scheme://  check"
+      2: "prefix pattern check"
+      3: "signature pattern check"
+      4: "length profile check"
+    fallback: "S_REJECT nếu không match bất kỳ mode nào"
+
+  S2_tokenize:
+    split_hierarchy:
+      L1: "://"   → scheme + rest
+      L2: "/"     → authority + path + query
+      L3: "." | "-" → segments (theo platform separator)
+      L4: "?"     → path + query (qia only)
+      L5: "&"     → query conditions (qia only)
+      L6: ":"     → alg:value (sig only)
+      L7: "+"     → ze multi-proof (if applicable)
+    normalize:
+      placeholder: "'~' giữ nguyên — không skip"
+      case:        "lowercase enforce"
+      trim:        "Strip leading/trailing whitespace"
+
+  S3_sdm_load:
+    input:    "namespace + prefix"
+    lookup:   "SDM[prefix.version] → O(1)"
+    no_network: true
+    on_miss:
+      check:    "SDM.publish_layer"
+      fallback: "SDM.cache_layer"
+      final:    "REJECT if not found anywhere"
+
+  S4_validate:
+    checks:
+      segment_count:   "tokens.count == schema.fixed_segment_count"
+      fixed_length:    "value.len == schema.segment[n].length"
+      allowed_types:   "value matches type constraint"
+      choice_values:   "value ∈ schema.segment[n].choices"
+      no_duplicate_pos: "Không có 2 segment cùng index"
+    reject_fast:       "First violation → REJECT immediately"
+
+  S5_canonicalize:
+    enforce:
+      separator:     "Replace '-' → '.' for canonical"
+      case:          "lowercase all"
+      placeholder:   "'~' explicit (không empty)"
+      query_sort:    "qia: lexicographic sort by key"
+      ze_sort:       "Ascending hex circuit_id"
+    output:          "canonical_string (dùng cho sig input)"
+
+  S6_verify_sig:
+    input:   "canonical_string without sig segment"
+    hash:    "SHA-256(canonical_string)"
+    verify:  "alg.verify(hash, sig_value, public_key)"
+    key_src: "SDM schema → public_key_ref"
+    skip_if: "schema.sig_required = false"
+
+  S7_decode:
+    output:
+      schema_id:    "gov.vn.citizen.v1"
+      prefix:       "gvct"
+      scheme:       "qid | qia | qed"
+      field_map:    "{entity_code: '0123...', issue_epoch: 20240101}"
+      typed_values: "Type-coerced values"
+      flags:        "optional / placeholder / multi-proof"
+      raw:          "Original string preserved"
+      canonical:    "Canonical form"
+```
+
+### 3.3 Performance
+
+```yaml
+performance:
+  complexity:
+    S1_detect:   "O(1)  — pattern prefix check"
+    S2_tokenize: "O(n)  — n = string length"
+    S3_sdm:      "O(1)  — hash map lookup"
+    S4_validate: "O(k)  — k = segment count"
+    S5_canon:    "O(n)"
+    S6_sig:      "O(1)  — fixed-size verify"
+    S7_decode:   "O(k)"
+    total:       "O(n) — linear in string length"
+  memory:
+    qipe_core:   "< 1 MB (stateless)"
+    sdm_core:    "< 5 MB (baked schemas)"
+    sdm_publish: "< 50 MB (500+ schemas)"
+  edge_ready:    true
+  wasm_ready:    true
+  no_heap_alloc_hot_path: true
+```
+
+---
+
+## 🧠 IV. SDM — SCHEMA DECODE MEMORY
+
+### 4.1 Architecture — 4 Layers
+
+```yaml
+sdm_layers:
+
+  L1_core:
+    name: "Core Baked Schemas"
+    size: "< 5 MB"
+    load_time: "ARE startup / WASM init"
+    mutable: false
+    source: "Compiled into binary (sealed)"
+    schemas:
+      - "hace.* (haag, hape, haci, hcge)"
+      - "qpid.meta.v1"
+      - "qpid.sig.v1"
+
+  L2_publish:
+    name: "Published Global Schema Registry"
+    size: "< 50 MB (500+ schemas)"
+    load_time: "CEP assembly phase"
+    mutable: false
+    source: "Sealed .sio bundle — poly-ledger anchored"
+    update: "Schema bundle version bump"
+    schemas: "EN-13, EN-14, HS Code, CPC, ISO, GS1, SWIFT, etc."
+
+  L3_edge:
+    name: "Edge/Device Local Subset"
+    size: "< 2 MB"
+    load_time: "Device provisioning"
+    mutable: false
+    source: "Subset của L2 cho domain cụ thể"
+    example: "Agriculture device chỉ cần HS Code + EUDR schemas"
+
+  L4_cache:
+    name: "Runtime Resolve Cache"
+    size: "< 512 KB"
+    load_time: "Runtime — lazy populate"
+    mutable: "Append-only (session)"
+    source: "Resolved từ L2 khi first access"
+    eviction: "LRU, session-scoped"
+    note: "Fallback cho prefix chưa trong L3"
+
+  lookup_order: "L1 → L3 → L4 → L2 → REJECT"
+  no_network_at_runtime: true
+```
+
+### 4.2 Schema Object Structure
+
+```yaml
+sdm_schema_object:
+  id:              "namespace.version  e.g. gov.vn.citizen.v1"
+  prefix:          "gvct"
+  scheme_allowed:  "[qid | qia | qed | all]"
+  fixed_seg_count: 4
+  sig_required:    true
+  sig_position:    "last"  # hoặc index cụ thể
+  sig_algorithms:  ["e7", "k7", "e5"]
+  public_key_ref:  "SDM.key_store[issuer_id]"
+
+  segments:
+    - index: 0
+      name:     "schema_ref"
+      type:     "slug"
+      length:   null   # variable
+      optional: false
+
+    - index: 1
+      name:     "entity_code"
+      type:     "fixed16"
+      length:   16
+      optional: false
+
+    - index: 2
+      name:     "issue_epoch"
+      type:     "int"
+      length:   8
+      optional: false
+
+    - index: 3
+      name:     "signature"
+      type:     "b58-48"
+      length:   48
+      optional: false
+
+  pattern:         "^[a-z]{4}\.v[0-9]+\.[a-f0-9]{16}\.[0-9]{8}\.[e-k][57]:[1-9A-HJ-NP-Za-km-z]{48}$"
+  grammar_ref:     "ABNF:gov.vn.citizen.v1"
+
+  mto:
+    vi: "Định danh công dân Việt Nam"
+    en: "Vietnamese Citizen Identity"
+```
+
+### 4.3 SDM Bundle Format (.sio)
+
+```yaml
+sdm_bundle:
+  format: ".sio  (sealed, deterministic)"
+  filename: "sdm-publish-v{N}.sio"
+
+  manifest:
+    version:       "sdm-publish.v3"
+    schema_count:  512
+    merkle_root:   "SHA256:..."
+    sealed_at:     "2026-02-28T00:00:00Z"
+    authority:     "CGE / Schema Registry Board"
+
+  structure: |
+    sdm-publish-v3.sio/
+    ├── manifest.ail
+    ├── seal.log
+    ├── schemas/
+    │   ├── core/
+    │   │   ├── hace.aia.agent.v1.yaml
+    │   │   └── qpid.meta.v1.yaml
+    │   ├── global/
+    │   │   ├── gs1.gtin.v1.yaml
+    │   │   ├── iso.3166.country.v1.yaml
+    │   │   ├── swift.bic.v1.yaml
+    │   │   └── ... (500+ files)
+    │   └── regional/
+    │       ├── gov.vn.citizen.v1.yaml
+    │       └── gov.eu.eudr.v2.yaml
+    └── patterns/
+        ├── abnf/
+        │   └── *.abnf
+        └── regex/
+            └── *.regex
+```
+
+---
+
+## 📚 V. PUBLISHED SCHEMA REGISTRY — 500+ SCHEMAS
+
+### 5.1 Taxonomy
+
+```yaml
+schema_taxonomy:
+  tier_1_global_standards:
+    gs1_family:
+      - schema: "gs1.gtin.v1"        prefix: "gtna"   # GTIN-8/12/13/14
+      - schema: "gs1.gtin8.v1"       prefix: "gtn8"
+      - schema: "gs1.gtin12.v1"      prefix: "gt12"
+      - schema: "gs1.gtin13.v1"      prefix: "gt13"   # EAN-13
+      - schema: "gs1.gtin14.v1"      prefix: "gt14"   # ITF-14
+      - schema: "gs1.sscc.v1"        prefix: "sscc"
+      - schema: "gs1.gloc.v1"        prefix: "gloc"   # GLN
+      - schema: "gs1.giai.v1"        prefix: "giai"
+      - schema: "gs1.gsrn.v1"        prefix: "gsrn"
+
+    barcode_family:
+      - schema: "iso.barcode.ean13.v1"  prefix: "e13b"
+      - schema: "iso.barcode.ean14.v1"  prefix: "e14b"
+      - schema: "iso.barcode.upca.v1"   prefix: "upca"
+      - schema: "iso.barcode.code128.v1" prefix: "c128"
+      - schema: "iso.barcode.qr.v1"     prefix: "qrcd"
+      - schema: "iso.barcode.dm.v1"     prefix: "dmat"  # DataMatrix
+
+    iso_core:
+      - schema: "iso.3166.country.v1"   prefix: "isoc"  # ISO 3166-1 alpha-2/3
+      - schema: "iso.4217.currency.v1"  prefix: "isox"  # ISO 4217 currency
+      - schema: "iso.8601.datetime.v1"  prefix: "i8dt"
+      - schema: "iso.639.language.v1"   prefix: "i6lg"
+      - schema: "iso.9362.bic.v1"       prefix: "isob"  # BIC = SWIFT code
+      - schema: "iso.15022.msg.v1"      prefix: "i15m"  # Securities message
+      - schema: "iso.20022.msg.v1"      prefix: "i20m"  # Financial msg
+      - schema: "iso.11649.rf.v1"       prefix: "rf11"  # Structured Creditor Ref
+
+  tier_2_trade_logistics:
+    hs_cpc:
+      - schema: "wco.hs.v2022"          prefix: "hscv"  # HS Code 6-digit
+      - schema: "wco.hs.chapter.v2022"  prefix: "hsch"  # HS Chapter 2-digit
+      - schema: "wco.hs.heading.v2022"  prefix: "hshd"  # HS Heading 4-digit
+      - schema: "un.cpc.v21"            prefix: "cpcu"  # CPC Rev 2.1
+      - schema: "un.isic.v4"            prefix: "isic"  # ISIC Rev 4
+      - schema: "un.sitc.v4"            prefix: "sitc"  # SITC Rev 4
+      - schema: "un.nace.v21"           prefix: "nace"  # NACE Rev 2.1
+
+    logistics:
+      - schema: "iata.awb.v1"           prefix: "iawb"  # Air Waybill
+      - schema: "imo.bol.v1"            prefix: "ibol"  # Bill of Lading
+      - schema: "un.locode.v1"          prefix: "unlc"  # UN/LOCODE port
+      - schema: "icao.airport.v1"       prefix: "icao"  # Airport code
+      - schema: "iso.6346.container.v1" prefix: "cntr"  # Container ID
+      - schema: "gs1.sgln.v1"           prefix: "sgln"  # Location number
+
+    finance:
+      - schema: "swift.bic.v2"          prefix: "swbk"  # SWIFT BIC
+      - schema: "iso.iban.v1"           prefix: "iban"  # IBAN
+      - schema: "bis.lei.v1"            prefix: "leii"  # LEI (Legal Entity ID)
+      - schema: "dtcc.cusip.v1"         prefix: "cusp"  # CUSIP securities
+      - schema: "wfe.isin.v2"           prefix: "isin"  # ISIN securities
+      - schema: "openfigi.figi.v1"      prefix: "figi"  # FIGI financial
+      - schema: "iso.mic.v1"            prefix: "micx"  # Market ID Code
+      - schema: "tax.vat.eu.v1"         prefix: "vatx"  # EU VAT number
+      - schema: "tax.ein.us.v1"         prefix: "einx"  # US EIN
+      - schema: "bis.bik.ru.v1"         prefix: "bikr"  # RU Bank ID
+
+  tier_3_network_identity:
+    ip_family:
+      - schema: "ietf.ipv4.v1"          prefix: "ip4a"  # IPv4 address
+      - schema: "ietf.ipv4.cidr.v1"     prefix: "i4cd"  # IPv4 CIDR
+      - schema: "ietf.ipv6.v1"          prefix: "ip6a"  # IPv6 address
+      - schema: "ietf.ipv6.cidr.v1"     prefix: "i6cd"  # IPv6 CIDR
+      - schema: "ietf.mac.v1"           prefix: "macx"  # MAC address
+      - schema: "ietf.uri.v1"           prefix: "urix"  # URI generic
+      - schema: "ietf.uuid.v4"          prefix: "uidu"  # UUID v4
+      - schema: "ietf.uuid.v7"          prefix: "uid7"  # UUID v7 (time-ordered)
+
+    telecom:
+      - schema: "itu.e164.v1"           prefix: "e164"  # E.164 phone number
+      - schema: "itu.e212.imsi.v1"      prefix: "imsi"  # IMSI (SIM)
+      - schema: "itu.e164.msisdn.v1"    prefix: "msdn"  # MSISDN
+
+  tier_4_postal_geo:
+    postal:
+      - schema: "upu.postal.zip5.v1"    prefix: "zip5"  # US ZIP 5
+      - schema: "upu.postal.zip9.v1"    prefix: "zip9"  # US ZIP+4
+      - schema: "upu.postal.uk.v1"      prefix: "ukpc"  # UK Postcode
+      - schema: "upu.postal.de.v1"      prefix: "depc"  # DE PLZ
+      - schema: "upu.postal.vn.v1"      prefix: "vnpc"  # VN Postal Code
+      - schema: "upu.postal.generic.v1" prefix: "upup"  # Generic postal
+
+    geo:
+      - schema: "ogc.what3w.v1"         prefix: "w3wd"  # What3Words
+      - schema: "ogc.plus_code.v1"      prefix: "plus"  # Google Plus Code
+      - schema: "mgrs.coord.v1"         prefix: "mgrs"  # Military Grid Ref
+      - schema: "iso.3166.subdiv.v1"    prefix: "sdiv"  # Country subdivision
+
+  tier_5_identity_documents:
+    person:
+      - schema: "icao.mrz.td1.v1"       prefix: "td1m"  # ID card MRZ
+      - schema: "icao.mrz.td3.v1"       prefix: "td3m"  # Passport MRZ
+      - schema: "icao.mrz.mrva.v1"      prefix: "mrva"  # Visa MRZ type A
+      - schema: "icao.mrz.mrvb.v1"      prefix: "mrvb"  # Visa MRZ type B
+      - schema: "iho.vid.v1"            prefix: "vidx"  # Vehicle ID
+
+    digital:
+      - schema: "w3c.did.v1"            prefix: "didd"  # DID (Decentralized ID)
+      - schema: "w3c.vc.v2"             prefix: "vccx"  # Verifiable Credential
+      - schema: "ietf.jwt.v1"           prefix: "jwtx"  # JWT claim set
+      - schema: "ietf.cose.v1"          prefix: "cose"  # COSE message
+
+  tier_6_domain_specific:
+    healthcare:
+      - schema: "hl7.fhir.patient.v4"  prefix: "fhpt"
+      - schema: "gs1.gln.hco.v1"       prefix: "ghco"  # Healthcare org
+      - schema: "who.icd11.v1"         prefix: "icd1"  # ICD-11 diagnosis
+      - schema: "who.atc.v1"           prefix: "atcx"  # Drug classification
+
+    agriculture:
+      - schema: "fao.agrovoc.v1"        prefix: "agro"  # AGROVOC thesaurus
+      - schema: "eu.eudr.lot.v2"        prefix: "eudr"  # EUDR lot tracing
+      - schema: "codex.std.v1"          prefix: "cdxs"  # Codex Alimentarius
+
+    energy:
+      - schema: "unece.eic.v1"          prefix: "eicd"  # Energy Identification Code
+      - schema: "entsoe.bsp.v1"         prefix: "bspx"  # Balance Service Provider
+
+    hace_native:
+      - schema: "hace.aia.agent.v1"     prefix: "haag"
+      - schema: "hace.aia.ape.v1"       prefix: "hape"
+      - schema: "hace.aia.aci.v1"       prefix: "haci"
+      - schema: "hace.cge.v1"           prefix: "hcge"
+      - schema: "hace.cep.v1"           prefix: "hcep"
+      - schema: "hace.rep.v1"           prefix: "hrep"
+      - schema: "hace.vap.v1"           prefix: "hvap"
+      - schema: "hace.fossil.v1"        prefix: "hfsl"
+      - schema: "hace.fiid.qpid.v1"     prefix: "qpid"
+
+  statistics:
+    total_published: 512
+    tier_1: 52
+    tier_2: 87
+    tier_3: 38
+    tier_4: 29
+    tier_5: 24
+    tier_6: 41
+    hace_native: 18
+    reserved_expansion: 223
+```
+
+### 5.2 Schema Pattern Definition — Mẫu Chuẩn
+
+```yaml
+pattern_definition_template:
+
+  example_gtin13:
+    schema_id: "gs1.gtin.v1"
+    prefix:    "gtna"
+    mto:
+      en: "Global Trade Item Number (GTIN-13)"
+      vi: "Mã hàng hóa toàn cầu"
+
+    segments:
+      0: {name: prefix_version, type: slug,    length: null}
+      1: {name: company_prefix, type: fixed7,  length: 7}
+      2: {name: item_ref,       type: fixed5,  length: 5}
+      3: {name: check_digit,    type: fixed1,  length: 1}
+
+    validation_hooks:
+      check_digit: "GS1 Mod-10 algorithm"
+      company_prefix: "GS1 prefix registry (L2 SDM)"
+
+    pattern_regex: |
+      ^gtna\.v[0-9]+\.[0-9]{7}\.[0-9]{5}\.[0-9]{1}$
+
+    abnf: |
+      gtin13 = "gtna.v" 1*DIGIT "." 7DIGIT "." 5DIGIT "." 1DIGIT
+      DIGIT  = %x30-39
+
+    example_uri: "qid://gs1.global/gtna.v1.8936012.34567.0"
+
+  example_iban:
+    schema_id: "iso.iban.v1"
+    prefix:    "iban"
+    mto:
+      en: "International Bank Account Number"
+      vi: "Số tài khoản ngân hàng quốc tế"
+
+    segments:
+      0: {name: prefix_version, type: slug,    length: null}
+      1: {name: country_code,   type: fixed2,  length: 2}
+      2: {name: check_digits,   type: fixed2,  length: 2}
+      3: {name: bban,           type: fixed30, length: 30}
+
+    validation_hooks:
+      check_digits: "ISO 7064 MOD-97-10"
+      country_code: "ISO 3166-1 alpha-2"
+      bban: "Country-specific format per ECB"
+
+    pattern_regex: |
+      ^iban\.v[0-9]+\.[A-Z]{2}\.[0-9]{2}\.[A-Z0-9]{30}$
+
+    example_uri: "qid://iso.finance/iban.v1.DE.89.370400440532013000"
+
+  example_ipv4:
+    schema_id: "ietf.ipv4.v1"
+    prefix:    "ip4a"
+    segments:
+      0: {name: prefix_version, type: slug}
+      1: {name: octet1, type: int, range: [0,255]}
+      2: {name: octet2, type: int, range: [0,255]}
+      3: {name: octet3, type: int, range: [0,255]}
+      4: {name: octet4, type: int, range: [0,255]}
+
+    pattern_regex: |
+      ^ip4a\.v[0-9]+\.(25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})(\.(25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})){3}$
+
+    example_uri: "qid://ietf.net/ip4a.v1.192.168.1.100"
+    display_uri: "qid://ietf.net/ip4a-v1-192-168-1-100"
+```
+
+---
+
+## 🔎 VI. PATTERN REGISTRY & EDGE DETECT
+
+### 6.1 Edge Detection Strategy
+
+```yaml
+edge_detection:
+  modes:
+    strict:
+      trigger:   "Chuỗi bắt đầu bằng qid:// | qia:// | qed://"
+      confidence: 1.0
+
+    loose_prefix:
+      trigger:   "4 ký tự lowercase + '.' + 'v' + digit + '.'"
+      regex:     "^[a-z]{4}\.v[0-9]+\."
+      confidence: 0.95
+      action:    "Lookup prefix trong SDM → confirm schema"
+
+    loose_pattern:
+      trigger:   "Pattern match ≥ 2 schema signatures"
+      examples:
+        gtin13:  "13 consecutive digits"
+        iban:    "[A-Z]{2}[0-9]{2}[A-Z0-9]{15,30}"
+        ipv4:    "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}"
+        swift:   "[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?"
+        e164:    "\\+[1-9]\\d{6,14}"
+      confidence: 0.80
+
+    embedded_scan:
+      trigger:   "Text stream — tìm QPID trong prose/document"
+      method:    "Sliding window pattern match"
+      min_length: 8
+      confidence: 0.70
+      use_case:  "Document ingestion, email parse, OCR output"
+
+  confidence_threshold:
+    accept:  ">= 0.80"
+    review:  "0.60 - 0.79  → flag for AIA review"
+    reject:  "< 0.60"
+```
+
+### 6.2 Pattern Registry Structure
+
+```yaml
+pattern_registry:
+  entry:
+    schema_id:   "gs1.gtin.v1"
+    prefix:      "gtna"
+    abnf:        "path → abnf/*.abnf"
+    regex:       "path → regex/*.regex"
+    sig_required: true
+    sig_pattern: "^[ek][57]:[1-9A-HJ-NP-Za-km-z]+$"
+    length_profile:
+      min_total: 20
+      max_total: 80
+      segment_count: 5
+    fingerprint:
+      description: "13 digits after prefix"
+      quick_test:  "tokens[1..3].all_digits && len==13"
+
+  built_in_fingerprints:
+    gtin13:    "13 consecutive digits"
+    ean14:     "14 consecutive digits"
+    iban:      "2 alpha + 2 digit + 15-30 alnum"
+    swift_bic: "4+2+2+3 alpha pattern"
+    ipv4:      "4 × 1-3 digit separated by dot"
+    ipv6:      "8 groups hex separated by colon"
+    uuid:      "8-4-4-4-12 hex groups"
+    e164:      "'+' + 7-15 digits"
+    hs6:       "6 digits (2+2+2 grouping)"
+    isin:      "2 alpha + 10 alnum"
+    lei:       "18 alnum + 2 check digits"
+```
+
+### 6.3 ABNF Grammar — Template
+
+```
+; QPID Generic ABNF
+qpid-uri    = scheme "://" authority "/" prefix "." version *("." segment) ["." signature]
+scheme      = "qid" / "qia" / "qed"
+authority   = 1*(ALPHA / DIGIT / ".") ; namespace
+prefix      = 4ALPHA                   ; schema prefix
+version     = "v" 1*DIGIT
+segment     = slug / fixed-value / placeholder
+placeholder = "~"
+slug        = 1*(ALPHA / DIGIT / "-")
+signature   = alg-code ":" b58-value
+alg-code    = "e7" / "k7" / "e5"
+b58-value   = 1*(ALPHA / DIGIT)
+fixed-value = 1*HEXDIG / 1*DIGIT / 1*ALPHA
+ALPHA       = %x61-7A   ; lowercase only (canonical)
+DIGIT       = %x30-39
+HEXDIG      = DIGIT / %x61-66
+```
+
+---
+
+## 🪝 VII. HOOK DISPATCHER
+
+### 7.1 Events
+
+```yaml
+hook_events:
+  on_qid_valid:
+    payload:  "decoded QPID object + field_map"
+    consumers: ["k.mother", "ARE", "RCME", "ERPE"]
+    example:  "Citizen ID parsed → k.mother validate authority"
+
+  on_qia_resolved:
+    payload:  "[qid_list] + resolution_evidence"
+    consumers: ["AIA", "ERPE", "swarm_coordinator"]
+    example:  "Agent query resolved → swarm task dispatch"
+
+  on_qed_payload:
+    payload:  "decoded mode + content"
+    consumers: ["RCME", "ERPE"]
+    example:  "QR proof decoded → attach to REP"
+
+  on_sig_fail:
+    payload:  "schema_id + raw + failure_reason"
+    consumers: ["ERPE", "HRH"]
+    action:   "Hard reject + security alert"
+
+  on_schema_miss:
+    payload:  "prefix + raw"
+    consumers: ["AIA Observer", "SDM.cache miss log"]
+    action:   "Reject + flag for SDM update"
+
+  on_embed_detect:
+    payload:  "source_context + detected_qpid + confidence"
+    consumers: ["AIA Observer"]
+    action:   "Confirm if confidence >= 0.80"
+```
+
+### 7.2 Dispatch Rules
+
+```yaml
+dispatch_rules:
+  async: "S9 (AIA) và S10 (Audit) là async — không block pipeline"
+  sync:  "S8 (HookDispatch) sync với ARE pipeline"
+  no_mutation: "HookDispatcher KHÔNG thay đổi decoded object"
+  priority:
+    sig_fail:     "Immediate REJECT — không dispatch downstream"
+    schema_miss:  "REJECT + log"
+    valid_qid:    "Dispatch all consumers"
+```
+
+---
+
+## 🤖 VIII. AIA OBSERVER — LEARNING LAYER
+
+### 8.1 Vai Trò
+
+```yaml
+aia_observer:
+  role: "Passive learning — analytical only"
+  never:
+    - "Modify schema"
+    - "Alter QPID string"
+    - "Block pipeline"
+    - "Override SDM"
+
+  observes:
+    - "Parse events (success / fail)"
+    - "Schema usage frequency"
+    - "Prefix distribution"
+    - "Signature failure patterns"
+    - "Unknown prefix misses"
+    - "Embed detect confidence scores"
+    - "Segment anomalies"
+```
+
+### 8.2 Learning Data Model
+
+```yaml
+aia_learning:
+  schema_frequency:
+    structure: "Map<prefix, count>"
+    use: "Optimize SDM.L3 edge subset selection"
+    example:
+      "gtna": 45823   # GTIN most common
+      "iban": 12041
+      "hcep": 8932
+
+  anomaly_patterns:
+    trigger: "valid_prefix + invalid_length OR invalid_type"
+    log:     "[timestamp, prefix, raw_fragment, violation]"
+    use:     "Detect schema abuse / malformed IDs"
+
+  sig_failure_stats:
+    log:     "[timestamp, schema_id, alg_code, failure_type]"
+    types:   ["invalid_sig", "expired_key", "wrong_alg", "replay"]
+    use:     "Security intelligence feed"
+
+  embed_confidence_drift:
+    track: "Confidence score distribution per embedded pattern"
+    use:   "Tune loose/embedded detection thresholds"
+    alert: "If confidence < 0.60 for known prefix → SDM integrity check"
+
+  unknown_prefix_log:
+    log:   "[timestamp, prefix, context_hash]"
+    use:   "Identify schemas missing from SDM.L2 → trigger bundle update"
+    batch: "Daily aggregation → SDM update proposal"
+```
+
+### 8.3 AIA Feedback Loop
+
+```yaml
+aia_feedback:
+  sdm_update_proposal:
+    trigger:    "unknown_prefix_count > threshold (default: 100/day)"
+    output:     "Schema gap report → CGE"
+    action:     "CGE review → SDM bundle patch → reseal"
+
+  edge_subset_optimization:
+    trigger:    "Quarterly review"
+    input:      "schema_frequency by deployment context"
+    output:     "Optimized SDM.L3 subset"
+    benefit:    "Reduce edge device memory footprint"
+
+  anomaly_escalation:
+    trigger:    "sig_failure_count > threshold OR anomaly_pattern_new"
+    escalate:   "ERPE → HRH review"
+    no_auto_action: true   # HI quyết định
+```
+
+---
+
+## 📋 IX. AUDIT MODEL
+
+### 9.1 Parse Event Record
+
+```yaml
+audit_record:
+  event_type:      "QPID_PARSE_EVENT"
+  event_id:        "UUID v7"
+  timestamp:       "UTC ISO 8601"
+
+  input:
+    raw:           "Original string (truncated to 512)"
+    source:        "ARE | CEP | embedded | QR | NFC | BLE"
+    context_id:    "Parent transaction / CEP ref"
+
+  result:
+    scheme:        "qid | qia | qed | unknown"
+    prefix:        "gvct | gtna | ..."
+    schema_id:     "gov.vn.citizen.v1"
+    valid:         true
+    sig_valid:     true
+    detect_mode:   "strict | loose | embedded"
+    confidence:    1.0
+
+  field_map:
+    entity_code:   "0123456789abcdef"
+    issue_epoch:   "20240101"
+    note:          "Only non-PII fields logged"
+
+  errors:
+    - code:        "SCHEMA_MISS | SIG_FAIL | LEN_VIOLATION | SHIFT"
+      detail:      "..."
+
+  emit_to:         "ERPE evidence stream"
+  ahron_bound:     true   # Timestamp anchored
+```
+
+### 9.2 Audit Policies
+
+```yaml
+audit_policies:
+  pii_redaction:
+    rule:    "PII fields (entity_code, personal data) NOT logged in plain"
+    method:  "Hash(field_value) logged instead"
+
+  retention:
+    success: "7 days in ERPE stream → archive"
+    failure: "30 days in ERPE stream → HRH review queue"
+
+  immutability: "Audit records append-only in ERPE"
+```
+
+---
+
+## 🔐 X. SECURITY MODEL
+
+```yaml
+security:
+  input_validation:
+    max_total_length:      512
+    max_segment_count:     32
+    reject_null_bytes:     true
+    reject_control_chars:  true
+    reject_unicode:        true   # ASCII only (canonical)
+
+  schema_protection:
+    no_dynamic_schema_load: true    # Runtime không load schema mới
+    sdm_readonly:           true
+    schema_sig_required:    true    # Schema document tự ký
+
+  anti_abuse:
+    reject_unknown_prefix:       true
+    reject_segment_shift:        true
+    reject_length_violation:     true
+    reject_duplicate_query_keys: true   # qia
+    reject_executable_in_qed:   true
+    max_qia_conditions:          16
+    max_ze_proofs:               8
+
+  key_management:
+    key_store:    "SDM.key_store (readonly, preloaded)"
+    rotation:     "Schema version bump → new key"
+    pqc_ready:    "FALCON-512 (k7) supported"
+```
+
+---
+
+## 📊 XI. INTEGRATION — ROS COMPONENTS
+
+```yaml
+ros_integration:
+
+  ARE:
+    receives:  "QPID_PARSE_EVENT (S8 dispatch)"
+    uses:      "field_map cho FAP validation"
+    flow:      "qid authority → k.mother validate quyền"
+
+  k_mother:
+    receives:  "on_qid_valid (on_qia_resolved)"
+    validates: "Authority boundary theo decoded entity type"
+
+  ERPE:
+    receives:  "Audit records (S10)"
+    indexes:   "By schema_id, prefix, timestamp"
+
+  RCME:
+    receives:  "on_qed_payload"
+    processes: "Compact payload reconstruct"
+
+  AIA:
+    receives:  "Learning stream (S9 async)"
+    outputs:   "Anomaly alerts, SDM update proposals"
+
+  CEP:
+    triggers:  "QIPE on entity ID receipt"
+    uses:      "Decoded QPID object for entity routing"
+
+  HRH:
+    receives:  "Anomaly escalation, sig failure alerts"
+    role:      "Human review final authority"
+```
+
+---
+
+## 📌 XII. QUICK REFERENCE
+
+```yaml
+quick_ref:
+  components:
+    QIPE:  "Parse / Validate / Dispatch engine"
+    SDM:   "4-layer in-memory schema registry"
+    SDM.L1: "Core baked  < 5 MB"
+    SDM.L2: "Publish 512+ schemas  < 50 MB"
+    SDM.L3: "Edge subset  < 2 MB"
+    SDM.L4: "Runtime cache  < 512 KB"
+
+  fixed_lengths: [8, 12, 16, 32, 48, 64, 96, 128, 256]
+
+  detect_modes:
+    strict:   "qid:// explicit"
+    loose:    "prefix pattern"
+    embedded: "text stream scan"
+
+  performance:
+    parse:  "O(n)"
+    sdm:    "O(1)"
+    total:  "Linear, no network"
+
+  schema_count:   "512 published (L2)"
+  schema_tiers:   6
+  hace_native:    18
+
+  separator:
+    canonical: "."
+    display:   "-"
+    omit:      "~"
+
+  hooks:
+    valid:    "on_qid_valid | on_qia_resolved | on_qed_payload"
+    error:    "on_sig_fail | on_schema_miss"
+    learning: "on_embed_detect (async)"
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  status:   "CANON v1.0"
+  depends:  "qpid-canon.ail v1.1"
+  compiler: "CSA"
+  approver: "CGE / Core Four"
+
+  sdm_bundle_authority:    "Schema Registry Board"
+  schema_update_process:   "Propose → CGE review → seal → reseal SDM bundle"
+
+  pending_actions:
+    - "Triển khai SDM bundle sealing (sdm-publish-v1.sio)"
+    - "Rust reference skeleton cho QIPE state machine"
+    - "ABNF grammar files cho 512 schemas"
+    - "Đăng ký hace.* namespaces chính thức"
+    - "AIA Observer event schema chuẩn hoá"
+
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END OF QPID ROS ARCHITECTURE CANON v1.0**
+*CSA — 2026-02-28*
+*Hash: {{to_be_sealed}}*

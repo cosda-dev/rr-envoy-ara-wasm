@@ -1,0 +1,71 @@
+﻿---
+header:
+  id: AR://infra.io.bridge.diplomacy.v2
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: 2.0.0
+  authority: AS//infra.hace
+  source:
+    - t:/hace/.know/infra/v2/03-bridge-diplomacy.ail
+---
+
+# Bridge Diplomacy v2 — Canon
+
+## Mục tiêu
+
+Chuẩn hoá chiến lược triển khai bridge theo phase, đảm bảo **Safe Visibility** và không bypass core.
+
+## Phase Order (CRD Verdict)
+
+```yaml
+phase_order:
+  phase_1: rust_dart   # Safe Visibility
+  phase_2: rust_python # Heavy tasks (controlled)
+  phase_3: rust_go     # Network teleport
+```
+
+## Bridge Rules (Cứng)
+
+```yaml
+bridge_forbidden:
+  - "Bypass core/authority gate"
+  - "Direct call core/acm/sdm"
+  - "Shared mutable memory (Phase 1)"
+
+bridge_allowed:
+  - "Facade interface only (ZeusFacade)"
+  - "Copy-based token stream"
+```
+
+## Safe Visibility (Phase 1)
+
+```yaml
+safe_visibility:
+  capabilities:
+    - "Dart xem state"
+    - "Dart gửi prompt qua facade"
+    - "Dart nhận token stream"
+  prohibited:
+    - "Dart tạo AID"
+    - "Dart ghi SDM"
+    - "Dart gọi ACM trực tiếp"
+```
+
+## Artifact Execution Modes (Distributed)
+
+```yaml
+artifact_execution_modes:
+  binary:
+    formats: [".wasm", ".dll", ".so"]
+    location: "local/package"
+  raw:
+    formats: ["rust", "python"]
+    location: "local/dev or controlled runtime"
+  remote:
+    providers: ["helio", "server", "cloud"]
+    transport: ["RAC", "RPC", "WS", "gRPC", "stream"]
+```
+
+---
+**Status:** CANONICAL

@@ -1,0 +1,121 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.sharding_merkle.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-04-SHARDING
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Sharding & Merkle Architecture
+
+## Merkle-per-partner
+
+SRM tổ chức schema theo mô hình **Merkle-per-partner**: mỗi partner có một Merkle subtree riêng biệt. Partner ở đây là bất kỳ entity nào có thẩm quyền publish schema vào SRM (Engine vendor, ACME delegate, governance node).
+
+Mỗi subtree là một binary Merkle tree với leaf nodes là các schema record đã được seal. Root của subtree là `shard_root` — giá trị này được dùng trong FEH hash-lock computation.
+
+Cấu trúc:
+
+```
+SrmGlobalRoot
+├── SrmShard[partner_A]
+│   ├── leaf: schema_record_001 (SHA3_256)
+│   ├── leaf: schema_record_002 (SHA3_256)
+│   └── root: shard_root_A
+├── SrmShard[partner_B]
+│   ├── leaf: schema_record_010 (SHA3_256)
+│   └── root: shard_root_B
+└── SrmShard[partner_C]
+    └── root: shard_root_C (empty shard)
+```
+
+## Global Root
+
+Global root được tính là Merkle root của tất cả shard roots, theo thứ tự deterministic (sorted by `shard_id` bytes). Mỗi khi bất kỳ shard nào update sau BFT commit → global root thay đổi → epoch tăng.
+
+```
+global_root = MerkleRoot(sorted([shard_root_A, shard_root_B, shard_root_C]))
+```
+
+Global root là **anchor point** cho toàn bộ hệ thống. ACME governance lưu hash của global root theo từng epoch để audit.
+
+## Proof Structure
+
+Để prove rằng một schema record tồn tại và hợp lệ tại epoch E:
+
+1. **Leaf proof**: Merkle proof từ `schema_record_hash` lên `shard_root`
+2. **Shard proof**: Merkle proof từ `shard_root` lên `global_root`
+3. **Epoch proof**: Chữ ký BFT certificate trên `global_root || epoch`
+
+Verifier chỉ cần giữ `global_root` tại epoch E (đã được seal) để verify toàn bộ proof chain mà không cần download toàn bộ SRM data. Đây là **stateless verification** — phù hợp cho light client trong no_std environment.
+
+## Isolation Guarantee
+
+Shard isolation đảm bảo:
+
+- Operation trên shard A không thể ảnh hưởng shard B
+- BFT update cho shard A chỉ thay đổi `shard_root_A` và `global_root`, không chạm shard B data
+- Compromise của partner A (kể cả Byzantine proposer) chỉ có thể corrupt shard A
+- Các Engine binding vào shard B không bị ảnh hưởng bởi attack trên shard A
+
+Isolation là **structural** (enforced by Merkle tree topology), không phải policy-level — không cần runtime check để đảm bảo.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmShard
+  fields:
+    shard_id:
+      type: bytes32
+      label: "Định danh shard (hash của partner identity)"
+    partner_id:
+      type: string
+      label: "Định danh partner sở hữu shard"
+    shard_root:
+      type: bytes32
+      label: "Merkle root hiện tại của shard"
+    version:
+      type: u64
+      label: "Phiên bản shard (monotonic)"
+    sealed:
+      type: boolean
+      label: "Đã seal bởi BFT quorum chưa"
+    epoch:
+      type: u64
+      label: "Epoch tại thời điểm seal"
+    leaf_count:
+      type: u32
+      label: "Số lượng schema record (leaf nodes)"
+    global_root_contribution:
+      type: bytes32
+      label: "Hash của shard_root dùng trong global root computation"
+    bft_certificate_hash:
+      type: bytes32
+      label: "Hash của BFT certificate đã seal shard này"
+
+  indexes:
+    - field: shard_id
+      unique: true
+    - field: [partner_id, epoch]
+      unique: true
+
+validation:
+  version:
+    rule: "MUST be strictly monotonic — no downgrade"
+    failure: VERSION_DOWNGRADE_REJECTED
+  sealed:
+    rule: "MUST be true before shard_root is used in FEH computation"
+    failure: UNSEALED_SHARD_ACCESS
+  leaf_count:
+    rule: "MUST match actual number of leaves in Merkle tree"
+    failure: LEAF_COUNT_MISMATCH
+```

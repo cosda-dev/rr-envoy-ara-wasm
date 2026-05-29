@@ -1,0 +1,88 @@
+# rcme.sdm.hot_cache — r/ Runtime Test Specs
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.sdm.hot_cache.r.tests.v1.0
+  status: ACTIVE
+  date: 2026-03-10
+```
+
+## Test Cases
+
+```yaml
+test_suite: "rcme.sdm.hot_cache"
+
+cases:
+  TC001_hit_valid:
+    desc: "put → get → CacheHit với valid seal"
+    steps:
+      - "put(RC_ARTIFACT, key_1, sealed_entry)"
+      - "get(RC_ARTIFACT, key_1)"
+    expected:
+      hit: true
+      payload_matches: true
+
+  TC002_miss_notfound:
+    desc: "get key không tồn tại → CacheMiss(NOT_FOUND)"
+    expected:
+      hit: false
+      reason: NOT_FOUND
+
+  TC003_miss_expired:
+    desc: "put với TTL=5, advance epoch 10 steps, get → CacheMiss(EXPIRED)"
+    expected:
+      hit: false
+      reason: EXPIRED
+
+  TC004_seal_poison:
+    desc: "put good entry, tamper payload in-memory, get → CacheMiss(SEAL_INVALID)"
+    expected:
+      hit: false
+      reason: SEAL_INVALID
+      entry_evicted: true    # Poisoned entry phải bị evict
+
+  TC005_unsealed_reject:
+    desc: "put unsealed entry → reject"
+    expected:
+      success: false
+
+  TC006_lru_eviction:
+    desc: "Fill RC_ARTIFACT (256 entries), put thêm 1 → oldest evicted"
+    expected:
+      evicted_count: 1
+      oldest_entry_gone: true
+
+  TC007_memory_bound:
+    desc: "Put liên tục → không vượt 64MB limit"
+    expected:
+      memory_never_exceeds: 67108864
+
+  TC008_invalidate_prefix:
+    desc: "put 10 entries với prefix 'rc_artifact:*', invalidate prefix → tất cả removed"
+    expected:
+      removed_count: 10
+
+  TC009_namespace_isolation:
+    desc: "put RC_ARTIFACT, invalidate LINEAGE_RESULT → RC_ARTIFACT không bị ảnh hưởng"
+    expected:
+      rc_artifact_still_accessible: true
+
+  TC010_hit_rate_tracking:
+    desc: "50 gets với 40 hits → hit_rate = 80%"
+    expected:
+      health_result.hit_rate_percent: 80.0
+```
+
+## Performance Benchmarks
+
+```yaml
+benchmarks:
+  cache_hit:
+    target_p99: "< 1ms"
+  cache_miss:
+    target_p99: "< 0.5ms"
+  cache_put:
+    target_p99: "< 2ms"
+  seal_verify:
+    target_p99: "< 0.5ms"
+```

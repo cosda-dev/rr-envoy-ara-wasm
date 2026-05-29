@@ -1,0 +1,198 @@
+# HACETO: Deterministic Async Runtime v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.haceto.v1.0.0
+  intent: DEFINE_HACETO_RUNTIME
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+haceto (HACE Tokio Refined) là authority-aware deterministic scheduler, thay thế Tokio cooperative scheduler bằng **Authority-bound fiber scheduler**.
+
+```yaml
+haceto:
+  purpose: deterministic_async_runtime
+  replaces: Tokio
+  principle: authority_aware_deterministic
+```
+
+---
+
+## II. Core Principles
+
+### 2.1 Task = Authority-bound Fiber
+
+```yaml
+task_definition:
+  Task:
+    aid: Actor_Identity
+    dim_snapshot: DIM_Snapshot_Reference
+    authority_scope: ScopeMask
+    energy_budget: EnergyUnits
+  principle: |
+    Mọi task phải có authority binding.
+    No anonymous tasks.
+```
+
+### 2.2 No Spontaneous Spawn
+
+```yaml
+no_spontaneous_spawn:
+  principle: |
+    Không cho phép spawn task tự phát.
+    Tất cả tasks phải được registered via RB.
+  enforcement:
+    - compile_time_check: true
+    - runtime_check: true
+    - rb_registration_required: true
+```
+
+### 2.3 All Tasks Registered via RB
+
+```yaml
+rb_registration:
+  flow:
+    - request_task_creation
+    - rb_validate_authority
+    - rb_issue_capability_token
+    - haceto_register_task
+  principle: |
+    RB là single point of task authorization.
+```
+
+---
+
+## III. Runtime Model
+
+```yaml
+Task:
+  aid: Actor_Identity
+  dim_snapshot: DIM_Snapshot_Reference
+  authority_scope: ScopeMask
+  energy_budget: EnergyUnits
+  state: TaskState
+  priority: Priority
+```
+
+---
+
+## IV. Scheduler Constraints
+
+### 4.1 No Priority Inversion
+
+```yaml
+no_priority_inversion:
+  principle: |
+    Priority inheritance protocol.
+    Higher priority tasks cannot be blocked by lower priority.
+  enforcement:
+    - priority_inheritance: true
+    - ceiling_protocol: true
+```
+
+### 4.2 Deterministic Wake Ordering
+
+```yaml
+deterministic_wake:
+  principle: |
+    Wake order phải deterministic.
+    Same input → same wake order.
+  enforcement:
+    - ordered_wake_queue: true
+    - no_random_wake: true
+    - logical_time_ordering: true
+```
+
+### 4.3 Energy-based Fairness (ASC Weighted)
+
+```yaml
+energy_fairness:
+  principle: |
+    Scheduler fairness dựa trên energy budget.
+    ASC (Authority Stake Contribution) weighted.
+  enforcement:
+    - energy_budget_tracking: true
+    - asc_weight_calculation: true
+    - fair_scheduling: true
+```
+
+---
+
+## V. Integration Points
+
+```yaml
+integration:
+  - component: hasi
+    interface: task_registration_via_rb
+  - component: ACME
+    interface: consensus_for_distributed_runtime
+  - component: ARE
+    interface: state_machine_binding
+  - component: DIM
+    interface: snapshot_binding
+```
+
+---
+
+## VI. Tokio Comparison
+
+| Tokio | haceto |
+|-------|--------|
+| Cooperative scheduler | Authority-aware scheduler |
+| Anonymous tasks | Authority-bound fibers |
+| Spontaneous spawn | RB-registered only |
+| No energy budget | ASC-weighted fairness |
+| Non-deterministic wake | Deterministic wake ordering |
+
+---
+
+## VII. Task Lifecycle
+
+```yaml
+task_lifecycle:
+  stages:
+    - Created: via_RB_registration
+    - Ready: waiting_for_schedule
+    - Running: executing
+    - Waiting: blocked_on_resource
+    - Completed: finished
+    - Terminated: cleanup_done
+  transitions:
+    - Created → Ready: authority_validated
+    - Ready → Running: scheduler_selected
+    - Running → Waiting: resource_request
+    - Waiting → Ready: resource_available
+    - Running → Completed: task_finished
+    - Completed → Terminated: cleanup_complete
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.v2.0.0
+  enforced_by: HACETO Runtime Engine
+  canon_status: CONFIRMED
+```
+
+---
+
+## IX. AIA Usage Note (Canon)
+
+Haceto la runtime dinh thuc cho execution stream co authority. Khi AIA can:
+- lich task deterministic
+- bind authority vao task
+- ket noi RAX/ARE execution
+
+thi su dung Haceto facade va quy trinh dang ky authority.
+
+Skill huong dan: `ha:/ha/skills/stg/stg-haceto-usage.ail`

@@ -1,0 +1,325 @@
+# 🪝 HRH v2 — Hook Priority Model
+
+*(FES-native Tier Enforcement)*
+
+```yaml
+document:
+  name: "HRH v2 - Hook Priority Model"
+  version: "2.0.0"
+  layer: "infra/core/hrh"
+  canonical_id: "hrh-v2-priority-model"
+```
+
+---
+
+## I. 🏛️ FES Tier Hierarchy
+
+### 1.1 Tier Definitions
+
+```yaml
+tiers:
+  core:
+    level: 0
+    authority: "Absolute"
+    override_power: "Cannot be overridden"
+    location: "core/*"
+    examples:
+      - "ha:/e/hace/infra/core/*"
+      - "ha:/e/t3c/infra/core/*"
+
+  mod:
+    level: 1
+    authority: "High"
+    override_power: "Can override vendor"
+    location: "mod/*"
+    examples:
+      - "ha:/e/hace/infra/mod/*"
+      - "ha:/e/google/infra/mod/*"
+
+  vendor:
+    level: 2
+    authority: "Limited"
+    override_power: "Cannot override up"
+    location: "x/*"
+    examples:
+      - "ha:/e/hace/infra/x/*"
+      - "ha:/e/partner/infra/x/*"
+```
+
+### 1.2 FES Folder Structure Mapping
+
+```yaml
+fes_structure:
+  pattern: "<space>:/e/<partner>/<domain>/<engine>/*"
+  tier_detection:
+    core: "*/core/*"
+    mod: "*/mod/*"
+    vendor: "*/x/*"
+
+  path_examples:
+    core_tier: "ha:/e/hace/infra/core/hrh"
+    mod_tier: "ha:/e/google/infra/mod/performance"
+    vendor_tier: "ha:/e/hace/infra/x/experimental"
+```
+
+---
+
+## II. ⚖️ Priority Enforcement Rules
+
+### 2.1 Execution Order
+
+```yaml
+execution_order:
+  sequence: "Core → Mod → Vendor"
+  rationale: "Higher authority evaluates first"
+
+  veto_power:
+    core: "Can veto everything"
+    mod: "Can veto vendor only"
+    vendor: "No veto power upward"
+```
+
+### 2.2 Hook Priority Enum (Formal Spec)
+
+```rust
+// Formal Hook Priority Definition
+#[repr(u8)]
+enum HookPriority {
+    Core = 0,    // Absolute authority
+    Mod = 1,     // Regulatory authority  
+    Vendor = 2,  // Contextual authority
+}
+
+impl HookPriority {
+    fn from_path(path: &str) -> Self {
+        if path.contains("/core/") {
+            HookPriority::Core
+        } else if path.contains("/mod/") {
+            HookPriority::Mod
+        } else {
+            HookPriority::Vendor
+        }
+    }
+    
+    fn can_override(&self, other: &Self) -> bool {
+        match (self, other) {
+            (HookPriority::Core, _) => false,      // Core cannot be overridden
+            (HookPriority::Mod, HookPriority::Vendor) => true,  // Mod can override vendor
+            _ => false,                            // Otherwise no override
+        }
+    }
+}
+```
+
+---
+
+## III. 🛡️ Tier-Based Authority Matrix
+
+### 3.1 Authority Capabilities by Tier
+
+```yaml
+authority_matrix:
+  core:
+    can_veto: [mod, vendor]
+    can_mutate: [all_state]
+    can_inject: [treaty_authority, ca_verification]
+    restrictions: [none]
+
+  mod:
+    can_veto: [vendor]
+    can_mutate: [regulatory_state, performance_state]
+    can_inject: [platform_policy, capability_gates]
+    restrictions: [cannot_modify_core_state]
+
+  vendor:
+    can_veto: [none]
+    can_mutate: [contextual_state, ui_state]
+    can_inject: [plugin_behavior, experimental_features]
+    restrictions: [cannot_modify_core_or_mod_state]
+```
+
+### 3.2 State Mutation Boundaries
+
+```yaml
+state_mutation_rules:
+  rule_1: "Lower tier cannot mutate higher-tier state"
+  rule_2: "Vendor cannot mutate core or mod state"
+  rule_3: "Mod cannot mutate core state"
+  rule_4: "Core can mutate any state"
+
+  enforcement:
+    technique: "Memory protection domains"
+    implementation: "Hardware-assisted isolation where available"
+    fallback: "Software-based capability checks"
+```
+
+---
+
+## IV. 🎯 Hook Registration & Discovery
+
+### 4.1 Hook Registration Protocol
+
+```yaml
+registration_flow:
+  1. Hook declares priority tier
+  2. System validates hook location matches declared tier
+  3. Hook registered in tier-specific registry
+  4. Priority-based sorting during execution
+
+validation_rules:
+  - "Hook path must match declared tier"
+  - "Core hooks must be in core/ directories"
+  - "Vendor hooks cannot claim core priority"
+```
+
+### 4.2 Tier-Specific Registries
+
+```yaml
+registry_structure:
+  core_registry:
+    location: "hrh://core/hooks"
+    requirements: ["signed_by_ca", "treaty_verified"]
+
+  mod_registry:
+    location: "hrh://mod/hooks"
+    requirements: ["platform_certified", "performance_validated"]
+
+  vendor_registry:
+    location: "hrh://vendor/hooks"
+    requirements: ["context_appropriate", "no_core_mutation"]
+```
+
+---
+
+## V. 🔄 Dynamic Priority Adjustment
+
+### 5.1 Runtime Priority Evaluation
+
+```yaml
+dynamic_evaluation:
+  triggers:
+    - "Treaty context change"
+    - "Security event detection"
+    - "Performance degradation"
+    - "Capability revocation"
+
+  adjustments:
+    promotion: "Vendor → Mod (temporary, context-based)"
+    demotion: "Mod → Vendor (policy violation)"
+    revocation: "Any → Disabled (security breach)"
+```
+
+### 5.2 Emergency Override Protocol
+
+```yaml
+emergency_protocol:
+  condition: "Critical security event or treaty breach"
+  action: "Core tier takes exclusive control"
+  duration: "Until emergency resolved"
+  audit: "All actions logged for review"
+
+  example_scenarios:
+    - "CA chain compromise detection"
+    - "Treaty violation attempt"
+    - "Critical performance failure"
+```
+
+---
+
+## VI. 🧪 Implementation Guidelines
+
+### 6.1 Priority Detection Algorithm
+
+```rust
+fn detect_hook_priority(hook_path: &str) -> HookPriority {
+    // Parse FES structure from path
+    let parts: Vec<&str> = hook_path.split('/').collect();
+    
+    // Check for core tier
+    if parts.iter().any(|&p| p == "core") {
+        return HookPriority::Core;
+    }
+    
+    // Check for mod tier  
+    if parts.iter().any(|&p| p == "mod") {
+        return HookPriority::Mod;
+    }
+    
+    // Default to vendor tier
+    HookPriority::Vendor
+}
+```
+
+### 6.2 Execution Coordinator
+
+```rust
+struct HookExecutor {
+    core_hooks: Vec<Arc<dyn Hook>>,
+    mod_hooks: Vec<Arc<dyn Hook>>,
+    vendor_hooks: Vec<Arc<dyn Hook>>,
+}
+
+impl HookExecutor {
+    fn execute_all(&self, context: &mut Context) -> Verdict {
+        // Execute in priority order: Core → Mod → Vendor
+        for hook in &self.core_hooks {
+            if let Verdict::Deny(reason) = hook.execute(context) {
+                return Verdict::Deny(reason);
+            }
+        }
+        
+        for hook in &self.mod_hooks {
+            if let Verdict::Deny(reason) = hook.execute(context) {
+                return Verdict::Deny(reason);
+            }
+        }
+        
+        for hook in &self.vendor_hooks {
+            if let Verdict::Deny(reason) = hook.execute(context) {
+                return Verdict::Deny(reason);
+            }
+        }
+        
+        Verdict::Allow
+    }
+}
+```
+
+---
+
+## VII. 📊 Compliance & Verification
+
+### 7.1 Tier Compliance Checks
+
+```yaml
+compliance_checks:
+  core_tier:
+    - "Must be in core/ directory"
+    - "Must have CA signature"
+    - "Must pass treaty verification"
+
+  mod_tier:
+    - "Must be in mod/ directory"
+    - "Must have platform certification"
+    - "Must pass performance validation"
+
+  vendor_tier:
+    - "Must be in x/ directory"
+    - "Must not attempt core state mutation"
+    - "Must respect capability boundaries"
+```
+
+### 7.2 Automated Verification
+
+```yaml
+automated_verification:
+  static_analysis:
+    - "Path tier matching analysis"
+    - "State mutation boundary checking"
+    - "Override attempt detection"
+
+  runtime_monitoring:
+    - "Real-time tier compliance"
+    - "Emergency protocol readiness"
+    - "Performance impact assessment"
+```

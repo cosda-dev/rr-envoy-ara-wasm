@@ -1,0 +1,292 @@
+# rcme.orch.boot — Blueprint Spec
+# IPO/PEG full specification cho Alliance Cogen
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.orch.boot.blueprint.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  date: 2026-03-10
+  author: CSA
+  audience: "Alliance Cogen / T3C Combat Engineers"
+```
+
+---
+
+## I. INTENT
+
+```yaml
+intent:
+  what: >
+    rcme.orch.boot là RFN điều phối toàn bộ boot sequence của RCME engine.
+    Đây là cổng vào duy nhất (single entry-point) của mọi RC execution request.
+    Không có request nào bypass được RFN này.
+
+  why: >
+    Theo RC Integration Spec v1.0 — Canonical Execution Pipeline,
+    mọi RC execution phải đi qua 8 bước validation theo thứ tự bất biến.
+    rcme.orch.boot là người thực thi và giám sát toàn bộ pipeline đó.
+
+  invariant: >
+    "RCME không thực thi RC nếu boot sequence chưa hoàn thành."
+```
+
+---
+
+## II. IPO — Input / Process / Output
+
+### 2.1 Input Schema
+
+```yaml
+input:
+  rc_execution_request:
+    rc_ref:
+      type: "Hash256"
+      description: "Hash reference tới RC artifact cần execute"
+      required: true
+
+    execution_mode:
+      type: "enum"
+      values: [SINGLE_BRANCH, MULTI_BRANCH]
+      default: SINGLE_BRANCH
+      required: true
+
+    caller_actor_id:
+      type: "DID"
+      description: "DID của Actor gọi execution"
+      required: true
+
+    caller_aop_token:
+      type: "APAToken"
+      description: "Authority Production Asset token của caller"
+      required: true
+
+    input_payload_hash:
+      type: "Hash256"
+      description: "BLAKE3 hash của input data (không phải raw data)"
+      required: true
+
+    energy_budget:
+      type: "uint64"
+      description: "AEP units caller muốn cấp — RCME có thể giảm nếu limit thấp hơn"
+      required: true
+
+    execution_epoch:
+      type: "uint64"
+      description: "Monotonic epoch counter — không phải wall clock"
+      required: true
+```
+
+### 2.2 Process — Canonical 8-Step Pipeline
+
+```yaml
+process:
+  pipeline:
+    description: "Thực thi nghiêm ngặt theo thứ tự — không được bỏ bước"
+
+    step_1_load:
+      name: "RCME.Load()"
+      action: "Load RCO từ rc_ref hash, verify seal sơ bộ"
+      fail_action: "ABORT(SEAL_INVALID) — không tiếp tục"
+      cache_check: "Kiểm tra rcme.sdm.hot_cache trước khi load từ storage"
+
+    step_2_authority_validate:
+      name: "AuthorityValidate()"
+      action: "Verify lineage chain tới RC-L1, verify AoP scope"
+      call: "rcme.l1.constitution → verify_lineage(rc_ref)"
+      fail_action: "ABORT(AUTHORITY_DENIED)"
+
+    step_3_boundary_check:
+      name: "BoundaryCheck()"
+      action: "Validate schema.json consistency, jurisdiction constraints"
+      fail_action: "ABORT(INVARIANT_VIOLATED)"
+
+    step_4_sca:
+      name: "StaticComplexityAnalyzer()"
+      action: "SCA(rc) — verify complexity_class khớp với declared"
+      fail_action: "ABORT(INVARIANT_VIOLATED) — trước khi allocate energy"
+
+    step_5_energy:
+      name: "AllocateEnergy(AEP)"
+      action: "Lock AEP budget = min(caller_budget, rc.energy_limit)"
+      fail_action: "ABORT(ENERGY_LIMIT)"
+
+    step_6_frame:
+      name: "BuildExecutionFrame()"
+      action: "Bind frame_context, authority_context (immutable từ đây), tpo_input"
+      note: "Sau bước này authority_context không thể thay đổi"
+
+    step_7_dispatch:
+      name: "RCVM.Execute(bytecode)"
+      action: "Dispatch bytecode xuống RCVM instance"
+      isolation: "Mỗi execution có RCVM instance riêng biệt"
+
+    step_8_seal:
+      name: "SealEvidence() → ALR emit"
+      action: "Seal result, emit ALR lên Poly Ledger"
+      mandatory: "Kể cả khi execution ABORT — evidence vẫn phải emit"
+
+  pass_ignore_rules:
+    pass_to_rcvm: "Khi tất cả 7 bước validation đã pass"
+    ignore: "Không có ignore — mọi request đều phải được xử lý hoặc ABORT"
+
+  multi_branch_extension:
+    when: "execution_mode = MULTI_BRANCH"
+    additional_steps:
+      after_step_1: "BuildDependencyGraph() → TopologicalSort()"
+      after_step_2: "ConflictScan() → ConflictResolve()"
+      step_7_variant: "Dispatch parallel/sequential groups theo topo order"
+```
+
+### 2.3 Output Schema
+
+```yaml
+output:
+  execution_result:
+    composite_rc_id:
+      type: "Hash256"
+      description: "BLAKE3(canonical_cbor(rc_ids)) — identity của execution"
+
+    status:
+      type: "enum"
+      values: [COMPLETED, ABORTED]
+      required: true
+
+    abort_reason:
+      type: "AbortReasonEnum | null"
+      values:
+        - SEAL_INVALID
+        - AUTHORITY_DENIED
+        - ENERGY_EXHAUSTED
+        - INVARIANT_VIOLATED
+        - PARTIAL_FAILURE
+        - ORACLE_FAILURE
+        - EXPIRED
+      required_when: "status = ABORTED"
+
+    energy_used:
+      type: "uint64"
+      description: "Tổng AEP thực tế consumed"
+
+    output_hash:
+      type: "Hash256 | null"
+      description: "Hash của execution output — null nếu ABORTED"
+
+    seal_ref:
+      type: "SealRecord"
+      description: "Cryptographic seal của execution này"
+
+    alr_sequence_id:
+      type: "uint64"
+      description: "Poly Ledger sequence number của ALR entry"
+
+    execution_trace_hash:
+      type: "Hash256"
+      description: "Hash của toàn bộ execution trace — dùng cho replay verification"
+```
+
+---
+
+## III. PEG — Port / Execute / Gate
+
+```yaml
+peg:
+  port:
+    entry_point: "ha/e/rcme/core/orch/boot"
+    accepted_callers:
+      - "APE (Allia Process Executor) có APA hợp lệ"
+      - "Hyda engine qua RAC (Remote Actor Call)"
+      - "Reda application qua AVS Surface"
+    protocol: [A2A, RPC, Hostcall]
+    validation: "caller_aop_token must be valid before port accepts"
+
+  execute:
+    engine: "rcme.orch.boot.exec.v1 (.wasm)"
+    runtime: "RCME core — TEE RTE"
+    isolation: "Mỗi boot call có isolated execution context"
+    determinism: "Bắt buộc — cùng input → cùng trace hash"
+
+  gate:
+    success_path:
+      to: "RCVM instance (dispatch bytecode)"
+      condition: "Tất cả 7 validation steps passed"
+
+    failure_gate:
+      to: "ALR emit (Poly Ledger)"
+      condition: "Bất kỳ step nào fail"
+      action: "ABORT với reason + seal evidence"
+
+    output_gate:
+      to: "Caller (APE/Hyda/Reda)"
+      delivers: "ExecutionResult (status, output_hash, seal_ref, alr_seq)"
+```
+
+---
+
+## IV. FES Structure Map
+
+```yaml
+fes_map:
+  slot: "ha/e/rcme/core/orch"
+  position_in_rcme_fsm:
+    triggers: [Idle → Loading → AuthorityValidated → ... → Completed/Failed]
+    is_orchestrator_of: "Toàn bộ RCME State Machine"
+
+  interacts_with:
+    rcme.l1.constitution:
+      call: "verify_lineage(rc_ref)"
+      at_step: 2
+    rcme.sdm.hot_cache:
+      call: "cache_get(rc_ref)"
+      at_step: 1
+      call_2: "cache_put(rc_ref, loaded_rc)"
+      at_step: 1_post_load
+    rcvm_dispatcher:
+      call: "dispatch(bytecode, execution_frame)"
+      at_step: 7
+```
+
+---
+
+## V. Cogen Implementation Guide
+
+```yaml
+cogen_guide:
+  implement_in: "x/logic.rs"
+  language: "Rust no_std"
+  target: ".wasm (rcme-core.wasm)"
+
+  must_implement:
+    - "fn boot(request: RCExecutionRequest) -> ExecutionResult"
+    - "fn validate_seal(rco: RCO) -> Result<(), SealError>"
+    - "fn build_execution_frame(rc: LoadedRC) -> ExecutionFrame"
+    - "fn seal_evidence(result: RawResult) -> SealRecord"
+
+  must_not:
+    - "Bỏ qua bất kỳ bước nào trong 8-step pipeline"
+    - "Sử dụng time.now() hoặc randomness"
+    - "Mutate RC manifest"
+    - "Tự expand energy budget"
+    - "Gọi trực tiếp I/O, network, system clock"
+
+  no_std_constraints:
+    - "Không alloc động trong critical path"
+    - "Stack bounded — max depth 1024"
+    - "Không recursion"
+
+  test_requirements:
+    location: "r/test/"
+    required_cases:
+      - "happy_path: valid RC → COMPLETED"
+      - "seal_invalid: tampered RC → ABORT(SEAL_INVALID)"
+      - "authority_denied: wrong scope → ABORT(AUTHORITY_DENIED)"
+      - "energy_exhausted: budget quá thấp → ABORT(ENERGY_LIMIT)"
+      - "replay_verify: same input → identical trace_hash"
+```
+
+---
+
+*Blueprint spec — Alliance Cogen implementation target*
+*CSA sealed · 2026-03-10 · RC v2.4.0 aligned*

@@ -1,0 +1,716 @@
+# QIDE GREEN PAPER v1.0
+## Queryable ID Engine — Macro Engine · Overview · Blueprint · Modular · Ext
+
+```yaml
+header:
+  id: SMF://hace.qpid.qide.greenpager.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  author: "CSA"
+  date: "2026-02-28"
+  artifact_type: "greenpager"
+  depends_on:
+    - "qpid-canon.ail v1.1"
+    - "qpid-ros-arch.ail v1.0"
+    - "qipe-greenpager.ail v1.0"
+    - "qpid.qide.ail v1.0.0"
+    - "qpid.id-canon.ail v1.0.0"
+  tags: [qide, macro-engine, detector, encoder, decoder, validator, router, hooks, sdm, greenpager]
+```
+
+---
+
+## 🟢 PHẦN 1 — OVERVIEW
+
+### 1.1 Định nghĩa
+
+**QIDE (Queryable ID Engine)** là **macro engine** điều phối toàn bộ vòng đời của QPID identity — từ tạo mới, nhận diện, giải mã, xác thực, định tuyến, cho đến kích hoạt hooks. QIDE bao bọc QIPE (xử lý pipeline) và mở rộng thành hệ thống hoàn chỉnh.
+
+```yaml
+qide_definition:
+  full_name: "Queryable ID Engine"
+  role: "Macro engine — full lifecycle orchestration"
+  deployment: "Embedded per ROS module (compile-time inject via trait)"
+
+  orchestrates:
+    QIPE:     "Processing pipeline (parse/validate/dispatch)"
+    SDM:      "Schema Decode Memory (4-layer)"
+    Detector: "Multi-mode pattern recognition"
+    Encoder:  "Deterministic ID generation"
+    Decoder:  "Security-aware field decoding"
+    Validator: "4-layer validation"
+    Router:   "Zero-query routing"
+    HookEngine: "QIA-H hook processing"
+
+  core_properties:
+    stateless:        true
+    deterministic:    true   # cùng input + entropy → cùng output
+    no_network:       true   # offline capable
+    no_std_compat:    true
+    compile_enforced: true   # IdentityProvider trait
+```
+
+### 1.2 QIDE vs QIPE — Phân biệt rõ
+
+```yaml
+comparison:
+  QIPE:
+    scope:   "Processing pipeline (S0→S11 state machine)"
+    focus:   "Parse / Validate / Canonicalize / Verify / Dispatch"
+    nature:  "Reactive — nhận input, xử lý, trả output"
+    consumers: "ARE, k.mother, ERPE"
+
+  QIDE:
+    scope:   "Full lifecycle engine"
+    focus:   "Generate + Detect + Decode + Validate + Route + Hook"
+    nature:  "Active + Reactive — cả tạo mới lẫn xử lý"
+    consumers: "Tất cả ROS modules cần identity"
+
+  relationship:
+    QIPE: "Sub-engine của QIDE (xử lý inbound)"
+    QIDE: "Macro engine bao gồm QIPE + Encoder + Router + ..."
+```
+
+### 1.3 Kiến trúc tổng thể QIDE
+
+```
+                        ┌─────────────────────────────────────────┐
+                        │              Q I D E                    │
+                        │                                         │
+   Generate ──────────▶ │  ┌──────────┐    ┌─────────────────┐  │
+   (new entity)         │  │ Encoder  │    │      SDM         │  │
+                        │  └──────────┘    │  L1 core  <5MB  │  │
+                        │                  │  L2 publish <50M │  │
+   Inbound ───────────▶ │  ┌──────────┐    │  L3 edge   <2MB  │  │
+   (raw string)         │  │ QIPE     │◀──▶│  L4 cache <512K │  │
+                        │  │ pipeline │    └─────────────────┘  │
+                        │  └──────────┘                          │
+                        │       │                                 │
+                        │  ┌────▼──────┐   ┌────────────────┐   │
+                        │  │ Decoder   │   │ PatternRegistry│   │
+                        │  └────┬──────┘   └────────────────┘   │
+                        │       │                                 │
+                        │  ┌────▼──────┐   ┌────────────────┐   │
+                        │  │ Validator │   │  HookEngine    │   │
+                        │  └────┬──────┘   │  (QIA-H)       │   │
+                        │       │           └────────────────┘   │
+                        │  ┌────▼──────┐                         │
+                        │  │  Router   │                         │
+                        │  └───────────┘                         │
+                        └─────────────────────────────────────────┘
+                              │           │            │
+                           [ARE]      [k.mother]    [ERPE]
+```
+
+---
+
+## 📐 PHẦN 2 — BLUEPRINT & SPECS
+
+### 2.1 Detector — Nhận diện đa mode
+
+Detector là module đầu tiên trong inbound path (đồng nhất với S1 của QIPE nhưng mở rộng hơn).
+
+```yaml
+detector_spec:
+  input:  "string | bytes | text_stream"
+  output: "DetectResult { family, prefix, scheme, version, confidence, mode }"
+
+  detection_modes:
+    strict:
+      trigger:    "Explicit scheme prefix: qid:// | qia:// | qed://"
+      confidence: 1.00
+      action:     "Direct schema lookup"
+
+    loose_prefix:
+      trigger:    "4-char lowercase + '.v' + digit + '.'"
+      regex:      "^[a-z]{4}\\.v[0-9]+\\."
+      confidence: 0.95
+      action:     "SDM prefix lookup → confirm schema"
+
+    loose_pattern:
+      trigger:    "Structural fingerprint match"
+      examples:
+        gtin13:   "13 consecutive digits"
+        iban:     "[A-Z]{2}[0-9]{2}[A-Z0-9]{15,30}"
+        swift:    "[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?"
+        ipv4:     "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}"
+        e164:     "\\+[1-9]\\d{6,14}"
+        uuid:     "[0-9a-f]{8}-[0-9a-f]{4}-...-[0-9a-f]{12}"
+      confidence: 0.80
+
+    embedded_scan:
+      trigger:    "QPID pattern trong prose / document / OCR"
+      method:     "Sliding window, min 8 chars"
+      confidence: 0.70
+      use_case:   "Document ingestion, email parse, NFC text"
+
+  confidence_thresholds:
+    accept:  ">= 0.80"
+    review:  "0.60 – 0.79  → flag AIA"
+    reject:  "< 0.60"
+
+  conflict_resolution:
+    multi_score:
+      structural:      0.30
+      checksum:        0.25
+      entropy:         0.20
+      domain:          0.15
+      prefix_priority: 0.10
+    tiebreak_cascade:
+      1: "checksum_presence"
+      2: "stricter_template"
+      3: "higher_entropy"
+      4: "namespace_priority"
+      5: "alpha_sort"
+    ambiguous:
+      action: "Emit on_ambiguous — KHÔNG auto-accept"
+      require: "Context injection từ ARE / caller"
+```
+
+### 2.2 Encoder — Tạo ID deterministic
+
+```yaml
+encoder_spec:
+  principle: "Deterministic: cùng input + entropy + timestamp → cùng output"
+
+  forbidden_inside_encoder:
+    - "System clock call"
+    - "OS RNG call"
+    - "Any randomness source"
+    - "Auto-version detection"
+
+  entropy_contract:
+    source:  "Caller inject — KHÔNG bao giờ sinh trong engine"
+    minimum: 8   # bytes
+    recommended: 12
+    forbidden_sources: ["sequential_counter", "timestamp_only", "pseudo_random"]
+
+  encode_pipeline:
+    step_1: "Validate required fields"
+    step_2: "Normalize namespace + region (ADMT compression)"
+    step_3: "Build canonical segment string"
+    step_4: "Compute checksum (Blake3 truncated)"
+    step_5: "Compute signature (ed25519 / FALCON)"
+    step_6: "Assemble final string"
+    step_7: "Verify output length bounds"
+    step_8: "Return encoded ID"
+
+  modes:
+    text:
+      encoding:  "base58"
+      separator: "."  # canonical; display may use '-'
+      length:    "24–128 chars"
+
+    binary_compact:
+      max_bytes: 48
+      layout:
+        version:        { offset: 0,  size: 1 }   # u8
+        family:         { offset: 1,  size: 1 }   # family enum byte
+        namespace_hash: { offset: 2,  size: 4 }   # Blake3 truncated
+        region_hash:    { offset: 6,  size: 4 }   # ADMT packed
+        timestamp:      { offset: 10, size: 8 }   # u64 unix_ms
+        entropy:        { offset: 18, size: 22 }  # variable → fill to 40
+        checksum:       { offset: 40, size: 8 }   # Blake3 truncated
+
+  encode_methods:
+    encode_qid:
+      input:  "{ namespace, entity_type, region?, entropy, timestamp }"
+      output: "qid://namespace/prefix.v1.{segments}.{sig}"
+
+    encode_qia:
+      input:  "{ path, conditions[], sig? }"
+      variants:
+        static:  "qia://path?key=val&key=val"
+        dynamic: "qia://path?key=val (resolver evaluates)"
+
+    encode_qed:
+      input:  "{ mode, payload, sig? }"
+      modes:
+        data:  "qed://data/{b58_payload}"
+        proof: "qed://proof/sha256.{hex_digest}"
+        ref:   "qed://ref/{encoded_qid}"
+        pack:  "qed://pack/{compact_segments}"
+
+    encode_aid:
+      input:  "{ actor_class, region, trust, entropy }"
+      output: "AID:{version}.{class}.{region}.{trust}.{entropy}"
+
+    encode_qtx:
+      input:  "{ rc_type, caller_aid, callee_aid, timestamp, entropy }"
+      output: "QTX:{version}.{rc_type}.{caller}.{callee}.{ts}.{entropy}"
+```
+
+### 2.3 Decoder — Giải mã có bảo mật phân cấp
+
+```yaml
+decoder_spec:
+  pipeline:
+    step_1: "Detect family (call Detector)"
+    step_2: "Load schema từ SDM"
+    step_3: "Parse theo schema (call QIPE S1→S7)"
+    step_4: "Apply security context filter"
+    step_5: "Type-coerce values"
+    step_6: "Return QpidObject"
+
+  security_context:
+    levels:
+      public:
+        code: 0
+        sees: "Public fields only"
+      protected:
+        code: 1
+        sees: "Public + protected"
+      confidential:
+        code: 2
+        sees: "Public + protected + confidential"
+      authority:
+        code: 3
+        sees: "All fields, no redaction"
+
+    redaction:
+      public_redact:     "***"
+      protected_redact:  "[PROTECTED]"
+      pii_in_audit:      "Hash(value) — never plaintext"
+
+  position_query_api:
+    by_index:  "qpid[n]          → value tại position n"
+    by_name:   "qpid['field']    → lookup field từ schema"
+    range:     "qpid[n:m]        → segments n..m"
+    schema:    "qpid.schema      → SchemaObject"
+    decode:    "qpid.decode(n)   → { field, value, type, meaning }"
+    example:
+      uri: "qid://gov.vn/gvct.v1.0123456789abcdef.20240101.e7:3xK"
+      calls:
+        "qpid[1]":            "0123456789abcdef"
+        "qpid['entity_code']": "0123456789abcdef"
+        "qpid.decode(1)":     "{ field: entity_code, type: fixed16, value: '...' }"
+```
+
+### 2.4 Validator — 4-Layer
+
+```yaml
+validator_spec:
+  principle: "Mọi tầng đều chạy — KHÔNG short-circuit"
+
+  layer_1_schema:
+    checks:
+      - "Required fields có đủ"
+      - "Type mỗi field đúng"
+      - "Version trong supported set"
+      - "Prefix match đúng family"
+    weight: "Hard — fail → reject"
+
+  layer_2_business:
+    checks:
+      trust_score:  "0 ≤ trust ≤ 100"
+      timestamp:    "không quá 30 ngày quá khứ, không quá 5 phút tương lai"
+      entropy:      "≥ 8 bytes sau decode"
+    weight: "Hard — violation → reject"
+
+  layer_3_security:
+    checks:
+      checksum:          "Verify Blake3 nếu có"
+      entropy_floor:     "Min 8 bytes"
+      replay_detection:  "Timestamp window + entropy uniqueness"
+    weight: "Hard — failure → reject + sec_alert"
+
+  layer_4_trust:
+    nature: "Informational — không fail validation"
+    algorithm:
+      historical:  "Trust từ ledger theo AID"
+      combined:    "(current_trust + historical_trust) / 2"
+      threshold:   30
+    output:
+      valid:         "combined >= threshold"
+      trust_score:   float
+      advisory_only: true
+```
+
+### 2.5 Router — Zero-Query Routing
+
+```yaml
+router_spec:
+  principle: "Routing hoàn toàn từ ID pattern — KHÔNG inspect payload"
+  mechanism: "Wildcard-dot-notation prefix match"
+
+  routing_table:
+    - pattern:   "QTX:*.AABC→AAFC.*"
+      scope:     "intra_alliance"
+      trust_req: "T5"
+      path:      "DAGE → RAC → AIRX"
+
+    - pattern:   "QTX:*.AAFC→AAUC.*"
+      scope:     "union_aggregation"
+      trust_req: "T7"
+      path:      "RAC → APBX → StableChain"
+
+    - pattern:   "QCA:*.PROOF.*"
+      scope:     "proof_content"
+      trust_req: "T7"
+      path:      "APBX → RAC → AABC"
+
+    - pattern:   "QCA:*.IMG|VID.*"
+      scope:     "media_content"
+      trust_req: "T5"
+      path:      "DAGE → FUGA → Orbit"
+
+    - pattern:   "QIA-H:*#on_*"
+      scope:     "hook_driven"
+      trust_req: "T6"
+      path:      "DAGE → HookEngine"
+
+    - pattern:   "QQ://*"
+      scope:     "distributed_query"
+      trust_req: "T3"
+      path:      "QueryRouter → Nodes"
+
+  relay_selection:
+    step_1: "Match pattern → routing rule"
+    step_2: "Get required_capability"
+    step_3: "Query relay_registry"
+    step_4: "Filter min_trust"
+    step_5: "Select optimal relay (load + latency + trust)"
+
+  relay_registry:
+    interface: "RelayRegistry trait — inject tại startup"
+    schema:
+      relay_id:      string
+      relay_type:    "AIRX | RAC | ALINK | FUGA | APBX | HookEngine | QueryRouter"
+      capabilities:  list
+      trust_score:   "u8 (0-100)"
+      latency_ms:    u32
+      load:          "f32 (0.0-1.0)"
+```
+
+### 2.6 HookEngine — QIA-H Processing
+
+```yaml
+hook_engine_spec:
+  purpose: "Xử lý declarative hooks trong QIA-H URIs"
+
+  trigger_types:
+    on_state_change:
+      fires: "dynamic part của QIA thay đổi"
+      example: "qia://entity@state#on_state_change=notify"
+
+    on_threshold:
+      fires: "giá trị vượt/dưới ngưỡng"
+      example: "qia://patient@vitals#on_hr_above_100=emergency"
+
+    on_schedule:
+      fires: "theo cron expression"
+      example: "qia://report@data#on_schedule=daily@08:00"
+
+    on_query:
+      fires: "khi ID được truy vấn"
+      example: "qia://asset@loc#on_query=log"
+
+  hook_actions:
+    alert:     "Cảnh báo tới actor"
+    notify:    "Notification thông thường"
+    emergency: "Kích hoạt emergency protocol"
+    log:       "Ghi audit"
+    exec:      "Invoke QA action"
+
+  parse_example:
+    qia_h: "qia://HP789@BV108&ST&095#on_hr_above_100=emergency|on_spo2_below_90=alert"
+    hooks_parsed:
+      - { trigger: "on_hr_above_100", action: "emergency", target: "BV108 ER" }
+      - { trigger: "on_spo2_below_90", action: "alert",     target: "BV108 nurse" }
+```
+
+---
+
+## 🧩 PHẦN 3 — MODULAR ARCHITECTURE
+
+### 3.1 Module Map
+
+```yaml
+module_map:
+
+  qide_core:
+    contains: ["Detector", "Encoder", "Decoder", "Validator", "Router", "HookEngine"]
+    depends:  ["SDM", "PatternRegistry", "QIPE"]
+    interface: "QideEngine trait"
+
+  sdm:
+    contains: ["L1_core", "L2_publish", "L3_edge", "L4_cache"]
+    depends:  "sealed .sio bundles"
+    interface: "SDMHandle trait (inject)"
+
+  pattern_registry:
+    contains: ["ABNF grammars", "regex patterns", "fingerprints", "collision_map"]
+    bundled_in: "sdm_publish bundle"
+
+  qipe:
+    contains: "S0→S11 state machine"
+    called_by: "QIDE Detector (inbound) + QIDE Decoder"
+
+  hook_dispatcher:
+    called_by: "QIPE S8"
+    interface: "QpidEventConsumer trait"
+```
+
+### 3.2 Dependency Injection Pattern
+
+```yaml
+injection_pattern:
+  principle: "Tất cả external dependencies inject tại startup"
+  forbidden: "Global mutable state, singletons, static mut"
+
+  injectable_components:
+    SDMHandle:
+      provides: "schema lookup"
+      test_impl: "InMemorySDM"
+      prod_impl: "LayeredSDM { L1, L2, L3, L4 }"
+
+    RelayRegistry:
+      provides: "relay selection"
+      test_impl: "StaticRelayMap"
+
+    ZkVerifier:
+      provides: "ZK proof verification"
+      default:  "None (opt-in)"
+
+    EntropyProvider:
+      provides: "Entropy bytes"
+      NEVER_inside_engine: true
+
+    TimestampProvider:
+      provides: "Current unix_ms"
+      NEVER_inside_engine: true
+
+  init_pattern: |
+    let qide = QideCore::builder()
+        .sdm(LayeredSDM::new(l1, l3, l4, l2))
+        .relay_registry(prod_registry)
+        .zk_verifier(None)
+        .build();
+```
+
+### 3.3 Trait Contracts
+
+```yaml
+trait_contracts:
+
+  QideEngine:
+    fn_generate:
+      sig:    "fn generate(family, input, entropy, ts) → Result<String, QideError>"
+      note:   "entropy và ts LUÔN từ caller"
+
+    fn_decode:
+      sig:    "fn decode(raw, ctx) → Result<QpidObject, QideError>"
+      note:   "ctx chứa actor security level"
+
+    fn_validate:
+      sig:    "fn validate(raw) → Result<ValidationReport, QideError>"
+
+    fn_route:
+      sig:    "fn route(raw) → Result<RoutingDecision, QideError>"
+
+  IdentityProvider:
+    note:     "Module ROS PHẢI implement — compile-time enforcement"
+    fn_generate_aid:  "fn(AidData) → String"
+    fn_generate_qpid: "fn(QpidData) → String"
+    fn_generate_qtx:  "fn(QtxData) → String"
+    fn_validate:      "fn(&str) → bool"
+
+  QpidEventConsumer:
+    fn_on_event: "fn(QpidEvent) → ()"
+    note:        "Hook consumers register tại startup"
+```
+
+---
+
+## 🔭 PHẦN 4 — EXTENSIONS
+
+### 4.1 SDM Bundle Extension
+
+```yaml
+sdm_extension:
+  standard_bundles:
+    core:    "sdm-core-v1.sio     (L1 — HACE native, 18 schemas)"
+    publish: "sdm-publish-v3.sio  (L2 — 512+ schemas)"
+    agri_vn: "sdm-agri-vn-v1.sio  (L3 regional subset)"
+
+  custom_domain_bundle:
+    pattern: "sdm-{domain}-{region}-v{N}.sio"
+    required: ["manifest.ail", "seal.log", "schemas/", "patterns/"]
+    authority: "Schema Registry Board seal"
+
+  bundle_verify:
+    1: "Check manifest.ail merkle_root"
+    2: "Verify authority signature"
+    3: "Check deterministic packing order"
+    4: "Load into L2 (or L3 if domain-optimized)"
+```
+
+### 4.2 Migration Extension
+
+```yaml
+migration_extension:
+  purpose: "QIDE hỗ trợ co-existence UUID legacy và QPID"
+
+  phases:
+    dual_mode:
+      struct: |
+        pub struct RosId {
+            pub legacy_uuid: Option<String>,
+            pub qpid: String,
+        }
+      allow_uuid: true
+      require_qpid: true
+
+    qpid_primary:
+      note: "UUID read-only — không sinh mới"
+      allow_uuid: "optional (read)"
+      require_qpid: true
+
+    qpid_native:
+      note: "Full removal v2.0.0"
+      allow_uuid: false
+
+  ci_enforcement:
+    forbidden_patterns:
+      - "uuid::Uuid::new_v4()"
+      - "ulid::Ulid::new()"
+      - "rand::random::<String>()"
+    action: "CI fail on detect"
+```
+
+### 4.3 Schema Auto-Evolution Extension
+
+```yaml
+auto_evolution_extension:
+  learning_triggers:
+    unknown_prefix:   "> 100 occurrences in 7 days"
+    anomaly_cluster:  "> 50 anomalies in 24h"
+    new_pattern:      "AIA confidence > 0.85"
+
+  proposal_pipeline:
+    1: "Collect unknown_prefix_log từ AIA"
+    2: "Generate ProposalBundle (signed by edge device key)"
+    3: "Submit → Cloud validation"
+    4: "Entropy check (≥ 30 bits)"
+    5: "Collision simulation (< 0.10 rate)"
+    6: "Cross-schema conflict test (< 0.05 ambiguity)"
+    7: "CGE governance vote"
+    8: "APPROVED → assign prefix → seal → distribute"
+
+  forbidden_auto_actions:
+    - "Modify existing core schema"
+    - "Auto-replace template"
+    - "Reduce entropy floor"
+    - "Auto-push to core L1"
+    - "Schema shadowing"
+```
+
+### 4.4 ZK Extension (QIDE level)
+
+```yaml
+zk_extension:
+  engine_integration:
+    interface: "ZkPlugin trait → inject vào QideCore"
+    invoked_at: "S6 variant khi schema.sig_algorithm = 'zk'"
+
+  circuits:
+    trust_threshold:
+      inputs_private: ["actual_trust", "security_level"]
+      inputs_public:  ["threshold", "qid_hash"]
+      claim:          "trust >= threshold"
+      reveals:        "boolean only"
+
+    ownership:
+      inputs_private: ["secret_key", "entropy"]
+      inputs_public:  ["qid_hash"]
+      claim:          "sở hữu QID"
+      reveals:        "hash(QID)"
+
+    membership:
+      inputs_private: ["entity_id"]
+      inputs_public:  ["set_merkle_root"]
+      claim:          "thuộc tập"
+      reveals:        "boolean"
+```
+
+---
+
+## 📋 PHẦN 5 — QUICK REFERENCE
+
+```yaml
+quick_ref:
+
+  component_summary:
+    Detector:    "Multi-mode recognition → DetectResult"
+    Encoder:     "Deterministic ID generation"
+    Decoder:     "Security-aware field decode"
+    Validator:   "4-layer validation"
+    Router:      "Zero-query pattern routing"
+    HookEngine:  "QIA-H declarative hooks"
+    QIPE:        "S0→S11 processing pipeline"
+    SDM:         "4-layer schema memory"
+
+  critical_rules:
+    entropy:      "NEVER generate inside engine — caller inject"
+    timestamp:    "NEVER read system clock inside engine"
+    no_shift:     "Optional segment → placeholder '~'"
+    canonical:    "Sig input LUÔN dùng '.' separator"
+    ambiguous:    "KHÔNG auto-resolve → emit on_ambiguous"
+    sdm_readonly: "Runtime KHÔNG load schema động"
+    schema_sig:   "Schema document tự ký bởi authority"
+
+  id_family_map:
+    "qid://"  : "Static entity 1:1, sig mandatory"
+    "qia://"  : "Dynamic group 1:N, sig optional"
+    "qed://"  : "Offline payload, sig optional"
+    "AID:..."  : "Actor identity (HI/BIZ/AIA/...)"
+    "QTX:..."  : "Transaction record"
+    "QCA:..."  : "Content address"
+    "QQ://"   : "Query as asset"
+    "QA://"   : "Action invocation"
+    "CVID:..." : "Context vector (hierarchical security)"
+
+  mto:
+    vi:
+      "QIDE":           "Động cơ danh tính truy vấn"
+      "Detector":       "Bộ nhận diện"
+      "Encoder":        "Bộ mã hóa (tạo ID)"
+      "Decoder":        "Bộ giải mã"
+      "Validator":      "Bộ xác thực"
+      "Router":         "Bộ định tuyến"
+      "HookEngine":     "Động cơ móc nối sự kiện"
+      "SDM":            "Bộ nhớ giải mã schema"
+      "relay":          "Rơ-le (node chuyển tiếp)"
+      "entropy":        "Dữ liệu ngẫu nhiên"
+      "confidence":     "Độ tin cậy"
+      "ambiguous":      "Mơ hồ / không xác định"
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  status:   "GREENPAGER v1.0 — ACTIVE"
+  compiler: "CSA"
+  approver: "CGE / Core Four"
+
+  pending:
+    - "Rust reference impl: qid-core crate"
+    - "RelayRegistry integration với k.mother"
+    - "ABNF grammar bundle (512 schemas)"
+    - "ZkPlugin trait formal spec"
+    - "Migration CI gate (clippy lint)"
+    - "Đăng ký hace.* namespaces chính thức"
+
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END OF QIDE GREENPAGER v1.0**
+*CSA — 2026-02-28*
+*Hash: {{to_be_sealed}}*

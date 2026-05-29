@@ -1,0 +1,199 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.ara.x.csa.refine_bitmask_reserved_allocation.v1_0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  canon_type: REFINEMENT
+  is_canonical: false
+  created_by: CSA
+  requires_review_by: [CRD, CGE, ACME_AUTHORITY]
+  target_domain: ara
+  action: refine
+  subject: bitmask_reserved_allocation
+
+---
+# ⚠️ NON-CANONICAL — CSA Refinement Artifact
+# Đề xuất phân bổ bits 32-63 trong ARA permission bitmask.
+# Phải được ACME Authority + CRD review — ảnh hưởng tới ARA_FEH_Grant schema.
+
+---
+
+# ARA Refinement: Reserved Bitmask Allocation Plan
+
+## Bối cảnh
+
+`ara-encoding.ail` hiện định nghĩa cấu trúc 64-bit permission bitmask cho `ARA_FEH_Grant`:
+
+```
+Bits 0-7:   EXECUTE permissions (8 bits)
+Bits 8-15:  RESOURCE permissions (8 bits)
+Bits 16-23: CROSS-MOTHER permissions (8 bits)
+Bits 24-31: AUDIT permissions (8 bits)
+Bits 32-63: RESERVED — must be zero, non-zero → REJECT
+```
+
+Bits 32-63 (32 bits) hiện bị **RESERVED** hoàn toàn. Qua quá trình scan infra docs và cross-analysis với:
+- `ros-infra-core-catalog.ail` (ARE state machine, authority tier, evidence chain)
+- `hrh/overview.ail` (7 hook types cần permission check)
+- `srm/05-modular-hookpoints.ail` (4 SRM hookpoints)
+- `feh/trust-root-binding.ail` (BFT + trust root model)
+
+CSA nhận thấy 32 bits reserved này cần **kế hoạch phân bổ rõ ràng** để tránh tình trạng future extension conflict.
+
+---
+
+## Vấn đề với "RESERVED = must be zero"
+
+**Vấn đề 1: Không có migration path.** Khi Era 5 mở rộng (Era 6+), bits 32-63 sẽ cần được phân bổ. Nếu không có kế hoạch trước, các grant đang active có thể conflict với semantics mới.
+
+**Vấn đề 2: Hook system chưa có permission bits.** HRH có 7 hook types (PRE_EXECUTE, POST_EXECUTE, PRE_VALIDATE, POST_COMMIT, PROOF_EXPORT, ANCHOR_SYNC, CUSTOM). Hiện không có permission bit nào trong bitmask kiểm soát "Engine X có được fire hook type Y không". Điều này tạo gap giữa ARA và HRH.
+
+**Vấn đề 3: ARE tier chưa có representation.** Authority tier system (hi/sw/hw/os) không có bit representation trong ARA grant. Tier phải được verify riêng ngoài bitmask, tạo dual-check overhead.
+
+---
+
+## Đề xuất Phân bổ Bits 32-63
+
+### Nhóm A: Hook Permission Bits (32-38, 7 bits)
+
+```
+Bit 32: ALLOW_HOOK_PRE_EXECUTE
+Bit 33: ALLOW_HOOK_POST_EXECUTE
+Bit 34: ALLOW_HOOK_PRE_VALIDATE
+Bit 35: ALLOW_HOOK_POST_COMMIT
+Bit 36: ALLOW_HOOK_PROOF_EXPORT
+Bit 37: ALLOW_HOOK_ANCHOR_SYNC
+Bit 38: ALLOW_HOOK_CUSTOM
+```
+
+**Lý do:** Engine chỉ được fire hook type nào nếu ARA grant có bit tương ứng. Ngăn NEP `hok-*` fire hooks ngoài scope được phê duyệt.
+
+**Ví dụ:** Engine `u.logs.infra.v1` muốn fire `POST_COMMIT` hook → cần bit 35 trong grant. Nếu thiếu → `ARA_HOOK_NOT_PERMITTED`.
+
+### Nhóm B: ARE Tier Encoding (39-41, 3 bits)
+
+```
+Bit 39: TIER_HI (reserved for RCM, Seal authority)
+Bit 40: TIER_SW (software actors)
+Bit 41: TIER_HW / TIER_OS (hardware + OS actors, combined)
+```
+
+**Lý do:** Encode tier vào bitmask để single-pass permission check. Thay vì verify ARA grant rồi verify tier riêng, check 1 lần với bitmask.
+
+**Constraint:** Bits 39-41 phải consistent với `AuthorityToken.tier`. Mismatch → `ARA_TIER_MISMATCH`.
+
+### Nhóm C: Evidence Export Permission (42-43, 2 bits)
+
+```
+Bit 42: ALLOW_EVIDENCE_READ   (đọc EvidenceChain)
+Bit 43: ALLOW_EVIDENCE_EXPORT (export ALR ra ngoài ARE boundary)
+```
+
+**Lý do:** Từ `ros-infra-core-catalog.ail`, evidence là sensitive — phải được phê duyệt explicit. Không phải mọi Engine đều cần đọc evidence của Engine khác.
+
+### Nhóm D: SRM Interaction Bits (44-47, 4 bits)
+
+```
+Bit 44: ALLOW_SRM_PROPOSE   (được phép tạo SRM proposal)
+Bit 45: ALLOW_SRM_VOTE      (tham gia BFT vote)
+Bit 46: ALLOW_SRM_READ      (đọc SRM shard record)
+Bit 47: ALLOW_SRM_ANCHOR    (thực hiện poly-ledger anchor)
+```
+
+**Lý do:** SRM BFT protocol có 4-phase lifecycle; không phải Engine nào cũng được propose hay vote. Permission bits này align với `srm/02-update-protocol-bft.ail`.
+
+### Nhóm E: RESERVED — Strictly Zero (48-63, 16 bits)
+
+```
+Bits 48-63: STRICTLY RESERVED — must be zero
+```
+
+**16 bits** còn lại giữ RESERVED cho Era 6+ evolution. Rule `non-zero → REJECT` giữ nguyên.
+
+---
+
+## Bitmask Layout Đề xuất (Full 64-bit)
+
+```
+63    48 47   44 43 42 41  39 38        32 31   24 23  16 15   8 7    0
+[......reserved......][SRM][Evi][Tier][Hook][....AUDIT....][CM][RES][EXEC]
+```
+
+```
+Bits 0-7   : EXECUTE permissions (8 bits) ← KHÔNG THAY ĐỔI
+Bits 8-15  : RESOURCE permissions (8 bits) ← KHÔNG THAY ĐỔI
+Bits 16-23 : CROSS-MOTHER permissions (8 bits) ← KHÔNG THAY ĐỔI
+Bits 24-31 : AUDIT permissions (8 bits) ← KHÔNG THAY ĐỔI
+Bits 32-38 : HOOK type permissions (7 bits) ← MỚI
+Bits 39-41 : ARE tier encoding (3 bits) ← MỚI
+Bits 42-43 : Evidence permissions (2 bits) ← MỚI
+Bits 44-47 : SRM interaction bits (4 bits) ← MỚI
+Bits 48-63 : Strictly reserved — zero (16 bits) ← THU HẸP từ 32→16
+```
+
+---
+
+## Impact Analysis
+
+| Component | Impact | Mức độ |
+|-----------|--------|--------|
+| `ARA_FEH_Grant` schema | Cần cập nhật validation rule cho bits 32-47 | MEDIUM |
+| HRH hook registration | Hook fire phải check ARA bit 32-38 | HIGH |
+| ARE tier verification | Có thể unify tier check vào bitmask check | LOW |
+| SRM BFT protocol | PROPOSE/VOTE phải check ARA bit 44-47 | HIGH |
+| Evidence export | Evidence read phải check bit 42 | MEDIUM |
+| Existing grants | Bits 32-47 = 0 → backward compatible (không có quyền mới) | SAFE |
+
+**Backward Compatibility:** Hoàn toàn backward compatible. Grant hiện có với bits 32-47 = 0 nghĩa là "không có hook permission, không có SRM permission, không có evidence permission" — đây là behavior conservative và an toàn.
+
+---
+
+## Không thuộc scope của refinement này
+
+- Thay đổi bits 0-31 (đây là sealed spec)
+- Thay đổi `ARA_FEH_Grant` struct fields ngoài validation rules
+- Định nghĩa cụ thể sub-bits trong nhóm EXECUTE (bits 0-7)
+- Thay đổi `permission_mask` type từ u64 sang type khác
+
+---
+
+```yaml
+refinement_metadata:
+  extraction_source:
+    - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+    - "t:/hace/.know/infra/core/hrh/overview.ail"
+    - "t:/hace/.know/infra/core/ros-infra-core-catalog.ail"
+    - "t:/hace/.know/infra/core/srm/02-update-protocol-bft.ail"
+    - "t:/hace/.know/infra/core/srm/05-modular-hookpoints.ail"
+
+  changes_proposed:
+    type: STRUCTURAL_EXTENSION
+    risk_level: MEDIUM
+    backward_compatible: true
+    requires_schema_update: true
+    bits_affected: "32-47 (previously all RESERVED)"
+
+  new_error_codes:
+    - ARA_HOOK_NOT_PERMITTED
+    - ARA_TIER_MISMATCH
+    - ARA_SRM_NOT_AUTHORIZED
+    - ARA_EVIDENCE_NOT_AUTHORIZED
+
+  review_required: true
+  priority: P2
+  merge_target:
+    - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+    - "t:/gopia/olym/spec/ara-permission-spec.clo (MISSING)"
+
+cross_links:
+  hrh:
+    doc: "t:/hace/.know/infra/core/hrh/overview.ail"
+    relationship: "Hook type permission bits (32-38) align with HRH hook_type enum"
+  srm:
+    doc: "t:/hace/.know/infra/core/srm/02-update-protocol-bft.ail"
+    relationship: "SRM interaction bits (44-47) map to BFT 4-phase roles"
+  are_catalog:
+    doc: "t:/hace/.know/infra/core/ros-infra-core-catalog.ail"
+    relationship: "ARE tier bits (39-41) mirror authority_tiers: hi/sw/hw+os"
+```

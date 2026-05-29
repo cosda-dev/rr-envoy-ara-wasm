@@ -1,0 +1,243 @@
+---
+id: "AIL://ha.know.topics.sodina.e.aoa-rust-proof.v1"
+intent: DECLARE_EVIDENCE
+status: REVIEW
+locale: vi-85
+version: "1.0.0"
+created: "2026-04-12"
+author: CSA
+topic: "sodina"
+---
+
+# AOA ↔ Rust Ownership — Formal Equivalence Proof v1.0
+
+## Mục tiêu
+
+Chứng minh **Actor Ownership Algebra (AOA)** tương thích với
+**Rust Ownership Model**, và do đó **ARA** là hệ capability-safe
+tương đương memory-safe Rust.
+
+---
+
+## I. Rust Ownership Axioms
+
+```yaml
+rust_axioms:
+  R1_unique_owner: "∀v: ∃! owner(v) at any point in time"
+  R2_move: "v transferred → old owner invalid"
+  R3_borrow_shared: "&T → many readers, no writers"
+  R4_borrow_exclusive: "&mut T → one writer, no readers"
+  R5_no_race: "¬(aliasing ∧ mutation) — compile-time enforced"
+  R6_lifetime: "Borrow lifetime ≤ owner lifetime"
+```
+
+---
+
+## II. AOA Axioms
+
+```yaml
+aoa_axioms:
+  A1_unique_sovereign: "∀ domain: ∃! Sodino(domain)"
+  A2_delegation: "Authority = scoped mandate from Owner"
+  A3_engine_pure: "Engine = deterministic pure function"
+  A4_containment: "Cap(child) ⊆ Cap(parent)"
+  A5_no_upward: "Auth(agent) cannot exceed Auth(owner)"
+  A6_mandate_lifetime: "mandate.lifetime ≤ sodino.term"
+```
+
+---
+
+## III. Bijective Mapping
+
+```yaml
+mapping:
+  table:
+    - rust: "unique owner(State)"
+      aoa: "unique Sodino(domain)"
+      guarantee: "No dual sovereignty"
+
+    - rust: "&mut State (exclusive scoped borrow)"
+      aoa: "AuthorityToken<'a, C>"
+      guarantee: "No parallel authority"
+
+    - rust: "fn f(s: &mut S) — cannot outlive owner"
+      aoa: "mandate.lifetime ≤ sodino.term"
+      guarantee: "Mandate expiry enforced"
+
+    - rust: "Lifetime<child> ≤ Lifetime<parent>"
+      aoa: "Cap(A2) ⊆ Cap(A1)"
+      guarantee: "Authority containment"
+
+    - rust: "move semantics — old owner invalid"
+      aoa: "Secession — old Sodino loses rights"
+      guarantee: "No dangling authority"
+
+    - rust: "drop(borrow) — owner regains exclusive"
+      aoa: "Emergency override — cluster mandate dropped"
+      guarantee: "No power race"
+
+    - rust: "Compiler rejects aliasing &mut"
+      aoa: "Constitution rejects duplicate mandate"
+      guarantee: "Sovereignty safety ≡ memory safety"
+```
+
+---
+
+## IV. Formal Proof Sketch
+
+```yaml
+proof:
+  theorem:
+    name: "AOA-Rust Equivalence"
+    statement: |
+      AOA satisfies all Rust ownership axioms (R1–R6) under the mapping M:
+        M(Sodino)        = Owner<C>
+        M(AuthToken)     = &'a mut C::State
+        M(Engine)        = fn(EngineInput) -> Result
+        M(Secession)     = move semantics
+        M(Override)      = exclusive borrow swap
+        M(Cap⊆)          = Lifetime ≤ parent
+
+  proof_steps:
+    step_1_unique_owner:
+      rust_axiom: "R1 — unique owner"
+      aoa_claim: "A1 — unique Sodino"
+      proof: |
+        Owner<C> is not Clone, not Copy.
+        Rust type system prevents duplication at compile time.
+        ∴ ∃! Owner<C> per generic instantiation C.
+        Maps to: ∃! Sodino per Constitution (= domain).
+      qed: "✓"
+
+    step_2_exclusive_borrow:
+      rust_axiom: "R4 — &mut T exclusive"
+      aoa_claim: "A2 — mandate exclusivity"
+      proof: |
+        AuthorityToken<'a, C> holds &'a mut C::State.
+        Rust borrow checker: cannot create 2nd &mut while first lives.
+        Owner::delegate() requires &mut self — cannot call twice simultaneously.
+        ∴ ¬∃ two AuthorityTokens at same time.
+        Maps to: ¬∃ parallel authority in same domain.
+      qed: "✓"
+
+    step_3_lifetime_bound:
+      rust_axiom: "R6 — borrow lifetime ≤ owner"
+      aoa_claim: "A6 — mandate lifetime ≤ sodino term"
+      proof: |
+        AuthorityToken<'a, C> — lifetime 'a bounded by Owner borrow.
+        When Owner drops, all tokens invalid (Rust enforces).
+        Maps to: mandate expires when Sodino term ends.
+      qed: "✓"
+
+    step_4_containment:
+      rust_axiom: "R6 — child lifetime ≤ parent"
+      aoa_claim: "A4 — Cap(child) ⊆ Cap(parent)"
+      proof: |
+        ClusterMandate is derived from AuthorityToken.
+        ClusterMandate scope ⊆ AuthorityToken scope (by construction).
+        CapabilitySet::a2_from_parent(parent) ensures rights ⊆ parent.rights.
+        Maps to: Cap(A2) ⊆ Cap(A1) always holds.
+      qed: "✓"
+
+    step_5_move_semantics:
+      rust_axiom: "R2 — move invalidates old owner"
+      aoa_claim: "Secession — old Sodino loses rights"
+      proof: |
+        Owner::secede(self) -> Owner<C> consumes self (move).
+        After move: old binding invalid — Rust compiler enforces.
+        Maps to: post-secession old Sodino has no authority.
+      qed: "✓"
+
+    step_6_no_race:
+      rust_axiom: "R5 — no aliasing + mutation"
+      aoa_claim: "No power race condition"
+      proof: |
+        Cannot have 2 AuthorityTokens (from step_2).
+        emergency_override drops existing token first (exclusive borrow swap).
+        ∴ ¬(two authorities mutating state concurrently).
+        Maps to: ¬(Power Race Condition).
+      qed: "✓"
+
+    conclusion:
+      |
+      All 6 Rust ownership axioms have corresponding AOA counterparts.
+      Mapping M is structure-preserving.
+      ∴ AOA is Rust-compatible.
+      ∴ Governance Safety ≡ Memory Safety (under M).
+      ∴ ARA capability enforcement is as strong as Rust's borrow checker.
+```
+
+---
+
+## V. ARA Safety Corollary
+
+```yaml
+ara_corollary:
+  theorem: "ARA Capability Safety"
+  proof: |
+    Given:
+      Cap(A2) ⊆ Cap(A1)          [from AOA A4]
+      Cap(A3) ⊆ Cap(A2)          [from AOA A4 applied transitively]
+      Auth(Aₙ) ⊄ Auth(Aₙ₋₁)     [agents don't inherit sovereignty — AOA A5]
+
+    Then:
+      ¬(Privilege Escalation):
+        A2 cannot gain rights not in Cap(A1)
+        A3 cannot gain rights not in Cap(A2)
+        Rust: a2_from_parent(parent).rights ⊆ parent.rights — compile enforced
+
+      ¬(Authority Leak):
+        No AuthorityToken can outlive its Owner
+        Rust: lifetime 'a enforced by compiler
+
+      ¬(Orphaned Actor):
+        Secession transfers complete ownership (move)
+        No dangling references post-secession
+        Rust: old Owner invalid after move
+
+  qed: "✓"
+```
+
+---
+
+## VI. Compile-Time vs Runtime Comparison
+
+```yaml
+comparison:
+  compile_time_checks:
+    rust: ["No double &mut", "Lifetime validity", "No use after move"]
+    aoa_equiv: ["No dual authority", "Mandate not outliving Sodino", "No seceded-root access"]
+    enforced_by: "Rust type system / borrow checker"
+
+  runtime_checks:
+    rust: ["Bounds checking", "Overflow detection"]
+    aoa_equiv: ["Constitution::validate_transition", "ARA::permits_directive"]
+    enforced_by: "Engine::execute — GovernanceError on violation"
+
+  not_checkable_at_compile_time:
+    - "Charter domain-specific business rules"
+    - "ACM quorum calculation"
+    - "Cross-Sodina treaty validity"
+    enforced_by: "Runtime Constitution impl + Poly Ledger audit"
+```
+
+---
+
+## VII. Safety Equivalence Summary
+
+```
+Rust Memory Safety                AOA Sovereignty Safety
+═══════════════════               ═══════════════════════
+Single Owner<T>          ≡       Single Sodino per domain
+&mut T (exclusive)       ≡       AuthorityToken (exclusive mandate)
+Lifetime bounds          ≡       Mandate lifetime bounds
+move semantics           ≡       Secession transfer
+Borrow checker           ≡       Constitutional validator (Sodine)
+No data race             ≡       No power race condition
+Cap containment          ≡       ARA capability containment
+```
+
+---
+
+*Evidence status: REVIEW — pending formal verification (Lean4 proof planned)*
+*"Rust borrow checker → Governance borrow checker"*

@@ -1,0 +1,181 @@
+---
+id: "AIL://ha.know.topics.marda.c.marda-contract-protocol.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: marda
+depends_on:
+  - "ha:/.know/topics/marda/d/marda-economic-model.ail"
+  - "ha:/.know/topics/ape/c/ape-intent-capsule.ail"
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+---
+
+# Marda Contract Protocol — Legal Layer của APE Economy
+
+## Narrative
+
+**Marda Contract Protocol** là lớp hợp đồng giữa APE provider và APE consumer —
+định nghĩa SLA, pricing terms, penalty, và cơ chế dispute.
+
+Nếu ACP là "nghi thức cộng sinh per-task", thì MCP là **"hợp đồng khung"** —
+ràng buộc dài hạn giữa các Actor trong Cosda.
+
+---
+
+## Technical
+
+```yaml
+marda_contract_protocol:
+  version: "1.0"
+  alias: "MCP"
+
+  # === CONTRACT TYPES ===
+  contract_types:
+    spot:
+      desc: "Per-task — không cần contract object"
+      governed_by: "Intent Capsule + Payoda escrow"
+      duration: "Single execution"
+
+    sla_contract:
+      desc: "Service Level Agreement — cho ongoing relationship"
+      duration: ["7d", "30d", "90d", "1y"]
+      use_case: "Allio/HI cần APE capability ổn định"
+
+    capacity_lease:
+      desc: "Thuê capacity block của APE"
+      unit: "N executions per period"
+      use_case: "Predictable workload"
+
+    partnership:
+      desc: "APE ↔ APE long-term collaboration"
+      use_case: "Hai APE thường xuyên collaborate (ACP)"
+      benefit: "Reduced trust_gate overhead + discounted pricing"
+
+  # === SLA CONTRACT SCHEMA ===
+  sla_contract:
+    fields:
+      contract_id:
+        type: string
+        format: "MCP-{uuid}"
+
+      parties:
+        provider:
+          amid: string
+          rna: string
+        consumer:
+          rna_or_amid: string
+          hi_owner_ref: string
+
+      service_scope:
+        intent_classes: list   # EXECUTE/QUERY/etc.
+        efc_codes: list        # APE capabilities covered
+        excluded_actions: list # Không bao gồm trong contract
+
+      sla_terms:
+        availability:
+          target_pct: float    # 99.5%
+          measurement_window: "30d rolling"
+          excluded_downtime: ["scheduled_maintenance", "cosda_infra_outage"]
+
+        latency:
+          p50_target_ms: integer
+          p99_target_ms: integer
+
+        quality:
+          min_quality_score: float  # 0.8
+          measurement: "7d rolling average"
+
+        throughput:
+          max_concurrent: integer
+          max_per_day: integer
+
+      pricing_terms:
+        model: enum[per_execution, monthly_flat, tiered]
+        base_apa: float
+        volume_discount:
+          - threshold: 1000
+            discount_pct: 10
+          - threshold: 10000
+            discount_pct: 20
+        payment_cycle: enum[daily, weekly, monthly]
+        prepay_required: boolean
+
+      penalty_clauses:
+        availability_breach:
+          condition: "availability < sla_terms.availability.target_pct"
+          penalty: "5% rebate per 1% below target"
+          max_penalty_pct: 30
+
+        quality_breach:
+          condition: "avg_quality < sla_terms.quality.min_quality_score"
+          penalty: "Refund for affected executions"
+
+        latency_breach:
+          condition: "p99 > sla_terms.latency.p99_target_ms × 2"
+          penalty: "2% rebate for affected day"
+
+      dispute_clause:
+        resolution_order:
+          1: "Auto-resolve nếu delta < threshold (Payoda)"
+          2: "Mediation trong 72h (Marda governance)"
+          3: "HI arbitration nếu không resolve"
+        evidence: "Poly Ledger execution records"
+        appeal_window: "7 days sau dispute close"
+
+      termination:
+        notice_period: "7 days"
+        early_termination_fee: "20% của remaining contract value"
+        exceptions:
+          - "CRITICAL failure của provider → immediate, no fee"
+          - "Provider ATP < 0.4 → immediate, no fee"
+
+      contract_lifecycle:
+        states: [DRAFT, ACTIVE, SUSPENDED, EXPIRED, TERMINATED]
+        transitions:
+          DRAFT → ACTIVE: "Cả hai parties sign + Payoda escrow fund"
+          ACTIVE → SUSPENDED: "SLA breach > 3 days"
+          SUSPENDED → ACTIVE: "Provider khắc phục + HI confirm"
+          ACTIVE → EXPIRED: "Duration end + auto-renew off"
+          ACTIVE → TERMINATED: "Early termination với notice"
+
+      poly_ledger_record:
+        on_sign: "Record full contract hash"
+        on_execution: "Record per-execution quality + APA"
+        on_dispute: "Record evidence + resolution"
+        on_terminate: "Record final settlement"
+
+  # === INTENT CAPSULE INTEGRATION ===
+  ic_integration:
+    desc: "Intent Capsule khi có SLA contract"
+    enhancement:
+      contract_ref: "IC có thêm field contract_id nếu trong SLA"
+      trust_gate_bypass:
+        condition: "contract đang ACTIVE + provider ATP >= contract minimum"
+        bypass: "Không cần full handshake — chỉ verify contract_id"
+        benefit: "Giảm latency 30–50ms"
+      priority_boost:
+        condition: "Có active SLA contract"
+        routing: "RRE ưu tiên contracted provider +0.15 score bonus"
+
+  # === MARDA GOVERNANCE ===
+  governance:
+    contract_registry:
+      desc: "Tất cả contracts đăng ký trên Marda"
+      public: false  # Chỉ parties + Marda governance xem
+      indexed_by: ["provider_amid", "consumer_rna", "status"]
+
+    enforcement:
+      auto_penalty: "Payoda tự tính và apply penalty từ escrow"
+      suspension: "Marda tự suspend contract nếu SLA breach > threshold"
+      blacklist: "Provider ATP < 0.4 + CRITICAL breach → blacklist 30d"
+
+  canon:
+    statement: "MCP là legal layer — biến execution economy thành trustworthy market"
+    rule_1: "Spot execution không cần contract — IC + Payoda đủ"
+    rule_2: "SLA contract phải có penalty + dispute clause"
+    rule_3: "Mọi contract đều anchored trên Poly Ledger"
+```

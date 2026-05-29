@@ -1,0 +1,101 @@
+﻿```yaml
+header:
+  id: OLYM://infra.io.rax.t.eng.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# RAX-T — Engineering Implementation
+
+## Full Tick-Synchronized Teleport Flow
+
+```
+XRM Kernel (sender)
+  1. node.execute() -> TeleportEngine.dispatch()
+  2. TeleportEngine -> RaxTProtocol.build_envelope(node, current_tick)
+  3. envelope.target_tick = current_tick + Δ
+  4. QUIC transport -> remote shard
+  5. Remote: queue until env.target_tick
+
+HACETO Runtime Loop (receiver)
+  6. tick++
+  7. execute_ready(tick) -> dequeue envelopes with target_tick <= tick
+  8. AuthorityGuard.validate_envelope()
+  9. kernel.execute_envelope(env)
+  10. state.commit()
+```
+
+## QUIC Transport Binding
+
+```rust
+// transport/quic.rs
+pub async fn send_envelope(endpoint: &str, env: Envelope) -> Result<(), TransportError> {
+    let bytes = bincode::serialize(&env).unwrap();
+    // QUIC connection pool (reuse per shard)
+    let conn = QUIC_POOL.get_or_connect(endpoint).await?;
+    conn.send_datagram(bytes.into()).map_err(TransportError::Quic)?;
+    Ok(())
+}
+
+pub async fn recv_envelope() -> Result<Envelope, TransportError> {
+    let bytes = QUIC_LISTENER.recv().await?;
+    bincode::deserialize(&bytes).map_err(|e| TransportError::Decode(e.to_string()))
+}
+```
+
+## Retry Logic
+
+```rust
+// transport/retry.rs
+pub async fn send_with_retry(endpoint: &str, env: Envelope, max: u8) -> Result<(), TransportError> {
+    let mut attempts = 0u8;
+    loop {
+        match send_envelope(endpoint, env.clone()).await {
+            Ok(_) => return Ok(()),
+            Err(e) if attempts < max => {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(50 * attempts as u64)).await;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+```
+
+## Shard Coordinate Map
+
+```rust
+// shard/shard_map.rs
+pub struct ShardMap {
+    pub entries: HashMap<String, ShardEntry>,
+}
+
+pub struct ShardEntry {
+    pub id:       String,
+    pub endpoint: String,       // QUIC endpoint
+    pub space:    Space,        // HO|HA|GO|CO|AS
+    pub latency:  Duration,     // last measured RTT
+    pub tick:     u64,          // last known remote tick
+}
+```
+
+## Integration Test
+
+```rust
+#[tokio::test]
+async fn test_rax_t_round_trip() {
+    let local_tick = 100u64;
+    let node = GraphNode { id: "test".into(), payload: b"hello".to_vec(),
+        authority_weight: 0.8, required_weight: 0.5, ..Default::default() };
+
+    let env = RaxTProtocol::build_envelope(node, local_tick);
+    assert_eq!(env.target_tick, 102);  // Δ=2
+    assert_eq!(env.issued_at_tick, 100);
+
+    // Simulate execution at correct tick
+    let window = TickWindow::standard();
+    assert!(window.within_window(100, 102));
+    assert!(!window.within_window(100, 105)); // outside window
+}
+```

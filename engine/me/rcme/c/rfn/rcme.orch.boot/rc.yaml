@@ -1,0 +1,98 @@
+```yaml
+# rc.yaml — Hard Law cho rcme.orch.boot
+# Machine-executable authority rules — DETERMINISTIC
+
+rfn_id: "RFN://rcme.orch.boot.v1"
+version: "1.0.0"
+execution_class: deterministic
+energy_limit: 5000
+complexity_class: C2
+
+# ── AUTHORITY RULES ──────────────────────────────────────────────
+authority:
+  
+  rule_ATK_required:
+    check: "input.authority_token != null AND input.authority_token.format == 'atk-sealed'"
+    on_fail: ABORT
+    abort_reason: AUTHORITY_DENIED
+    
+  rule_ATK_scope:
+    check: "authority_token.aop_scope CONTAINS 'execute'"
+    on_fail: ABORT
+    abort_reason: AUTHORITY_DENIED
+    
+  rule_ATK_not_expired:
+    check: "authority_token.valid_until >= input.execution_epoch"
+    on_fail: ABORT
+    abort_reason: AUTHORITY_DENIED
+    note: "Dùng execution_epoch (monotonic) — KHÔNG dùng wall clock"
+
+# ── BOOT SEQUENCE RULES ──────────────────────────────────────────
+boot_sequence:
+
+  rule_rc_refs_non_empty:
+    check: "input.rc_refs.length >= 1"
+    on_fail: ABORT
+    abort_reason: INVARIANT_VIOLATED
+
+  rule_each_ref_valid_hash:
+    check: "FOREACH ref IN input.rc_refs: is_blake3_hex(ref)"
+    on_fail: ABORT
+    abort_reason: INVARIANT_VIOLATED
+
+  rule_load_and_verify_seals:
+    action: "FOREACH ref: LOAD_RC(ref) → VERIFY_SEAL(rc)"
+    on_seal_invalid: ABORT
+    abort_reason: SEAL_INVALID
+    note: "Không có RC nào được pass vào graph nếu seal invalid"
+
+  rule_build_dag:
+    action: "BUILD_DAG(loaded_rcs)"
+    on_cycle_detected: ABORT
+    abort_reason: INVARIANT_VIOLATED
+    algorithm: "Kahn's — O(V+E) — deterministic tiebreaker: rc_id lex order"
+
+  rule_topological_sort:
+    action: "TOPO_SORT(dag)"
+    tiebreaker_primary: "dimension_precedence_index ASC"
+    tiebreaker_secondary: "rc_id LEX_ASC"
+    output: "execution_plan (ordered List<RC>)"
+
+  rule_conflict_scan:
+    action: "CONFLICT_SCAN(loaded_rcs)"
+    on_unresolvable: ABORT
+    abort_reason: INVARIANT_VIOLATED
+    resolution_order: "authority(1) > identity(1) > governance(2) > execution(5)"
+
+  rule_energy_allocate:
+    action: "ALLOCATE_ENERGY(composite_limit=input.energy_budget)"
+    constraint: "SUM(branch_limits) + RCME_OVERHEAD(5%) <= composite_limit"
+    on_exceeded: ABORT
+    abort_reason: ENERGY_EXHAUSTED
+
+# ── OUTPUT RULES ─────────────────────────────────────────────────
+output:
+
+  rule_composite_rc_id:
+    compute: "BLAKE3(CBOR_CANONICAL(SORT_LEX(child_rc_ids)))"
+    must_be_unique: true
+
+  rule_execution_plan_hash:
+    compute: "BLAKE3(CBOR_CANONICAL(execution_plan))"
+
+  rule_emit_evidence:
+    action: "EMIT_ALR(boot_evidence)"
+    target: POLY_LEDGER
+    mandatory: true
+    note: "Evidence emission CANNOT be suppressed"
+
+# ── FORBIDDEN ────────────────────────────────────────────────────
+forbidden:
+  - wall_clock_time
+  - randomness
+  - loop_without_bound
+  - recursion
+  - floating_point
+  - dynamic_memory_alloc
+  - external_io
+```

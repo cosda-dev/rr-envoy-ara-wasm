@@ -1,0 +1,166 @@
+---
+header:
+  id: "AIL://ha.know.topics.skel.c.template-registry.v1"
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  topic: skel
+  zone: c
+  date: 2026-03-22
+---
+
+# SKEL Template Registry
+
+## Narrative
+
+```yaml
+narrative: |
+  Registry đăng ký tất cả SKEL templates theo scale + use case.
+  Đây là nguồn sự thật duy nhất cho "template nào dùng khi nào".
+  AIA Cogen và Viber tra cứu registry này trước khi scaffold.
+```
+
+---
+
+## I. Registry
+
+```yaml
+template_registry:
+
+  nap_pure:
+    id: "skel/nap/pure"
+    scale: NAP
+    desc: "Pure function — no state, no IO, no authority"
+    vi: "Hàm thuần túy — không trạng thái, không IO"
+    files: ["nap_{name}.rs"]
+    use_when: "1-10 lines, deterministic transform"
+    authority_required: false
+    energy_cost: minimal
+    example_rfn: "hash_input, validate_schema, compute_feh"
+
+  cap_stateful:
+    id: "skel/cap/stateful"
+    scale: CAP
+    desc: "Stateful micro-module — owns data, no external IO"
+    vi: "Module trạng thái nhỏ — sở hữu dữ liệu"
+    files: ["Cargo.toml", "src/lib.rs", "manifest.ail"]
+    use_when: "Cần giữ state, nhưng chưa cần authority/RAC"
+    authority_required: optional
+    example_rfn: "session_cache, config_store"
+
+  atom_composable:
+    id: "skel/atom/composable"
+    scale: ATOM
+    desc: "Composable unit — dna + core + io, no sub-engines"
+    vi: "Đơn vị kết hợp — có DNA, core, io"
+    files: ["dna/", "core/", "io/", "manifest.ail"]
+    use_when: "Cần authority binding nhưng chưa cần full APE"
+    authority_required: true
+    energy_cost: low
+    example_rfn: "payment_validator, identity_resolver"
+
+  ape_service:
+    id: "skel/ape/service"
+    scale: APE
+    desc: "Full FES service — dna/core/io/x, authority + RAC"
+    vi: "Service đầy đủ FES — có authority và RAC"
+    files: ["dna/", "core/", "io/", "x/", "manifest.ail"]
+    use_when: "Cần RAC, hooks, multi-io, full lifecycle"
+    authority_required: true
+    energy_cost: medium
+    example_rfn: "payment_processor, auth_service"
+
+  ape_executor:
+    id: "skel/ape/executor"
+    scale: APE
+    desc: "APE variant chuyên execute — CAEM executor node"
+    vi: "APE executor — node thực thi trong CAEM"
+    extends: "skel/ape/service"
+    additions: ["caem_node_registration", "evidence_emitter"]
+    use_when: "Cần là CAEM execution node"
+
+  me_orchestrator:
+    id: "skel/me/orchestrator"
+    scale: ME
+    desc: "Macro Engine — orchestrates multiple APE/Atom"
+    vi: "Động cơ lớn — điều phối nhiều APE/Atom"
+    files: ["APE structure +", "sub_engines/", "engine_map.ail"]
+    use_when: "Cần điều phối >3 APE hoặc multi-domain"
+    authority_required: true
+    energy_cost: high
+    example_rfn: "finance_engine, identity_engine"
+
+  hook_impl:
+    id: "skel/hook/impl"
+    scale: HOOK
+    desc: "Hook implementation — bind to declared hookpoint"
+    vi: "Implement hook — gắn vào hookpoint đã khai báo"
+    files: ["hook_{type}_{name}.rs", "hook_manifest.ail"]
+    use_when: "L4 partner muốn extend L3+ via hookpoint"
+    authority_required: false
+    note: "Chỉ implement, KHÔNG khai báo hookpoint mới"
+
+  plugin_x:
+    id: "skel/x/plugin"
+    scale: PLUGIN
+    desc: "Plugin/Adapter template cho x/ directory"
+    vi: "Template plugin/adapter cho thư mục x/"
+    files: ["x/plg/{name}.rs", "x/adt/{name}.rs"]
+    use_when: "L4/L3 muốn add plugin vào APE đã có"
+    note: "Đặt trong x/ của APE target, không tạo APE mới"
+```
+
+---
+
+## II. Decision Tree
+
+```yaml
+decision_tree:
+  q1: "Cần state?"
+    no:  → nap_pure
+    yes: → q2
+
+  q2: "Cần authority / RAC?"
+    no:  → cap_stateful
+    yes: → q3
+
+  q3: "Cần full lifecycle (hooks, multi-io)?"
+    no:  → atom_composable
+    yes: → q4
+
+  q4: "Cần điều phối nhiều APE?"
+    no:  → ape_service hoặc ape_executor
+    yes: → me_orchestrator
+
+  q5: "Chỉ muốn extend APE đã có?"
+    hookpoint: → hook_impl
+    plugin:    → plugin_x
+```
+
+---
+
+## III. Authority Level by Template
+
+```yaml
+authority_map:
+  nap_pure:       none         # Không cần token
+  cap_stateful:   optional     # os_tier nếu cần
+  atom_composable: sw_tier
+  ape_service:     sw_tier     # L3 partner
+  ape_executor:    hw_tier     # L1/L2
+  me_orchestrator: hw_tier     # L1 hace
+  hook_impl:       os_tier     # L4 partner
+  plugin_x:        os_tier     # L4 partner
+
+  note: |
+    Template đã pre-wire authority_gate macro.
+    Partner chỉ cần fill token_tier trong manifest.ail.
+```
+
+---
+
+**END OF SKEL TEMPLATE REGISTRY v1.0**
+*Nguồn sự thật duy nhất — "template nào dùng khi nào"*
+*owner: CSA | status: ACTIVE | topic: skel | zone: c*

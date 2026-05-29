@@ -1,0 +1,254 @@
+---
+header:
+  id: "AIL://ha.know.topics.skel.c.concept.v1"
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  topic: skel
+  zone: c
+  date: 2026-03-22
+---
+
+# SKEL Concept Canon
+
+## I. Định nghĩa
+
+```yaml
+skel:
+  full_name: "Skeleton — FES/SDK Template System"
+  vi: "Hệ thống khuôn đúc tiêu chuẩn"
+  vibe: "Đây là cái khung, hãy đổ thịt vào."
+
+  purpose: |
+    SKEL cung cấp bộ scaffold chuẩn hoá để khởi tạo
+    bất kỳ Artifact/APE/NAP nào đúng FES model từ ngay lúc đầu.
+    Giảm thời gian setup từ giờ xuống phút.
+    Đảm bảo mọi Artifact đều đúng structure ngay từ đầu.
+
+  physical_root: "ha:/.hace/skel/*"
+  engine_root:   "ha:/e/rr/infra/skel/"
+  knowledge:     "ha:/k/topics/skel/"
+
+  target_users:
+    primary:   L5_viber      # Assemble-only, no-code/low-code
+    secondary: L4_partner_ext # Hook/extend, bắt đầu Atom mới
+    tertiary:  L3_partner_prod # Reference khi build Mod
+```
+
+---
+
+## II. Phân biệt SKEL vs STEL (Canon)
+
+```yaml
+distinction:
+  SKEL:
+    type: "SDK / Templates / Structure"
+    contains:
+      - dir_structure_blueprints
+      - Cargo_toml_templates
+      - blank_ail_files         # header đã có, body trống
+      - manifest_ail_templates
+      - rust_boilerplate        # trait impl, struct, no_std
+      - readme_templates
+    physical_home:  "ha:/.hace/skel/*"
+    partner_action: "copy → rename → fill"
+    authority_level: L4_L5     # ai cũng dùng được
+    mutation: "partner fills skeleton, KHÔNG edit rr source"
+
+  STEL:
+    type: "Strategy Landing — Partner Integration Bridge"
+    contains:
+      - adapters               # RAC adapters cho từng partner
+      - rac_converters         # protocol translation
+      - partner_invariants     # partner-specific rules
+      - hook_stubs             # hookpoint implementations
+      - sdk_scaffolding        # partner SDK (không phải Artifact SDK)
+    physical_home:  "ha:/engine/hace/infra/stel/*"
+    partner_action: "land here → bind → extend via hooks"
+    authority_level: L2_L3     # Big-tech Dina, Partner Prod
+    mutation: "partner extends via declared hooks, KHÔNG fork rr"
+
+  rule: |
+    SDK/Templates → ha:/.hace/skel/*
+    Partner Runtime Bridge → ha:/engine/hace/infra/stel/*
+    KHÔNG nhầm lẫn hai thứ này.
+```
+
+---
+
+## III. Scale Map
+
+```yaml
+scale_map:
+
+  NAP:
+    full_name: "Nano Artifact Particle"
+    template: "skel/nap/"
+    structure:
+      - "nap_{name}.rs    # Pure function, no_std"
+      - "manifest.ail     # minimal header"
+    constraints:
+      lines: "1-10"
+      side_effects: false
+      state: false
+    use_case: "Single pure computation"
+
+  CAP:
+    full_name: "Crystallized Artifact Particle"
+    template: "skel/cap/"
+    structure:
+      - "Cargo.toml"
+      - "src/lib.rs       # struct + impl"
+      - "manifest.ail"
+    constraints:
+      stateful: true
+      no_std: true
+    use_case: "Stateful micro-module"
+
+  APE:
+    full_name: "Allia Protocol Executor"
+    template: "skel/ape/"
+    structure:
+      - "dna/{identity.toml, traits.rs}"
+      - "core/{orch.rs, ara.rs, dim.rs, ruleset.rs}"
+      - "io/{ipo.rs, peg.rs, rac/}"
+      - "x/{plg, adt, hok, pkg}/"
+      - "manifest.ail"
+    constraints:
+      fes_compliant: true
+      authority_bound: true
+    use_case: "Mini service / executor unit"
+
+  ME:
+    full_name: "Macro Engine"
+    template: "skel/me/"
+    structure:
+      - "APE structure +"
+      - "sub_engines/     # child APE references"
+      - "engine_map.ail"
+    use_case: "Multi-APE orchestrated engine"
+
+  ATOM:
+    full_name: "Atom (composable unit)"
+    template: "skel/atom/"
+    structure:
+      - "dna/"
+      - "core/"
+      - "io/"
+      - "manifest.ail"
+    use_case: "Composable unit giữa NAP và APE"
+```
+
+---
+
+## IV. FES Structure Rules (Bất biến)
+
+```yaml
+fes_rules:
+  dir_names:
+    - dna:      "identity, ownership, trait, struct, type"
+    - core:     "orch.rs, hace.sio, ara.rs, dim.rs, ruleset.rs"
+    - io:       "ipo.rs, peg.rs, rac/"
+    - x:        "plg/, adt/, wid/, hok/, pkg/"
+    - manifest: "manifest.ail (required)"
+
+  naming_convention:
+    files: "snake_case"
+    structs: "PascalCase"
+    ail_ids: "AIL://{domain}.{name}.v{version}"
+
+  forbidden:
+    - "Bỏ manifest.ail"
+    - "Tạo hookpoint mới trong x/ (chỉ impl hook đã declared)"
+    - "Bỏ dna/ (identity phải khai báo)"
+    - "io/ chứa business logic (chỉ IPO/PEG/RAC)"
+
+  authority_annotation:
+    required: true
+    macros: ["#[authority_gate]", "#[rac_export]", "emit_apa!"]
+    note: "Pre-wired trong mọi SKEL template"
+```
+
+---
+
+## V. manifest.ail Template Canon
+
+```yaml
+manifest_template: |
+  ---
+  header:
+    id: "AIL://{domain}.{name}.v{version}"
+    intent: EXECUTE_LOGIC
+    status: DRAFT
+    locale: vi-85
+    version: "{semver}"
+    authority: "{L_LEVEL}"
+    owner: "{partner_or_hace}"
+  ---
+
+  metadata:
+    name: "{ArtifactName}"
+    scale: "{NAP|CAP|ATOM|APE|ME}"
+    particle_type: "{type}"
+
+  caem:
+    node_type: "{executor|observer|relay}"
+    layer: "{L0..L5}"
+    parent_rfn: "{parent_feature_name}"
+
+  authority:
+    ladder_level: "{L0..L5}"
+    ara_bitmask: "0x{hex}"
+    token_tier: "{hi|hw|sw|os|session}"
+
+  ipo:
+    input_schema:  "{schema_ref}"
+    output_schema: "{schema_ref}"
+
+  artifacts:
+    wasm: ["{name}.wasm"]
+    dependencies: []
+
+  evolution:
+    based_on_skel: "{skel/ape|skel/cap|...}"
+    stel_required: false   # true nếu cần partner bridge
+```
+
+---
+
+## VI. Qui trình sử dụng SKEL
+
+```yaml
+workflow:
+  step_1:
+    action: "Chọn scale phù hợp (NAP/CAP/ATOM/APE/ME)"
+    decision: "Dựa vào complexity + authority level cần thiết"
+
+  step_2:
+    action: "Copy template từ skel/{scale}/"
+    command: "cp -r ha:/.hace/skel/ape/ my_feature/"
+
+  step_3:
+    action: "Fill manifest.ail"
+    required: [id, name, scale, authority_level, ipo_schemas]
+
+  step_4:
+    action: "Implement core logic trong core/ và io/"
+    constraint: "Tuân thủ FES rules — không đổi dir structure"
+
+  step_5:
+    action: "Submit qua hookpoint (nếu là L4/L3 partner)"
+    gate: "CVA verify → evolution_flow pipeline"
+
+  step_6:
+    action: "Evidence emit sau khi execute"
+    automatic: true   # pre-wired trong template
+```
+
+---
+
+**END OF SKEL CONCEPT CANON v1.0**
+*"Đây là cái khung, hãy đổ thịt vào."*
+*owner: CSA | status: ACTIVE | topic: skel | zone: c*

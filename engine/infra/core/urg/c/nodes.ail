@@ -1,0 +1,402 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.urg.nodes.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: URG-CANON-01-NODES
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# URG — Resolver Nodes Specification
+
+## Node Types
+
+URG có 4 loại node chính:
+
+```yaml
+node_types:
+  RESOLVER:
+    description: "Biến đổi identity từ dạng này sang dạng khác"
+    examples: [RFNResolver, FAPResolver, TargetResolver, RRPResolver]
+    
+  LOADER:
+    description: "Load và execute artifact"
+    examples: [LoaderNode, DyloaderNode]
+    
+  HOOK:
+    description: "Intercept và policy enforcement"
+    examples: [HRHHook, AuditHook, PolicyHook]
+    
+  TERMINAL:
+    description: "Điểm kết thúc của graph"
+    examples: [ExecutionNode, ErrorNode]
+```
+
+---
+
+## I. RFNResolver Node
+
+### Vai trò
+
+Map RFN (feature name) → FAP (engine space path)
+
+### IPO Contract
+
+```yaml
+ipo_contract:
+  input:
+    rfn: string
+    context:
+      authority: AuthorityDescriptor
+      space: SpaceDescriptor
+      target: TargetDescriptor
+      
+  process:
+    - validate_syntax: "Check M.C.A format"
+    - lookup_registry: "Find in RFN registry"
+    - authority_check: "Verify caller authority"
+    - map_to_fap: "Convert to FAP path"
+    
+  output:
+    fap: FapPath
+    verdict: Verdict
+    metadata:
+      resolution_time: Duration
+      authority_scope: Scope
+```
+
+### FES Structure
+
+```
+ha:/e/hace/infra/resolver/rfn/
+├── core/
+│   ├── syntax_validator.rs
+│   ├── registry_lookup.rs
+│   └── authority_check.rs
+├── mod/
+│   ├── mother_resolver/
+│   ├── domain_resolver/
+│   └── anchor_resolver/
+├── x/
+│   ├── hok/           # HRH hooks
+│   ├── plg/           # Plugins
+│   └── ext/           # Extensions
+└── orch.rs            # Orchestrator
+```
+
+### HRH Hooks
+
+```yaml
+hrh_hooks:
+  pre_resolve:
+    - check_RAD: "Verify Reality Authority Descriptor"
+    - verify_RMB_binding: "Check memory binding"
+    
+  mid_process:
+    - validate_mother_boundary: "Ensure mother isolation"
+    - check_cross_mother_auth: "Verify cross-mother authorization"
+    
+  post_resolve:
+    - audit_resolution: "Log resolution"
+    - update_metrics: "Update performance metrics"
+```
+
+---
+
+## II. FAPResolver Node
+
+### Vai trò
+
+Normalize FAP path và traverse namespace
+
+### IPO Contract
+
+```yaml
+ipo_contract:
+  input:
+    fap: FapPath
+    context:
+      namespace: NamespaceDescriptor
+      traversal_rules: TraversalRules
+      
+  process:
+    - normalize_path: "Canonicalize FAP path"
+    - validate_namespace: "Check namespace exists"
+    - traverse: "Handle ../, ./, etc."
+    - resolve_engine: "Find engine in namespace"
+    
+  output:
+    canonical_fap: FapPath
+    engine_handle: EngineHandle
+    verdict: Verdict
+```
+
+### FES Structure
+
+```
+ha:/e/hace/infra/resolver/fap/
+├── core/
+│   ├── path_normalizer.rs
+│   ├── namespace_validator.rs
+│   └── engine_discovery.rs
+├── mod/
+│   ├── traversal/
+│   ├── discovery/
+│   └── cache/
+├── x/
+│   ├── hok/
+│   ├── plg/
+│   └── ext/
+└── orch.rs
+```
+
+### HRH Hooks
+
+```yaml
+hrh_hooks:
+  pre_resolve:
+    - validate_namespace_permission: "Check namespace access"
+    
+  mid_process:
+    - check_cross_space_permission: "Verify cross-space traversal"
+    - enforce_isolation: "Ensure space isolation"
+    
+  post_resolve:
+    - cache_result: "Cache resolved path"
+    - audit_traversal: "Log traversal"
+```
+
+---
+
+## III. TargetResolver Node
+
+### Vai trò
+
+Select target platform và resolve FAP → RRP
+
+### IPO Contract
+
+```yaml
+ipo_contract:
+  input:
+    canonical_fap: FapPath
+    target: TargetDescriptor
+    
+  process:
+    - detect_platform: "Identify target platform"
+    - select_artifact: "Choose appropriate artifact"
+    - verify_compatibility: "Check platform compatibility"
+    - resolve_rrp: "Generate RRP path"
+    
+  output:
+    rrp: RrpPath
+    loader_type: LoaderType
+    verdict: Verdict
+```
+
+### FES Structure
+
+```
+ha:/e/hace/infra/resolver/target/
+├── core/
+│   ├── platform_detector.rs
+│   ├── artifact_selector.rs
+│   └── compatibility_checker.rs
+├── mod/
+│   ├── wasm_target/
+│   ├── native_target/
+│   └── cross_target/
+├── x/
+│   ├── hok/
+│   ├── plg/
+│   └── ext/
+└── orch.rs
+```
+
+### HRH Hooks
+
+```yaml
+hrh_hooks:
+  pre_resolve:
+    - verify_platform_capability: "Check platform support"
+    
+  mid_process:
+    - enforce_lnp_policy: "Apply Loader Negotiation Policy"
+    - check_capability_matrix: "Verify capability matching"
+    
+  post_resolve:
+    - audit_target_selection: "Log target choice"
+    - verify_artifact_integrity: "Check artifact hash"
+```
+
+---
+
+## IV. RRPResolver Node
+
+### Vai trò
+
+Locate artifact và verify integrity
+
+### IPO Contract
+
+```yaml
+ipo_contract:
+  input:
+    rrp: RrpPath
+    
+  process:
+    - locate_artifact: "Find artifact file"
+    - verify_integrity: "Check hash and signature"
+    - load_metadata: "Extract artifact metadata"
+    - prepare_loader: "Setup loader"
+    
+  output:
+    artifact_handle: ArtifactHandle
+    metadata: ArtifactMetadata
+    verdict: Verdict
+```
+
+### FES Structure
+
+```
+ha:/e/hace/infra/resolver/rrp/
+├── core/
+│   ├── artifact_locator.rs
+│   ├── integrity_verifier.rs
+│   └── metadata_loader.rs
+├── mod/
+│   ├── wasm_loader/
+│   ├── native_loader/
+│   └── cache_manager/
+├── x/
+│   ├── hok/
+│   ├── plg/
+│   └── ext/
+└── orch.rs
+```
+
+### HRH Hooks
+
+```yaml
+hrh_hooks:
+  pre_resolve:
+    - verify_path_permission: "Check file access"
+    
+  mid_process:
+    - verify_seal: "Check artifact seal"
+    - verify_signature: "Check digital signature"
+    
+  post_resolve:
+    - cache_artifact: "Cache verified artifact"
+    - audit_access: "Log artifact access"
+```
+
+---
+
+## V. LoaderNode
+
+### Vai trò
+
+Load và execute artifact
+
+### IPO Contract
+
+```yaml
+ipo_contract:
+  input:
+    artifact_handle: ArtifactHandle
+    execution_context: ExecutionContext
+    
+  process:
+    - load_artifact: "Load into memory"
+    - setup_environment: "Configure execution environment"
+    - execute: "Run artifact"
+    - handle_result: "Process execution result"
+    
+  output:
+    execution_result: ExecutionResult
+    verdict: Verdict
+```
+
+### FES Structure
+
+```
+ha:/e/hace/infra/resolver/loader/
+├── core/
+│   ├── artifact_loader.rs
+│   ├── environment_setup.rs
+│   └── executor.rs
+├── mod/
+│   ├── wasm_executor/
+│   ├── native_executor/
+│   └── sandbox/
+├── x/
+│   ├── hok/
+│   ├── plg/
+│   └── ext/
+└── orch.rs
+```
+
+### HRH Hooks
+
+```yaml
+hrh_hooks:
+  pre_resolve:
+    - verify_execution_permission: "Check execution rights"
+    - setup_sandbox: "Configure isolation"
+    
+  mid_process:
+    - monitor_execution: "Track execution progress"
+    - enforce_limits: "Apply resource limits"
+    
+  post_resolve:
+    - cleanup_environment: "Release resources"
+    - audit_execution: "Log execution"
+```
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: UrgResolverNode
+  fields:
+    node_id:
+      type: string
+      label: "Unique node identifier"
+      pattern: "^[a-z][a-z0-9_]*_resolver$"
+    node_type:
+      type: string
+      label: "Type of resolver"
+      values: [RFN, FAP, TARGET, RRP, LOADER]
+    ipo_contract:
+      type: object
+      label: "IPO contract definition"
+    fes_path:
+      type: string
+      label: "FES engine path"
+      example: "ha:/e/infra/resolver/rfn/*"
+    hooks:
+      type: array
+      label: "HRH hooks"
+    dependencies:
+      type: array
+      label: "Node dependencies"
+
+validation:
+  node_id:
+    rule: "MUST match pattern ^[a-z][a-z0-9_]*_resolver$"
+    failure: INVALID_NODE_ID
+  ipo_contract:
+    rule: "MUST define input, process, output"
+    failure: INCOMPLETE_IPO_CONTRACT
+  fes_path:
+    rule: "MUST be valid FAP path"
+    failure: INVALID_FES_PATH

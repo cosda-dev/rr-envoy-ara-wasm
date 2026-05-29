@@ -1,0 +1,231 @@
+# ABC — AUTHORITY BICATEGORY CALCULUS: SEQUENT CALCULUS
+## Phép tính sequent cho kiểm chứng thẩm quyền hình thức
+
+```yaml
+header:
+  id: RC://arme.abc.sequent-calculus.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.abc.sequent"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/abc"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+  knowledge:
+    - "v2/rac/01-bicat-foundation.ail"
+    - "v2/rac/02-delegation-ttl.ail"
+    - "v2/ara/10-ara-lattice-extended.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**ABC (Authority Bicategory Calculus)** là hệ thống suy diễn hình thức để kiểm chứng **tính đúng đắn của authority** trong RAC. ARME sử dụng ABC tại compile-time (thông qua ATS) và runtime (thông qua AIR).
+
+Sequent calculus cho phép:
+- Chứng minh "Actor Ax CÓ quyền thực hiện action a"
+- Bác bỏ "Actor Ax KHÔNG CÓ quyền escalate"
+- Compose delegation chains theo quy tắc cấu trúc
+
+---
+
+## 📐 JUDGEMENT FORMS
+
+```yaml
+judgements:
+  actor_authority:
+    notation: "Γ ⊢ actor : authority"
+    meaning: "Trong context Γ, actor có authority đã cho"
+    example: "Γ ⊢ A1 : Owner<A3>"
+
+  morphism_type:
+    notation: "Γ ⊢ f : A → B"
+    meaning: "f là RAC call hợp lệ từ A tới B"
+    example: "Γ ⊢ ar-operate : A2 → A3"
+
+  delegation_valid:
+    notation: "Γ ⊢ δ : delegation"
+    meaning: "δ là delegation hợp lệ"
+    example: "Γ ⊢ δ(A1→A2, OPERATE, ttl=86400)"
+
+  action_valid:
+    notation: "Γ ⊢ action : ARA"
+    meaning: "action hợp lệ dưới ARA đã cho"
+
+  contradiction:
+    notation: "⊥"
+    meaning: "Mâu thuẫn — action bị bác bỏ"
+```
+
+---
+
+## 📏 STRUCTURAL RULES
+
+```yaml
+structural_rules:
+  axiom:
+    name: "Ax"
+    form: "———————\nΓ, A ⊢ A"
+    meaning: "Giả thiết trong context là có thể sử dụng"
+
+  weakening:
+    name: "W"
+    form: "Γ ⊢ B\n———————\nΓ, A ⊢ B"
+    meaning: "Thêm giả thiết không làm mất kết quả"
+
+  contraction:
+    name: "C"
+    form: "Γ, A, A ⊢ B\n———————————\nΓ, A ⊢ B"
+    meaning: "Dùng giả thiết nhiều lần không cần khai báo lại"
+
+  cut:
+    name: "Cut"
+    form: "Γ ⊢ A    Δ, A ⊢ B\n———————————————\nΓ, Δ ⊢ B"
+    meaning: "Lemma composition — chứng minh trung gian"
+```
+
+---
+
+## 📏 AUTHORITY INFERENCE RULES
+
+```yaml
+authority_rules:
+  owner_introduction:
+    name: "OwnI (Owner Introduction)"
+    form: |
+      Γ ⊢ registered(A1, A3)
+      Γ ⊢ sb3r_valid(A1, A3)
+      ——————————————————————
+      Γ ⊢ ar-owner(A1, A3)
+    meaning: "A1 được coi là owner A3 khi đã đăng ký + S-B3R valid"
+
+  delegation_introduction:
+    name: "DelI (Delegation Introduction)"
+    form: |
+      Γ ⊢ ar-owner(A1, A3)
+      Γ ⊢ scope ⊆ owner_mask(A1)
+      Γ ⊢ ttl > 0
+      Γ ⊢ sb3r_valid(δ)
+      ——————————————————————————
+      Γ ⊢ δ(A1→A2, scope, ttl)
+    meaning: "Delegation hợp lệ khi đủ điều kiện"
+
+  delegation_elimination:
+    name: "DelE (Delegation Use)"
+    form: |
+      Γ ⊢ δ(A1→A2, scope, ttl)
+      Γ ⊢ action ∈ scope
+      Γ ⊢ ttl_active(δ)
+      ——————————————————————
+      Γ ⊢ ar-operate(A2, A3)
+    meaning: "A2 có thể dùng delegation để operate"
+
+  mutable_exclusion:
+    name: "MutEx (Mutable Borrow Exclusion)"
+    form: |
+      Γ ⊢ δ1(A2a, mode=MUT, target=A3)
+      Γ ⊢ δ2(A2b, mode=MUT, target=A3)
+      Γ ⊢ overlap(ttl(δ1), ttl(δ2))
+      ——————————————————————————————
+      ⊥
+    meaning: "Hai mutable borrow cùng target cùng thời gian: mâu thuẫn"
+
+  connect_rule:
+    name: "ConR (Connect Rule)"
+    form: |
+      Γ ⊢ ar-operate(Ax, A3a)
+      Γ ⊢ accept(Ay, A3b)
+      Γ ⊢ compat(A3a, A3b)
+      ——————————————————————
+      Γ ⊢ ar-connect(A3a → A3b)
+    meaning: "Connect hợp lệ khi cả hai bên ready và compatible"
+
+  escalation_forbidden:
+    name: "EscF (Escalation Forbidden)"
+    form: |
+      Γ ⊢ path(A2 ⇒ ar-owner(A2, A3))
+      ——————————————————————————————
+      ⊥
+    meaning: "Bất kỳ path nào cho A2 đạt owner: mâu thuẫn"
+
+  realm_check:
+    name: "RealC (Realm Check)"
+    form: |
+      Γ ⊢ realm(action) ⊆ realm_mask(actor)
+      ——————————————————————————————————
+      Γ ⊢ realm_valid(actor, action)
+    meaning: "Actor chỉ hành động trong realm cho phép"
+
+  sb3r_check:
+    name: "S-B3R"
+    form: |
+      Γ ⊢ benefit_defined(action)
+      Γ ⊢ risk_acknowledged(action)
+      Γ ⊢ responsibility_assigned(action)
+      Γ ⊢ reputation_anchored(action)
+      ——————————————————————————————
+      Γ ⊢ sb3r_valid(action)
+    meaning: "S-B3R invariant satisfied"
+```
+
+---
+
+## 📏 COMPOSITION RULES
+
+```yaml
+composition_rules:
+  horizontal_compose:
+    name: "HComp (RAC Chain)"
+    form: |
+      Γ ⊢ f : Ax → Ay
+      Γ ⊢ g : Ay → Az
+      Γ ⊢ scope(g∘f) = scope(f) ∧ scope(g)
+      ——————————————————————————————————
+      Γ ⊢ g∘f : Ax → Az
+    meaning: "RAC chain hợp lệ, scope là giao"
+
+  vertical_compose:
+    name: "VComp (Transformation Chain)"
+    form: |
+      Γ ⊢ α : f ⇒ g
+      Γ ⊢ β : g ⇒ h
+      ——————————————
+      Γ ⊢ β·α : f ⇒ h
+
+  delegation_chain:
+    name: "DelChain (Re-delegation)"
+    form: |
+      Γ ⊢ δ1(A1→A2, scope1, ttl1)
+      Γ ⊢ scope2 ⊆ scope1
+      Γ ⊢ ttl2 ≤ ttl1
+      Γ ⊢ depth(chain) < 3
+      ——————————————————————————
+      Γ ⊢ δ2(A2→A2', scope2, ttl2)
+    meaning: "Re-delegation trong giới hạn scope, TTL, depth"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  engine: "ARME — ABC module"
+  compile_time: "ATS integrates ABC rules as type constraints"
+  runtime: "AIR SB3R_VERIFY, OWN_CHECK implement rule checks"
+  principle: "Proof before execution — không action không chứng minh"
+```
+
+---
+
+**END: arme/mod/abc/abc-sequent-calculus.ail v1.0.0**

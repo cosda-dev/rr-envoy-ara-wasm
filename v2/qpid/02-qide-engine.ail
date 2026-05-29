@@ -1,0 +1,624 @@
+# QIDE — QUERYABLE IDENTITY DECODE ENGINE · CANON v1.2
+## QIPE State Machine · Semantic Decode · Cognitive Pattern · Conflict Resolution
+
+```yaml
+header:
+  id: SMF://hace.qpid.qide.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: "CSA"
+  date: "2026-02-28"
+  artifact: "02 / 04"
+  depends_on: "01-qpid-overview.ail"
+```
+
+---
+
+## 🎯 I. QIDE — VAI TRÒ & KIẾN TRÚC
+
+```yaml
+qide:
+  full:    "Queryable Identity Decode Engine"
+  role:    "Macro engine — orchestrate toàn bộ identity processing pipeline"
+  extends: "QIPE (parse layer) + semantic decode + cognitive scoring"
+
+  sub_engines:
+    QIPE:  "Queryable Identity Processing Engine — parse / tokenize / validate"
+    QIDE:  "Extended decode — semantic classify / conflict resolve / cognitive score"
+
+  properties:
+    stateless_core:   true
+    deterministic:    true
+    no_network:       true
+    no_db_lookup:     true
+    side_effect_free: "core path (S0-S7); async for S8-S10"
+
+  placement_in_ros: |
+    [Input: raw identity string]
+         │
+    ┌────▼────────────────────────────────────────┐
+    │           QIDE (macro engine)               │
+    │  ┌─────────────────────────────────────┐    │
+    │  │  QIPE: S0→S7  (sync, deterministic) │    │
+    │  └─────────────────────────────────────┘    │
+    │  ┌─────────────────────────────────────┐    │
+    │  │  QIDE: S7→S10 (decode + learn)      │    │
+    │  └─────────────────────────────────────┘    │
+    └────────────────────────────────────────┬────┘
+                                             │
+                    [ARE / k.mother / ERPE / AIA]
+```
+
+---
+
+## ⚙️ II. QIPE — STATE MACHINE
+
+### 2.1 States & Transitions
+
+```yaml
+qipe_states:
+  S0_RECEIVE:
+    in:  "raw_string: string"
+    out: "→ S1"
+    guard: "len > 0 AND len ≤ 512"
+    reject_if: "len > 512 OR null_bytes OR control_chars OR non-ascii"
+
+  S1_EDGE_DETECT:
+    modes:
+      strict:
+        pattern: "^(qid|qia|qed)://"
+        confidence: 1.00
+        next: "S2 directly"
+      loose_prefix:
+        pattern: "^[a-z]{4}\.v[0-9]+\."
+        confidence: 0.95
+        next: "S2 with scheme_inferred = qid"
+      loose_fingerprint:
+        desc: "2+ structural fingerprints match"
+        examples:
+          - "13 consecutive digits → ean13 candidate"
+          - "[A-Z]{2}[0-9]{2}[A-Z0-9]{15,30} → iban candidate"
+          - "\\+[1-9]\\d{6,14} → e164 candidate"
+        confidence: 0.80
+        next: "S2 with scheme_inferred"
+      embedded_scan:
+        desc: "Sliding window in prose/document stream"
+        min_len: 8
+        confidence: 0.70
+        next: "S2 with flag: embedded=true"
+    reject_if: "max confidence < 0.70"
+    emit: "DETECT_CONFIDENCE score"
+
+  S2_TOKENIZE:
+    split_hierarchy:
+      L1: "://"   → scheme + rest
+      L2: "/"     → authority / path / query
+      L3: ". | -" → value segments (canonical '.')
+      L4: "?"     → path + query (qia)
+      L5: "&"     → query conditions (qia)
+      L6: ":"     → alg:value (sig only)
+      L7: "+"     → ze multi-proof
+    normalize:
+      case:        "lowercase enforce"
+      placeholder: "retain '~' — do not skip"
+      trim:        "strip leading/trailing whitespace"
+      sep_norm:    "replace '-' → '.' for canonical"
+    output: "token_list: [scheme, namespace, prefix, version, ...segments, sig]"
+
+  S3_SDM_LOAD:
+    input:    "prefix + version"
+    key:      "prefix.version  e.g. gvct.v1"
+    lookup:   "SDM[key]  → O(1) hashmap"
+    no_network: true
+    lookup_order: "L1_core → L3_edge → L4_cache → L2_publish"
+    on_hit:   "schema_object loaded → S4"
+    on_miss:  "S_REJECT + emit: SCHEMA_MISS + log to AIA.unknown_prefix"
+
+  S4_VALIDATE_PATTERN:
+    checks:
+      seg_count:
+        rule:   "tokens.count == schema.fixed_segment_count"
+        reject: "SEGMENT_COUNT_VIOLATION"
+      fixed_length:
+        rule:   "each_token.len == schema.segment[n].length  (if typed fixed)"
+        reject: "LENGTH_VIOLATION"
+      type_check:
+        rule:   "token matches type constraint (hex/int/alpha/alnum/b58)"
+        reject: "TYPE_VIOLATION"
+      choice_check:
+        rule:   "token ∈ schema.choices  (if type=choice)"
+        reject: "CHOICE_VIOLATION"
+      range_check:
+        rule:   "int_value ∈ [min, max]  (if type=int with range)"
+        reject: "RANGE_VIOLATION"
+      checksum:
+        rule:   "schema.checksum_fn(relevant_segments) == check_segment"
+        reject: "CHECKSUM_VIOLATION"
+        examples:
+          mod10: "GS1 GTIN, credit card Luhn"
+          mod97: "IBAN ISO 7064"
+          mod11: "ISBN, ISSN"
+    fail_fast: "First violation → S_REJECT immediately"
+
+  S5_CANONICALIZE:
+    enforce:
+      separator:   "Replace all '-' → '.' in value segments"
+      case:        "lowercase all"
+      placeholder: "'~' explicit — không empty string"
+      qia_query:   "Sort conditions lexicographic by key"
+      ze_order:    "Sort ze circuit_ids ascending hex"
+    output: "canonical_string — dùng cho sig input"
+    guarantee: "Cùng semantic → cùng canonical_string → cùng hash"
+
+  S6_SIGNATURE_VERIFY:
+    skip_if: "schema.sig_required = false"
+    input:   "SHA-256(canonical_string)"
+    method:  "alg_code.verify(hash, sig_bytes, public_key)"
+    key_src: "SDM.key_store[schema.issuer_id]  (preloaded, no network)"
+    alg_map:
+      e7: "ed25519"
+      k7: "FALCON-512"
+      e5: "ECDSA-P256"
+    on_pass:  "→ S7"
+    on_fail:  "S_REJECT + emit: SIG_FAIL + security alert"
+
+  S7_DECODE:
+    output:
+      scheme:       "qid | qia | qed"
+      schema_id:    "gov.vn.citizen.v1"
+      prefix:       "gvct"
+      namespace:    "gov.vn"
+      field_map:    "{entity_code: '0123...', issue_epoch: 20240101}"
+      typed_values: "Type-coerced: int, string, hex..."
+      flags:        "{optional: bool, placeholder: bool, embedded: bool}"
+      raw:          "Original input string"
+      canonical:    "Canonical form string"
+      confidence:   "Detection confidence score"
+    → "S8 (QIDE decode extension)"
+
+  S8_DISPATCH:
+    events:
+      on_qid_valid:    "[ARE, k.mother, ERPE, RCME]"
+      on_qia_resolved: "[AIA, ERPE, swarm_coordinator]"
+      on_qed_payload:  "[RCME, ERPE]"
+      on_sig_fail:     "[ERPE, HRH] — hard reject"
+      on_schema_miss:  "[AIA.unknown_log, ERPE]"
+    mode: "sync — block until consumers acknowledged"
+    no_mutation: "Dispatcher KHÔNG thay đổi decoded object"
+
+  S9_AIA_OBSERVE:
+    mode:  "async — không block S8 dispatch"
+    feeds: "AIA Observer learning streams"
+    data:  "parse_event + confidence + field_map + flags"
+
+  S10_AUDIT_EMIT:
+    mode:  "async"
+    dest:  "ERPE evidence stream"
+    record: "QPID_PARSE_EVENT (see Section VI)"
+
+  S_REJECT:
+    actions:
+      - "Log rejection reason + raw (truncated)"
+      - "Emit QPID_REJECT_EVENT → ERPE"
+      - "Return error code to caller"
+      - "Never partial-accept"
+    codes: ["SCHEMA_MISS", "SIG_FAIL", "LENGTH_VIOLATION",
+            "TYPE_VIOLATION", "CHECKSUM_VIOLATION",
+            "DETECT_FAIL", "MAX_LEN_EXCEEDED"]
+```
+
+### 2.2 Performance Profile
+
+```yaml
+qipe_performance:
+  complexity:
+    S0_S1: "O(1)"
+    S2:    "O(n)  n = string length"
+    S3:    "O(1)  hashmap lookup"
+    S4:    "O(k)  k = segment count"
+    S5:    "O(n)"
+    S6:    "O(1)  fixed-size crypto verify"
+    S7:    "O(k)"
+    total: "O(n)  linear"
+  latency_target:
+    core_500_schemas:   "< 0.5ms"
+    core_2000_schemas:  "< 1.2ms"
+    embedded_scan:      "< 2ms per 1KB text"
+  wasm_ready:    true
+  no_heap_alloc_hotpath: true
+```
+
+---
+
+## 🧠 III. QIDE — EXTENDED DECODE ENGINE
+
+### 3.1 Identification Layers
+
+```yaml
+identification_layers:
+  overview: |
+    QIDE xử lý 5 layers của identity recognition,
+    từ toán học thuần túy đến cognitive scoring:
+
+    L1. Structural Pattern   — deterministic (toán học)
+    L2. Identification Features — field semantic constraints
+    L3. Identification Template — canonical schema form
+    L4. Cognitive Pattern    — probabilistic scoring (AIA-fed)
+    L5. Conflict Resolution  — deterministic decision
+```
+
+### 3.2 L1 — Structural Pattern Layer
+
+```yaml
+structural_pattern:
+  role: "Toán học thuần — deterministic, không ambiguous"
+  components:
+    length_vector:
+      desc: "Fixed lengths của mỗi segment"
+      example: "[null, 16, 8, 48]  → gvct schema"
+    char_class_profile:
+      desc: "Allowed character sets per segment"
+      classes: ["numeric", "alpha", "alnum", "hex", "base58", "slug"]
+    separator_profile:
+      desc: "Expected separator sequence"
+      example: "qid: [://, /, ., ., .]"
+    entropy_score:
+      desc: "Minimum Shannon entropy per segment"
+      purpose: "Reject trivially guessable values"
+      floor: "min 30 bits for identity-class segments"
+    checksum_presence:
+      desc: "Checksum function nếu có"
+      types:
+        mod10:  "GS1 Luhn — GTIN, credit cards"
+        mod97:  "ISO 7064 — IBAN"
+        mod11:  "ISBN-13, ISSN"
+        gs1_128: "GS1-128 check digit"
+        none:   "No checksum"
+    compiled_artifacts:
+      precompiled_regex:      "One per schema, O(n)"
+      checksum_fn_ptr:        "Direct function call"
+      length_lookup_table:    "O(1) segment validation"
+```
+
+### 3.3 L2 — Identification Features Layer
+
+```yaml
+identification_features:
+  role: "Semantic field constraints — 'Identifying characteristics'"
+  purpose: "QIDE semantic decode → meaningful field_map"
+
+  feature_set:
+    required_fields:   "Mọi non-optional segment"
+    optional_fields:   "Segments với placeholder '~'"
+    field_types:
+      atomic: ["numeric", "alpha", "alnum", "hex", "base58", "slug", "int"]
+      composite: ["ip_octet", "date_ymd", "date_compact", "epoch_int"]
+      semantic: ["country_code", "currency_code", "lang_code", "port_code"]
+    semantic_domain:   "finance | trade | identity | geo | telecom | hace"
+    jurisdiction_scope: "global | regional | national | enterprise | device"
+
+  feature_examples:
+    swift_bic:
+      bank_code:     {type: alpha, len: 4, semantic: bank_identifier}
+      country_code:  {type: alpha, len: 2, semantic: iso3166_alpha2}
+      location_code: {type: alnum, len: 2, semantic: city_indicator}
+      branch_code:   {type: alnum, len: 3, optional: true}
+
+    ipv4:
+      octet_1: {type: int, range: [0, 255]}
+      octet_2: {type: int, range: [0, 255]}
+      octet_3: {type: int, range: [0, 255]}
+      octet_4: {type: int, range: [0, 255]}
+
+    iban:
+      country:     {type: alpha, len: 2, semantic: iso3166_alpha2}
+      check_digits:{type: numeric, len: 2, checksum: mod97}
+      bban:        {type: alnum, len: 30, format: country_specific}
+```
+
+### 3.4 L3 — Identification Template Layer
+
+```yaml
+identification_template:
+  role: "Canonical schema form — bất biến runtime"
+  purpose: "Standardized structure cho validation + UI hint + form engine"
+
+  template_properties:
+    immutable_runtime:  true
+    version_upgrade_only: true
+    human_readable:     true
+
+  template_format:
+    string: "<field1><sep><field2>[<optional_field>]"
+    example_swift: "<bank_code><country_code><location_code>[branch_code]"
+    example_ipv4:  "<octet1>.<octet2>.<octet3>.<octet4>"
+    example_gtin13: "<company_prefix7><item_ref5><check1>"
+
+  validation_order:
+    1: "length_check    — O(1)"
+    2: "structure_check — O(k)"
+    3: "semantic_check  — O(k)"
+    4: "checksum_check  — O(1)"
+
+  form_engine_support:
+    auto_detect_on_input: true
+    show_template_hint:   true
+    show_error_reason:    true
+    dynamic_placeholder:  "Generated from template string"
+    example:
+      user_types: "8936012"
+      hint_shown: "Looks like GTIN prefix — continue: item_ref(5) + check(1)"
+```
+
+### 3.5 L4 — Cognitive Pattern Layer
+
+```yaml
+cognitive_pattern:
+  role: "Probabilistic scoring — AIA-fed, analytical only"
+  constraint: "NEVER modify schema | NEVER block pipeline | NEVER auto-accept"
+
+  model:
+    input_vector: "P = [L, C, E, S, H]"
+    L: "length vector"
+    C: "char class entropy score"
+    E: "Shannon entropy score"
+    S: "separator pattern"
+    H: "checksum validity (0 or 1)"
+
+    similarity:
+      method: "weighted cosine distance"
+      formula: "sim(Pa, Pb) = Σ(wi × Pi_a × Pi_b) / (|Pa| × |Pb|)"
+      use:     "learning layer only — không dùng cho hard decision"
+
+  confidence_map:
+    structure: "Map<prefix, {detection_rate, conflict_rate, stability_index}>"
+    update:    "async sau mỗi parse event"
+    source:    "AIA Observer accumulated stats"
+    use:       "Weight trong S1 edge detection scoring"
+
+  entropy_reinforcement:
+    rule: "Nếu 93% 13-digit numeric có mod10 valid → reinforce ean13 confidence"
+    rule2: "Nếu 13-digit không checksum → anomaly cluster → propose new schema"
+
+  co_occurrence_matrix:
+    tracks: "Schema pairs thường xuất hiện cùng context"
+    use:    "Improve embedded_scan confidence"
+
+  output:
+    type:    "CognitiveHint — never binding"
+    fields:  "{schema_candidate, confidence, anomaly_flag, entropy_floor_suggested}"
+    consumer: "AIA Observer + Schema Registry proposal pipeline"
+```
+
+### 3.6 L5 — Conflict Resolution Engine
+
+```yaml
+conflict_resolution:
+  role: "Deterministic decision khi nhiều schema match"
+  rule: "Output LUÔN deterministic — không random, không ambiguous"
+
+  trigger: "L1 structural match ≥ 2 schemas with overlapping patterns"
+
+  scoring_vector:
+    structural_score:
+      weight: 0.30
+      desc: "Pattern match precision (length + char_class + sep)"
+    checksum_score:
+      weight: 0.25
+      desc: "1.0 nếu có và valid, 0.5 nếu N/A, 0.0 nếu có nhưng fail"
+    entropy_match:
+      weight: 0.20
+      desc: "Actual entropy vs schema entropy_floor"
+    domain_context:
+      weight: 0.15
+      desc: "Context từ caller (caller là trade system → trade schema priority)"
+    prefix_priority:
+      weight: 0.10
+      desc: "Namespace priority: core > public_verified > experimental"
+
+  final_score: "weighted_sum(vector × weights)"
+
+  tie_break_cascade:
+    step1: "checksum_presence — schema có checksum ưu tiên hơn"
+    step2: "stricter_template — template ràng buộc nhiều hơn ưu tiên"
+    step3: "higher_entropy_floor — entropy requirement cao hơn ưu tiên"
+    step4: "namespace_priority — core > verified > experimental"
+    step5: "alpha_sort_schema_id — deterministic final tiebreak"
+
+  ambiguous_output:
+    trigger: "Final scores equal after all tie-breaks AND confidence < 0.80"
+    action:
+      emit: "QPID_AMBIGUOUS event"
+      output: "multi_candidate: [schema_a, schema_b]"
+      require_context: "Caller cung cấp domain hint để resolve"
+    never: "Auto-accept ambiguous result"
+
+  collision_map:
+    maintained_by: "AIA Observer"
+    structure: "Map<schema_a, [{schema_b, overlap_rate}]>"
+    use: "Pre-alert khi overlap_rate > 0.15 → require stricter template"
+```
+
+---
+
+## 🔌 IV. HOOK DISPATCHER
+
+```yaml
+hook_dispatcher:
+  events:
+    on_qid_valid:
+      payload:    "DecodedQPID object + field_map + typed_values"
+      consumers:  ["k.mother", "ARE", "RCME", "ERPE"]
+      sync:       true
+      use:        "k.mother validate authority; ARE route entity"
+
+    on_qia_resolved:
+      payload:    "[qid_list] + resolution_evidence + query_canonical"
+      consumers:  ["AIA", "ERPE", "swarm_coordinator"]
+      sync:       true
+
+    on_qed_payload:
+      payload:    "mode + decoded_content + schema (if pack)"
+      consumers:  ["RCME", "ERPE"]
+      sync:       true
+
+    on_sig_fail:
+      payload:    "schema_id + canonical_string + failure_reason"
+      consumers:  ["ERPE", "HRH"]
+      sync:       true
+      action:     "Hard reject + security alert immediately"
+
+    on_schema_miss:
+      payload:    "prefix + raw_fragment + context_hash"
+      consumers:  ["AIA.unknown_log", "ERPE"]
+      sync:       false   # async — không block
+      action:     "Log for SDM update proposal"
+
+    on_ambiguous:
+      payload:    "multi_candidate + scores + raw"
+      consumers:  ["ERPE", "HRH"]
+      sync:       true
+      action:     "Return to caller with candidates, require context"
+
+    on_embed_detect:
+      payload:    "source_context + detected_qpid + confidence"
+      consumers:  ["AIA.confidence_tracker"]
+      sync:       false   # async
+
+  dispatch_rules:
+    no_mutation: "Dispatcher KHÔNG thay đổi decoded object"
+    sig_fail:    "Immediate REJECT — không dispatch downstream consumers"
+    async_ok:    "S9 (AIA) và S10 (Audit) async — không block pipeline"
+```
+
+---
+
+## 🔐 V. SECURITY MODEL
+
+```yaml
+security:
+  input_layer:
+    max_total_length:       512
+    max_segment_count:      32
+    reject_null_bytes:      true
+    reject_control_chars:   true
+    reject_non_ascii:       true
+    reject_executable:      true    # qed data mode
+
+  schema_protection:
+    no_dynamic_schema_load: true
+    sdm_readonly:           true
+    schema_sig_required:    true
+    no_prefix_override:     true
+    no_shadow_core:         true
+
+  anti_abuse:
+    reject_unknown_prefix:        true
+    reject_segment_shift:         true
+    reject_length_violation:      true
+    reject_duplicate_query_keys:  true
+    max_qia_conditions:           16
+    max_qed_length:               512
+
+  key_management:
+    key_store:  "SDM.key_store — preloaded, readonly"
+    rotation:   "Schema version bump → new key"
+    pqc_ready:  "FALCON-512 (k7)"
+
+  entropy_floor:
+    identity_segments: "≥ 30 bits"
+    reject_below:      true
+```
+
+---
+
+## 📋 VI. AUDIT RECORD
+
+```yaml
+audit_record:
+  event_type:   "QPID_PARSE_EVENT"
+  event_id:     "UUID v7 (time-ordered)"
+  timestamp:    "UTC ISO 8601"
+
+  input:
+    raw:          "Original string (truncated to 128 chars)"
+    source:       "ARE | CEP | embedded | QR | NFC | BLE | CLI"
+    context_id:   "Parent transaction / CEP ref"
+
+  detection:
+    mode:         "strict | loose_prefix | loose_fingerprint | embedded"
+    confidence:   "0.70 - 1.00"
+
+  result:
+    scheme:       "qid | qia | qed | unknown"
+    prefix:       "gvct | gtna | ..."
+    schema_id:    "gov.vn.citizen.v1"
+    valid:        true
+    sig_valid:    true
+    conflict:     false
+
+  fields_logged:
+    rule:         "Only non-PII or hashed PII"
+    pii_method:   "SHA256(field_value) logged instead of plain"
+
+  errors:
+    code:         "SCHEMA_MISS | SIG_FAIL | LENGTH_VIOLATION | ..."
+    detail:       "Human-readable reason"
+
+  emit_to:      "ERPE evidence stream"
+  ahron_bound:  true
+  immutable:    true
+```
+
+---
+
+## 📌 VII. QUICK REFERENCE — QIDE
+
+```yaml
+quick_ref:
+  layers:
+    L1: "Structural Pattern   — deterministic math"
+    L2: "Identification Features — field semantics"
+    L3: "Identification Template — canonical form"
+    L4: "Cognitive Pattern    — probabilistic (AIA)"
+    L5: "Conflict Resolution  — deterministic decision"
+
+  state_machine:
+    sync:  "S0 → S7  (parse core)"
+    hooks: "S8       (dispatch)"
+    async: "S9, S10  (AIA + Audit)"
+    error: "S_REJECT (any state)"
+
+  conflict_weights:
+    structural: 0.30
+    checksum:   0.25
+    entropy:    0.20
+    domain:     0.15
+    priority:   0.10
+
+  performance:
+    "<500 schemas": "< 0.5ms"
+    "<2000 schemas": "< 1.2ms"
+    embed_scan: "< 2ms per 1KB"
+
+  mto:
+    "QIPE":  "Queryable Identity Processing Engine"
+    "QIDE":  "Queryable Identity Decode Engine"
+    "L1-L5": "5 identification layers trong QIDE"
+    "cognitive_pattern": "Nhận dạng mẫu nhận thức — probabilistic only"
+    "conflict_resolution": "Phân giải xung đột — deterministic"
+```
+
+---
+
+```yaml
+governance:
+  status:    "CANON v1.2"
+  artifact:  "02 / 04 — QPID Framework"
+  compiler:  "CSA"
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+**END OF 02-QIDE-ENGINE.AIL**
+*Hash: {{to_be_sealed}}*

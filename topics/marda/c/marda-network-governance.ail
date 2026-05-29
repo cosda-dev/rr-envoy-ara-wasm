@@ -1,0 +1,294 @@
+---
+id: "AIL://ha.know.topics.marda.c.marda-network-governance.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: marda
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-network-governance.ail"
+  - "ha:/.know/topics/ape/c/ape-risk-classification.ail"
+  - "ha:/.know/topics/marda/c/marda-economic-model.ail"
+  - "ha:/.know/topics/marda/c/marda-concept.ail"
+---
+
+# Marda Network Governance — Market Rules · Trust · Abuse Prevention
+
+## Narrative
+
+Marda Network Governance là lớp **law enforcement** của execution market —
+ngăn các actor phá hệ, ensure fair market, propagate trust qua mạng.
+
+Bind trực tiếp với `ape-network-governance.ail` (L2 Network Policy voting)
+nhưng **scope hẹp hơn**: chỉ govern Marda marketplace, không govern Rosa runtime.
+
+```
+ape-network-governance  → govern toàn bộ APE ecosystem (Rosa level)
+marda-network-governance → govern Marda marketplace (market level)
+```
+
+---
+
+## Technical
+
+```yaml
+marda_network_governance:
+  version: "1.0"
+  alias: "MNG"
+  parent_governance: "ape-network-governance.ail § L2_network"
+  scope: "Marda marketplace operations only"
+
+  # ============================================================
+  # TRUST PROPAGATION — Graph-based ATP Diffusion
+  # ============================================================
+  trust_propagation:
+    model: "graph_based_atp_diffusion"
+    desc: |
+      ATP của APE không chỉ từ execution history của nó —
+      mà còn bị ảnh hưởng bởi APE nó giao tiếp và Allio nó thuộc về.
+      Trust lan truyền qua graph như heat diffusion.
+
+    graph_structure:
+      nodes: ["APE (AMID)", "Allio (DID)", "HI (RNA)"]
+      edges:
+        owns: "Allio/HI → APE (X-O ownership)"
+        collaborates: "APE → APE (ACP collaboration history)"
+        delegates: "APE → APE (RAC delegation)"
+      edge_weight: "collaboration_count × avg_quality"
+
+    diffusion_formula:
+      desc: "Tính ATP contribution từ graph neighbors"
+      alpha: 0.15  # damping factor — tránh over-propagation
+      formula: |
+        atp_graph(node) = (1 - alpha) × atp_own(node)
+                        + alpha × Σ(edge_weight(n, neighbor)
+                                    × atp_graph(neighbor))
+                          / Σ(edge_weights)
+      iterations: 10  # convergence
+      update_frequency: "Every 6h OR on significant ATP change"
+
+    propagation_rules:
+      upward_propagation:
+        desc: "APE xấu làm giảm nhẹ ATP của Allio owner"
+        formula: "allio_atp_delta = -0.1 × (0.7 - ape_atp) nếu ape_atp < 0.7"
+      downward_propagation:
+        desc: "Allio xấu → cảnh báo tất cả APE thuộc Allio"
+        trigger: "allio_atp < 0.5"
+        action: "Flag tất cả APE trong Allio cho enhanced monitoring"
+      peer_contamination:
+        desc: "APE thường xuyên collaborate với APE xấu → bị ảnh hưởng"
+        threshold: "> 30% collaborations với APE atp < 0.6"
+        penalty: "ATP ×0.95 (nhẹ — chỉ cảnh báo)"
+
+  # ============================================================
+  # LISTING RULES — Market Entry Requirements
+  # ============================================================
+  listing_rules:
+    desc: "Điều kiện để APE được list trên Marda marketplace"
+
+    minimum_requirements:
+      amid_valid: true
+      fah_verified: true
+      oae_complete: true  # X-O + X-A + X-E đầy đủ
+      min_atp: 0.6        # Low bar để encourage adoption
+      risk_class_max: HIGH  # CRITICAL → tự động reject
+      allio_registered: true  # Owner phải có RWL legal entity
+      executions_min: 5       # Tối thiểu 5 executions để establish track record
+
+    listing_tiers:
+      BASIC:
+        atp_range: [0.60, 0.75)
+        visibility: "Listed nhưng không highlight"
+        max_price_markup: "2×"
+        mma_eligible: false
+
+      STANDARD:
+        atp_range: [0.75, 0.85)
+        visibility: "Normal listing"
+        max_price_markup: "3×"
+        mma_eligible: false
+
+      PREMIUM:
+        atp_range: [0.85, 0.95)
+        visibility: "Highlighted trong search"
+        max_price_markup: "5×"
+        mma_eligible: true
+
+      ELITE:
+        atp_above: 0.95
+        visibility: "Top of search + 'Elite' badge"
+        max_price_markup: "Uncapped (governed by spread control)"
+        mma_eligible: true
+        reduced_a_tax: "0.5% reduction"
+
+    auto_delist:
+      conditions:
+        - "atp < 0.4 (CRITICAL class)"
+        - "risk_class == CRITICAL"
+        - "fraud_score > threshold (see abuse_prevention)"
+        - "MMA commitment breach × 3"
+        - "Allio owner deregistered từ RWL"
+      action: "Immediate delist + drain existing orders"
+      restore: "Manual HI review + re-listing application"
+
+  # ============================================================
+  # ABUSE PREVENTION
+  # ============================================================
+  abuse_prevention:
+    desc: "Phát hiện và ngăn chặn hành vi phá thị trường"
+
+    rate_limiting:
+      per_consumer:
+        requests_per_minute: 60
+        burst: 10
+        daily_apa_limit: 10000
+      per_ape:
+        max_concurrent_tasks: "X-E.capacity.max_concurrent"
+        max_orders_in_book: 100
+      global:
+        rps: 10000
+        enforcement: "Payoda gateway"
+
+    stake_slash:
+      desc: "Slash governance stake khi phát hiện fraud"
+      triggers:
+        wash_trading:
+          desc: "Cùng entity buy và sell — tự giao dịch với nhau"
+          detection: "Consumer RNA ↔ Provider AMID ownership graph match"
+          slash: "50% governance stake + 30-day ban"
+        quality_fraud:
+          desc: "APE fake quality score bằng cách submit fake results"
+          detection: "Statistical anomaly: quality variance < 0.01 over 100 tasks"
+          slash: "30% governance stake + CRITICAL risk class"
+        price_manipulation:
+          desc: "Coordinate với MMA khác để spike giá"
+          detection: "Price correlation > 0.95 giữa 3+ MMA trong cùng domain"
+          slash: "MMA status revoke + 20% stake slash"
+
+    anomaly_detection:
+      signals:
+        atp_spike:
+          condition: "ATP tăng > 0.2 trong 24h"
+          action: "Flag + verify via random task audit"
+        volume_spike:
+          condition: "Volume > 5× 7-day average trong 1h"
+          action: "Throttle + monitor"
+        price_crash:
+          condition: "Mid-price drops > 50% in 1h"
+          action: "Halt trading 5 minutes + alert governance"
+        fraud_score:
+          computation: |
+            fraud_score = (wash_trade_flag × 0.4)
+                        + (quality_anomaly × 0.3)
+                        + (price_manip_flag × 0.3)
+          threshold: 0.5  # → auto-delist
+
+  # ============================================================
+  # MARKET RULES REGISTRY
+  # ============================================================
+  market_rules:
+    description: "Active market rules — changeable via ape-network-governance voting"
+    current:
+      min_listing_atp: 0.6
+      max_spread_ratio: 10.0  # hard cap (từ liquidity engine)
+      mma_subsidy_apa: 10     # per day
+      a_tax_total_pct: 3.5
+      auto_delist_atp: 0.4
+      dispute_split_ratio: "70/30 (APE/Buyer khi auto-resolve)"
+      settlement_delay_s: 5
+      order_book_matching: "continuous_double_auction"
+
+    change_process:
+      ref: "ape-network-governance.ail § L2_network"
+      voting_required: true
+      quorum: 0.30
+      approval: 0.60
+
+  # ============================================================
+  # REPUTATION DYNAMICS
+  # ============================================================
+  reputation_dynamics:
+    desc: "Cách reputation hoạt động trong Marda (binding với ANG)"
+    ref: "ape-network-governance.ail § governance_reputation"
+
+    marda_specific_signals:
+      successful_execution:
+        delta: "+0.003 ATP (small — cần nhiều để prove)"
+      failed_execution_logic:
+        delta: "-0.010 ATP"
+      dispute_lost:
+        delta: "-0.020 ATP"
+      dispute_won:
+        delta: "+0.005 ATP"
+      mma_commitment_kept:
+        delta: "+0.002 ATP per day"
+      mma_breach:
+        delta: "-0.015 ATP"
+
+    ema_formula:
+      ref: "marda-economic-model.ail § settlement.T5_atp_update"
+      formula: "new_atp = old_atp × 0.95 + quality_score × 0.05"
+      note: "Quality signals above thêm trực tiếp vào quality_score feed"
+
+    propagation_delay: "< 5s sau settlement T5"
+
+  # ============================================================
+  # DISPUTE RESOLUTION (expanded from economic model)
+  # ============================================================
+  dispute_resolution:
+    levels:
+      auto:
+        condition: "quality_delta < 0.10"
+        mechanism: "Payoda automatic split 70/30"
+        time: "Instant at T3"
+
+      peer:
+        condition: "0.10 <= quality_delta < 0.30"
+        mechanism: "Panel of 3 random ELITE-tier MMA"
+        selection: "Random from available MMA, exclude involved parties"
+        evidence:
+          - "Poly Ledger execution trace"
+          - "IC expected_output vs actual"
+          - "APE observation_report"
+        vote: "Majority (2/3) decides"
+        time: "72h max"
+        compensation: "1 APA per jury member (from Marda pool)"
+
+      hi_override:
+        condition: "quality_delta >= 0.30 OR peer deadlock"
+        actor: "HI owner of disputed APE"
+        evidence_package: "All of above + cognition_loop trace"
+        time: "7 days → forfeit to buyer"
+        final: true
+
+      escalate_mada:
+        condition: "Pattern của cùng APE: 3+ HI disputes trong 30 ngày"
+        action: "Mada governance review → potential ban"
+
+  # ============================================================
+  # GOVERNANCE METRICS
+  # ============================================================
+  governance_metrics:
+    realtime:
+      - "Active listing count (by tier)"
+      - "Fraud detection alerts (per hour)"
+      - "Dispute open count"
+      - "ATP distribution histogram"
+      - "Stake pool size"
+
+    audit_reports:
+      frequency: "Weekly"
+      published: "Poly Ledger + Marda dashboard (public)"
+      includes: [listing_changes, sanctions_log, dispute_outcomes, atp_movements]
+
+  canon:
+    statement: "Marda governance = law enforcement cho execution market — không phải bureaucracy"
+    rule_1: "Trust propagates via graph — một APE xấu ảnh hưởng cả cluster"
+    rule_2: "Listing tier = ATP tier — tự động, không cần apply"
+    rule_3: "Fraud detection tự động — không cần HI trigger"
+    rule_4: "All governance decisions on Poly Ledger — transparent + auditable"
+    binding: "Mọi market rules thay đổi phải qua ape-network-governance voting"
+```

@@ -1,0 +1,324 @@
+# RFN: rcme.l1.constitution — Gốc Hiến Pháp
+# Blueprint Canon — CSA Sealed
+
+```yaml
+header:
+  id: "RFN://rcme.l1.constitution.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  layer: "RCME — Constitutional Validation Layer"
+  authority: "RC-L1 → CSA → CGE"
+  locale: vi-85
+  seal_required: true
+  cxr_zone: c/
+```
+
+---
+
+## I. Identity & Intent
+
+```yaml
+rfn_identity:
+  name: "rcme.l1.constitution"
+  type: rfn
+  codename: "Gốc Hiến Pháp"
+  
+  fundamental_intention: >
+    Xác minh và enforce tính hợp hiến của mọi RC artifact
+    trước khi bất kỳ execution nào được phép diễn ra.
+    Đây là guardian tuyệt đối của RC-L1 authority lineage —
+    không RC nào vượt qua mà không được node này ký duyệt.
+  
+  role_in_rcme:
+    - "Authority lineage verification — truy vết RC → RC-L1"
+    - "AoP (Authority of Production) scope validation"
+    - "Seal chain integrity check — phát hiện broken link"
+    - "Deterministic identity tuple validation (rc_id formula)"
+    - "Execution class declaration enforcement"
+    - "Energy limit declaration check"
+    - "Cross-jurisdiction conflict detection"
+    - "Emergency path activation gate (RC-S / RC-M escalation)"
+  
+  position_in_fes: "RCME / core / authority_resolver"
+  position_in_pipeline: "Step 2-3 của orch.boot — AuthorityValidated state"
+  
+  criticality: P0
+  special_note: >
+    Là RFN duy nhất có quyền DENY execution trước khi energy được allocate.
+    Denial tại đây = zero energy spent, zero RCVM invoked.
+```
+
+---
+
+## II. IPO / PEG Spec
+
+```yaml
+ipo:
+  input:
+    port: "rcme.in.constitution_check"
+    schema:
+      constitution_request:
+        rc_artifact_ref:        "Hash256 — RCO artifact reference"
+        rc_manifest_hash:       "Hash256 — canonical hash của meta.toml + schema.json + rc.yaml + rc.md"
+        claimed_authority_did:  "DID — authority đang claim"
+        aop_scope_claimed:      "List<AoPScope>"
+        lineage_proof:          "List<Hash256> — path từ RC này → RC-L1"
+        seal_record:            "SealRecord"
+        execution_class:        "ExecutionClass"
+        energy_limit_declared:  "uint64"
+        jurisdiction:           "String"
+        issue_epoch:            "uint64"
+        issuer_id:              "DID"
+  
+  process:
+    engine: "rcme.l1.constitution internal verifier"
+    checks:
+      
+      check_1_seal_integrity:
+        name: "Seal Chain Verify"
+        method: "Ed25519.Verify(seal_record.signature, rc_manifest_hash, authority_pubkey)"
+        rule: "seal.status = VALID AND seal.chain_valid = true"
+        on_fail: "DENY — ABORTED(SEAL_INVALID)"
+      
+      check_2_lineage_continuity:
+        name: "Authority Lineage Trace"
+        formal: "∀ RC_i: ∃ path(RC_i → RC-L1) ∧ no_broken_seal(path)"
+        method: "Walk lineage_proof list, verify each link"
+        on_fail: "DENY — ABORTED(AUTHORITY_DENIED)"
+      
+      check_3_rc_id_determinism:
+        name: "Deterministic Identity Validation"
+        formula: |
+          expected_rc_id = BLAKE3(canonical_cbor({
+            domain, version, input_hash, state_machine_ref,
+            authority_mask, issuer_id, issue_epoch, nonce
+          }))
+        rule: "claimed rc_id = expected_rc_id"
+        on_fail: "DENY — ABORTED(INVARIANT_VIOLATED)"
+      
+      check_4_aop_scope:
+        name: "AoP Scope Boundary"
+        rule: "aop_scope_claimed ⊆ authority_mask.scopes"
+        max_cardinality: 6  # không thể có ALL 7 scopes
+        on_fail: "DENY — ABORTED(AUTHORITY_DENIED)"
+      
+      check_5_execution_class_declared:
+        name: "Execution Class Declaration"
+        allowed: [deterministic, oracle_bound, physical_attested, emergency_fastpath]
+        rule: "execution_class ∈ allowed"
+        on_fail: "DENY — ABORTED(INVARIANT_VIOLATED)"
+      
+      check_6_energy_declared:
+        name: "Energy Limit Presence"
+        rule: "energy_limit_declared > 0 AND energy_limit_declared ≤ MAX_AEP"
+        on_fail: "DENY — ABORTED(ENERGY_EXHAUSTED)"
+      
+      check_7_ttl_bound:
+        name: "Temporal Bound (A7 Axiom)"
+        rule: |
+          IF domain ≠ "GOV.L1":
+            ttl ≠ PERPETUAL AND hard_expiry ≠ null
+          IF epoch > hard_expiry:
+            DENY — ABORTED(EXPIRED)
+        on_fail: "DENY — ABORTED(EXPIRED)"
+      
+      check_8_rco_binding:
+        name: "RCO Binding Mandate"
+        rule: "Micro RC phải được bọc bởi RCO — không standalone"
+        on_fail: "DENY — ABORTED(INVARIANT_VIOLATED)"
+    
+    execution_class_special_handling:
+      oracle_bound:
+        extra_check: "RC-K oracle trust score ≥ threshold"
+        on_fail: "DENY — ABORTED(ORACLE_FAILURE)"
+      
+      physical_attested:
+        extra_check: "Device attestation proof present và valid"
+        on_fail: "DENY — ABORTED(INVARIANT_VIOLATED)"
+      
+      emergency_fastpath:
+        extra_check: "RC-M approval present + multi-sig threshold met"
+        on_fail: "DENY — ABORTED(AUTHORITY_DENIED)"
+    
+    check_ordering:
+      rule: "Checks thực thi theo thứ tự 1→8. Fail sớm nhất = deny ngay."
+      rationale: "Minimize computation trước khi deny — zero energy waste"
+  
+  output:
+    gate: "rcme.out.constitution_verdict"
+    schema:
+      constitution_verdict:
+        verdict:            "PASS | DENY"
+        deny_reason:        "AbortReason | null"
+        validated_rc_id:    "Hash256 — confirmed rc_id"
+        validated_authority:"AuthorityMask — resolved mask"
+        lineage_depth:      "uint8 — hops to RC-L1"
+        checks_passed:      "uint8 — số checks đã pass"
+        evidence_hash:      "Hash256 — hash của verdict để audit"
+    
+    gate_routing:
+      pass_gate:   "→ orch.boot (tiếp tục pipeline: BoundaryChecked)"
+      error_gate:  "→ orch.boot (abort pipeline: ABORTED)"
+      ignore_gate: "→ /dev/null (dry-run mode)"
+
+peg:
+  port:   "rcme.in.constitution_check"
+  engine: "rcme.l1.constitution"
+  gate:   "rcme.out.constitution_verdict"
+```
+
+---
+
+## III. Constitutional Laws Enforced
+
+```yaml
+laws_enforced:
+  
+  authority_supremacy_law:
+    formal: "∀ action A: valid(A) ⟺ ∃ RC_i ∧ Authority(RC_i) ∧ Permit(RC_i, A)"
+    enforcement: "check_4_aop_scope"
+  
+  authority_lineage_law:
+    formal: "∀ RC_i: ∃ path(RC_i → RC-L1) ∧ no_broken_seal(path)"
+    enforcement: "check_2_lineage_continuity"
+  
+  rco_binding_mandate:
+    rule: "Micro RC không có hiệu lực pháp lý nếu không bọc bởi RCO"
+    enforcement: "check_8_rco_binding"
+  
+  determinism_law:
+    rule: "rc_id là deterministic — không thể mutate"
+    enforcement: "check_3_rc_id_determinism"
+  
+  temporally_bounded_law:
+    formal: "∀ rc (rc.domain ≠ 'GOV.L1'): rc.ttl ≠ PERPETUAL ∧ rc.hard_expiry ≠ null"
+    enforcement: "check_7_ttl_bound"
+  
+  spawn_ceiling_law:
+    formal: "spawned_rc.authority_mask ⊆ parent_rc.authority_mask"
+    enforcement: "check_4_aop_scope (so sánh với parent lineage)"
+```
+
+---
+
+## IV. Particles Required
+
+```yaml
+particles:
+  required:
+    - id: "cep:rcme.l1.constitution.verifier.v1"
+      type: CEP
+      format: ".wasm"
+      description: "Constitution verifier — 8-check sealed WASM"
+      content_hint:
+        - "BLAKE3 rc_id recomputation"
+        - "Ed25519 seal verification"
+        - "Lineage DAG walker"
+        - "AoP scope bitmask validator"
+        - "TTL / epoch boundary checker"
+    
+    - id: "lip:rcme.l1.constitution.laws.v1"
+      type: LIP
+      description: "Logic intent — 8 constitutional checks declaration"
+      content_hint:
+        - "Check ordering + short-circuit semantics"
+        - "Deny reason enum mapping"
+        - "Special class handling rules"
+    
+    - id: "kip:rcme.l1.constitution.lineage_graph.v1"
+      type: KIP
+      description: "Knowledge — known authority lineage patterns + revoked DIDs"
+      content_hint:
+        - "Trusted authority DID registry snapshot"
+        - "Revoked seal hashes"
+        - "Known broken lineage patterns"
+  
+  optional:
+    - id: "kip:rcme.l1.constitution.threat_patterns.v1"
+      type: KIP
+      description: "Threat patterns — authority escalation attempts"
+```
+
+---
+
+## V. Authority & Security
+
+```yaml
+authority:
+  mode: asc  # highest — constitutional check không thể có mode thấp hơn
+  
+  self_authority:
+    note: >
+      rcme.l1.constitution tự hoạt động với authority bất biến —
+      không nhận authority injection từ bên ngoài.
+      Authority của nó là built-in tại compile time.
+    
+  tee_requirement: ate  # Authority Trusted Execution — bắt buộc
+  
+  boundary:
+    absolute_prohibitions:
+      - "Không cache verdict — mỗi lần gọi = fresh verification"
+      - "Không skip bất kỳ check nào dù caller có authority cao"
+      - "Không expose private key ra ngoài TEE"
+      - "Không accept externally-provided pubkey registry"
+    
+    self_audit:
+      rule: "rcme.l1.constitution KHÔNG thể audit chính nó"
+      delegate_to: "RC-M (Immune System) + OSME"
+```
+
+---
+
+## VI. Slot Binding
+
+```yaml
+slot_binding:
+  canonical_slot: "ha/e/me/rcme/core/authority_resolver"
+  
+  hookpoint_in_fes:
+    core/:  "verifier logic — WRITE CHỈ rr + CSA/CGE"
+    mod/:   "lineage graph updater — rr + CSA update khi có revocation"
+    x/:     "observer only — KHÔNG thể modify verdict"
+  
+  manifest_ref: "ha:/.hace/engine/me/rcme/manifest.ail"
+```
+
+---
+
+## VII. Cogen Instructions
+
+```yaml
+cogen_instructions:
+  audience: "Alliance Cogen — T3C Combat Engineers"
+  zone: "x/ observer ONLY"
+  
+  permitted_in_x:
+    - "Verdict observer: log PASS/DENY events (x/hok/verdict_log.hook)"
+    - "Metrics emitter: latency per check (x/plg/check_metrics.plg)"
+    - "Alert adapter: escalate DENY patterns (x/adt/alert.adt)"
+  
+  forbidden_in_x:
+    - "Modify any check logic"
+    - "Cache hoặc precompute verdicts"
+    - "Inject thêm checks"
+    - "Override DENY với PASS"
+    - "Access private key material"
+  
+  implementation_guide:
+    warning: >
+      Đây là RFN nhạy cảm nhất trong RCME.
+      Mọi hook đều được RC-M (Immune System) giám sát.
+      Vi phạm boundary = BSME quarantine ngay lập tức.
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  rfn: "rcme.l1.constitution.v1.0"
+  sealed_by: CSA
+  date: "2026-03-10"
+  next_artifact: "identity.meta"
+```

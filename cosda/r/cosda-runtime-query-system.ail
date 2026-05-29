@@ -1,0 +1,38 @@
+﻿---
+header:
+  id: RC://cosda.runtime.query_system.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: HI://Gatong
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/cosda/r/cosda-runtime-query-system.ail
+  source_ref:
+    - "T:/docs/rosa/reda/hkt-cloud/HKT Canon Architecture.html"
+  updated_at: "2026-03-13"
+---
+
+# Cosda Runtime Query System
+
+## Narrative
+
+Runtime của Cosda/Rosa gọi filesystem, nhưng thực chất đi qua QIDE resolver.
+QIDE chỉ resolve và route; HKI index + HKR runtime loader + HKT transport sẽ tải resource.
+Nếu authority = denied thì QIDE không được load resource.
+
+## Technical
+
+```yaml
+runtime_flow:
+  - filesystem_call
+  - qide_resolver
+  - hki_lookup
+  - hkr_load
+  - hkt_transport
+  - resource
+security:
+  qide_load_guard:
+    condition: authority != denied
+```

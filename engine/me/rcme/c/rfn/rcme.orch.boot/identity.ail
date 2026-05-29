@@ -1,0 +1,203 @@
+# RFN: rcme.orch.boot — Identity & Blueprint
+# Canon Spec | CSA-sealed | RCME Orchestration Subsystem
+
+```yaml
+header:
+  id: RFN://rcme.orch.boot.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  layer: engine.me.rcme
+  authority: CSA → CGE
+  seal_required: true
+  date: 2026-03-10
+```
+
+---
+
+## I. IDENTITY
+
+```yaml
+rfn_identity:
+  name: "rcme.orch.boot"
+  type: rfn
+  role: "Trái tim điều phối — RCME Orchestration Boot Sequence"
+  
+  tagline: >
+    Khởi động toàn bộ orchestration pipeline của RCME:
+    load RC artifacts, build dependency graph,
+    resolve authority, allocate energy, dispatch sang RCVM.
+  
+  slot_binding: "ha/e/rr/me/rcme/core/orch"
+  authority_mode: "asc"       # Authority-Security Critical — P0
+  priority: "P0"
+  execution_class: "deterministic"
+  complexity_class: "C2"
+  energy_limit: 5000          # AEP units
+```
+
+---
+
+## II. IPO CONTRACT
+
+```yaml
+ipo_contract:
+
+  input_schema:
+    rc_artifact_refs:
+      type: "List<RCRef>"
+      desc: "Danh sách hash references tới RC artifacts cần execute"
+      required: true
+    
+    execution_context:
+      type: "ExecutionContext"
+      fields:
+        caller_did: "DID — identity của actor yêu cầu"
+        composite_authority_mask: "AuthorityMask — ceiling authority"
+        epoch: "uint64 — monotonic execution epoch"
+        execution_mode: "SINGLE_BRANCH | MULTI_BRANCH"
+      required: true
+    
+    oracle_inputs:
+      type: "List<SealedOraclePayload>"
+      desc: "Pre-sealed oracle data từ RC-K (nếu có oracle_bound branch)"
+      required: false
+
+  output_schema:
+    boot_result:
+      type: "BootResult"
+      fields:
+        status: "READY | ABORTED"
+        execution_plan:
+          ordered_groups: "List<ParallelGroup>"
+          total_branches: uint8
+          composite_energy_budget: uint64
+        composite_rc_id: "Hash256"
+        abort_reason: "AbortReason | null"
+    
+    validation_report:
+      type: "ValidationReport"
+      fields:
+        seals_valid: bool
+        lineage_valid: bool
+        conflicts_detected: uint8
+        conflicts_resolved: uint8
+        energy_allocated: bool
+```
+
+---
+
+## III. PEG CONTRACT
+
+```yaml
+peg_contract:
+  port:
+    accepts: "ExecutionRequest (rc_refs + context + oracle_inputs)"
+    rejects_if:
+      - "Bất kỳ RC seal nào INVALID"
+      - "Lineage chain đứt về RC-L1"
+      - "Circular dependency detected"
+      - "Authority mask vượt ceiling"
+      - "Energy budget không đủ"
+  
+  execute:
+    phases:
+      1_load:       "Nạp tất cả RC artifacts, verify seals (RCME.Load)"
+      2_authority:  "Validate lineage + AoP scope (AuthorityValidate)"
+      3_boundary:   "Kiểm tra schema.json + jurisdiction (BoundaryCheck)"
+      4_sca:        "Static Complexity Analyzer pass"
+      5_graph:      "Build DAG, detect cycle, topological sort"
+      6_conflict:   "Pre-execution conflict scan và resolution"
+      7_energy:     "Allocate AEP per branch + overhead reserve"
+      8_ready:      "Emit BootResult → READY → handoff sang rcme.sdm.hot_cache"
+  
+  gate:
+    on_READY:   "→ Pass execution plan sang RCVM Dispatcher"
+    on_ABORTED: "→ Emit ABORTED evidence → Poly Ledger → Stop"
+```
+
+---
+
+## IV. PARTICLES REQUIRED
+
+```yaml
+particles:
+  
+  cep:
+    - id: "cep:rcme.orch.boot.core.v1"
+      desc: "Core boot orchestration logic (.wasm)"
+      status: SPEC_ONLY          # Cogen build tại ha:/e/<partner>/me/rcme/
+      target: ".wasm"
+  
+  lip:
+    - id: "lip:rcme.orch.boot.dag.v1"
+      desc: "DAG build + topological sort logic intent"
+      algorithm: "Kahn's algorithm với deterministic tiebreaker"
+      status: SPEC_ONLY
+  
+  lip:
+    - id: "lip:rcme.orch.boot.conflict.v1"
+      desc: "Dimension conflict resolution logic"
+      policy: "dimension_precedence → DENY_WINS"
+      status: SPEC_ONLY
+  
+  kip:
+    - id: "kip:rcme.orch.boot.energy.v1"
+      desc: "Energy allocation heuristics"
+      rule: "sum(branch_limits) + 5%_overhead ≤ composite_limit"
+      status: SPEC_ONLY
+```
+
+---
+
+## V. AUTHORITY & BOUNDARY
+
+```yaml
+authority:
+  aop_scope: [execute, endorse]
+  cannot:
+    - "Thay đổi RC manifest"
+    - "Expand authority mask vượt input composite_authority_mask"
+    - "Bỏ qua bất kỳ validation phase nào"
+    - "Tự cấp energy budget"
+
+boundary:
+  absolute:
+    - "Không RC nào được boot nếu seal INVALID"
+    - "Lineage về RC-L1 là bắt buộc — không exception"
+    - "Circular dependency → ABORTED ngay lập tức"
+    - "RCVM chỉ nhận ExecutionFrame — không nhận raw RC artifacts"
+  violation_consequence: "ABORTED(INVARIANT_VIOLATED) + evidence emit"
+```
+
+---
+
+## VI. DEPENDENCIES & DOWNSTREAM
+
+```yaml
+dependencies:
+  upstream:
+    - "RC-L1 (authority lineage root)"
+    - "RC-K (oracle data nếu oracle_bound branches)"
+    - "Poly Ledger writer (emit boot evidence)"
+  
+  downstream:
+    primary: "rcme.sdm.hot_cache (nhận execution plan)"
+    fallback: "Direct RCVM dispatch (nếu single-branch mode)"
+
+next_rfn: "rcme.sdm.hot_cache"
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  sealed: false          # Chờ NKC seal khi CEP build xong
+  spec_author: CSA
+  build_owner: "Alliance Cogen (ha:/e/<partner>/me/rcme/)"
+  build_note: >
+    Đây là SPECS (tài liệu kỹ thuật) — không phải implementation.
+    Cogen đọc spec này để build APE/engine tại ha:/e/<partner>/me/rcme/*.
+```

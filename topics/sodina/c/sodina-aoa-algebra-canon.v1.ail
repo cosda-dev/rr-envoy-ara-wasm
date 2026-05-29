@@ -1,0 +1,352 @@
+---
+id: "AIL://ha.know.topics.sodina.c.aoa-algebra.v1"
+intent: DECLARE_SCHEMA
+status: CANON
+locale: vi-85
+version: "1.0.0"
+created: "2026-04-12"
+authority: CSA
+seal: pending
+---
+
+# AOA Algebra — Actor Ownership Algebra + ARA Canon v1.0
+
+## Tổng quan
+
+**AOA (Actor Ownership Algebra)** là hệ thống đại số hình thức hóa
+quan hệ Ownership, Authority, và Execution trong Cosda.
+Được chứng minh tương thích với Rust ownership model,
+bảo đảm **Sovereignty Safety** tương đương **Memory Safety**.
+
+**ARA (Actor Right Actions)** là hệ thống capability được enforce
+tại tầng constitutional (compile-time governance).
+
+---
+
+## I. Ontology cốt lõi
+
+```yaml
+government_entity:
+  notation: "G = ⟨O, A, E, C⟩"
+  components:
+    O: "Owner set — sovereign will holders"
+    A: "Authority function — directive issuer"
+    E: "Engine — deterministic compiler"
+    C: "Constitution — sealed constraint set"
+
+actor_cascade:
+  notation: "A1 → A2 → A3 → UFP"
+  components:
+    A1: "Authority legal entity (Alliah/Alliab/Allio)"
+    A2: "Agent/Robot (Alliag/Alliar)"
+    A3: "Artifact: Software/Hardware (CEP/APE/AMO)"
+    UFP: "Resource/Unified Feature Particle"
+
+two_axes:
+  vertical: "Sovereignty Axis: O → A → E (governance chain)"
+  horizontal: "Control Axis: A1 → A2 → A3 (execution chain)"
+  intersection: "Authority mandate binds both axes"
+```
+
+---
+
+## II. Sovereignty Algebra
+
+```yaml
+sovereignty_algebra:
+  axioms:
+    legitimacy:
+      notation: "O ⊢ A ⊢ E ⊢ State"
+      meaning: "Ownership legitimizes Authority which legitimizes Engine which transforms State"
+      direction: "Unidirectional — no reverse edge"
+
+    delegation:
+      notation: "Del: A × Actor → Scoped_Authority"
+      constraint: "Scoped_Authority ⊆ C"
+      meaning: "Authority cannot delegate beyond Charter"
+
+    ownership_cascade:
+      notation: "Own(A1, A2) → Cap(A2) ⊆ Cap(A1)"
+      corollary: "Auth(A2) ⊄ Auth(A1)"
+      meaning: "Agent inherits capability bound but NOT sovereignty"
+
+  government_fractal:
+    root: "G₀ = ⟨O₀, A₀, E₀, C₀⟩"
+    ministry: "M = ⟨O₀, A₁, E₁, C₁⟩"
+    constraints:
+      - "C₁ ⊆ C₀"
+      - "A₁ = Del(A₀, scope₁)"
+    meaning: "Owner stays same, authority scoped, charter narrowed"
+
+  emergency_override:
+    condition: "ε = true"
+    rule: "A₀ may override A₁ — but still through E₀"
+    guarantee: "No parallel mutable authority possible"
+
+  secession:
+    condition: "Oₛ ≠ O₀ ∧ Cₛ sealed independently ∧ no override edge"
+    result: "S is sovereign — not a cluster"
+    rust_analog: "Move semantics — old root invalidated"
+```
+
+---
+
+## III. AOA ↔ Rust Ownership Mapping
+
+```yaml
+rust_mapping:
+  owner_O:
+    rust: "let state = State; // unique owner"
+    aoa: "Sodino holds Charter state exclusively"
+    guarantee: "Single Sovereign Owner per State"
+
+  authority_A:
+    rust: "fn authority_action(state: &mut State)"
+    aoa: "AuthorityToken<'a, C> — scoped mutable borrow"
+    guarantee: "Cannot outlive Owner, cannot be duplicated"
+
+  engine_E:
+    rust: "fn engine(input: EngineInput) -> Result<()>"
+    aoa: "Sodine — pure deterministic function"
+    guarantee: "Stateless, deterministic, no ownership"
+
+  delegation:
+    rust: "Lifetime-bound borrow: 'child ≤ 'parent"
+    aoa: "Cap(A2) ⊆ Cap(A1)"
+    guarantee: "Authority containment enforced"
+
+  no_upward_mutation:
+    rust: "Cannot mutate without &mut — compile error if violated"
+    aoa: "No upward mutation — Agent cannot mutate Owner's state"
+    guarantee: "Sovereignty Safety ≡ Memory Safety"
+
+  emergency_override:
+    rust: "drop(old_borrow); let root_borrow = &mut state;"
+    aoa: "A₀ override A₁ — exclusive borrow swap"
+    guarantee: "No two &mut State at same time"
+
+  secession:
+    rust: "let new_state = old_state; // move — old owner invalid"
+    aoa: "Oₛ ≠ O₀ — ownership transferred, old loses rights"
+    guarantee: "No dangling authority"
+
+  formal_equivalence:
+    conditions:
+      1: "Single Sovereign Owner per State"
+      2: "Authority = Scoped Mutable Borrow"
+      3: "Engine = Pure Function"
+      4: "No aliasing of mutable authority"
+      5: "Ownership transfer = Move"
+    result: "If all 5 hold → governance memory-safe"
+```
+
+---
+
+## IV. Rust Pseudo-Code Specification
+
+```yaml
+rust_types:
+  constitution_trait: |
+    pub trait Constitution {
+        type State;
+        fn validate_transition(
+            directive: &Directive,
+            state: &Self::State,
+        ) -> bool;
+    }
+
+  sovereign_owner: |
+    pub struct Owner<C: Constitution> {
+        state: C::State,
+        _marker: PhantomData<C>,
+    }
+
+    impl<C: Constitution> Owner<C> {
+        pub fn delegate<'a>(&'a mut self) -> AuthorityToken<'a, C> {
+            AuthorityToken {
+                state: &mut self.state,
+                _marker: PhantomData,
+            }
+        }
+
+        pub fn emergency_override(
+            &mut self,
+            directive: Directive,
+        ) -> Result<(), GovernanceError> {
+            let token = self.delegate();
+            let input = token.issue(directive);
+            Engine::execute::<C>(input)
+        }
+
+        pub fn secede(self) -> Owner<C> {
+            self  // move semantics — old owner invalid
+        }
+    }
+
+  authority_token: |
+    pub struct AuthorityToken<'a, C: Constitution> {
+        state: &'a mut C::State,
+        _marker: PhantomData<C>,
+    }
+
+    impl<'a, C: Constitution> AuthorityToken<'a, C> {
+        pub fn issue(self, directive: Directive) -> EngineInput<'a, C> {
+            EngineInput {
+                directive,
+                state: self.state,
+            }
+        }
+    }
+
+  engine_input: |
+    pub struct EngineInput<'a, C: Constitution> {
+        directive: Directive,
+        state: &'a mut C::State,
+    }
+
+  engine: |
+    pub struct Engine;
+
+    impl Engine {
+        pub fn execute<C: Constitution>(
+            input: EngineInput<C>,
+        ) -> Result<(), GovernanceError> {
+            if !C::validate_transition(&input.directive, input.state) {
+                return Err(GovernanceError::ConstitutionViolation);
+            }
+            apply(input.directive, input.state);
+            Ok(())
+        }
+    }
+
+  governance_error: |
+    #[derive(Debug)]
+    pub enum GovernanceError {
+        ConstitutionViolation,
+        InsufficientAuthority,
+        ScopeExceeded,
+        InvalidDirective,
+    }
+
+  directive: |
+    pub struct Directive {
+        pub class: DirectiveClass,
+        pub scope: Scope,
+        pub payload: DirectivePayload,
+        pub issued_by: ActorId,
+    }
+
+    pub enum DirectiveClass {
+        ClusterMandate,
+        ConstitutionalAmendment,
+        EmergencyOverride,
+        MemberAdmission,
+        MemberRevocation,
+        PolicyUpdate,
+    }
+```
+
+---
+
+## V. ARA — Actor Right Actions
+
+```yaml
+ara:
+  definition: |
+    ARA(actor) = set of permitted state transitions
+    Capability system enforced at constitutional layer (compile-time governance)
+
+  rust_type: |
+    pub trait Actor {
+        type Rights;
+    }
+
+    pub trait RightAction<C: Constitution> {
+        fn permitted(
+            actor: &Self,
+            directive: &Directive,
+            state: &C::State,
+        ) -> bool;
+    }
+
+  ara_classes:
+    governance_rights:
+      - VOTE: "Tham gia ACM consensus"
+      - PROPOSE: "Đề xuất directive"
+      - VETO: "Phủ quyết (nếu có thẩm quyền)"
+    execution_rights:
+      - EXECUTE: "Chạy Actor trong Hace runtime"
+      - DELEGATE: "Ủy quyền cho A2/A3"
+      - HOOK: "Gắn hook vào APE engine"
+    resource_rights:
+      - OWN_ASSET: "Sở hữu digital asset"
+      - CONSUME_AEP: "Tiêu thụ execution energy"
+      - TRADE: "Giao dịch trong Marda"
+    constitutional_rights:
+      - AMEND: "Sửa đổi Charter (Sodino only)"
+      - OVERRIDE: "Emergency override (Sodina only)"
+      - SECEDE: "Secession vote (Sodino quorum)"
+
+  constraint_matrix:
+    A1_authority:
+      inherits: []
+      grants: [VOTE, PROPOSE, EXECUTE, DELEGATE, OWN_ASSET, TRADE]
+      requires: "Charter₀ membership"
+    A2_agent:
+      inherits: [EXECUTE, HOOK]
+      grants: []
+      requires: "Own(A1, A2)"
+      ceiling: "Cap(A2) ⊆ Cap(A1)"
+    A3_artifact:
+      inherits: [EXECUTE]
+      grants: []
+      requires: "Own(A2, A3) or Own(A1, A3)"
+      ceiling: "No sovereignty, no authority creation"
+
+  enforcement_point:
+    where: "NKC AAGA gate before execution"
+    when: "Every Actor invocation"
+    action_on_violation: "REJECT + ALERT + audit_log"
+```
+
+---
+
+## VI. Formal Safety Theorem
+
+```yaml
+theorem:
+  name: "AOA Sovereignty Safety"
+  statement: |
+    If AOA invariants hold:
+      (1) ∃! Sovereign Owner per domain
+      (2) Authority = scoped mutable borrow
+      (3) Engine = pure deterministic function
+      (4) No cloning of mutable authority
+      (5) Constitution validates all transitions
+    Then:
+      ¬(Power Race Condition)
+      ¬(Unauthorized Mutation)
+      ¬(Sovereign Duplication)
+
+  corollary:
+    name: "ARA Capability Safety"
+    statement: |
+      If ARA constraints hold:
+        Cap(A2) ⊆ Cap(A1)
+        Cap(A3) ⊆ Cap(A2)
+        Auth(Aₙ) ⊄ Auth(Aₙ₋₁)  [agents don't inherit sovereignty]
+      Then:
+        ¬(Authority Leak)
+        ¬(Orphaned Actor)
+        ¬(Privilege Escalation)
+
+  rust_analogy:
+    rust_guarantee: "Memory Safety via Ownership"
+    aoa_guarantee: "Sovereignty Safety via Authority Containment"
+    ara_guarantee: "Capability Safety via constitutional enforcement"
+```
+
+---
+
+*Seal pending CSA+CGE review*
+*"Rust đảm bảo Memory Safety, AOA đảm bảo Sovereignty Safety"*

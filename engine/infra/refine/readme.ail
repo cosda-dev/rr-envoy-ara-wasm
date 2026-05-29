@@ -1,0 +1,178 @@
+# INFRA/REFINE: AST Refinement Layer
+
+```yaml
+header:
+  id: OLYM://infra.refine.v2.0.0
+  intent: DEFINE_REFINE_EXPANSION
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+REFINE chuyển đổi target_ast thành Canonical Target Object (CTO) - một normalized, fully-qualified representation của target.
+
+---
+
+## II. Position in Pipeline
+
+```
+io/target → [REFINE] → core
+```
+
+Input: `target_ast`
+Output: `canonical_target`
+
+---
+
+## III. Refinement Process
+
+```yaml
+refine_expand:
+  input: target_ast
+  output: canonical_target
+  normalize:
+    - fill_missing_profile
+    - variant_none_if_missing
+    - enforce_lowercase
+    - compute_triple
+    - determine_class
+```
+
+---
+
+## IV. Canonical Target Object
+
+```yaml
+canonical_target:
+  triple: string
+  arch: enum
+  host: enum
+  profile: enum
+  variant: enum|null
+  class: core|governed|edge|audit
+  
+  refinement_metadata:
+    original_input: string
+    defaults_applied: [string]
+    normalized_fields: [string]
+```
+
+---
+
+## V. Normalization Rules
+
+### 5.1 Fill Missing Profile
+
+```yaml
+fill_missing_profile:
+  condition: profile is null or missing
+  action: set profile = "core"
+  log: info
+```
+
+### 5.2 Variant None If Missing
+
+```yaml
+variant_none_if_missing:
+  condition: variant is missing
+  action: set variant = null
+  note: explicit null, not undefined
+```
+
+### 5.3 Enforce Lowercase
+
+```yaml
+enforce_lowercase:
+  fields: [arch, host, profile, variant]
+  action: to_lowercase
+  note: canonical form is always lowercase
+```
+
+### 5.4 Compute Triple
+
+```yaml
+compute_triple:
+  formula: "{arch}-are-{host}-{profile}[-{variant}]"
+  note: variant only included if non-null
+  examples:
+    - x86_64-are-linux-core
+    - aarch64-are-linux-governed-hardened
+```
+
+### 5.5 Determine Class
+
+```yaml
+determine_class:
+  rules:
+    - profile: core → class: core
+    - profile: governed → class: governed
+    - profile: edge → class: edge
+    - profile: audit → class: audit
+```
+
+---
+
+## VI. Class Definitions
+
+```yaml
+class_definitions:
+  core:
+    description: Standard runtime, full capabilities
+    use_case: Development, general deployment
+  
+  governed:
+    description: Restricted runtime, policy enforcement
+    use_case: Production, compliance-required
+  
+  edge:
+    description: Minimal runtime, resource-constrained
+    use_case: IoT, embedded, edge computing
+  
+  audit:
+    description: Full logging, verification mode
+    use_case: Security audit, compliance verification
+```
+
+---
+
+## VII. Error Handling
+
+```yaml
+error_handling:
+  invalid_arch:
+    code: REFINE_001
+    message: "Unknown architecture: {arch}"
+  invalid_host:
+    code: REFINE_002
+    message: "Unknown host: {host}"
+  invalid_profile:
+    code: REFINE_003
+    message: "Unknown profile: {profile}"
+  class_determination_failed:
+    code: REFINE_004
+    message: "Cannot determine class for profile: {profile}"
+```
+
+---
+
+## VIII. Implementation Notes
+
+- Pure function: không có side effects
+- Deterministic: cùng input → cùng output
+- No validation: chỉ normalize, semantic validation ở core
+- Idempotent: refine(refine(x)) = refine(x)
+
+---
+
+## IX. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.v2.0.0
+  enforced_by: Refine Engine
+```

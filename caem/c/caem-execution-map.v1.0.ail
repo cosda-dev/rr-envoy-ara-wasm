@@ -1,0 +1,551 @@
+---
+header:
+  id: CAEM://execution.map.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  owner: hace
+  layer: caem-canon
+  date: 2026-03-22
+---
+
+# CAEM — Computor Allia Execution Map v1.0
+
+## Narrative
+
+```yaml
+narrative: |
+  CAEM (Computor Allia Execution Map) là bản đồ thực thi fractal của
+  toàn bộ hệ Cosda — không phải super engine, mà là Reality Observatory.
+
+  CAEM mô tả cách một intent đi qua các tầng Actor (L5→L0),
+  qua IPO (Input→Process→Output) và PEG (Port→Execute→Gate),
+  để tạo ra ALR (Accepted Legal Reality) + Knowledge + APA Energy Flow.
+
+  Hai tính năng cốt lõi:
+  - ZOOM-OUT: collapse nhiều node thành 1 Allia/Actor aggregate
+  - ZOOM-IN:  expand 1 node thành sub-map chi tiết
+
+  CAEM binding: mọi execution node phải có CAG genome để CAEM map được.
+```
+
+---
+
+## I. CORE EXECUTION MODEL
+
+### IPO (Execution Semantics)
+
+```yaml
+ipo:
+
+  input:
+    type: AbiPacket
+    components:
+      header:  ASTC     # identity + authority scope
+      payload: CBOR     # domain data, canonical
+      proof:   APA      # authority proof
+    constraints:
+      - dim_bound:       true  # phải có DIM position
+      - nonce_unique:    true
+      - signature_valid: true
+
+  process:
+    type: atomic_execution
+    pipeline:
+      - step: ime_resolve
+        desc: "IME resolve RFN → execution target + CAEM node"
+        output: ImeResolution
+
+      - step: authority_gate
+        desc: "ARM + ACM verdict"
+        output: AuthorityVerdict [PERMIT|DENY]
+        on_deny: "HARD STOP + evidence"
+
+      - step: hook_pipeline
+        desc: "pre_hooks → core_exec → post_hooks"
+        output: transformed_packet
+
+      - step: rc_binding
+        desc: "RCM compile ruleset"
+        output: RuleResolution
+
+      - step: kernel_execute
+        desc: "NKC/CKC trong ARE sandbox"
+        output: ExecutionResult
+
+    constraints:
+      - deterministic:     true
+      - energy_metered:    true
+      - cooperative_only:  true  # haceto, không preemption
+      - no_ambient_io:     true  # mọi IO qua hasi
+
+  output:
+    type: AbiPacket
+    constraints:
+      - schema_valid: true
+      - result_hash: SHA256
+
+  evidence:
+    type: apa_bundle
+    required: true
+    components:
+      - pre_evidence:    "manifest + seal hash"
+      - exec_evidence:   "trace + energy + authority checks"
+      - post_evidence:   "exit code + output hash + delta"
+      - alr:             AuthorityLogRecord
+      - caem_datapoint:  CaemDatapoint
+    storage: "poly_ledger_anchor (immutable)"
+    on_missing: "execution treated as VOID"
+```
+
+### PEG (Physical Wiring)
+
+```yaml
+peg:
+
+  port:
+    types:
+      abi:
+        desc: "Struct-level binary contract"
+        format: AbiPacket
+        ref: "INFRA://io.abi.profile.v1"
+
+      rac:
+        desc: "Remote Actor Call (cross-ARE)"
+        flow: [discover, challenge, apa_proof, tunnel]
+        constraints: [identity_verified, encrypted, nonce_replay_forbidden]
+
+      rax:
+        desc: "Async stream (AI agent, market data, long CAEM flows)"
+        properties: [ordered, resumable, backpressure_support]
+
+  execute:
+    runtime: ARE sandbox
+    kernel: [NKC, CKC, CKA]
+    constraints:
+      - are_bounded:    true
+      - energy_limited: true
+      - no_escape:      true
+
+  gate:
+    authority_gate:
+      actors: [ARM, ACM, BCA]
+      output: AuthorityVerdict
+    ruleset_gate:
+      actor: RCM
+      output: RuleResolution
+    evidence_gate:
+      actor: hacetime
+      check: "EvidenceChain complete + signed"
+```
+
+---
+
+## II. FRACTAL STRUCTURE (FES LEVELS)
+
+```yaml
+fractal_levels:
+
+  L0_rr:
+    role: "define_constitutional"
+    caem_scope: "DNA invariants — bất biến"
+    zoom_depth: max
+    node_type: root_invariant
+
+  L1_hace:
+    role: "execute_strategy"
+    caem_scope: "Runtime orchestration — strategy layer"
+    zoom_depth: deep
+    node_type: strategy_executor
+
+  L2_bigtech:
+    role: "orchestrate_system"
+    caem_scope: "System-level engine graphs"
+    zoom_depth: medium
+    node_type: system_orchestrator
+
+  L3_partner:
+    role: "produce_module"
+    caem_scope: "Mod/Atom producer nodes"
+    zoom_depth: module
+    node_type: module_producer
+
+  L4_ext:
+    role: "extend_hook"
+    caem_scope: "Hook/Adapter extension nodes"
+    zoom_depth: plugin
+    node_type: hook_extender
+
+  L5_viber:
+    role: "assemble_surface"
+    caem_scope: "Surface assembly — leaf nodes"
+    zoom_depth: leaf
+    node_type: assembly_leaf
+
+fractal_rules:
+  - "Mọi level đều là CAEM node"
+  - "Node có thể zoom-in thành sub-map"
+  - "Node có thể zoom-out thành aggregate actor"
+  - "Invariant: execution semantics nhất quán ở mọi level"
+```
+
+---
+
+## III. CAEM NODE SCHEMA (CAG-BOUND)
+
+```yaml
+caem_node:
+  description: "Mọi CAEM node phải có CAG genome"
+  ref: "ha:/k/topics/caem/c/cag/cag-schema.ail"
+
+  schema:
+    node_id:        CaemNodeId    # SHA256(rfn + fap + version)
+    rfn:            string        # Reality Feature Name
+    fap:            string        # Feature Allia Path
+    level:          enum[L0..L5]
+    node_type:      enum[executor, observer, relay, gateway, leaf]
+    authority_tier: enum[hi, hw, sw, os, session]
+    parent:         CaemNodeId    # null nếu là root
+    children:       "[CaemNodeId]"
+
+    genome:         # G1-G5 từ CAG
+      g1_identity:  {name, type, rfn, version}
+      g2_authority: {ara_mode, roles, tier}
+      g3_execution: {ipo_schema, reactor_binding, energy_budget}
+      g4_mapping:   {caem_zone, layer, coordinates}
+      g5_storage:   {resource_base, persistence}
+
+    execution_stats:  # từ IME metrics
+      avg_latency_ns: u64
+      energy_rate:    u64
+      success_rate:   float
+      last_executed:  Moment
+```
+
+---
+
+## IV. EXECUTION GRAPH (MULTI-ACTOR)
+
+```yaml
+execution_graph:
+
+  node:
+    type: CaemNode
+    required: [node_id, rfn, level, node_type]
+
+  edge:
+    from:     CaemNodeId
+    to:       CaemNodeId
+    port_type: enum[abi, rac, rax, internal]
+    direction: enum[unidirectional, bidirectional]
+    packet:   AbiPacket
+
+  graph_properties:
+    default: directed_acyclic
+    stream:  "allow cycles via rax (async stream)"
+
+  constraints:
+    - "No level skip: L5 không call L0 trực tiếp"
+    - "No authority escalation qua edge"
+    - "Mọi edge mang AbiPacket"
+    - "Cross-level edges phải qua stel hoặc hookpoint"
+```
+
+---
+
+## V. FRACTAL ZOOM
+
+```yaml
+zoom:
+
+  zoom_in:
+    trigger: "inspect node chi tiết"
+    result:  "expand node → sub-CAEM graph"
+    example:
+      "L3 Mod Node → [atom_1, atom_2, hookpoint_bindings]"
+    use_case:
+      - "Debug execution path"
+      - "Profile energy consumption"
+      - "Audit authority chain"
+
+  zoom_out:
+    trigger: "aggregate view"
+    result:  "collapse nhiều nodes → 1 actor aggregate"
+    example:
+      "5 APE nodes của finance_engine → 1 'Finance Engine' node"
+    use_case:
+      - "System-level overview"
+      - "Cross-Allia orchestration map"
+      - "CEO/CGE strategic view"
+
+  zoom_levels:
+    civilization: "Cosda — tất cả Allia"
+    federation:   "Feda/Netra — nhóm Allia"
+    allia:        "Một Allia/Organization"
+    engine:       "Macro Engine"
+    ape:          "APE/Service"
+    atom:         "Atom/CAP"
+    nap:          "NAP/Pure function"
+```
+
+---
+
+## VI. ENERGY FLOW (APA ECONOMY)
+
+```yaml
+energy_flow:
+
+  unit: APA  # Allia Power Artifact
+
+  cycle:
+    source:
+      type: actor_wallet
+      levels: [L5, L4, L3]
+
+    consumption:
+      stage: "execution (haceto EnergyMeter)"
+      meter: "IME.metrics.energy_apa"
+      deterministic: true
+
+    distribution:
+      executor:       "kernel runtime fee"
+      provider:       "module/mod provider fee"
+      infrastructure: "hace/rr infra fee"
+
+    sink:
+      type: poly_ledger_anchor
+      immutable: true
+
+  rules:
+    - "Mọi execution phải tiêu hao APA"
+    - "Không có free execution"
+    - "Energy trace phải match CAEM datapoint"
+    - "Overspend → EnergyError::Exhausted + QUARANTINE"
+```
+
+---
+
+## VII. CAEM DATAPOINT (OBSERVE OUTPUT)
+
+```yaml
+caem_datapoint:
+  description: "Observable unit — feed vào Reality Observatory"
+
+  schema:
+    id:                SHA256   # hash(actor_id + rfn + moment)
+    actor_id:          ActorId
+    rfn:               string
+    execution_node:    CaemNodeId
+    level:             enum[L0..L5]
+    input_hash:        SHA256
+    output_hash:       SHA256
+    execution_time_ns: u64
+    energy_apa:        u64
+    hook_count:        u32
+    status:            enum[SUCCESS, REJECTED, QUARANTINED, VOID]
+    evidence_hash:     SHA256
+    moment:            Moment
+
+  constraints:
+    - append_only: true
+    - verifiable:  true
+    - no_pii:      true
+
+  feeds:
+    primary:   "CAEM observe layer"
+    secondary: "poly_ledger ALR"
+    tertiary:  "ha:/k/ knowledge pattern analysis"
+```
+
+---
+
+## VIII. MULTI-ACTOR ORCHESTRATION
+
+```yaml
+orchestration:
+
+  single_actor:
+    desc: "1 APE execute 1 RFN"
+    flow: "intent → CAEM.resolve → execute → evidence"
+
+  pipeline:
+    desc: "Chuỗi APE — output của A là input của B"
+    flow: "A.output → AbiPacket → B.input"
+    constraint: "Deterministic ordering, no race condition"
+
+  fan_out:
+    desc: "1 node distribute tới nhiều nodes"
+    pattern: "gateway node → [rac_call_1, rac_call_2, ...]"
+    constraint: "Tất cả results collect trước khi gate"
+
+  fan_in:
+    desc: "Nhiều nodes aggregate vào 1 node"
+    pattern: "[result_1, result_2] → aggregator → output"
+    constraint: "Aggregator phải deterministic"
+
+  stream:
+    desc: "Long-running async via RAX"
+    pattern: "AI agent / market data / event stream"
+    constraint: "backpressure, resumable, ordered"
+
+  cross_allia:
+    desc: "Execution span nhiều Allia"
+    gate: "treaty + bridge trust model"
+    ref: "ha:/k/engine/infra/io/bridge/"
+```
+
+---
+
+## IX. FAILURE & RECOVERY
+
+```yaml
+failure_handling:
+
+  authority_denied:
+    trigger: "ARM verdict = DENY"
+    action: [emit_evidence, notify_hi]
+    retry: false
+
+  hook_abort:
+    trigger: "hook returns ABORT"
+    action: [rollback_hook_state, emit_evidence]
+    retry: "idempotent only"
+
+  kernel_error:
+    trigger: "NKC/CKC execution fault"
+    action: [quarantine_are, emit_anomaly, rcm_decision_required]
+
+  evidence_gap:
+    trigger: "EvidenceChain incomplete"
+    action: [execution_void, quarantine_are]
+    poly_ledger: "no anchor"
+
+  energy_exhausted:
+    trigger: "EnergyBudget.consumed >= limit"
+    action: [abort_task, emit_anomaly]
+    recovery: "request new budget from wallet"
+
+  recovery_strategies:
+    retry:    "idempotent executions only"
+    reroute:  "IME find alternative slot"
+    escalate: "notify higher level actor"
+```
+
+---
+
+## X. KNOWLEDGE GENERATION
+
+```yaml
+knowledge_output:
+  target: "ha:/k/"
+
+  types:
+    execution_pattern:
+      desc: "Frequently used execution paths"
+      use: "CAEM pre-warm + optimization"
+
+    performance_hint:
+      desc: "Slow nodes, high-energy ops"
+      use: "CTO optimization queue"
+
+    anomaly_report:
+      desc: "Repeated failures, authority violations"
+      use: "CRD security review"
+
+    capability_gap:
+      desc: "RFN không resolve được"
+      use: "CSA roadmap input"
+
+  source: "CAEM datapoint stream (IME metrics)"
+  cadence: "continuous + weekly summary"
+```
+
+---
+
+## XI. INTEGRATION MAP
+
+```yaml
+integration:
+
+  infra_bindings:
+    execution_contract: "AR://rr.infra.dna.execution_contract.v1"
+    authority_ladder:   "AR://rr.infra.dna.authority_ladder.v1"
+    evolution_flow:     "AR://rr.infra.dna.evolution_flow.v1"
+    abi_profile:        "INFRA://io.abi.profile.v1"
+    hookpoint:          "INFRA://core.hookpoint.contract.v1"
+    ime:                "INFRA://ime.system.v1"
+
+  caem_subsystems:
+    acs: "ha:/k/topics/caem/c/acs/  — Allia Coordinate System"
+    art: "ha:/k/topics/caem/c/art/  — Reality Timeline"
+    arg: "ha:/k/topics/caem/c/arg/  — Reality Graph (view)"
+    cag: "ha:/k/topics/caem/c/cag/  — Artifact Genome"
+    asg: "ha:/k/topics/caem/c/asg/  — Shell Generator"
+
+  data_flow: |
+    Artifact (CAG genome)
+      → Execution Event (REP)
+        → Telemetry Stream
+          → ART Timeline
+            → SDM Storage (MLB/FRB/SRB)
+              → ARG Builder (view)
+                → CAEM Renderer (visualize)
+
+  poly_ledger:
+    anchor_events: [ALR, APA, CaemDatapoint, AnomalyEvent]
+    immutable: true
+```
+
+---
+
+## XII. BOOT SEQUENCE
+
+```yaml
+caem_boot:
+  sequence:
+    1: "Load CAEM index (ha:/k/topics/caem/index.ail)"
+    2: "Scan IME state — load actor/artifact maps"
+    3: "Load CAG genomes cho deployed artifacts"
+    4: "Build initial CAEM graph từ IME resolution cache"
+    5: "Start telemetry integration (ART recorder)"
+    6: "Start CaemDatapoint stream"
+    7: "Ready — accept interaction via CIP"
+
+  validation:
+    - "All deployed artifacts có CAG genome"
+    - "IME maps loaded"
+    - "ART recorder active"
+    - "Poly-ledger connection alive"
+```
+
+---
+
+## XIII. CANON FILE LOCATIONS
+
+```yaml
+file_locations:
+  this_file: "ha:/k/caem/c/caem-execution-map.v1.0.ail"
+
+  related_specs:
+    - "ha:/k/engine/infra/dna/execution-contract.ail"
+    - "ha:/k/engine/infra/dna/authority-ladder.ail"
+    - "ha:/k/engine/infra/dna/evolution-flow.ail"
+    - "ha:/k/engine/infra/io/abi/abi-profile.ail"
+    - "ha:/k/engine/infra/hooks/hookpoint-contract.ail"
+    - "ha:/k/engine/infra/ime/readme.ail"
+    - "ha:/k/caem/c/caem-universal-executor-map.ail"
+    - "ha:/k/topics/caem/c/cag/cag-schema.ail"
+
+  impl_targets:
+    caem_runtime: "ha:/e/hace/caem/r/core/"
+    cip:          "ha:/e/hace/caem/r/cip/"
+    renderer:     "ha:/e/hace/caem/x/renderer/"
+```
+
+---
+
+**END OF CAEM EXECUTION MAP v1.0**
+*Reality Observatory — Zoom fractal, multi-actor orchestration*
+*owner: hace | authority: CSA | status: ACTIVE*

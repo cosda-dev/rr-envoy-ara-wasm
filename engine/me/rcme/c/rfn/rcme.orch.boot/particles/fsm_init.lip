@@ -1,0 +1,59 @@
+# fsm_init.lip — Logic Intent Particle
+# LIP: rcme.orch.fsm_init.v1
+
+```yaml
+header:
+  id: "lip:rcme.orch.fsm_init.v1"
+  type: LIP
+  status: DRAFT
+  sealed: false
+  reviewed_by: null
+
+intent:
+  name: "RCME FSM Init Logic"
+  desc: >
+    Mô tả logic ý định khởi tạo FSM của RCME
+    khi nhận boot_signal. Đây là declarative intent —
+    CEP sẽ crystallize thành bytecode thực thi.
+
+algorithm:
+  name: "Sequential Authority-First Boot"
+  steps:
+    1:
+      name: "authority_gate"
+      logic: "IF NOT verify_lineage(proof) → FAIL(AUTHORITY_DENIED)"
+      rationale: "Authority phải validate trước mọi thứ khác"
+    2:
+      name: "constitution_load"
+      logic: "ref = load_l1_constitution() — immutable bind"
+      rationale: "L1 là root of all RC — phải có trước khi orchestrate"
+    3:
+      name: "fsm_init"
+      logic: "state = Idle → Loading (atomic transition)"
+    4:
+      name: "cache_warm"
+      logic: "IF hot_cache available → warm() ELSE continue"
+      rationale: "Graceful degradation — cache là optional P1"
+    5:
+      name: "hook_pre"
+      logic: "invoke_hooks(pre_boot) — partner hooks"
+    6:
+      name: "evidence_emit"
+      logic: "evidence = seal(instance_id, l1_ref, config_hash) → Poly Ledger"
+      rationale: "Mọi boot phải có evidence — không exception"
+    7:
+      name: "hook_post"
+      logic: "invoke_hooks(post_boot)"
+    8:
+      name: "ready"
+      logic: "state = Loading → Idle(ready)"
+
+invariants:
+  - "step 1 MUST succeed before step 2"
+  - "step 2 MUST succeed before step 3"
+  - "step 6 MUST always execute (even partial boot)"
+  - "authority_mask immutable after step 1"
+
+confidence: 0.9
+evidence: "Derived from RCME-V2-SPEC.md FSM + Integration Spec"
+```

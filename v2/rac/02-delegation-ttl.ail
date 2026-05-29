@@ -1,0 +1,236 @@
+# DELEGATION TTL MODEL
+## Mô hình ủy quyền có thời hạn trong RAC
+
+```yaml
+header:
+  id: RC://rac.delegation-ttl.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.rac.delegation.ttl"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "rac"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+    - "seal-integrity-law.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**Delegation** trong RAC là hành động Actor owner (A1) trao một phần authority cho Operator (A2) trong phạm vi xác định và thời hạn (TTL) cụ thể. Không có delegation vô thời hạn. Không có delegation toàn phần.
+
+Nguyên tắc cốt lõi:
+- Delegation là **borrow**, không phải transfer
+- TTL là **bắt buộc**, không có `ttl: infinite`
+- Scope phải là **tập con** của owner_mask
+- Mutable delegation là **exclusive** — không cho phép 2 mutable borrow đồng thời
+
+---
+
+## 📐 DELEGATION SCHEMA
+
+```yaml
+delegation_schema:
+  entity:
+    name: Delegation
+    fields:
+      delegation_id:
+        type: string
+        label: "Mã ủy quyền"
+        format: "UUID v4"
+
+      from_actor:
+        type: actor_ref
+        label: "Actor ủy quyền (chủ)"
+        constraint: "must be A1 or AO"
+
+      to_actor:
+        type: actor_ref
+        label: "Actor được ủy quyền"
+        constraint: "must be A2 or AC"
+
+      scope:
+        type: authority_mask
+        label: "Phạm vi ủy quyền"
+        constraint: "scope ⊆ owner_mask(from_actor)"
+
+      ttl:
+        type: duration
+        label: "Thời hạn ủy quyền"
+        unit: "seconds"
+        constraint: "ttl > 0, ttl < MAX_DELEGATION_TTL"
+        max: 2592000  # 30 days
+
+      mode:
+        type: enum
+        label: "Chế độ ủy quyền"
+        values:
+          - READ      # Chỉ đọc
+          - OPERATE   # Vận hành trong scope
+          - MUT       # Mutable — exclusive
+          - CONNECT   # Kết nối A3 với A3 khác
+
+      created_at:
+        type: timestamp
+        label: "Thời điểm tạo"
+
+      expires_at:
+        type: timestamp
+        label: "Thời điểm hết hạn"
+        derivation: "created_at + ttl"
+
+      status:
+        type: enum
+        label: "Trạng thái"
+        values:
+          - ACTIVE
+          - EXPIRED
+          - REVOKED
+          - SUSPENDED
+
+      realm_mask:
+        type: vector_64
+        label: "Mặt nạ lãnh địa"
+        constraint: "realm_mask ⊆ realm(from_actor)"
+
+      sb3r_proof:
+        type: proof_ref
+        label: "Bằng chứng S-B3R"
+        required: true
+```
+
+---
+
+## 🔐 DELEGATION RULES (FORMAL)
+
+```yaml
+delegation_rules:
+  creation_rule:
+    name: "Delegation Introduction"
+    preconditions:
+      - "Γ ⊢ ar-owner(A1, A3)"
+      - "scope ⊆ owner_mask(A1)"
+      - "ttl > 0"
+      - "sb3r_valid(delegation)"
+    conclusion: "Γ ⊢ δ(A1 → A2, scope, ttl, mode)"
+
+  mutable_exclusion_rule:
+    name: "Mutable Borrow Exclusion"
+    statement: |
+      IF δ1(mode=MUT) ACTIVE
+      AND δ2(mode=MUT) attempted
+      AND overlap(ttl(δ1), ttl(δ2))
+      AND same_target(δ1.to_actor, δ2.to_actor)
+      THEN REJECT δ2
+    error: "DOUBLE_MUT_BORROW"
+
+  scope_subset_rule:
+    name: "Scope Monotone"
+    statement: "scope(δ) ⊆ owner_mask(from_actor)"
+    violation: "SCOPE_ESCALATION"
+
+  ttl_finite_rule:
+    name: "TTL Finiteness"
+    statement: "ttl(δ) ∈ (0, MAX_DELEGATION_TTL]"
+    violation: "INFINITE_DELEGATION"
+
+  expiry_auto_revoke:
+    name: "Auto Revoke on Expiry"
+    trigger: "clock() >= expires_at"
+    action: "status := EXPIRED; authority revoked immediately"
+
+  delegation_chain_limit:
+    name: "Re-delegation Depth Limit"
+    max_depth: 3
+    statement: "A2 cannot re-delegate deeper than depth 3 from A1"
+    reason: "Ngăn authority laundering qua chain dài"
+```
+
+---
+
+## 🔄 DELEGATION LIFECYCLE
+
+```yaml
+lifecycle:
+  states:
+    PENDING: "Đang chờ A1 ký"
+    ACTIVE: "Đang hiệu lực"
+    EXPIRED: "Hết hạn TTL tự động"
+    REVOKED: "A1 thu hồi thủ công"
+    SUSPENDED: "Tạm đình chỉ (HRH can review)"
+
+  transitions:
+    - from: PENDING
+      to: ACTIVE
+      trigger: "A1 signs + ARME validates"
+
+    - from: ACTIVE
+      to: EXPIRED
+      trigger: "clock() >= expires_at"
+
+    - from: ACTIVE
+      to: REVOKED
+      trigger: "A1.revoke(delegation_id)"
+
+    - from: ACTIVE
+      to: SUSPENDED
+      trigger: "HRH.suspend(delegation_id)"
+
+    - from: SUSPENDED
+      to: ACTIVE
+      trigger: "HRH.restore(delegation_id)"
+```
+
+---
+
+## 📊 TTL POLICY TABLE
+
+```yaml
+ttl_policy:
+  READ:
+    max_ttl: 2592000      # 30 days
+    renewable: true
+    auto_revoke: true
+
+  OPERATE:
+    max_ttl: 604800       # 7 days
+    renewable: true
+    auto_revoke: true
+
+  MUT:
+    max_ttl: 86400        # 1 day — exclusive, high risk
+    renewable: false
+    auto_revoke: true
+    exclusive: true
+
+  CONNECT:
+    max_ttl: 2592000      # 30 days
+    renewable: true
+    auto_revoke: true
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  enforced_by: "ARME"
+  audit_trail: "Poly-Ledger (every delegation event logged)"
+  revocation_authority: "A1 (owner) or HI (override)"
+  principle: "Không delegation nào là vĩnh viễn"
+```
+
+---
+
+**END: rac/02-delegation-ttl.ail v1.0.0**

@@ -1,0 +1,158 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.srs.canon.v1
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (line 7300-8700)
+```
+
+# SRS CANON v1 — SURFACE MACRO ENGINE (SEALED)
+
+## Narrative
+
+> SRS = Surface Macro Engine (SME)
+> Quan tri toan bo vong doi: ASO -> Hook -> Layout -> Render
+> Surface != UI. Surface = Executable Visualization Layer
+
+## Architecture
+
+```yaml
+srs:
+  layers:
+    signal_layer:   "Doc trang thai runtime (authority, execution, focus)"
+    resolver_layer: "Chuyen Signal -> SurfaceContext"
+    registry_layer: "Quan ly ASO active set"
+    hook_layer:     "Apply adt/plg/lay/wid/btn hooks"
+    layout_layer:   "Tinh toan LayoutDecision"
+    lifecycle_layer: "mount/update/unmount ASO"
+
+  pipeline:
+    - signal -> context
+    - context -> aso_selection
+    - aso -> hook_apply
+    - hook -> layout_decision
+    - layout -> render_tree
+```
+
+## SurfaceSignal Model
+
+```dart
+class SurfaceSignal {
+  final String activeModule;      // editor / node_map / console
+  final double focusIntensity;    // 0.0 -> 1.0
+  final int    executionDepth;    // DAGE depth (0-5+)
+  final double authorityWeight;   // HI=1.0, node=0.5, none=0.0
+  final double screenWidth;       // responsive trigger
+}
+```
+
+## SRS Core Classes
+
+```dart
+// 1. Resolver
+class SrsResolver {
+  SurfaceContext resolve(SurfaceSignal s) {
+    return SurfaceContext(
+      authorityLevel: s.authorityWeight,
+      executionMode:  _mapExecution(s.executionDepth),
+      focusMode:      s.focusIntensity > 0.8,
+    );
+  }
+}
+
+// 2. Registry
+class SrsRegistry {
+  final Map<String, AsoParticle> active = {};
+
+  void assemble(SurfaceContext ctx) {
+    _prune(ctx);   // remove unauthorized ASOs
+    _inject(ctx);  // add relevant ASOs
+  }
+}
+
+// 3. Runtime (orchestrator)
+class SrsRuntime {
+  final SrsRegistry registry;
+  final SrsResolver resolver;
+  final SrsLifecycle lifecycle;
+
+  void tick(SurfaceSignal signal) {
+    final context = resolver.resolve(signal);
+    registry.assemble(context);
+    lifecycle.apply(context);
+  }
+}
+```
+
+## Hook System (Canonical Order)
+
+```yaml
+hook_execution_order:
+  1_adt: "normalize/transform signal data"
+  2_plg: "extend or modify behavior"
+  3_lay: "override layout decision"
+  4_wid: "inject widget hints"
+  5_btn: "trigger action bindings"
+  6_snd: "audio event bindings (Marda)"
+
+hook_types:
+  adt-: { role: data_transform, purity: pure }
+  plg-: { role: plugin_slot,    purity: stateful_declared }
+  lay-: { role: layout_control, purity: pure }
+  wid-: { role: widget_hint,    purity: pure }
+  btn-: { role: action_trigger, purity: stateful }
+  snd-: { role: audio_event,    purity: stateful }
+```
+
+## Auto Layout Engine (UniAutoLayoutEngine)
+
+```yaml
+layout_engine:
+  inputs:    [authorityWeight, executionDepth, focusIntensity, screenWidth]
+  outputs:   [leftRatio, stageFocus, showNodeMap, showTimeline]
+
+  rules:
+    authority_driven:
+      condition: "authorityWeight > 0.8"
+      effect:    "leftRatio = 0.35 (expand)"
+      else:      "leftRatio = 0.22 (default)"
+
+    execution_driven:
+      condition: "executionDepth > 3"
+      effect:    "stageFocus = 1.0 (full), showNodeMap=true, showTimeline=true"
+
+    focus_mode:
+      condition: "focusIntensity > 0.9"
+      effect:    "leftRatio=0.15, showNodeMap=false (collapse all)"
+
+  plugins:
+    FocusBoostPlugin: "Override layout when focusIntensity > 0.9"
+    CompactModePlugin: "Shrink leftbar when screenWidth < 900"
+```
+
+## Invariants (SEALED)
+
+```yaml
+invariants:
+  SRS-I-001: "No ASO without QID"
+  SRS-I-002: "No Layout without SurfaceContext"
+  SRS-I-003: "No Render without Authority check"
+  SRS-I-004: "Hook execution order is FIXED (adt->plg->lay->wid->btn->snd)"
+  SRS-I-005: "Theme isolated per namespace (t/ha/ho cannot conflict)"
+  SRS-I-006: "Layout must be deterministic (same signal = same decision)"
+  SRS-I-007: "ASO must declare layout_hint before SRS registration"
+  SRS-I-008: "Theme hot-swap cannot reset Riverpod provider state"
+```
+
+## Engine Comparison
+
+```
+Engine (ha:/e/*)          Surface (ha:/avs/*)
+-------------------       -------------------
+k.mother (Kernel)    <->  SrsRuntime
+ME (Macro Engine)    <->  UniAutoLayoutEngine
+APE (Module)         <->  ASO (Authority Surface Object)
+NEP (Part/Hook)      <->  Surface Hook (adt/plg/lay/wid/btn)
+RR (Execution)       <->  LayoutDecision -> Flutter Render
+```

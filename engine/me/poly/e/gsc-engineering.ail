@@ -1,0 +1,133 @@
+﻿```yaml
+header:
+  id: OLYM://me.poly.gsc.eng.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+```
+
+# POLY LEDGER — Engineering Spec
+
+## Cargo.toml
+
+```toml
+[package]
+name = "plme"
+version = "1.0.0"
+edition = "2021"
+
+[dependencies]
+sha2      = "0.10"
+bincode   = "1"
+tracing   = "0.1"
+serde     = { version = "1", features = ["derive"] }
+tokio     = { version = "1", features = ["rt"] }
+```
+
+## Integration with HACETO (commit on every tick)
+
+```rust
+// In HACETO runtime — after each successful execution:
+impl HacetoRuntime {
+    pub async fn run_with_gsc(&mut self, gsc: &mut GscEngine) {
+        loop {
+            let tick = self.scheduler.clock.next();
+            self.scheduler.run_tick();
+            let executed = self.graph.tick();
+
+            // Collect deltas
+            for delta in self.collect_deltas() {
+                let feba = gsc.make_feba(&delta, tick);
+                gsc.state.apply_delta(delta);
+
+                // Propose consensus
+                let proposal = Proposer.propose(&gsc.state, &self.local_qid);
+                let votes    = gsc.collect_votes(&proposal).await;
+
+                if Quorum.reached(&votes, 0.67) {
+                    let block = gsc.ledger.commit(Block {
+                        index:      gsc.ledger.chain.len() as u64,
+                        tick,
+                        state_root: gsc.state.root.clone(),
+                        prev_hash:  gsc.last_hash(),
+                        feba_set:   vec![feba],
+                        timestamp:  unix_ts(),
+                    });
+                    anchor(&block);
+                }
+            }
+
+            if executed == 0 { break; }
+        }
+    }
+}
+```
+
+## GscEngine (Orchestrator)
+
+```rust
+pub struct GscEngine {
+    pub state:   GlobalState,
+    pub ledger:  PolyLedger,
+    pub peers:   Vec<String>,  // QIDs of consensus peers
+}
+
+impl GscEngine {
+    pub fn make_feba(&self, delta: &StateDelta, tick: u64) -> FebA {
+        FebA {
+            node_id:          delta.node_id.clone(),
+            tick,
+            state_hash:       self.state.root.clone(),
+            authority_weight: delta.authority,
+            inputs_hash:      hash_map(&delta.changes),
+            outputs_hash:     hash_map(&delta.changes),
+        }
+    }
+
+    pub async fn collect_votes(&self, proposal: &Proposal) -> Vec<Vote> {
+        // Broadcast proposal to peers, collect ASC-weighted votes
+        // In production: via RAX calls to peer nodes
+        vec![Vote { weight: 1.0, approve: true }]  // dev: single-node
+    }
+
+    pub fn last_hash(&self) -> Vec<u8> {
+        self.ledger.chain.last().map(|b| b.hash()).unwrap_or_default()
+    }
+}
+```
+
+## Economy Emit
+
+```rust
+// On each block commit:
+pub fn emit_economy_events(block: &Block) {
+    for feba in &block.feba_set {
+        // Charge executor
+        poly_events.push(PolyEvent::NodeExecution {
+            node_id:  feba.node_id.clone(),
+            cost:     compute_cost(&feba),
+            tick:     block.tick,
+        });
+
+        // Reward AXE creator (royalty)
+        if let Some(creator) = axe_registry.creator(&feba.node_id) {
+            poly_events.push(PolyEvent::Royalty {
+                recipient: creator,
+                amount:    compute_cost(&feba) * 0.1,
+            });
+        }
+    }
+}
+```
+
+## SDM Snapshot Binding
+
+```rust
+// After every block commit, snapshot state to SDM
+pub fn flush_to_sdm(state: &GlobalState, block: &Block) {
+    sdm.write(&format!("poly/state/v{}", state.version),
+        bincode::serialize(state).unwrap());
+    sdm.write(&format!("poly/block/{}", block.index),
+        bincode::serialize(block).unwrap());
+}
+```

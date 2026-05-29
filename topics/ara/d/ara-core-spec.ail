@@ -1,0 +1,531 @@
+---
+id: "AIL://ha.know.topics.ara.d.ara-core-spec.v1"
+intent: DECLARE_SCHEMA
+type: core_spec
+status: DRAFT
+topic: "ara"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+author: "CSA"
+promote_to: c
+---
+
+# ARA — Actor Right Actions
+## Đặc tả Hệ thống Quyền Hành động của Actor trong Cosda Ecosystem
+
+> **ARA** định nghĩa **quyền hành động** của từng Actor dựa trên identity, role,
+> ownership và space context — lấy cảm hứng từ **Rust ownership model** và
+> **RWL (Real World Law)**. ARA là nền tảng bảo mật cho toàn bộ Cosda Runtime.
+
+---
+
+## 1. Tổng quan ARA
+
+```yaml
+ara_overview:
+  full_name: "Actor Right Actions"
+  acronym: "ARA"
+  layer: "core/{ARA}" # Nằm trong FES core layer
+  position: "ha:/e/core/ara/"
+
+  philosophy:
+    rust_inspiration:
+      - "Ownership — Mỗi resource có đúng một Owner"
+      - "Borrow — Actor khác có thể mượn quyền (có thời hạn)"
+      - "Lifetime — Quyền có thời hạn sống rõ ràng"
+      - "Move Semantics — Transfer quyền rõ ràng, không nhân bản"
+    rwl_anchor:
+      - "Quyền trong Cosda phản chiếu quyền trong RWL (Real World Law)"
+      - "Allia phải có legal entity trước khi có ARA full rights"
+      - "A-tax obligation gắn với ARA permissions"
+
+  core_principles:
+    - "Explicit over implicit — quyền phải được khai báo rõ"
+    - "Least privilege — mặc định không có quyền gì"
+    - "Traceable — mọi quyền sử dụng đều có thể audit"
+    - "Composable — quyền có thể delegate/borrow/transfer"
+    - "Deterministic — cùng context → cùng quyền quyết định"
+```
+
+---
+
+## 2. Actor Identity Model
+
+```yaml
+actor_identity:
+  description: "Định danh Actor trong Cosda — nền tảng của ARA"
+
+  actor_types:
+    Alliah:
+      vi: "Tác nhân con người"
+      identity: "DID (Decentralized ID) + biometric anchor"
+      base_rights: "Đầy đủ human rights theo RWL"
+
+    Alliag:
+      vi: "Tác nhân AI/Agent"
+      identity: "Agent DID + parent Actor ref"
+      base_rights: "Derived từ parent Alliah/Alliab"
+      constraint: "Không vượt quyền parent (không privilege escalation)"
+
+    Alliab:
+      vi: "Tác nhân Doanh nghiệp/Tổ chức"
+      identity: "Legal entity DID + RWL registration"
+      base_rights: "Business rights theo RWL jurisdiction"
+
+    Alliar:
+      vi: "Tác nhân Robot/Device"
+      identity: "Hardware DID + cert chain"
+      base_rights: "Operational rights theo owner delegation"
+
+    Alliat:
+      vi: "Tác nhân Kỹ thuật (software artifact)"
+      identity: "Artifact DID = FAH (Feature Artifact Hash)"
+      base_rights: "Passive — chỉ phản hồi, không chủ động"
+      note: "Hành vi thụ động — bị gọi bởi Alliag/APE"
+
+    Alliav:
+      vi: "Tác nhân Avatar/Digital Twin"
+      identity: "Avatar DID + mirror Actor ref"
+      base_rights: "Mirror của Actor gốc"
+
+    Alliac:
+      vi: "Tác nhân Cluster"
+      identity: "Cluster DID = aggregate của member DIDs"
+      base_rights: "Intersection của member rights"
+
+  actor_resolution:
+    lookup: "DIM (Data ID Matrix) + QPID"
+    cache: "Rosa local cache (TTL-based)"
+    fallback: "CO (Comet Network) → PL (Poly Ledger)"
+```
+
+---
+
+## 3. ARA Right Model
+
+```yaml
+ara_rights:
+  description: "Hệ thống quyền — 5 loại chính"
+
+  right_types:
+    READ:
+      code: "R"
+      vi: "Đọc"
+      description: "Truy cập đọc resource/feature"
+      immutable: false
+
+    WRITE:
+      code: "W"
+      vi: "Ghi"
+      description: "Tạo mới hoặc cập nhật resource"
+      requires: "Ownership hoặc Write borrow"
+
+    EXECUTE:
+      code: "X"
+      vi: "Thực thi"
+      description: "Gọi function/RAC trên target"
+      requires: "Execute grant từ target owner"
+
+    DELEGATE:
+      code: "D"
+      vi: "Uỷ quyền"
+      description: "Trao quyền cho Actor khác (borrow/transfer)"
+      requires: "Caller phải có quyền gốc + DELEGATE right"
+
+    GOVERN:
+      code: "G"
+      vi: "Quản trị"
+      description: "Thay đổi policy, quyền, governance của entity"
+      requires: "Owner hoặc Core Four authority"
+
+  right_combinations:
+    owner: "RWXDG"
+    operator: "RWX"
+    executor: "RX"
+    reader: "R"
+    delegate_only: "D"
+    governor: "G"
+
+  right_scope:
+    feature_level: "Quyền trên một Feature cụ thể (EFC)"
+    artifact_level: "Quyền trên một Artifact (FAP)"
+    space_level: "Quyền trong một Space (HA/HO/CO/GO/AO)"
+    global_level: "Quyền toàn Cosda — chỉ Core Four"
+```
+
+---
+
+## 4. ARA Policy Structure
+
+```yaml
+ara_policy:
+  description: "Cấu trúc policy ARA"
+
+  policy_entry:
+    policy_id: "string — unique ID"
+    version: "string — semver"
+    actor_id: "string — Actor DID hoặc wildcard"
+    actor_type: "enum — Alliah|Alliag|Alliab|..."
+    rights: "string — RWXDG combination"
+    scope:
+      feature: "EFC code hoặc wildcard '*'"
+      artifact: "FAP hoặc wildcard"
+      space: "enum — HA|HO|CO|GO|AO|TI|PI|ALL"
+    conditions:
+      time_window: "ISO 8601 interval — optional"
+      rate_limit: "integer calls/minute"
+      requires_atrust: "boolean — cần ATrust sign-on"
+      rmb_level: "enum — nano|micro|mini|mega — isolation requirement"
+    delegation:
+      can_delegate: "boolean"
+      max_depth: "integer — depth của delegate chain"
+      transferable: "boolean — có thể transfer ownership"
+    audit:
+      log_level: "enum — none|error|warn|all"
+      plb_required: "boolean — ghi PLB bắt buộc"
+    status: "enum — ACTIVE|SUSPENDED|EXPIRED|REVOKED"
+    issued_by: "string — Actor DID của issuer"
+    issued_at: "ISO 8601"
+    expires_at: "ISO 8601 — optional"
+
+  policy_hierarchy:
+    priority_order:
+      1: "Constitution law (override-precedence-law)"
+      2: "Core Four governance policy"
+      3: "Space policy (GO — Olympia)"
+      4: "Allio/Organization policy"
+      5: "Individual ARA policy"
+      6: "Default deny (nếu không có policy)"
+    conflict_resolution: "Higher priority wins — xem override-precedence-law.clo"
+```
+
+---
+
+## 5. ARA Token
+
+```yaml
+ara_token:
+  description: "Token mang quyền ARA — đính kèm mọi RAC packet"
+
+  structure:
+    header:
+      alg: "ED25519"
+      typ: "ARA"
+      kid: "string — key ID trong TI Aura Soul"
+
+    payload:
+      actor_id: "string — DID của caller"
+      actor_type: "string"
+      rights: "string — RWXDG subset"
+      scope:
+        feature: "string — EFC"
+        artifact: "string — FAP"
+        space: "string"
+      issued_at: "integer — Unix timestamp"
+      expires_at: "integer"
+      nonce: "string — UUID v7 (anti-replay)"
+      session_id: "string — optional"
+      delegation_chain:
+        - delegator: "string — DID"
+          rights_granted: "string"
+          depth: "integer"
+
+    signature: "ED25519 signature by TI (Aura Soul)"
+
+  lifecycle:
+    issue: "TI Aura Soul issue sau ATrust sign-on"
+    validate: "ARME verify signature + expiry + nonce"
+    revoke: "TI broadcast revocation → CO → PLB"
+    refresh: "Actor request refresh trước expiry"
+```
+
+---
+
+## 6. ARME Engine — ARA Management Engine
+
+```yaml
+arme_engine:
+  full_name: "Authority/Actor Right Management Engine"
+  acronym: "ARME"
+  path: "ha:/e/core/arme/"
+  layer: "core/ara"
+  runtime: "Rust core (no external deps for security)"
+
+  responsibilities:
+    - "Verify ARA token (signature, expiry, nonce)"
+    - "Resolve actor policy từ DIM/policy store"
+    - "Evaluate rights cho RAC request"
+    - "Process delegation/borrow requests"
+    - "Revoke/suspend actor rights"
+    - "Audit log violations → PLB"
+    - "Interface với TI (Aura Soul) cho token operations"
+
+  internal_components:
+    token_verifier:
+      role: "Verify ARA token cryptographically"
+      input: "ARA token (từ RAC packet)"
+      steps:
+        1: "Verify ED25519 signature (key từ TI)"
+        2: "Check expiry (expires_at > now)"
+        3: "Check nonce (not in replay cache)"
+        4: "Parse payload"
+      output: "VerifiedToken | TokenError"
+      performance: "< 100 μs (in-memory key cache)"
+
+    policy_resolver:
+      role: "Load ARA policy cho actor + scope"
+      input: "actor_id + scope (feature, space)"
+      sources:
+        primary: "Local DIM cache"
+        fallback: "CO (Comet) → PL (Poly Ledger)"
+      output: "ResolvedPolicy"
+      cache: "TTL 60s, invalidate on revocation broadcast"
+
+    rights_evaluator:
+      role: "Quyết định ALLOW/DENY cho action"
+      algorithm:
+        1: "Load policy hierarchy (5 layers)"
+        2: "Apply override-precedence-law"
+        3: "Evaluate conditions (time, rate, rmb level)"
+        4: "Return AraDecision {allowed, reason, policy_ref}"
+      output: "AraDecision"
+      deterministic: true # Same input → same output
+
+    delegation_manager:
+      role: "Xử lý DELEGATE và BORROW operations"
+      operations:
+        borrow:
+          description: "Tạm thời cho mượn quyền"
+          lifetime: "Explicit TTL bắt buộc"
+          returns: "Quyền tự động thu hồi sau TTL"
+        delegate:
+          description: "Ủy quyền dài hạn"
+          depth_limit: "max_depth trong policy"
+          revocable: true
+        transfer:
+          description: "Chuyển ownership"
+          requires: "Owner + GOVERN right"
+          irreversible: true
+      output: "DelegationGrant | DelegationError"
+
+    audit_logger:
+      role: "Ghi ARA events vào PLB"
+      always_log:
+        - "DENY decisions"
+        - "Privilege escalation attempts"
+        - "Delegation operations"
+        - "Token revocations"
+      optional_log:
+        - "ALLOW decisions (configurable per scope)"
+      plb_format: "FAH-anchored PLB entry"
+
+  arme_interface:
+    verify_rac:
+      input: "RacPacket"
+      output: "AraDecision"
+      caller: "RACE Engine"
+
+    issue_token:
+      input: "ActorDID + requested_rights + scope"
+      output: "AraToken | Error"
+      caller: "TI Aura Soul (ATrust flow)"
+
+    revoke_actor:
+      input: "ActorDID + reason"
+      output: "RevocationBroadcast"
+      caller: "Core Four only"
+
+    check_right:
+      input: "ActorDID + right + scope"
+      output: "boolean + policy_ref"
+      caller: "Any internal engine"
+```
+
+---
+
+## 7. ARA trong FES (Fractal Engine Structure)
+
+```yaml
+ara_in_fes:
+  position: "core/{ARA} layer — binding với dna/{ownership}"
+
+  dna_binding:
+    ownership:
+      description: "ARA mirror Rust ownership — mỗi resource có Owner Actor"
+      rule: "Owner luôn có RWXDG trừ khi bị revoke bởi Constitution"
+    trait_struct:
+      description: "ARA rights map tới Trait/Struct của APE"
+      example: "APE implement AraCheckable trait → ARME có thể verify"
+    lifetime:
+      description: "ARA token lifetime tương đương Rust lifetime"
+      rule: "Token không thể sống lâu hơn session/parent scope"
+
+  fractal_application:
+    nano_cep:
+      scope: "Trong cùng APE"
+      arme: "Embedded lightweight ARME"
+      overhead: "Minimal — in-memory policy"
+
+    micro_hyda:
+      scope: "Trong cùng Hyda cluster"
+      arme: "Shared ARME instance"
+      policy_source: "Hyda policy store"
+
+    mini_reda:
+      scope: "Trong cùng Reda app"
+      arme: "Reda-level ARME"
+      atrust: "ATrust sign-on required"
+
+    mega_rosa:
+      scope: "Toàn Rosa node"
+      arme: "Rosa ARME (full policy engine)"
+      policy_source: "TI Aura Soul"
+
+    macro_cosda:
+      scope: "Cross-space"
+      arme: "Federation ARME"
+      policy_source: "GO (Olympia) + CO broadcast"
+      plb_required: true
+```
+
+---
+
+## 8. ARA ↔ RAC Integration
+
+```yaml
+ara_rac_integration:
+  flow:
+    description: "Sequence khi Actor thực hiện RAC"
+    steps:
+      1:
+        action: "Caller tạo RAC packet với ARA token"
+        actor: "Caller (Alliah/Alliag/...)"
+      2:
+        action: "RACE Engine nhận packet"
+        actor: "RACE"
+      3:
+        action: "RACE call ARME.verify_rac(packet)"
+        actor: "RACE → ARME"
+      4:
+        action: "ARME verify token + resolve policy + evaluate rights"
+        actor: "ARME"
+      5:
+        action: "AraDecision {allowed: true/false}"
+        actor: "ARME → RACE"
+      6:
+        action: "Nếu DENIED: RACE return error + ARME log PLB"
+        condition: "allowed == false"
+      7:
+        action: "Nếu ALLOWED: RACE execute RAC → target"
+        condition: "allowed == true"
+      8:
+        action: "Target xử lý + return response"
+        actor: "Target Actor/APE"
+      9:
+        action: "RACE return response tới caller"
+        actor: "RACE → Caller"
+
+  ara_enforcement_points:
+    - "RACE (inbound) — verify caller rights"
+    - "APE/Engine (self-check) — verify incoming RAC"
+    - "Gate (output) — verify output rights"
+    - "PLB writer — verify audit rights"
+```
+
+---
+
+## 9. Core Four ARA — Đặc quyền tối thượng
+
+```yaml
+core_four_ara:
+  description: "ARA đặc biệt cho Core Four (AS/TI/PI/HI)"
+
+  actors:
+    AS:
+      vi: "Authority Surface"
+      rights: "RWXDG (full) trên AS domain"
+      cross_space: "Read-only các space khác"
+
+    TI:
+      vi: "Tech Infrastructure (Aura Soul)"
+      rights: "RWXDG trên TI domain + issue ARA tokens"
+      special: "Token issuer — ký mọi ARA token"
+
+    PI:
+      vi: "Physical Infrastructure (Zeus Brain)"
+      rights: "RWXDG trên PI domain + hardware access"
+      special: "Hardware DID issuer"
+
+    HI:
+      vi: "Human Intelligence (Owner)"
+      rights: "GOVERN trên toàn bộ Cosda"
+      special: "Tối thượng — không thể bị override"
+      override: "HI quyết định overrides mọi policy khác"
+
+  boundary_law:
+    reference: "constitution/authority-boundary-law.clo"
+    rule: "Core Four không vượt ranh giới domain nhau"
+    exception: "Chỉ HI có GOVERN toàn Cosda"
+    conflict: "override-precedence-law.clo phân xử"
+```
+
+---
+
+## 10. MTO — Mapping to Obsolete
+
+```yaml
+mto:
+  "Quyền hành động": "Right Actions"
+  "Thẩm quyền": "Authority"
+  "Chủ sở hữu": "Owner"
+  "Mượn quyền": "Borrow (Rust)"
+  "Chuyển quyền": "Transfer / Move"
+  "Thời hạn quyền": "Lifetime / TTL"
+  "Chính sách": "Policy"
+  "Phân cấp ưu tiên": "Priority Hierarchy"
+  "Ủy quyền": "Delegation"
+  "Thu hồi quyền": "Revocation"
+  "Kiểm tra quyền": "ARA Verify / ARME check"
+  "Vi phạm quyền": "ARA Violation"
+  "Đặc quyền tối thượng": "Highest Authority (HI)"
+  "Chuỗi ủy quyền": "Delegation Chain"
+```
+
+---
+
+## 11. References
+
+```yaml
+references:
+  internal:
+    - "ha:/k/topics/rac/d/rac-core-spec.ail"           # RAC — consumer of ARA
+    - "ha:/k/topics/dim/c/*.ail"                         # DIM — actor identity
+    - "ha:/k/topics/rc/*.ail"                            # RC — rule contract
+    - "ha:/.hace/constitution/override-precedence-law.clo"
+    - "ha:/.hace/constitution/authority-boundary-law.clo"
+    - "ha:/.hace/constitution/core-four-governance.clo"
+    - "ha:/k/canon/acm-3.0/*.ail"                       # ACM 3.0
+    - "ha:/k/canon/nkc-1.5/*.ail"                       # NKC 1.5.0
+
+  cosda_concepts:
+    - "Rust ownership model — inspiration"
+    - "RWL (Real World Law) — legal anchor"
+    - "FES core/{ARA} layer"
+    - "DNA/ownership binding"
+    - "ATrust (ASO) — authentication flow"
+    - "TI Aura Soul — token authority"
+    - "Core Four (AS/TI/PI/HI) — governance"
+    - "PLB (Poly Ledger Block) — audit"
+    - "ACM 3.0 — Authority Consensus Mechanism"
+
+  patterns:
+    - "Principle of Least Privilege"
+    - "Zero Trust Architecture"
+    - "Capability-based Security"
+    - "RBAC + ABAC hybrid (role + attribute)"
+```
+
+---
+
+*Draft by CSA | 2026-03-14 | Promote target: ara/c/ after CSA+CEO review*

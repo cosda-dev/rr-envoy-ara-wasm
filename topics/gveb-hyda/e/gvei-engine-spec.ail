@@ -1,0 +1,406 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.e.gvei-engine-spec.v1"
+intent: EXECUTE_LOGIC
+type: engine_spec
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "e"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CSA → CTO"
+source: "T:/docs/rosa/hyda/gveb/GVEB v1.0 Assessment.html (GVEI Runtime section)"
+seal_status: "UNSEALED"
+---
+
+# GVEI + Delta Sync Runtime — Engine Specification
+## GVEI-H5 (HNSW dim=5) + Delta Engine + Multi-layer Cache
+### Target: p95 < 5ms end-to-end SLA
+
+---
+
+## I. System Intent
+
+```yaml
+header:
+  id: "SMF://gve.gvei_runtime.v1"
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+targets:
+  vector_search: "p95 < 2ms (k ≤ 10)"
+  get_term_e2e: "p95 < 5ms"
+  delta_sync: "O(Δ) thay vì O(N)"
+  read_path: "zero-blocking"
+```
+
+---
+
+## II. Module Topology
+
+```yaml
+Modules:
+  gvei:
+    role: "vector index + ANN search"
+  gveb_runtime:
+    role: "term fetch + cache + merge"
+  delta_engine:
+    role: "change stream + sync"
+  hookchain:
+    role: "pre/post execution hooks"
+
+Data_Flows:
+  query: "Query → L1 cache → GVEI (ANN) → Flatbase → Merge → Return"
+  write: "Write → Validator → Flatbase → Index update → Delta log → Ledger"
+```
+
+---
+
+## III. GVEI-H5 — HNSW Optimized dim=5
+
+### Design Principle
+
+```yaml
+GVEI_H5_vs_Generic:
+  Generic_HNSW:
+    dimension: "dynamic"
+    vector_storage: "heap alloc"
+    distance: "trait dispatch"
+    SIMD: "not aware"
+  GVEI_H5:
+    dimension: "fixed 5 (compile-time)"
+    vector_storage: "[f32;5] inline (no heap)"
+    distance: "unrolled loop (no iterator)"
+    SIMD: "std::arch aware"
+    speedup: "~3–5x vs generic"
+```
+
+### Core Data Layout
+
+```rust
+pub type Vec5 = [f32; 5];
+
+#[repr(C)]
+pub struct Node {
+    pub tid: u32,        // interned ID (string table)
+    pub vector: Vec5,    // inline (no pointer)
+    pub level: u8,
+    pub neighbors: Vec<Vec<u32>>,  // per layer
+}
+// Tối ưu: contiguous memory, tránh pointer chasing, reduce cache miss
+```
+
+### Distance Function (SIMD-optimized)
+
+```rust
+#[inline(always)]
+pub fn l2_5(a: &Vec5, b: &Vec5) -> f32 {
+    // Unrolled — no iterator overhead, no bounds check
+    let d0 = a[0] - b[0];
+    let d1 = a[1] - b[1];
+    let d2 = a[2] - b[2];
+    let d3 = a[3] - b[3];
+    let d4 = a[4] - b[4];
+    d0*d0 + d1*d1 + d2*d2 + d3*d3 + d4*d4
+}
+```
+
+### Index Struct
+
+```rust
+pub struct HnswH5 {
+    nodes: Vec<Node>,
+    entry_point: Option<u32>,
+    max_level: u8,
+    ef_search: usize,
+    ef_construct: usize,
+    m: usize,  // max neighbors per layer
+}
+```
+
+### VectorIndex Trait
+
+```rust
+pub trait VectorIndex: Send + Sync {
+    fn insert(&mut self, tid: &str, vector: [f32; 5]);
+    fn update(&mut self, tid: &str, vector: [f32; 5]);
+    fn delete(&mut self, tid: &str);
+    fn search(&self, query: [f32; 5], k: usize) -> Vec<SearchResult>;
+}
+
+pub struct SearchResult {
+    pub tid: String,
+    pub distance: f32,
+}
+```
+
+### SLA Targets
+
+```yaml
+GVEI_SLA:
+  insert: "<0.2ms"
+  search_k10: "<2ms"
+  memory_per_1k_terms: "<200KB"
+  hard_constraints:
+    - "❌ No blocking mutex on read path"
+    - "❌ No heap alloc in hot loop"
+    - "❌ No string cloning in search path"
+    - "❌ No full scan O(N)"
+```
+
+---
+
+## IV. Multi-layer Cache
+
+```yaml
+Cache_Architecture:
+  L1:
+    impl: "DashMap<String, Arc<Term>>"
+    latency: "<0.5ms"
+    ttl: "5 minutes"
+    code: "type L1Cache = dashmap::DashMap<String, Arc<Term>>;"
+  L2:
+    impl: "Flatbase local mirror"
+    latency: "<2ms"
+  L3:
+    impl: "Provisioned subset bundle"
+    latency: "<100ms cold start"
+  L4:
+    impl: "Vector index cache (GVEI)"
+    latency: "<2ms ANN"
+```
+
+```rust
+type L1Cache = dashmap::DashMap<String, Arc<Term>>;
+// lock-free read — critical for p95 < 5ms
+```
+
+---
+
+## V. Delta Sync Engine
+
+### Change Log Model
+
+```rust
+#[derive(Serialize, Deserialize)]
+pub struct DeltaRecord {
+    pub tid: String,
+    pub op: DeltaOp,
+    pub version: u64,
+    pub ts: u64,
+}
+
+pub enum DeltaOp {
+    Put,
+    Delete,
+}
+```
+
+### Storage Layout
+
+```
+/data/gve/delta/YYYY/MM/DD/{seq}.json
+# append-only, immutable
+```
+
+### Delta Engine API
+
+```rust
+pub trait DeltaEngine {
+    fn append(&self, record: DeltaRecord) -> Result<()>;
+    fn export_since(&self, ts: u64) -> Vec<DeltaRecord>;
+    fn apply(&self, records: Vec<DeltaRecord>) -> Result<()>;
+}
+```
+
+### Sync Flow
+
+```yaml
+Delta_Sync_Flow:
+  1: "Client gọi export_since(last_ts)"
+  2: "Nhận Δ records (chỉ những gì changed)"
+  3: "apply(Δ) → ghi vào local Flatbase"
+  4: "Update local index"
+  bandwidth_saving: "~90% so với full sync"
+```
+
+### Delta SLA
+
+```yaml
+Delta_SLA:
+  export_100_records: "<3ms"
+  apply_100_records: "<5ms"
+```
+
+---
+
+## VI. GVEB Runtime Integration
+
+### Read Path (Critical)
+
+```rust
+pub fn get_term_fast(&self, tid: &str) -> Result<Arc<Term>> {
+    // L1 — lock-free
+    if let Some(v) = self.l1.get(tid) {
+        return Ok(v.clone());
+    }
+    // L2 — Flatbase
+    let bytes = self.flatbase.read_entry("gve_core", tid)?;
+    let term: Term = serde_json::from_slice(&bytes)?;
+    let arc = Arc::new(term);
+    self.l1.insert(tid.to_string(), arc.clone());
+    Ok(arc)
+}
+```
+
+### Vector Search Path
+
+```rust
+pub fn search_by_vector(&self, v: [f32; 5], k: usize) -> Vec<Term> {
+    let results = self.index.search(v, k);
+    results.into_iter()
+        .filter_map(|r| self.get_term_fast(&r.tid).ok())
+        .map(|arc| (*arc).clone())
+        .collect()
+}
+```
+
+### Write Path
+
+```rust
+pub fn put_term(&self, term: Term) -> Result<()> {
+    self.validator.validate(&term)?;
+    self.flatbase.write_entry("gve_core", &term.tid, &serialize(term)?)?;
+    self.index.insert(&term.tid, term.vector);
+    self.delta.append(DeltaRecord {
+        tid: term.tid.clone(),
+        op: DeltaOp::Put,
+        version: now_version(),
+        ts: now_ts(),
+    })?;
+    Ok(())
+}
+```
+
+---
+
+## VII. HookChain Integration
+
+```yaml
+HookChain:
+  pre_write:
+    - name: "validate_vector"
+      desc: "Kiểm tra bounds, domain lock, authority gradient"
+    - name: "authority_check"
+      desc: "Verify actor có quyền ghi term này không"
+  post_write:
+    - name: "index_update"
+      desc: "Insert/update GVEI index"
+    - name: "delta_append"
+      desc: "Ghi DeltaRecord vào append-only log"
+    - name: "ledger_emit"
+      desc: "Emit APA → Poly Ledger (audit trail)"
+```
+
+---
+
+## VIII. Concurrency Model
+
+```yaml
+Concurrency:
+  read: "lock-free (Arc + DashMap)"
+  write: "RwLock (short critical section)"
+  index_update: "single-writer or sharded"
+  guarantee: "nhiều thread đọc đồng thời không blocking"
+```
+
+---
+
+## IX. Memory & Footprint
+
+```yaml
+Footprint:
+  10k_terms:
+    index_GVEI: "~2MB"
+    cache_L1: "~5MB"
+    total: "~7MB"
+
+Deployment_Profiles:
+  edge:
+    max_terms: 5000
+    memory: "10MB"
+    device: "Raspberry Pi, mobile"
+  regional:
+    max_terms: 50000
+    memory: "100MB"
+    device: "Local server"
+  central:
+    max_terms: "1M+"
+    memory: "2GB+"
+    device: "Cloud"
+```
+
+---
+
+## X. Benchmark Harness (CTO Must Build)
+
+```yaml
+Benchmarks:
+  - name: "search_latency"
+    dataset: "10k terms"
+    query: "random vector"
+    k: 10
+    target: "p95 < 2ms"
+
+  - name: "get_term_hot"
+    condition: "L1 cache hit 100%"
+    target: "p95 < 0.5ms"
+
+  - name: "get_term_cold"
+    condition: "L1 miss, L2 hit"
+    target: "p95 < 2ms"
+
+  - name: "delta_sync"
+    records: 1000
+    target: "export + apply < 5ms"
+
+  - name: "write_throughput"
+    ops: "1000 put_term/sec"
+    target: "no degradation on search latency"
+```
+
+---
+
+## XI. Build Stack
+
+```yaml
+Build_Stack:
+  language: "Rust (edition 2021)"
+  crates:
+    required:
+      - dashmap: "5"
+      - serde: "1 (features: derive)"
+      - serde_json: "1"
+      - thiserror: "1"
+      - parking_lot: "0.12"
+    optional:
+      - rayon: "parallel processing"
+      - hnsw_rs: "nếu không tự implement HNSW"
+
+CTO_Build_Order:
+  1: "Build GVEI (HNSW-H5 index)"
+  2: "Implement L1 cache (DashMap + Arc)"
+  3: "Wire Flatbase read/write"
+  4: "Add DeltaEngine (append-only log)"
+  5: "Integrate search_by_vector"
+  6: "Build benchmark harness"
+  7: "Tune until p95 < 5ms"
+  8: "Replace SimpleIndex → real HNSW-H5"
+  9: "Replace FlatbaseAdapter → real Flatbase"
+```
+
+---
+
+**END: gveb-hyda/e/gvei-engine-spec.ail v1.0.0**
+*Era 5 | Author: CSA | CTO Execute | 2026-03-24*

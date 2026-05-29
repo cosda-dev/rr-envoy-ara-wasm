@@ -1,0 +1,237 @@
+---
+header:
+  id: "AIL://ha.know.topics.stel.c.partner-guide.v1"
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  topic: stel
+  zone: c
+  date: 2026-03-22
+---
+
+# STEL Partner Integration Guide
+
+## Narrative
+
+```yaml
+narrative: |
+  Guide này dành cho Big-tech Dina (L2) và Partner Prod (L3)
+  muốn tích hợp vào Hace/RR qua STEL landing zone.
+  
+  Đọc guide này = hiểu đủ để bắt đầu integration.
+  Mọi technical detail → xem cross_refs bên dưới.
+```
+
+---
+
+## I. Trước khi bắt đầu
+
+```yaml
+prerequisites:
+  read_first:
+    - "ha:/k/topics/stel/c/stel-concept.ail     (concept + distinctions)"
+    - "ha:/k/engine/infra/dna/authority-ladder.ail (level của bạn)"
+    - "ha:/k/engine/infra/dna/evolution-flow.ail   (mutation pipeline)"
+    - "ha:/k/engine/infra/hooks/hookpoint-contract.ail"
+
+  identify_level:
+    L2_bigtech_stg:
+      you_are: "Big-tech Dina partner — orchestration level"
+      entry_type: "system_level — full stel/core/ access"
+      abi_tier: "sw_tier → hw_tier"
+
+    L3_partner_prod:
+      you_are: "Producer partner — build Mod/Atom"
+      entry_type: "module_level — stel/template/ + hookpoints"
+      abi_tier: "sw_tier"
+
+  get_approved:
+    - "Submit proposal qua stel/d/ hoặc notify CSA"
+    - "CSA + CRD review"
+    - "CVA assign partner_id + treaty_ref"
+```
+
+---
+
+## II. Integration Steps
+
+```yaml
+step_1_copy_template:
+  action: "Copy từ stel/template/<your_type>/"
+  warning: "KHÔNG copy từ rr/infra/core/ trực tiếp"
+  commands:
+    L2: "cp -r ha:/engine/hace/infra/stel/template/dina_l2/ <partner>/infra/"
+    L3: "cp -r ha:/engine/hace/infra/stel/template/partner_l3/ <partner>/mod/"
+
+step_2_declare_manifest:
+  action: "Fill partner manifest trong stel"
+  required_fields:
+    partner_id:     "Issued by CSA (globally unique)"
+    tier:           "L2_bigtech_stg | L3_partner_prod"
+    treaty_ref:     "Treaty ID với hace (issued by CGE)"
+    abi_version:    "Compatible version (check io/abi/abi-profile.ail)"
+    hooks_consumed: "List hookpoint IDs bạn sẽ bind"
+
+  example: |
+    # partner_manifest.ail
+    partner_id: "dina_acme_corp"
+    tier: L2_bigtech_stg
+    treaty_ref: "treaty://hace.acme.v1"
+    abi_version: "1.0.0"
+    hooks_consumed:
+      - pre_execution
+      - post_execution
+      - observe
+
+step_3_implement_adapters:
+  action: "Implement adapters trong stel/io/"
+  for_L2:
+    rac_adapter: "Translate partner RAC → rr RAC format"
+    abi_adapter: "Wrap partner data into AbiPacket"
+    bridge_impl: "Implement bridge trust model"
+  for_L3:
+    mod_adapter: "Wrap Mod artifact theo ABI profile"
+    hook_impl:   "Implement declared hookpoints"
+
+step_4_bind_hooks:
+  action: "Bind vào declared hookpoints"
+  rules:
+    - "Chỉ bind hooks có tên trong hooks_consumed (manifest)"
+    - "Không tạo hookpoint mới"
+    - "Hookpoint level_allowed phải include level của bạn"
+  pattern: |
+    #[hook_bind(hookpoint_id = "pre_execution", partner = "dina_acme")]
+    pub fn acme_pre_exec(input: AbiPacket) -> HookResult {
+        // transform theo partner logic
+        HookResult::Pass(transformed)
+    }
+
+step_5_submit_review:
+  action: "Submit qua CVA pipeline"
+  checklist:
+    - "partner manifest filled"
+    - "treaty_ref valid"
+    - "abi_version compatible"
+    - "adapter ABI compliant"
+    - "hooks bound correctly"
+    - "evidence path present"
+  on_pass: "ACTIVE status — partner bắt đầu execute"
+
+step_6_maintain:
+  action: "Maintain integration"
+  submit_refinements: "stel/d/ hoặc x/"
+  update_protocol: "Minor: PR → CSA review. Major: RFC process"
+```
+
+---
+
+## III. ABI Compliance
+
+```yaml
+abi_compliance:
+  reference: "ha:/k/engine/infra/io/abi/abi-profile.ail"
+
+  required_packet_format:
+    header:   ASTC    # Actor Scope Token Context
+    payload:  bytes   # domain-specific, CBOR canonical
+    proof:    APA     # Authority Proof Artifact
+
+  version_policy:
+    compatible:   "Minor version bump OK"
+    incompatible: "Major version → new treaty required"
+
+  enforcement:
+    check_point: "stel/core/ ABI gate"
+    on_mismatch: "HARD STOP — partner adapter rejected"
+```
+
+---
+
+## IV. RAC Adapter Pattern
+
+```yaml
+rac_adapter_pattern:
+  description: "Cách convert partner RAC call → rr RAC format"
+
+  input:  "partner_native_call (bất kỳ format nào)"
+  output: "rr_rac_envelope (CallEnvelope + APA proof)"
+
+  required_fields_in_output:
+    caller:    ActorId   # Partner actor ID
+    callee:    ActorId   # Target actor ID
+    payload:   bytes     # CBOR canonical
+    token:     AuthorityToken
+    nonce:     u128      # Replay prevention
+    partner:   "partner_id (thêm field này)"
+
+  flow:
+    1: "Receive partner native call"
+    2: "Extract intent + payload"
+    3: "Attach AuthorityToken (issued for partner tier)"
+    4: "Generate nonce"
+    5: "Wrap in CallEnvelope"
+    6: "Forward to rr RAC pipeline"
+```
+
+---
+
+## V. Common Mistakes
+
+```yaml
+common_mistakes:
+  M1:
+    wrong: "Import trực tiếp từ rr/infra/core/"
+    right: "Import từ stel/core/ stubs hoặc hace strategy layer"
+    consequence: "Build fail + CVA reject"
+
+  M2:
+    wrong: "Tạo hookpoint mới trong x/ của partner"
+    right: "Chỉ impl hookpoint đã declared trong hookpoint registry"
+    consequence: "Authority violation + quarantine"
+
+  M3:
+    wrong: "Bỏ qua treaty_ref trong manifest"
+    right: "Mọi partner cần treaty với hace"
+    consequence: "CVA reject at step 2"
+
+  M4:
+    wrong: "Gửi raw bytes thay vì AbiPacket"
+    right: "Wrap trong AbiPacket (header + payload + proof)"
+    consequence: "ABI mismatch — HARD STOP"
+
+  M5:
+    wrong: "Modify stel/stub/ source files"
+    right: "Override stubs bằng cách implement trong partner/infra/"
+    consequence: "Hash mismatch sau update — seal broken"
+```
+
+---
+
+## VI. Escalation & Support
+
+```yaml
+support:
+  technical_questions:
+    path: "Submit draft tại stel/d/<partner>-question-YYYY-MM.ail"
+    reviewer: CSA
+
+  treaty_issues:
+    path: "Contact CGE via Comet RAC"
+    escalate: "CEO nếu treaty negotiation"
+
+  abi_issues:
+    path: "Check ha:/k/engine/infra/io/abi/ + submit d/"
+    reviewer: CTO
+
+  invariant_violations:
+    path: "Auto-escalated via BCA evidence → CSA alert"
+    sla: "24h response"
+```
+
+---
+
+**END OF STEL PARTNER GUIDE v1.0**
+*Hướng dẫn tích hợp cho Big-tech Dina (L2) và Partner Prod (L3)*
+*owner: CSA | status: ACTIVE | topic: stel | zone: c*

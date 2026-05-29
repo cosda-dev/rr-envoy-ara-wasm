@@ -1,0 +1,252 @@
+# rcme.l1.constitution — Blueprint Spec
+# IPO/PEG full specification cho Alliance Cogen
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.l1.constitution.blueprint.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  date: 2026-03-10
+  author: CSA
+  audience: "Alliance Cogen / T3C Combat Engineers"
+```
+
+---
+
+## I. INTENT
+
+```yaml
+intent:
+  what: >
+    rcme.l1.constitution là RFN bảo vệ và phục vụ Authority Lineage.
+    Nó duy trì một sealed registry của toàn bộ authority chain,
+    từ bất kỳ RC nào về tới RC-L1 (Constitution Root).
+    Khi rcme.orch.boot gọi verify_lineage(), đây là nơi trả lời.
+
+  constitutional_laws_enforced:
+    authority_lineage_law:
+      formal: "∀ RC_i: ∃ path(RC_i → RC-L1) ∧ no_broken_seal(path)"
+      action: "Nếu path không tồn tại hoặc broken → RC_i = INVALID"
+
+    authority_supremacy_law:
+      formal: "∀ action A: valid(A) ⟺ ∃ RC_i ∧ Authority(RC_i) ∧ Permit(RC_i, A)"
+      action: "Không authority → không action"
+
+    spawn_ceiling_rule:
+      formal: "spawned_rc.authority_mask ⊆ parent_rc.authority_mask"
+      action: "Child không thể có scope mà parent không có"
+
+  invariant: >
+    "rcme.l1.constitution không bao giờ tự cấp authority — chỉ verify."
+    "Không có exception. Không có bypass. Không có override."
+```
+
+---
+
+## II. IPO — Input / Process / Output
+
+### 2.1 Input Schema
+
+```yaml
+input:
+  # Use case 1: Verify lineage của một RC
+  verify_lineage_request:
+    rc_ref:
+      type: "Hash256"
+      description: "RC cần verify lineage"
+      required: true
+    caller_context:
+      type: "CallerContext"
+      description: "Context của RCME instance đang gọi"
+      required: true
+
+  # Use case 2: Query authority topology (read-only)
+  query_topology_request:
+    query_type:
+      type: "enum"
+      values: [GET_SCOPE, GET_LINEAGE_PATH, VERIFY_SPAWN_CEILING]
+      required: true
+    subject_rc_ref:
+      type: "Hash256"
+      required: true
+    subject_scope:
+      type: "AoPScope | null"
+      required_when: "query_type = GET_SCOPE"
+
+  # Use case 3: Validate AoP scope cho một action
+  validate_scope_request:
+    actor_id:
+      type: "DID"
+      required: true
+    action_scope:
+      type: "AoPScope"
+      values: [produce, execute, endorse, revoke, federate, read, delegate]
+      required: true
+    rc_ref:
+      type: "Hash256"
+      description: "RC được invoke để thực hiện action"
+      required: true
+```
+
+### 2.2 Process
+
+```yaml
+process:
+  verify_lineage:
+    description: "Truy vết path từ rc_ref → RC-L1"
+    algorithm:
+      step_1: "Load RC từ hot_cache hoặc storage"
+      step_2: "Đọc parent_rc field"
+      step_3: "Kiểm tra seal.chain_valid = true"
+      step_4: "Đệ quy theo parent_rc → cho đến khi gặp RC-L1"
+      step_5: "Nếu gặp null parent trước RC-L1 → BROKEN_LINEAGE"
+      step_6: "Nếu bất kỳ seal nào trong path = INVALID/REVOKED → BROKEN_LINEAGE"
+      step_7: "Trả về LineageResult"
+    max_depth: 32          # Prevent infinite traversal
+    cache_result: true     # Cache lineage result vào hot_cache
+
+  validate_scope:
+    description: "Kiểm tra actor có scope hợp lệ để thực hiện action không"
+    algorithm:
+      step_1: "verify_lineage(rc_ref) — must pass trước"
+      step_2: "Load authority_mask của RC"
+      step_3: "Check action_scope ∈ authority_mask.scopes"
+      step_4: "Check actor_id match subject_filter"
+      step_5: "Check temporal_bound — valid_from ≤ epoch ≤ valid_until"
+      step_6: "Trả về ScopeValidationResult"
+
+  query_topology:
+    description: "Read-only query vào authority topology"
+    data_source: "kip:rcme.l1.authority.topology.v1 (sealed)"
+    cache: "hot_cache — topology ít thay đổi"
+
+  pass_ignore:
+    pass: "Khi verify thành công → trả kết quả VALID cho caller"
+    ignore: "Không có ignore — mọi request đều được trả lời"
+    abort: "Khi broken_lineage hoặc invalid seal → AUTHORITY_DENIED"
+```
+
+### 2.3 Output Schema
+
+```yaml
+output:
+  lineage_result:
+    is_valid:
+      type: "bool"
+      required: true
+    lineage_path:
+      type: "List<Hash256>"
+      description: "Chain từ rc_ref → RC-L1"
+    path_length:
+      type: "uint8"
+    broken_at:
+      type: "Hash256 | null"
+      description: "RC đầu tiên có broken seal — null nếu valid"
+    verification_epoch:
+      type: "uint64"
+      description: "Epoch tại thời điểm verify"
+
+  scope_validation_result:
+    is_permitted:
+      type: "bool"
+      required: true
+    deny_reason:
+      type: "enum | null"
+      values: [BROKEN_LINEAGE, SCOPE_NOT_IN_MASK, ACTOR_NOT_IN_FILTER, TEMPORAL_EXPIRED]
+
+  topology_result:
+    data:
+      type: "AuthorityTopologyFragment"
+    sealed_by: "kip:rcme.l1.authority.topology.v1"
+```
+
+---
+
+## III. PEG — Port / Execute / Gate
+
+```yaml
+peg:
+  port:
+    entry_point: "ha/e/rcme/core/constitution"
+    accepted_callers:
+      - "rcme.orch.boot (mandatory caller)"
+      - "RC-M (monitoring — read-only query only)"
+      - "RC-A (agreement — topology query)"
+    protocol: [Hostcall, RPC]
+    note: "Port này không mở cho APE/Hyda/Reda — internal RCME only"
+
+  execute:
+    engine: "cep:rcme.l1.constitution.verify.v1 (.wasm)"
+    runtime: "RCME core — TEE ATE (highest isolation)"
+    determinism: "Bắt buộc tuyệt đối — constitutional verification không được nondeterministic"
+
+  gate:
+    valid_gate:
+      to: "rcme.orch.boot (return LineageResult.is_valid=true)"
+      condition: "Full lineage path verified, no broken seal"
+
+    invalid_gate:
+      to: "rcme.orch.boot (return AUTHORITY_DENIED)"
+      condition: "Any broken seal, missing parent, expired temporal bound"
+      triggers: "ABORT(AUTHORITY_DENIED) trong rcme.orch.boot"
+```
+
+---
+
+## IV. Constitutional Axioms Enforced
+
+```yaml
+axioms_enforced:
+  A1_deterministic: "verify_lineage() = f(rc_ref, epoch) — pure function"
+  A2_authority_scoped: "Chỉ read và endorse — không execute, không produce"
+  A4_replayable: "Lineage verification replayable từ sealed topology"
+  A5_seal_required: "Mọi RC trong lineage phải có valid seal"
+  A7_temporally_bounded: "Kiểm tra temporal_bound tại verification_epoch"
+
+  constitutional_laws:
+    authority_lineage_law: "ENFORCED — core function của RFN này"
+    authority_supremacy_law: "ENFORCED — không authority → deny"
+    spawn_ceiling_rule: "ENFORCED — verified trong validate_scope"
+```
+
+---
+
+## V. Cogen Implementation Guide
+
+```yaml
+cogen_guide:
+  implement_in: "x/logic.rs"
+  language: "Rust no_std"
+  target: ".wasm"
+  tee_constraint: "ATE — highest isolation, code phải pass formal verification"
+
+  must_implement:
+    - "fn verify_lineage(rc_ref: Hash256, epoch: u64) -> LineageResult"
+    - "fn validate_scope(actor: DID, scope: AoPScope, rc_ref: Hash256) -> ScopeResult"
+    - "fn query_topology(query: TopologyQuery) -> TopologyResult"
+
+  critical_constraints:
+    - "verify_lineage() phải traverse đến RC-L1 — không được dừng sớm"
+    - "Max depth = 32 — prevent traversal attack"
+    - "Không cache unverified data — chỉ cache verified lineage results"
+    - "Không tự cấp authority — read-only đối với authority topology"
+    - "Không mutate bất cứ thứ gì — pure verification functions only"
+
+  test_requirements:
+    location: "r/test/"
+    required_cases:
+      - "valid_chain: RC với full lineage → VALID"
+      - "broken_seal: RC với 1 seal bị tamper → BROKEN_LINEAGE"
+      - "missing_parent: RC với parent_rc null sớm → BROKEN_LINEAGE"
+      - "expired_authority: RC với temporal_bound hết hạn → TEMPORAL_EXPIRED"
+      - "spawn_ceiling_violation: child scope > parent → SCOPE_NOT_IN_MASK"
+      - "depth_32: lineage chain đúng 32 deep → valid"
+      - "depth_33: lineage chain 33 deep → BROKEN_LINEAGE (max depth)"
+```
+
+---
+
+*Blueprint spec — Alliance Cogen implementation target*
+*CSA sealed · 2026-03-10 · RC v2.4.0 aligned*

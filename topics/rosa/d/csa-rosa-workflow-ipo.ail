@@ -1,0 +1,113 @@
+---
+id: "AIL://ha.know.topics.rosa.d.csa-rosa-workflow-ipo.v1"
+intent: DECLARE_SCHEMA
+type: draft_spec
+status: DRAFT
+topic: "rosa"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-16"
+author: "CSA"
+source: "T:/docs/infra/ROSA Workflow Architecture.html; T:/docs/infra/AA Infra Execution Map.html; T:/docs/infra/Rada - · ROSA Architecture Review.html"
+---
+
+# ROSA - Workflow and IPO (Draft)
+
+## Definition
+ROSA is the Runtime Operational State Architecture. It is an execution workflow specification that defines how Actor Intent becomes Reality Mutation through authority, governance, and reactor layers. ROSA is not an engine.
+
+## Canonical Flow (Condensed)
+```
+Actor Intent
+  -> Transport (RAC)
+  -> RQM (Reality Queue Manager)
+  -> Kernel Event Loop
+  -> NKC / AAGA Gate
+  -> Authority (ACE / HKCS / ARM)
+  -> Governance (ACM / RCM / BCA)
+  -> Reality Core (RCC / RR / RCL)
+  -> Strategy (RSM)
+  -> Execution (RFN / APE / Engines)
+  -> Reality Commit (Poly Ledger + DIM Snapshot)
+  -> Response
+```
+
+## RQM Insertion (Event Queue Macro Engine)
+```
+RAC -> RQM -> Kernel Event Loop
+```
+
+### RQM Internal Modules
+```yaml
+rqm:
+  IQB: Intent Queue Buffer
+  COS: Causal Ordering System
+  APS: Authority Priority Scheduler
+  RIC: Reactor Isolation Controller
+  RDL: Deterministic Ledger Link
+  EDE: Event Dispatch Engine
+```
+
+### Core Data Models
+```yaml
+KernelEvent:
+  fields: [event_id, actor_id, intent_hash, priority, timestamp, envelope]
+
+QueueRecord:
+  fields: [event_id, actor_id, reactor_hint, authority_weight, causality_ref, enqueue_ts]
+```
+
+## IPO by Layer (Condensed)
+```yaml
+ipo:
+  actor:
+    input: [user_intent, actor_identity, actor_signature, payload]
+    process: [intent_normalization, authentication, rac_frame_packaging]
+    output: [ActorEnvelope, RAC_message]
+  transport:
+    input: [ActorEnvelope, transport_metadata]
+    process: [protocol_decode, integrity_check, kernel_queue_delivery]
+    output: [KernelEvent]
+  kernel:
+    input: [KernelEvent]
+    process: [event_validation, delegation_transition, AAGA_gate_check]
+    output: [AuthorizedAction]
+  authority:
+    input: [AuthorizedAction]
+    process: [ACE_legality, HKCS_capability, ARM_rights]
+    output: [AuthorityVerdict]
+  governance:
+    input: [AuthorityVerdict]
+    process: [ACM_consensus, RCM_resolution, BCA_attestation]
+    output: [GovernanceDecision]
+  reality:
+    input: [GovernanceDecision, RCC_context]
+    process: [reactor_spawn, RR_execution, RCL_commit]
+    output: [RealityMutation]
+  strategy:
+    input: [RealityMutation]
+    process: [RSM_planning]
+    output: [ExecutionPlan]
+  execution:
+    input: [ExecutionPlan]
+    process: [RFN_resolution, APE_dispatch, engine_execute]
+    output: [ExecutionArtifact]
+  commit:
+    input: [ExecutionArtifact]
+    process: [poly_ledger_commit, dim_snapshot]
+    output: [CommittedState, Evidence]
+  response:
+    input: [CommittedState, Evidence]
+    process: [response_packaging]
+    output: [ActorResponse]
+```
+
+## Invariants
+```yaml
+invariants:
+  - deterministic_runtime
+  - authority_first_execution
+  - causality_preservation
+  - reactor_isolation
+  - fail_closed_behavior
+```

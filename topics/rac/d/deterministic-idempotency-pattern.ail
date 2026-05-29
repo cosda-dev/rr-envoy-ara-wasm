@@ -1,0 +1,467 @@
+---
+id: AIL://hace.k.topics.rac.deterministic-idempotency-pattern.v1
+intent: EXPLAIN_PATTERN
+status: DRAFT
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "Deterministic Idempotency Pattern"
+  vi: "Mẫu idempotency deterministic"
+canon:
+  level: d
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# Deterministic Idempotency Pattern
+
+## The Idempotency Problem
+
+In distributed systems, network failures can cause a request to be sent multiple times by the client:
+
+```
+Sender (timeout)
+  ↓
+  Sends Call #1 → Gateway → Executor
+    (no response received - timeout)
+  ↓
+  Resends Call #2 → Gateway → Executor
+    (duplicate!)
+  ↓
+  Resends Call #3 → Gateway → Executor
+    (triple duplicate!)
+```
+
+**Naive Solution (Using Random UUIDs):**
+Generate a random call_id for each attempt:
+
+```
+Attempt 1: call_id = UUID.v4()  // e.g., 550e8400-e29b-41d4-a716-446655440000
+Attempt 2: call_id = UUID.v4()  // e.g., 6ba7b810-9dad-11d1-80b4-00c04fd430c8
+Attempt 3: call_id = UUID.v4()  // e.g., 123e4567-e89b-12d3-a456-426614174000
+```
+
+**Problem**: Each attempt creates a NEW call with a NEW fee obligation. Retrying is expensive and dangerous.
+
+**RAC Solution: Idempotency Through Deterministic CallId**
+
+## The Deterministic CallId Formula
+
+Instead of random UUIDs, derive call_id from content:
+
+```
+call_id = SHA256(
+    actor_id || 
+    scope || 
+    intent_hash || 
+    client_nonce
+)[0..16]
+
+Where:
+- actor_id: bytes of calling actor identity
+- scope: operational scope (e.g., "transactions.process")
+- intent_hash: SHA256(intent_specification_bytes)
+- client_nonce: client-supplied randomness (can be fixed or incremented)
+- [0..16]: take first 16 bytes (128 bits) to fit in call_id field
+```
+
+**Key Property**: Same input → Same call_id (always!)
+
+## How Deterministic CallId Enables Idempotency
+
+### First Attempt
+
+```
+Client sends:
+{
+  actor_id: "user_42",
+  scope: "payment",
+  intent: {...},
+  client_nonce: "my_request_123"
+}
+
+Server computes:
+call_id = SHA256("user_42" || "payment" || SHA256(intent) || "my_request_123")[0..16]
+         = 0x550e8400e29b41d4a7164466554400[00]  (truncated to 16 bytes)
+
+Outbound Ledger ADDS:
+  (call_id: 0x550e..., timestamp: 2024-01-15 10:30:00, status: sent)
+
+Gateway RECORDS in inbound ledger:
+  (call_id: 0x550e..., timestamp: 2024-01-15 10:30:05, status: executed)
+```
+
+### Second Attempt (After Timeout)
+
+```
+Client resends SAME request:
+{
+  actor_id: "user_42",
+  scope: "payment",
+  intent: {...},
+  client_nonce: "my_request_123"  ← SAME
+}
+
+Server computes:
+call_id = SHA256("user_42" || "payment" || SHA256(intent) || "my_request_123")[0..16]
+         = 0x550e8400e29b41d4a7164466554400[00]  ← SAME call_id!
+
+Outbound Ledger CHECKS:
+  if (0x550e... in ledger) return DUPLICATE_ERROR
+  // Do NOT send duplicate
+
+Gateway CHECKS inbound ledger:
+  if (0x550e... in ledger) return ALREADY_EXECUTED_RESULT
+  // Return cached result from first attempt
+```
+
+**Result**: 
+- Client retries the same request
+- Same computation produces same call_id
+- Server ledger detects it's a duplicate
+- Prevents accidental re-execution
+- Same fee obligation as first attempt
+- Safe to retry without fear
+
+## The Three Ledgers
+
+RAC implements idempotency using three distinct ledgers:
+
+### 1. Server Outbound Ledger
+
+**Location**: Persistent storage on RAC Server
+**Purpose**: Prevent sending duplicate calls
+
+**Schema:**
+```
+outbound_ledger {
+  call_id: [16 bytes]     // Unique call identifier
+  correlation_id: [16 bytes]  // Client request correlator
+  timestamp: [8 bytes]    // When call was sent
+  status: enum            // sent, acknowledged, timeout, error
+  envelope: [bytes]       // Optional: cache of envelope bytes
+}
+```
+
+**Operations:**
+```
+// After building envelope, check if already sent:
+if outbound_ledger.contains(call_id):
+    return DuplicateCallError
+
+// After sending, record it:
+outbound_ledger.add({
+    call_id: call_id,
+    correlation_id: correlation_id,
+    timestamp: now(),
+    status: SENT,
+    envelope: complete_envelope
+})
+
+// Persist to disk (not in-memory!)
+outbound_ledger.persist()
+```
+
+**Guarantees:**
+- Survives server restarts
+- Indexed by call_id for O(1) lookup
+- Prevents double-sending same call
+- Can be used to retry timeout
+
+### 2. Gateway Inbound Ledger
+
+**Location**: Persistent storage on RAC Gateway
+**Purpose**: Detect duplicate requests, prevent re-execution
+
+**Schema:**
+```
+inbound_ledger {
+  call_id: [16 bytes]        // Unique call identifier
+  server_id: [16 bytes]      // Which server sent it
+  timestamp_received: [8 bytes]  // When gateway received it
+  timestamp_executed: [8 bytes]  // When client executed it
+  status: enum               // received, executed, error
+  result_hash: [32 bytes]    // SHA256(cached result)
+  fee_proof: [bytes]         // Fee computed for this call
+}
+```
+
+**Operations:**
+```
+// Receive call from server:
+if inbound_ledger.contains(call_id):
+    // Same call arrived again
+    cached_result = inbound_ledger.get(call_id).result
+    return cached_result  // Return original result
+
+// First time seeing this call_id:
+inbound_ledger.add({
+    call_id: call_id,
+    server_id: extract_from_signature(),
+    timestamp_received: now(),
+    status: RECEIVED
+})
+
+// Forward to client...
+
+// After client executes:
+inbound_ledger.update(call_id, {
+    timestamp_executed: now(),
+    status: EXECUTED,
+    result_hash: sha256(result),
+    fee_proof: computed_fee
+})
+```
+
+**Guarantees:**
+- Idempotent: Same call_id always returns same result
+- Fee-safe: Same call_id always charges same fee
+- Durable: Result cached on disk for days/months
+- Prevents: Client execution duplicates
+
+### 3. Federation Ledger (Optional)
+
+**Location**: Distributed ledger across federation hops
+**Purpose**: Prevent loops and verify hops
+
+**Schema:**
+```
+federation_ledger {
+  call_id: [16 bytes]
+  hop_sequence: [hop_id, hop_id, ...]
+  timestamp: [8 bytes]
+  status: enum
+}
+```
+
+**Used by**: Intermediate hops to prevent loops
+
+```
+// At each hop in federation:
+if federation_ledger.contains(call_id):
+    // Already seen this call at this hop
+    if call already at LATER hop in sequence:
+        return LOOP_DETECTED_ERROR
+    else:
+        // Duplicate at same hop, skip
+        return CACHED_RESULT
+
+// Haven't seen this call before:
+federation_ledger.add(call_id, hop_sequence)
+```
+
+## The CallId Space
+
+**Size**: 16 bytes = 128 bits = 2^128 possible call_ids
+
+**Collision Probability**:
+- Birthday paradox: Need ~2^64 calls to have 50% collision chance
+- At 1 million calls/second, that's ~580 million years
+- **Practical**: Collisions are impossible in real systems
+
+**Uniqueness Property**:
+- call_id is unique per (actor, scope, intent, nonce) tuple
+- Same tuple always produces same call_id
+- Different intent produces different call_id
+- Different actor produces different call_id
+
+## Determinism Requirements
+
+For idempotency to work, the call_id computation must be deterministic:
+
+### ✓ Deterministic Inputs
+
+```
+- actor_id: static identifier, doesn't change
+- scope: static field in RC, doesn't change
+- intent_hash: computed from intent_bytes, deterministic hash
+- client_nonce: client-supplied value, chosen at start, doesn't change (between retries)
+```
+
+### ✗ Non-Deterministic Inputs (NEVER USE)
+
+```
+- Timestamp: changes on each retry
+- Random UUID: different on each retry
+- Thread ID: varies with execution
+- System clock: always changing
+- Memory address: varies on reruns
+```
+
+### ✓ Test Vector for CallId
+
+```
+Input:
+  actor_id = "0xa1b2c3..."
+  scope = "transactions.process"
+  intent = {...}
+  client_nonce = "request-789"
+
+Expected output:
+  call_id = 0x550e8400e29b41d4a716446655440000
+
+All runtimes must produce this exact call_id for these inputs.
+```
+
+## Error Handling
+
+### Scenario 1: Client Retries Too Quickly
+
+```
+Client sends call #1
+Server computes call_id = X
+Outbound ledger adds X
+... returns success to client ...
+
+Client (buggy) immediately retries without waiting for response
+Client sends call #2 (same request)
+Server computes call_id = X (same!)
+Outbound ledger.contains(X) = true
+Server returns: DUPLICATE_ERROR
+
+Client receives: "This call was already sent, retry #1 complete"
+```
+
+### Scenario 2: Network Timeout, Server Offline, then Restart
+
+```
+Client sends call #1
+Server computes call_id = X
+Server crashes before returning
+
+Client retries (timeout)
+Server restarts, loads outbound ledger from disk
+
+Client sends call #2 (same request)
+Server computes call_id = X
+Outbound ledger.contains(X) = true  ← Loaded from disk!
+Server returns: DUPLICATE_ERROR
+```
+
+**Result**: Even across restarts, duplicates are caught.
+
+### Scenario 3: Different Client, Same Intent
+
+```
+Client A sends request (intent="transfer 100 USD")
+  call_id = SHA256("client_A" || "payment" || SHA(intent) || nonce) = X
+
+Client B sends request (intent="transfer 100 USD")
+  call_id = SHA256("client_B" || "payment" || SHA(intent) || nonce) = Y
+
+X != Y (different actor)
+Both are legitimate calls, not duplicates
+```
+
+**Result**: Different actors can send same intent, different call_ids prevent confusion.
+
+## Anti-Patterns
+
+### ❌ Anti-Pattern 1: Client Nonce as Randomness
+
+```python
+# WRONG
+client_nonce = str(random.random())  # Different on each retry!
+call_id = sha256(actor + scope + intent_hash + client_nonce)
+# call_id changes on retry - defeats idempotency
+```
+
+**Fix**: Use deterministic nonce
+```python
+# CORRECT
+client_nonce = "request-from-cli-789"  # Fixed request identifier
+call_id = sha256(actor + scope + intent_hash + client_nonce)
+# Same nonce across retries - call_id stays same
+```
+
+### ❌ Anti-Pattern 2: In-Memory Ledger Only
+
+```rust
+// WRONG
+let mut outbound_ledger = HashMap::new();
+outbound_ledger.insert(call_id, true);
+// Ledger lost on restart!
+```
+
+**Fix**: Persist to disk
+```rust
+// CORRECT
+let outbound_ledger = DiskBackedLedger::new("./outbound.db");
+outbound_ledger.add(call_id)?;
+outbound_ledger.persist()?;  // Write to disk
+// Ledger survives restarts
+```
+
+### ❌ Anti-Pattern 3: Wrong Hash Inputs
+
+```python
+# WRONG
+call_id = sha256(actor + scope + correlation_id)  # Missing intent!
+# Different intents get same call_id if actor/scope/correlation match
+```
+
+**Fix**: Include intent
+```python
+# CORRECT
+call_id = sha256(
+    actor + 
+    scope + 
+    sha256(intent_bytes) +  # Intent hash in formula
+    client_nonce
+)
+# Different intents produce different call_ids
+```
+
+### ❌ Anti-Pattern 4: Skipping Return Verification
+
+```rust
+// WRONG
+let duplicate_response = inbound_ledger.get(call_id);
+return duplicate_response;  // Just return, don't verify
+```
+
+**Fix**: Verify cached result
+```rust
+// CORRECT
+let duplicate_response = inbound_ledger.get(call_id);
+let signature = extract_signature(duplicate_response);
+verify_signature(duplicate_response)?;  // Still verify!
+return duplicate_response;
+```
+
+## Ledger TTL (Time To Live)
+
+Ledgers cannot grow unbounded. Implement cleanup:
+
+```
+Outbound Ledger:
+- Keep entries for 7 days
+- After 7 days, assume server successfully completed
+
+Inbound Ledger:
+- Keep entries for 30 days
+- After 30 days, assume result can be forgotten
+- Can't replay after 30 days
+
+Federation Ledger:
+- Keep entries for 24 hours
+- Sufficient for federation path completion
+- Prevents week-long loops
+```
+
+## Implementation Checklist
+
+- [ ] CallId formula includes actor, scope, intent, nonce
+- [ ] Outbound ledger persisted to disk
+- [ ] Inbound ledger persisted to disk
+- [ ] Ledger contains call_id as key
+- [ ] Lookup is O(1) or better
+- [ ] Duplicate detection before sending
+- [ ] Cached results used for retries
+- [ ] Test vector validation
+- [ ] TTL cleanup job running
+- [ ] Ledger survives server restart
+- [ ] Federation ledger prevents loops

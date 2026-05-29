@@ -1,0 +1,119 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.marda.v1
+  intent: EXPERIMENT
+  status: RESEARCH
+  locale: vi-85
+```
+
+# SURFACE MARDA — Decentralized Marketplace
+
+## Concept
+
+```
+Surface Marda != asset store
+Surface Marda = "Thi truong trai nghiem thuc tai"
+
+ASO = Executable + Ownable + Tradable
+     -> UI component + plugin + theme + marketplace item
+     = 1 primitive duy nhat
+```
+
+## ASO Asset Types at Marda
+
+```yaml
+marda_assets:
+  aso.visual:
+    desc: "Avatar dong, Ring hieu ung xung quanh Enforce Button, Scan-line textures"
+    hooks: [wid-*, lay-*]
+
+  aso.audio:
+    desc: "Goi am thanh he thong (Modern-Beep, Zen-Bowl, Industrial-Clang)"
+    hooks: [snd-*]
+    aura_sound:
+      event_map:
+        enforce: sound.enforce
+        success: sound.success
+        error:   sound.error
+      modulation:
+        intensity: focusIntensity
+        pitch:     executionDepth
+
+  aso.layout:
+    desc: "Plugin Slots thay doi bo cuc theo phong cach nghe thuat"
+    hooks: [lay-*, adt-*]
+
+  aso.composite:
+    desc: "Goi day du: visual + audio + layout"
+    hooks: [wid-*, lay-*, snd-*, adt-*]
+```
+
+## Marda Flow
+
+```
+Creator (T3C/Partner)
+  -> avs build-aso ./my-theme/
+  -> avs seal-aso my-theme.aso --key=qid://t3c.core
+  -> avs publish my-theme.aso --to=ho:/marda/themes/
+  -> Marda indexes .aso (ho:/marda/index.ail)
+
+User (Ga Tong / HI)
+  -> Browse ho:/marda/index.ail
+  -> Select aso.theme.modern.v1
+  -> ingest -> SrsRegistry.register()
+  -> themeProvider.swap("aso.theme.modern.v1")
+  -> Surface "lot xac" < 100ms
+  -> Poly Ledger emits royalty event
+```
+
+## MardaManager (Dart)
+
+```dart
+class MardaManager {
+  Future<void> ingestVibe(String asoId) async {
+    // 1. Check Authority
+    // 2. Teleport: ar-teleport -> local REW
+    // 3. Verify Alue seal
+    // 4. Register to SRS
+    final aso = SrsRegistry.get(asoId);
+    if (aso is AudioVibeAso) {
+      AuraSoundSwapper().updateLibrary(aso.soundMap);
+    }
+  }
+}
+
+class AuraSoundSwapper {
+  void play(String eventId, double intensity) {
+    final sound = _currentLibrary[eventId];
+    _audioEngine.play(sound,
+      volume: intensity,
+      pitch:  1.0 + (intensity * 0.2));
+  }
+}
+```
+
+## Economy Model
+
+```yaml
+economy:
+  ownership:  nft-like (QID-bound)
+  transfer:   allowed
+  royalty:    0.1 (10% creator fee per activation)
+  ledger:     Poly Ledger (PL)
+  settlement: [ownership_transfer, royalty_split, local_ingest]
+```
+
+## Theme Override by ASO
+
+```dart
+// ASO can override theme locally without touching global theme
+class AsoThemeOverlay {
+  final Color? hiPulseOverride;
+  final Map<String, dynamic>? layoutOverride;
+}
+
+// Applied at runtime:
+if (aso.themeOverlay != null) {
+  theme = theme.merge(aso.themeOverlay);
+}
+```

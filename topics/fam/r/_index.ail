@@ -1,0 +1,45 @@
+---
+header:
+  id: KNOW://fam.rules.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+---
+
+# FAM — Rules (AALS Constraints)
+
+## RC-FAM-001: Single Parent
+- Mỗi IE chỉ được có đúng 1 parent tại mọi thời điểm
+- Vi phạm: hệ thống từ chối đăng ký và báo lỗi FAM_CONFLICT
+
+## RC-FAM-002: Ownership Transfer
+- Chuyển giao sở hữu phải được ký bởi CẢ HAI bên (cha cũ + cha mới)
+- Bắt buộc có witness: ít nhất 1 Alliha hoặc Allio độc lập
+- Lưu lịch sử chuyển giao bất biến trên Poly Ledger
+
+## RC-FAM-003: Depth Limit
+- Cây FAM tối đa 7 tầng (Sodina → ... → leaf)
+- Tầng 7 không được có con
+
+## RC-FAM-004: Dissolution (Giải thể)
+- Khi parent bị giải thể, children được chuyển lên grandparent
+- Nếu grandparent không tồn tại → orphan pool (chờ adoption)
+- Orphan timeout: 30 ngày → auto-dissolve
+
+## RC-FAM-005: Influence Weight
+- Tổng influence weight của tất cả children = 1.0 (normalized)
+- Alliha: min 0.30 influence trong Allio
+- Allia/Allix: max 0.30 mỗi loại trong một Allio
+
+entity:
+  name: FAM_Rules
+  fields:
+    rule_id:
+      type: string
+      label: "Mã rule"
+    max_depth:
+      type: integer
+      label: "Độ sâu tối đa"
+    orphan_timeout_days:
+      type: integer
+      label: "Timeout orphan (ngày)"

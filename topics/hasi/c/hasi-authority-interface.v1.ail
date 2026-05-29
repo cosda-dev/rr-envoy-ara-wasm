@@ -1,0 +1,90 @@
+---
+id: "AIL://ha.know.topics.hasi.c.hasi-authority-interface.v1"
+intent: DECLARE_SCHEMA
+type: canon_spec
+status: CANONICAL
+topic: "hasi"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-16"
+authority: "CSA"
+seal_status: "UNSEALED"
+source: "T:/docs/infra/Thống nhất Core ARE.html"
+---
+
+# HASI — Authority Interface Canon v1.0
+
+## Tuyên bố
+HASI là **giao diện thẩm quyền** cho mọi I/O và syscall trong ARE. 
+Mọi call phải đi qua HASI và phải kèm **ExecutionContext**.
+
+---
+
+## Canon Rules
+
+```yaml
+hasi:
+  modules: [rb, rac, moment, tube]
+
+  rules:
+    - every_call_requires_execution_context: true
+    - context_signature_verified: true
+    - token_epoch_validated: true
+    - nonce_replay_forbidden: true
+
+  authority_law:
+    - parent_scope_superset_child_scope: true
+    - attenuation_only: true
+    - cross_tier_requires_bridge: true
+```
+
+---
+
+## ExecutionContext (Minimum)
+
+```yaml
+ExecutionContext:
+  - aid: ActorID
+  - authority_scope: [RB, RAC, MOMENT, TUBE]
+  - dim_snapshot: hash
+  - remaining_energy: u64
+  - evidence_chain: [Evidence]
+```
+
+---
+
+## Authority Token (Minimum)
+
+```yaml
+authority_token:
+  aid: ActorID
+  scope: [RB, RAC, MOMENT, TUBE]
+  issued_by: RCM_ID
+  epoch: u64
+  nonce: u128
+  signature: ed25519
+```
+
+---
+
+## Root Invariants (HASI-relevant)
+
+```yaml
+root_invariants:
+  sovereignty:
+    - no_external_syscall: true
+    - all_io_through_hasi: true
+
+  authority:
+    - zero_ambient_authority: true
+    - every_action_requires_token: true
+    - authority_escalation_forbidden: true
+```
+
+---
+
+## Seal Note
+
+```
+Canon candidate — chờ CSA/CEO seal.
+```

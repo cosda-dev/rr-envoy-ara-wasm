@@ -1,0 +1,389 @@
+# AVSE — Engineering Spec (Rust Implementation)
+
+```yaml
+header:
+  id: ME://avse.engineering.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: ME://avse.canon.v1
+```
+
+## Cargo.toml (rr/me/avse/)
+
+```toml
+[package]
+name    = "avse"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bincode  = "1"
+serde    = { version = "1", features = ["derive"] }
+tokio    = { version = "1", features = ["full"] }
+tracing  = "0.1"
+libc     = "0.2"
+sha2     = "0.10"
+# ARS Runtime (sibling crate)
+avs_runtime = { path = "../../hace/avs/runtime" }
+```
+
+## src/lib.rs — Module tree
+
+```rust
+// rr/me/avse/src/lib.rs
+pub mod engine;
+pub mod bridge;
+pub mod dage_emitter;
+pub mod acm_gate;
+pub mod intent_queue;
+pub mod ffi;
+
+pub use engine::{AVSEEngine, AVSEInput, AVSEOutput, AVSEContext};
+```
+
+## src/engine.rs — Main Orchestrator
+
+```rust
+// rr/me/avse/src/engine.rs
+use crate::bridge::AVSEBridge;
+use crate::acm_gate::AcmGate;
+use crate::dage_emitter::DageEmitter;
+use crate::intent_queue::IntentQueue;
+
+pub struct AVSEEngine {
+    bridge:  AVSEBridge,
+    acm:     AcmGate,
+    dage:    DageEmitter,
+    queue:   IntentQueue,
+}
+
+impl AVSEEngine {
+    pub fn new() -> Self {
+        Self {
+            bridge:  AVSEBridge::new(),
+            acm:     AcmGate::new(),
+            dage:    DageEmitter::new(),
+            queue:   IntentQueue::new(),
+        }
+    }
+
+    pub async fn handle(&self, input: AVSEInput, ctx: AVSEContext) -> AVSEOutput {
+        // 1. ACM Gate — authority check FIRST
+        if let Err(denial) = self.acm.validate(&ctx, &input) {
+            self.dage.emit("avse.policy_denied",
+                &format!("actor={},reason={}", ctx.actor, denial.reason));
+            return AVSEOutput::PolicyDenied { reason: denial.reason, rule: denial.rule };
+        }
+
+        // 2. Route + Execute
+        let result = match &input {
+            AVSEInput::SurfaceIntent(intent) => {
+                self.bridge.execute_surface_intent(intent.clone(), &ctx).await
+            }
+            AVSEInput::BatchIntent(intents) => {
+                self.queue.execute_parallel(intents.clone(), &ctx).await
+            }
+            AVSEInput::PluginHotLoad(bundle) => {
+                self.bridge.install_plugin(bundle.clone(), &ctx).await
+            }
+            AVSEInput::PolicyCheck(rule) => {
+                let ok = self.acm.check_policy(rule, &ctx);
+                if ok { Ok("policy_pass".to_string()) }
+                else  { Err(AVSEError::PolicyDenied) }
+            }
+        };
+
+        // 3. DAGE emit (mandatory regardless of result)
+        let ev_id = self.dage.emit_execution(&input, &ctx, &result);
+
+        // 4. Return output
+        match result {
+            Ok(data)  => AVSEOutput::Success { data, evidence_id: ev_id },
+            Err(e)    => AVSEOutput::Error   { code: e.code(), message: e.message() },
+        }
+    }
+}
+
+// Types
+#[derive(Clone)]
+pub enum AVSEInput {
+    SurfaceIntent(String),
+    BatchIntent(Vec<String>),
+    PluginHotLoad(AsoBundle),
+    PolicyCheck(String),
+}
+
+pub enum AVSEOutput {
+    Success        { data: String, evidence_id: String },
+    Batch          { results: Vec<AVSEOutput> },
+    PolicyDenied   { reason: String, rule: String },
+    Error          { code: String, message: String },
+}
+
+#[derive(Clone)]
+pub struct AVSEContext {
+    pub actor:            String,   // QID: "ha://vn.hcm.cosda.node-1"
+    pub locale:           String,
+    pub authority_weight: f32,
+    pub session_id:       String,
+    pub tick:             u64,
+}
+
+impl AVSEContext {
+    pub fn system(actor: &str) -> Self {
+        Self {
+            actor:            actor.to_string(),
+            locale:           "vi-85".into(),
+            authority_weight: authority_weight_for(actor),
+            session_id:       uuid::Uuid::new_v4().to_string(),
+            tick:             0,
+        }
+    }
+}
+
+pub fn authority_weight_for(actor: &str) -> f32 {
+    match actor {
+        a if a.starts_with("core://")    => 1.0,
+        a if a.starts_with("system://")  => 0.8,
+        a if a.starts_with("partner://") => 0.5,
+        _                                => 0.1,
+    }
+}
+
+#[derive(Debug)]
+pub struct AVSEError { code: String, message: String }
+impl AVSEError {
+    pub fn code(&self) -> String    { self.code.clone() }
+    pub fn message(&self) -> String { self.message.clone() }
+    pub const PolicyDenied: Self = Self {
+        code: "POLICY_DENIED".into(), message: "ACM rejected request".into() };
+}
+
+#[derive(Clone)]
+pub struct AsoBundle { pub id: String, pub payload: Vec<u8>, pub seal: String }
+
+pub struct PolicyDenial { pub reason: String, pub rule: String }
+```
+
+## src/bridge.rs — ARS Runtime Bridge
+
+```rust
+// rr/me/avse/src/bridge.rs
+use avs_runtime::{SurfaceRuntime, ArsRequest, ArsModality};
+use crate::engine::{AVSEContext, AVSEError, AsoBundle};
+
+pub struct AVSEBridge {
+    runtime: SurfaceRuntime,
+}
+
+impl AVSEBridge {
+    pub fn new() -> Self { Self { runtime: SurfaceRuntime::new() } }
+
+    pub async fn execute_surface_intent(&self, intent: String, ctx: &AVSEContext)
+        -> Result<String, AVSEError>
+    {
+        let req = ArsRequest {
+            intent:       intent.clone(),
+            actor:        ctx.actor.clone(),
+            locale:       ctx.locale.clone(),
+            modality:     ArsModality::Text,
+            context_srfn: None,
+        };
+
+        let response = self.runtime.handle(req).await
+            .map_err(|e| AVSEError { code: e.code(), message: e.message() })?;
+
+        Ok(response.component)
+    }
+
+    pub async fn install_plugin(&self, bundle: AsoBundle, ctx: &AVSEContext)
+        -> Result<String, AVSEError>
+    {
+        // Verify Alue seal
+        if bundle.seal.is_empty() {
+            return Err(AVSEError { code: "INVALID_SEAL".into(),
+                message: "Plugin requires Alue seal".into() });
+        }
+        // Delegate to PluginLoader (in ARS)
+        tracing::info!("AVSE: installing plugin {} for {}", bundle.id, ctx.actor);
+        Ok(format!("plugin.installed:{}", bundle.id))
+    }
+}
+```
+
+## src/dage_emitter.rs
+
+```rust
+// rr/me/avse/src/dage_emitter.rs
+use crate::engine::{AVSEInput, AVSEContext};
+
+pub struct DageEmitter;
+
+impl DageEmitter {
+    pub fn new() -> Self { Self }
+
+    /// Emit a named event with payload (always called — NKC: AVSE-004)
+    pub fn emit(&self, event: &str, payload: &str) -> String {
+        let ev_id = format!("dage-{}", uuid::Uuid::new_v4());
+        // Real: send to DAGE graph via RAC
+        tracing::info!("[DAGE] ev={event} id={ev_id} payload={payload}");
+        ev_id
+    }
+
+    /// Emit full execution evidence (input + context + result)
+    pub fn emit_execution(&self, input: &AVSEInput, ctx: &AVSEContext,
+                          result: &Result<String, crate::engine::AVSEError>) -> String {
+        let status = if result.is_ok() { "OK" } else { "ERR" };
+        let intent = match input {
+            AVSEInput::SurfaceIntent(s) => s.as_str(),
+            AVSEInput::BatchIntent(_)   => "batch",
+            AVSEInput::PluginHotLoad(b) => b.id.as_str(),
+            AVSEInput::PolicyCheck(r)   => r.as_str(),
+        };
+        self.emit("avse.execution",
+            &format!("actor={},intent={},status={},tick={}",
+                ctx.actor, intent, status, ctx.tick))
+    }
+}
+```
+
+## src/acm_gate.rs
+
+```rust
+// rr/me/avse/src/acm_gate.rs
+use crate::engine::{AVSEContext, AVSEInput, PolicyDenial};
+
+pub struct AcmGate;
+
+impl AcmGate {
+    pub fn new() -> Self { Self }
+
+    /// Core authority check — runs before EVERY execution (AVSE-003)
+    pub fn validate(&self, ctx: &AVSEContext, input: &AVSEInput)
+        -> Result<(), PolicyDenial>
+    {
+        // Rule: actor must be identified
+        if ctx.actor.is_empty() {
+            return Err(PolicyDenial {
+                reason: "Anonymous actor rejected".into(),
+                rule:   "AVSE-002".into(),
+            });
+        }
+
+        // Rule: PluginHotLoad requires partner+ authority
+        if let AVSEInput::PluginHotLoad(_) = input {
+            if ctx.authority_weight < 0.5 {
+                return Err(PolicyDenial {
+                    reason: "Plugin install requires partner authority (weight >= 0.5)".into(),
+                    rule:   "AVSE-006".into(),
+                });
+            }
+        }
+
+        Ok(())
+    }
+
+    pub fn check_policy(&self, rule: &str, ctx: &AVSEContext) -> bool {
+        // Real: query NKC policy engine
+        tracing::debug!("AVSE: policy check rule={rule} actor={}", ctx.actor);
+        true  // default allow; real impl queries NKC
+    }
+}
+```
+
+## src/intent_queue.rs
+
+```rust
+// rr/me/avse/src/intent_queue.rs
+use crate::engine::{AVSEContext, AVSEOutput};
+use crate::bridge::AVSEBridge;
+use tokio::task;
+
+pub struct IntentQueue;
+
+impl IntentQueue {
+    pub fn new() -> Self { Self }
+
+    /// Execute up to 8 intents in parallel (AVSE-005)
+    pub async fn execute_parallel(&self, intents: Vec<String>, ctx: &AVSEContext)
+        -> Result<String, crate::engine::AVSEError>
+    {
+        let capped: Vec<_> = intents.into_iter().take(8).collect();
+        let mut handles = vec![];
+
+        for intent in capped {
+            let bridge = AVSEBridge::new();
+            let ctx_c  = ctx.clone();
+            handles.push(task::spawn(async move {
+                bridge.execute_surface_intent(intent, &ctx_c).await
+            }));
+        }
+
+        let mut results = vec![];
+        for h in handles {
+            if let Ok(Ok(r)) = h.await { results.push(r); }
+        }
+
+        Ok(format!("batch.ok:{}", results.join(",")))
+    }
+}
+```
+
+## src/ffi.rs — C ABI Entry Points
+
+```rust
+// rr/me/avse/src/ffi.rs
+use std::ffi::{CStr, CString};
+use std::os::raw::c_char;
+use crate::engine::{AVSEEngine, AVSEInput, AVSEContext};
+
+/// Main AVSE entry: intent string -> result string
+#[no_mangle]
+pub extern "C" fn avse_handle_intent(
+    intent_ptr: *const c_char,
+    actor_ptr:  *const c_char,
+) -> *mut c_char {
+    let intent = unsafe { CStr::from_ptr(intent_ptr) }
+        .to_str().unwrap_or("").to_string();
+    let actor = unsafe { CStr::from_ptr(actor_ptr) }
+        .to_str().unwrap_or("system://unknown").to_string();
+
+    let engine = AVSEEngine::new();
+    let ctx    = AVSEContext::system(&actor);
+
+    let result = tokio::runtime::Runtime::new().unwrap()
+        .block_on(engine.handle(AVSEInput::SurfaceIntent(intent), ctx));
+
+    let output = match result {
+        crate::engine::AVSEOutput::Success { data, .. } => data,
+        crate::engine::AVSEOutput::PolicyDenied { reason, .. } =>
+            format!("POLICY_DENIED:{}", reason),
+        crate::engine::AVSEOutput::Error { code, message } =>
+            format!("ERROR:{}:{}", code, message),
+        _ => "UNKNOWN".into(),
+    };
+
+    CString::new(output).unwrap().into_raw()
+}
+
+/// Free Rust-allocated string
+#[no_mangle]
+pub extern "C" fn avse_free(ptr: *mut c_char) {
+    if !ptr.is_null() {
+        unsafe { drop(CString::from_raw(ptr)); }
+    }
+}
+
+/// Version check
+#[no_mangle]
+pub extern "C" fn avse_version() -> *const c_char {
+    static V: &[u8] = b"avse-v1\0";
+    V.as_ptr() as *const c_char
+}
+```

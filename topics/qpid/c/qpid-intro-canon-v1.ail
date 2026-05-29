@@ -1,0 +1,297 @@
+---
+id: "AIL://ha.know.topics.qpid.c.intro.v1"
+intent: DECLARE_SCHEMA
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-14"
+authority: "CSA"
+seal: PENDING_CEO
+zone: c
+topic: "qpid"
+---
+
+# QPID Framework — Canon Intro
+
+> **Canon v1.0** | CSA | 2026-03-14  
+> Nguồn: `ha:/k/v2/qpid/qipe-greenpager.ail` + `qide-greenpager.ail` + `01-qpid-overview.ail`
+
+---
+
+## 1. Định nghĩa & Triết lý
+
+**QPID (Queryable Position ID)** là hệ thống danh tính thế hệ mới thay thế UUID/ULID trong ROS Ecosystem.
+
+```yaml
+core_philosophy:
+  position_as_semantic:
+    principle: "Vị trí segment = ngữ nghĩa bất biến"
+    meaning: "Đọc ID → hiểu entity — không cần DB lookup"
+    contrast: "UUID là opaque (không có ngữ nghĩa); QPID tự mô tả"
+
+  three_non_negotiables:
+    deterministic: "Cùng input → cùng output — mọi lần, mọi platform"
+    offline_decode: "Không bao giờ cần network để decode"
+    no_shift: "Optional field vắng mặt → '~' placeholder, KHÔNG compact segments"
+
+  separator_duality:
+    canonical: "'.' — dùng cho sig input và internal"
+    display:   "'-' — dùng cho human-readable output"
+    rule: "Sig LUÔN tính trên canonical form"
+```
+
+---
+
+## 2. Ba Schemes
+
+```yaml
+schemes:
+
+  qid:
+    prefix: "qid:/"
+    semantic: "1:1 — danh tính tĩnh, binding bất biến"
+    sig: "Bắt buộc — identity claim phải verifiable"
+    format: "qid:/<srid>/<dynamic>"
+    srid_rule: "<partner>-<type>-v<major>"
+    example: "qid:/hace-aid-v1/hi.vn.trust2.abcd1234.e7sig"
+    use_when: "Danh tính người, tổ chức, tài sản, thiết bị"
+
+  qia:
+    prefix: "qia:/"
+    semantic: "1:N — truy vấn động, resolve về nhiều QID"
+    sig: "Tùy chọn"
+    format: "qia:/<srid>/<dynamic>"
+    srid_rule: "<partner>-<type>-v<major>"
+    example: "qia:/hace-order-v1/query.ready.region-vn"
+    use_when: "Group query, dynamic binding, event-driven hooks"
+
+  qed:
+    prefix: "qed:/"
+    semantic: "Offline payload — data không cần network"
+    sig: "Tùy chọn"
+    format: "qed:/<srid>/<dynamic>"
+    srid_rule: "<partner>-<type>-v<major>"
+    example: "qed:/hace-proof-v1/proof.sha256.abcd"
+    use_when: "QR code, NFC tag, BLE beacon, offline certificate"
+```
+
+## 2.1 Core vs Extended Protocols
+
+```yaml
+protocol_layers:
+  core_protocols:
+    immutable_allowlist: [qid, qia, qed]
+    owner: "QPID/QIPE/QIDE core contracts"
+    rule: "Core parse/detect/canonicalize khong thay doi boi plugin ben ngoai"
+
+  extended_protocols:
+    examples: [rrp, rac, fap, mcp, grpc]
+    scope: "integration transport + external bridges"
+    attach_points:
+      - "ha:/e/hace/me/qide/x/* (hooks/ext slots)"
+      - "ha:/e/hace/me/qide/nep/* (runtime extension particles)"
+    module_forms:
+      - "*-plugin"
+      - "*-adapter"
+      - "*-bridge"
+    rule: "Extended protocols di qua HookEngine/NEP bridge, KHONG duoc mutate core qid/qia/qed grammar"
+```
+
+## 2.2 FAN Contract for Extended Protocols
+
+```yaml
+extended_protocol_fan:
+  applies_to: [rrp, rac, fap]
+  baseline:
+    - detect
+    - encode
+    - decode
+    - execute
+    - impl_hookpoints
+    - validate
+    - resolve
+  hook_refine:
+    - audit
+    - learn
+```
+
+---
+
+## 3. SDM — Schema Decode Memory
+
+QPID không bao giờ gọi network khi decode. Toàn bộ schema được preload vào SDM.
+
+```yaml
+sdm_tiers:
+  L1_core:
+    size: "< 5 MB"
+    content: "18 HACE native schemas — baked vào binary"
+    access: "O(1) hashmap — zero latency"
+    examples: [gvct, bzsn, aia, ape, qtx, qca]
+
+  L2_publish:
+    size: "< 50 MB"
+    content: "512+ global schemas (GTIN, IBAN, BIC, UUID, ...)"
+    access: "O(1) từ sealed .sio bundle"
+    sync: "Periodic pull — không phải per-request"
+
+  L3_edge:
+    size: "< 2 MB"
+    content: "Domain-optimized subset (AIA-selected)"
+    target: "IoT/mobile với storage hạn chế"
+
+  L4_cache:
+    size: "< 512 KB"
+    content: "LRU session cache — warm từ L2"
+    target: "Hot path optimization"
+
+  lookup_order: "L1 → L3 → L4 → L2 → REJECT"
+  no_network: "Tuyệt đối — network failure ≠ identity failure"
+```
+
+---
+
+## 4. QIPE — Processing Pipeline
+
+QIPE là embedded deterministic pipeline xử lý mọi identity string.
+
+```yaml
+qipe_states:
+  S0_RECEIVE:    "Nhận raw string — init context"
+  S1_EDGE_DETECT: "Nhận diện scheme + prefix (strict/loose/fingerprint/embedded)"
+  S2_TOKENIZE:   "Phân tách theo separator hierarchy"
+  S3_SDM_LOAD:   "O(1) schema lookup"
+  S4_VALIDATE:   "Structural validation — segment count, length, charset"
+  S5_CANONICALIZE: "Enforce canonical form ('.' sep, lowercase, '~' explicit)"
+  S6_SIG_VERIFY: "Cryptographic verify (ed25519/FALCON-512/ECDSA)"
+  S7_DECODE:     "Map positions → typed field_map"
+  S8_DISPATCH:   "Emit typed hooks (SYNC)"
+  S9_AIA_OBSERVE: "Passive learning feed (ASYNC)"
+  S10_AUDIT_EMIT: "QPID_PARSE_EVENT → ERPE (ASYNC)"
+  S11_END:       "Return QpidObject"
+  S_REJECT:      "Hard reject — no partial output"
+
+  key_invariants:
+    - "S4: segment_count PHẢI == schema.fixed_seg_count"
+    - "S5: sig input = canonical payload WITHOUT sig segment"
+    - "S8: sync — consumers nhận TRƯỚC khi pipeline tiếp tục"
+    - "S9: async — KHÔNG block, AIA read-only"
+```
+
+---
+
+## 5. QIDE — Macro Engine
+
+QIDE bao bọc QIPE và mở rộng thành full lifecycle engine.
+
+```yaml
+qide_components:
+  MacroRole:
+    wraps: [QIPE_S0_S11, SDM, HookEngine]
+    nature: "Macro engine orchestration theo declaration"
+    core_laws:
+      - "schema_first: p0/schema ref quyết định toàn bộ decode path"
+      - "value_only: string chỉ chứa values, không key inline"
+      - "compact_mode: ưu tiên chuỗi gọn + binary compact profile"
+      - "self_describing: đọc segment theo schema là hiểu semantic"
+      - "no_database_lookup: runtime decode không query DB"
+      - "no_network_runtime: SDM-only lookup tại runtime"
+      - "two_schema_only_for_core_logic: chỉ load proto schema + srid schema"
+      - "deterministic: cùng input + cùng schema -> cùng output"
+
+  Detector:
+    input_contract: "<proto>:/<srid>/<dynamic>"
+    allowed_proto: [qid, qia, qed]
+    reject_rule: "proto ngoài allowlist -> reject"
+
+  Encoder:
+    principle: "generate theo proto+srid rules, không hard-code business logic"
+    output: "<proto>:/<srid>/<dynamic>"
+    srid_rule: "<partner>-<type>-v<major>"
+
+  Decoder:
+    pipeline: ["load_proto_schema", "load_srid_schema", "decode_dynamic"]
+    invariant: "thiếu 1 trong 2 schema -> reject"
+
+  Validator:
+    layers: [proto_invariants, srid_rules]
+    nature: "dynamic phải pass cả 2 lớp luật"
+    reject_rule: "srid logic không được override proto invariants"
+
+  Router:
+    principle: "schema-bound route từ proto/srid"
+    mechanism: "không lookup DB, không inspect ngoài luật schema"
+
+  HookEngine:
+    purpose: "thực thi hook impl/extends theo srid declarations"
+    guard: "hook/plugin/adapter/bridge không được mutate core grammar"
+```
+
+## 5.1 FEM Layer & Authority
+
+```yaml
+fem_layer:
+  core_modules:
+    - "hace-me-qide/fem/qid-proto-core"
+    - "hace-me-qide/fem/qia-proto-core"
+    - "hace-me-qide/fem/qed-proto-core"
+  role:
+    - "execute protocol runtime logic theo proto+srid schema"
+    - "mo HP de NEP (adt/plg/hok/custom) hook vao"
+  guard:
+    - "FEM khong duoc mutate parser grammar core"
+    - "NEP chi hook vao HP duoc FEM cong bo"
+
+authority_tiers:
+  hace_root:
+    create: [fem, nep, srid_schema]
+  partner_strategy:
+    example: "hacex (khi duoc cap phep)"
+    create: [fem, nep, srid_schema]
+  vendor_popular:
+    examples: [t3c, dell, cogen]
+    create: [srid_schema_only]
+    forbid: [fem, nep]
+
+srid_inheritance:
+  - "qia--hacex-s-v1.ail extends qia--hace-s-v1.ail"
+  - "qia--t3c-s-v1.ail extends qia--hacex-s-v1.ail or qia--hace-s-v1.ail"
+```
+
+---
+
+## 6. Critical Invariants (Bất biến tuyệt đối)
+
+```yaml
+critical_invariants:
+  I1: "Positions NEVER shift — '~' mandatory cho absent optional"
+  I2: "Sig input ALWAYS canonical form với '.' separator"
+  I3: "SDM NEVER gọi network tại runtime"
+  I4: "L4 AIA NEVER block pipeline — hint only"
+  I5: "Engine NEVER generate entropy internally — caller inject"
+  I6: "Router NEVER inspect payload content"
+  I7: "Published schema NEVER modified — version mới thay thế"
+  I8: "Audit log KHÔNG chứa PII plaintext — hash only"
+  I9: "Ambiguous → QPID_AMBIGUOUS event, KHÔNG tự chọn schema"
+
+  migration_rules:
+    forbidden_patterns:
+      - "uuid::Uuid::new_v4()"
+      - "ulid::Ulid::new()"
+      - "rand::random::<String>()"
+    ci_gate: "cargo xtask check-id-patterns — fail on detect"
+    dual_mode: "Phase 1: RosId { legacy_uuid: Option<String>, qpid: String }"
+```
+
+---
+
+## 💬 Governance
+
+```yaml
+governance:
+  status: "CANON v1.0 — PENDING_SEAL"
+  compiler: "CSA"
+  approver: "CEO"
+  principle: "Quân tử - không vượt quyền HI"
+  source_ref: "ha:/k/v2/qpid/ (greenpager suite)"
+```

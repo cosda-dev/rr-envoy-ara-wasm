@@ -1,0 +1,315 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.x.sandbase-edition.v1"
+intent: EXECUTE_LOGIC
+type: sandbase_spec
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "x"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CTO (via CGE audit)"
+source: "T:/docs/rosa/hyda/gveb/GVEB v1.0 Assessment.html (Sandbase section)"
+seal_status: "UNSEALED"
+---
+
+# GVE Sandbase Edition — SQLite-backed Runtime
+## Chuyển từ Flatbase (file-granular) sang Sandbase (SQLite relational)
+
+---
+
+## I. Rationale — Tại sao Sandbase?
+
+```yaml
+Migration_Rationale:
+  from: "Flatbase (File-based, TID-granular)"
+  to: "Sandbase (SQLite adapter, glossary-vector.sdb)"
+
+  architectural_shift: "Lỗ hổng/Hạt (Granular) → Nguyên khối Linh hoạt (Relational)"
+
+  advantages:
+    query_speed:
+      flatbase: "Mở từng file JSON nhỏ (I/O overhead cao khi scan hàng ngàn TID)"
+      sandbase: "B-Tree index trên cột tid → SELECT O(log n)"
+      verdict: "✅ Cực kỳ hiệu quả cho Random Access"
+
+    locale_management:
+      flatbase: "Merge file thủ công"
+      sandbase: "SQL JOIN tức thì"
+      example: |
+        SELECT c.tid, c.vector, l.title, l.description
+        FROM gve_core c
+        LEFT JOIN gve_vi l ON c.tid = l.tid
+        WHERE c.tid = 'ASC';
+      verdict: "✅ Đa ngôn ngữ gọn gàng trong 1 file .sdb"
+
+    acid_compliance:
+      flatbase: "File-level consistency"
+      sandbase: "SQLite ACID — atomic batch write, corruption-resistant"
+      verdict: "✅ Không bị 'nửa nọ nửa kia' khi mất điện"
+
+    storage:
+      flatbase: "Hàng ngàn file nhỏ"
+      sandbase: "1 file duy nhất (.sdb)"
+      verdict: "✅ Sandbase gọn hơn đáng kể"
+
+  tradeoffs:
+    teleport:
+      flatbase: "Gửi từng hạt qua Comet (linh động nhất)"
+      sandbase: "Gửi cả cục hoặc Delta Sync"
+      verdict: "Flatbase linh hoạt hơn cho nano-teleport"
+
+  use_case_winner:
+    local_runtime: "Sandbase (tốc độ + ổn định)"
+    nano_teleport: "Flatbase (size + granularity)"
+    recommendation: "Sandbase cho on-device runtime, Flatbase cho edge teleport"
+```
+
+---
+
+## II. Comparison Table
+
+```yaml
+Comparison:
+  headers: [Tiêu chí, Flatbase (Files), Sandbase (SQLite), Đánh giá]
+  rows:
+    - [Lưu trữ,    "Hàng ngàn file nhỏ",  "1 file .sdb",          "Sandbase gọn hơn"]
+    - [Search,     "Scan thư mục O(n)",    "Index Search O(log n)", "Sandbase nhanh hơn"]
+    - [Teleport,   "Gửi từng hạt (Comet)", "Sync Delta hoặc bulk", "Flatbase linh hoạt hơn"]
+    - [Audit,      "FID File Integrity",   "DB Checksum",          "Ngang nhau"]
+    - [ACID,       "Không đảm bảo",        "SQLite ACID",          "Sandbase an toàn hơn"]
+    - [Locale,     "Merge thủ công",       "SQL JOIN",             "Sandbase dễ hơn"]
+    - [Code clean, "Complex file ops",     "Rust rusqlite crate",  "Sandbase sạch hơn"]
+```
+
+---
+
+## III. Schema Design — glossary-vector.sdb
+
+### Table: gve_core (Xương — canonical)
+
+```sql
+CREATE TABLE gve_core (
+    tid     TEXT PRIMARY KEY,    -- Term ID (e.g. 'ASC', 'RR')
+    vec_a   REAL NOT NULL,       -- Authority [0,1]
+    vec_c   REAL NOT NULL,       -- Cognition [0,1]
+    vec_e   REAL NOT NULL,       -- Energy [0,1]
+    vec_s   REAL NOT NULL,       -- Structure [0,1]
+    vec_d   REAL NOT NULL,       -- Domain [0,1]
+    domain  TEXT,                -- Domain tag (e.g. 'legal', 'finance')
+    refs    TEXT,                -- JSON array of related TIDs
+    aliases TEXT,                -- JSON array of aliases
+    version TEXT DEFAULT '1.0.0',
+    created_ts INTEGER,
+    updated_ts INTEGER
+);
+CREATE INDEX idx_domain ON gve_core(domain);
+```
+
+### Table: gve_locale (Thịt — multilingual)
+
+```sql
+CREATE TABLE gve_locale (
+    tid     TEXT NOT NULL REFERENCES gve_core(tid),
+    lang    TEXT NOT NULL,   -- 'vi', 'zh', 'ar', 'en'
+    title   TEXT NOT NULL,
+    desc    TEXT,
+    PRIMARY KEY (tid, lang)
+);
+CREATE INDEX idx_locale_lang ON gve_locale(lang);
+```
+
+### Table: gve_delta (Change log — append-only)
+
+```sql
+CREATE TABLE gve_delta (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    tid     TEXT NOT NULL,
+    op      TEXT NOT NULL,   -- 'PUT', 'DELETE'
+    version TEXT,
+    actor   TEXT,
+    ts      INTEGER NOT NULL
+);
+CREATE INDEX idx_delta_ts ON gve_delta(ts);
+```
+
+---
+
+## IV. Rust Sandbase Adapter
+
+### Cargo dependencies
+
+```toml
+[dependencies]
+rusqlite = { version = "0.31", features = ["bundled"] }
+serde_json = "1"
+```
+
+### Adapter Struct
+
+```rust
+use rusqlite::{Connection, params};
+use crate::types::term::Term;
+
+pub struct SandbaseAdapter {
+    conn: std::sync::Mutex<Connection>,
+}
+
+impl SandbaseAdapter {
+    pub fn new(path: &str) -> rusqlite::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(SCHEMA_SQL)?;
+        Ok(Self { conn: std::sync::Mutex::new(conn) })
+    }
+
+    pub fn write_term(&self, term: &Term) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        let refs_json = serde_json::to_string(&term.refs).unwrap();
+        let aliases_json = serde_json::to_string(&term.aliases).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO gve_core
+             (tid, vec_a, vec_c, vec_e, vec_s, vec_d, refs, aliases, updated_ts)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8, strftime('%s','now'))",
+            params![
+                &term.tid,
+                term.vector[0], term.vector[1], term.vector[2],
+                term.vector[3], term.vector[4],
+                &refs_json,
+                &aliases_json,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn read_term(&self, tid: &str) -> rusqlite::Result<Option<Term>> {
+        let conn = self.conn.lock().unwrap();
+        let result = conn.query_row(
+            "SELECT tid, vec_a, vec_c, vec_e, vec_s, vec_d FROM gve_core WHERE tid = ?1",
+            params![tid],
+            |row| {
+                Ok(Term {
+                    tid: row.get(0)?,
+                    vector: [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+                    title: String::new(),
+                    description: None,
+                    aliases: vec![],
+                    refs: vec![],
+                })
+            },
+        );
+        match result {
+            Ok(term) => Ok(Some(term)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn read_term_with_locale(&self, tid: &str, lang: &str) -> rusqlite::Result<Option<Term>> {
+        let conn = self.conn.lock().unwrap();
+        let result = conn.query_row(
+            "SELECT c.tid, c.vec_a, c.vec_c, c.vec_e, c.vec_s, c.vec_d,
+                    COALESCE(l.title, c.tid) as title,
+                    l.desc
+             FROM gve_core c
+             LEFT JOIN gve_locale l ON c.tid = l.tid AND l.lang = ?2
+             WHERE c.tid = ?1",
+            params![tid, lang],
+            |row| {
+                Ok(Term {
+                    tid: row.get(0)?,
+                    vector: [row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?],
+                    title: row.get(6)?,
+                    description: row.get(7)?,
+                    aliases: vec![],
+                    refs: vec![],
+                })
+            },
+        );
+        match result {
+            Ok(term) => Ok(Some(term)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn list_tids(&self, domain: Option<&str>) -> rusqlite::Result<Vec<String>> {
+        let conn = self.conn.lock().unwrap();
+        let sql = match domain {
+            Some(_) => "SELECT tid FROM gve_core WHERE domain = ?1",
+            None => "SELECT tid FROM gve_core",
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let rows: Vec<String> = match domain {
+            Some(d) => stmt.query_map(params![d], |r| r.get(0))?.filter_map(|r| r.ok()).collect(),
+            None => stmt.query_map([], |r| r.get(0))?.filter_map(|r| r.ok()).collect(),
+        };
+        Ok(rows)
+    }
+}
+
+const SCHEMA_SQL: &str = "
+CREATE TABLE IF NOT EXISTS gve_core (
+    tid TEXT PRIMARY KEY,
+    vec_a REAL, vec_c REAL, vec_e REAL, vec_s REAL, vec_d REAL,
+    domain TEXT, refs TEXT, aliases TEXT,
+    version TEXT DEFAULT '1.0.0',
+    created_ts INTEGER DEFAULT (strftime('%s','now')),
+    updated_ts INTEGER
+);
+CREATE TABLE IF NOT EXISTS gve_locale (
+    tid TEXT NOT NULL REFERENCES gve_core(tid),
+    lang TEXT NOT NULL,
+    title TEXT NOT NULL,
+    desc TEXT,
+    PRIMARY KEY (tid, lang)
+);
+CREATE TABLE IF NOT EXISTS gve_delta (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tid TEXT NOT NULL,
+    op TEXT NOT NULL,
+    version TEXT,
+    actor TEXT,
+    ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_domain ON gve_core(domain);
+CREATE INDEX IF NOT EXISTS idx_locale_lang ON gve_locale(lang);
+CREATE INDEX IF NOT EXISTS idx_delta_ts ON gve_delta(ts);
+";
+```
+
+---
+
+## V. YAML Importer (Seed data)
+
+```yaml
+Importer_Flow:
+  source: "YAML files (canonical GVE definitions)"
+  target: "glossary-vector.sdb"
+  steps:
+    1: "Parse YAML → Term struct"
+    2: "sandbase.write_term(term)"
+    3: "Verify với list_tids()"
+```
+
+---
+
+## VI. CGE Audit via Sandbase
+
+```yaml
+CGE_Audit_SQL:
+  integrity_check: "PRAGMA integrity_check;"
+  count_terms: "SELECT COUNT(*) FROM gve_core;"
+  high_authority: "SELECT tid, vec_a FROM gve_core WHERE vec_a > 0.9 ORDER BY vec_a DESC;"
+  recent_changes: "SELECT * FROM gve_delta WHERE ts > ?1 ORDER BY ts DESC;"
+  conflict_check: |
+    SELECT a.tid, b.tid,
+      (a.vec_a-b.vec_a)*(a.vec_a-b.vec_a) as dist
+    FROM gve_core a, gve_core b
+    WHERE a.tid < b.tid AND dist < 0.01;
+  vacuum: "VACUUM; ANALYZE;"
+```
+
+---
+
+**END: gveb-hyda/x/sandbase-edition.ail v1.0.0**
+*Era 5 | Author: CTO (CGE audit) | 2026-03-24*

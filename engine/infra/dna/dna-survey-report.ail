@@ -1,0 +1,248 @@
+---
+header:
+  id: CSA://report.dna.survey.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  created: 2026-03-23
+  author: CSA
+  cge_directive: "P5 DNA Survey — Purify & Optimize"
+---
+
+# DNA Survey Report — infra/dna/ (P5 D01-D04)
+
+## Executive Summary
+
+```yaml
+verdict: "DNA đã CLEAN — no_std thuần, zero alloc, zero Box<dyn>"
+readiness: "Có thể chạy trên RR không cần OS (TEE/bare-metal ready)"
+flags:
+  red:    1  # ENTITY_INFLATION: AuthorityLevel 3-variant flat enum
+  yellow: 3  # gaps cần bổ sung cho Era 5 fractal model
+  green:  7  # cấu trúc tốt, giữ nguyên
+```
+
+---
+
+## D01 — Source Map
+
+```
+infra/dna/
+├── Cargo.toml             (rr-infra-dna, no deps, std feature)
+├── c/
+│   ├── manifest.ail
+│   └── overview.ail
+├── src/
+│   ├── lib.rs             master entry — re-exports
+│   ├── mod.rs             module declarations
+│   ├── master_trait.rs    RoyalPartnerDNA — CRD-sealed v2.0 ✅
+│   ├── aid.rs             Aid<'a>(&str) — lifetime-based, zero alloc ✅
+│   ├── authority.rs       AuthorityLevel { Root, Strategy, Partner } 🔴
+│   ├── metering.rs        MeteringUnit(u64) — newtype ✅
+│   ├── transaction.rs     TransactionId(u64) — newtype ✅
+│   ├── partner_example.rs ClaudeAtom — impl RoyalPartnerDNA ✅
+│   └── traits/
+│       ├── pre_execute_hook.rs   PreExecuteHook<Ctx> ✅
+│       ├── post_execute_hook.rs  PostExecuteHook<r>  🟡 (generic bug)
+│       ├── auth_hook.rs          AuthHook<AuthCtx>   ✅
+│       ├── audit_hook.rs         AuditHook<Event>    ✅
+│       └── metering_hook.rs      MeteringHook<Meter> ✅
+└── traits/                (duplicate of src/traits/ — 🟡 dead code)
+```
+
+---
+
+## D02 — Alloc Audit
+
+```yaml
+result: CLEAN
+
+Box_dyn:   0  (0 trong code — 1 hit là docstring comment)
+Vec:       0
+String:    0
+extern_crate_alloc: 0
+std_refs:  0
+no_std:    true (lib.rs has #![no_std])
+
+verdict: |
+  DNA crate KHÔNG có bất kỳ heap allocation nào.
+  Toàn bộ types là: newtype wrappers (u64), static str refs, Copy enums.
+  Đạt chuẩn "có thể tồn tại trong TEE registers" theo yêu cầu CGE.
+```
+
+---
+
+## D03 — Trait & Interface Review
+
+```yaml
+traits_analysis:
+
+  RoyalPartnerDNA:
+    dispatch:    "Static (impl Trait) — Partner uses concrete struct"
+    generics:    "Associated types In/Out/Err — zero dyn overhead"
+    no_default:  "execute_logic() = abstract (MUST implement)"
+    has_default: "capability_fingerprint() — XOR fold, no_std"
+    verdict:     "✅ EXCELLENT — CRD-sealed, correct separation"
+    note:        "B1-B8 structure là canonical — giữ nguyên"
+
+  hook_traits (5 traits):
+    dispatch:    "All static (&self, generic Ctx)"
+    dyn:         "None"
+    verdict:     "✅ CLEAN — generic param = monomorphization friendly"
+
+  post_execute_hook.rs ISSUE:
+    code: |
+      pub trait PostExecuteHook<r> {          // lowercase 'r' — not a type param!
+          fn post_execute(&self, result: &Result); // bare Result — ambiguous
+      }
+    problem_1: "Generic param 'r' (lowercase) — Rust convention VIOLATED"
+    problem_2: "Result without type params — bare Result = ambiguous type"
+    flag: "🟡 SYNTAX_ERROR — compile fail likely"
+    fix: |
+      pub trait PostExecuteHook<R> {
+          fn post_execute(&self, result: &R);
+      }
+
+  duplicate_traits_dir:
+    location_1: "dna/src/traits/"
+    location_2: "dna/traits/"
+    content:    "identical files"
+    flag:       "🟡 DEAD_CODE — dna/traits/ not referenced by lib.rs"
+    fix:        "delete dna/traits/ (outer dir)"
+```
+
+---
+
+## D04 — Struct Fractal Audit
+
+```yaml
+structures:
+
+  Aid<'a>:
+    shape:     "newtype &'a str — lifetime anchor"
+    fractal:   "PARTIAL — wraps identity string, no gene composition"
+    verdict:   "✅ OK for Phase 5 — lifetime-zero-cost"
+    gap:       "🟡 No actor_type discriminant (Alliah/Alliag/Alliar...)"
+
+  AuthorityLevel:
+    shape:     "enum { Root, Strategy, Partner } — 3 variants FLAT"
+    fractal:   "❌ NO"
+    flag:      "🔴 ENTITY_INFLATION"
+    analysis:  |
+      CGE GAKES v2 has 9 hook types mapped to authority tiers:
+        L0_rr  (ROYDA) → Root
+        L1_hace        → Strategy
+        L2_bigtech     → (missing)
+        L3_partner     → Partner
+        L4_ext         → (missing)
+        L5_viber       → (missing)
+      Current 3-variant enum does NOT cover L2/L4/L5.
+      Cannot enforce Ahook/ArHook "Rust ONLY" constraint without L0 distinction.
+    fix: |
+      #[repr(u8)]
+      pub enum AuthorityLevel {
+          L0Rr      = 0,  // ROYDA sovereign
+          L1Hace    = 1,  // ARE platform
+          L2Bigtech = 2,  // certified big-tech
+          L3Partner = 3,  // partner
+          L4Ext     = 4,  // extension/viber
+          L5Viber   = 5,  // consumer surface
+      }
+
+  MeteringUnit(u64):
+    shape:   "newtype u64 — economy tick"
+    fractal: "PARTIAL — single value, no unit type"
+    verdict: "✅ OK for now"
+    gap:     "🟡 No unit discriminant (APA_fee vs CPU_cycle vs bytes)"
+
+  TransactionId(u64):
+    shape:   "newtype u64"
+    verdict: "✅ OK — simple identifier"
+
+  IpoDescriptor / PegDescriptor:
+    shape:   "struct of &'static str — fully stack-based"
+    fractal: "GOOD — composition via RoyalPartnerDNA trait"
+    verdict: "✅ CLEAN"
+
+  AstcProfile:
+    shape:   "Copy struct {min_level, min_asc_weight_x100, tee_required}"
+    fractal: "GOOD — compact, no heap"
+    verdict: "✅ CLEAN"
+    note:    "min_asc_weight_x100: u8 = clever no_std f32 avoidance ✅"
+```
+
+---
+
+## Consolidated Issues
+
+```yaml
+issues:
+
+  RED:
+    ENTITY_INFLATION_AuthorityLevel:
+      severity: P1
+      location: "dna/src/authority.rs"
+      problem:  "3 variants missing L2/L4/L5 — blocks GAKES v2 authority mapping"
+      fix_file: "dna/src/authority.rs"
+      action:   "Expand to 6-level L0..L5 enum (repr u8)"
+
+  YELLOW:
+    POST_EXECUTE_SYNTAX:
+      severity: P2
+      location: "dna/src/traits/post_execute_hook.rs"
+      problem:  "lowercase generic 'r', bare Result — compile error"
+      fix:      "PostExecuteHook<R> + fn post_execute(&self, result: &R)"
+
+    DEAD_TRAITS_DIR:
+      severity: P3
+      location: "dna/traits/ (outer)"
+      problem:  "Duplicate of src/traits/ — not in lib.rs, dead code"
+      fix:      "DELETE dna/traits/ outer directory"
+
+    AID_NO_ACTOR_TYPE:
+      severity: P3
+      location: "dna/src/aid.rs"
+      problem:  "Aid<'a> has no actor_type discriminant (Alliah vs Alliag)"
+      fix:      "Add ActorKind enum + Aid<'a> { kind, id } in P5"
+
+  GREEN:
+    - "RoyalPartnerDNA trait — CRD-sealed, perfect separation ✅"
+    - "No heap alloc anywhere — TEE register compatible ✅"
+    - "All hook traits static dispatch — monomorphization friendly ✅"
+    - "AstcProfile no-f32 design (x100 trick) ✅"
+    - "Cargo.toml zero dependencies ✅"
+    - "ClaudeAtom partner_example — correct usage pattern ✅"
+    - "IpoDescriptor/PegDescriptor fully stack-based ✅"
+```
+
+---
+
+## P5 Action Plan (prioritized)
+
+```yaml
+D05_fix_authority_level:
+  priority: P1
+  action: "Expand AuthorityLevel → L0..L5 (6-level repr u8)"
+  file: "dna/src/authority.rs"
+  impact: "Enables GAKES v2 authority enforcement in HBUS + HRH"
+
+D06_fix_post_execute:
+  priority: P2
+  action: "Fix PostExecuteHook<R> generic + Result type"
+  file: "dna/src/traits/post_execute_hook.rs"
+
+D07_delete_outer_traits:
+  priority: P3
+  action: "Delete dna/traits/ outer directory"
+  safety: "Confirm not referenced anywhere first"
+
+D08_aid_actor_kind:
+  priority: P3
+  action: "Add ActorKind enum to Aid<'a>"
+  file: "dna/src/aid.rs"
+
+D09_metering_unit_type:
+  priority: P4
+  action: "Add MeteringKind discriminant to MeteringUnit"
+  file: "dna/src/metering.rs"
+```

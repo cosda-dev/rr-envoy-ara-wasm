@@ -1,0 +1,176 @@
+# MOMENT: Time Abstraction v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.hasi.moment.v1.0.0
+  intent: DEFINE_TIME_ABSTRACTION
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.hasi.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+moment là time abstraction layer, không cho phép app query system clock trực tiếp mà chỉ cung cấp **logical time interface**.
+
+```yaml
+moment:
+  purpose: logical_time_interface
+  principle: no_direct_system_clock
+  provides: authority_chron_binding
+```
+
+---
+
+## II. Core Functions
+
+### 2.1 now_utc
+
+```yaml
+now_utc:
+  signature: now_utc() -> LogicalTime
+  returns:
+    LogicalTime:
+      logical: integer
+      authority_context: AhrOn_Reference
+  behavior:
+    - query_logical_clock
+    - bind_authority_context
+    - return_logical_time
+  note: |
+    Không phải system clock.
+    Logical time từ DIM Overlay Time Context.
+```
+
+### 2.2 validity_window_check
+
+```yaml
+validity_window_check:
+  signature: validity_window_check(time_ref) -> WindowResult
+  parameters:
+    time_ref: Time_Reference
+  returns:
+    WindowResult:
+      valid: boolean
+      window_start: LogicalTime
+      window_end: LogicalTime
+  behavior:
+    - extract_time_reference
+    - check_validity_bounds
+    - verify_within_window
+```
+
+### 2.3 causal_stamp
+
+```yaml
+causal_stamp:
+  signature: causal_stamp(ahr_on) -> CausalStamp
+  parameters:
+    ahr_on: Authority_Chron_Reference
+  returns:
+    CausalStamp:
+      stamp_id: UUID
+      causal_order: integer
+      authority_binding: AhrOn_Reference
+  behavior:
+    - bind_authority_chron
+    - compute_causal_order
+    - produce_stamp
+```
+
+---
+
+## III. Logical Time Model
+
+```yaml
+logical_time:
+  components:
+    - logical_counter: monotonically_increasing
+    - authority_context: AhrOn_binding
+    - causal_order: Lamport_style
+  properties:
+    - deterministic: true
+    - no_drift: true
+    - authority_bound: true
+```
+
+---
+
+## IV. DIM Overlay Time Context
+
+```yaml
+dim_time_context:
+  mapping:
+    - DIM_Snapshot_Time: LogicalTime
+    - Overlay_Context: Authority_Chron
+  behavior:
+    - time_is_overlay_specific
+    - not_global_system_time
+    - context_bound
+```
+
+---
+
+## V. AhrOn (Authority Chron)
+
+```yaml
+AhrOn:
+  definition: Authority_Chron
+  purpose: authority_bound_time_source
+  provides:
+    - authority_specific_time
+    - causal_ordering
+    - validity_windows
+  binding:
+    - each_authority_has_own_chron
+    - chrons_are_synchronized_via_protocol
+```
+
+---
+
+## VI. No Direct System Clock
+
+```yaml
+no_direct_clock:
+  principle: |
+    App không được query system clock trực tiếp.
+    Mọi time access phải qua moment interface.
+  enforcement:
+    - compile_time_check: true
+    - runtime_interception: true
+    - hasi_mediation: required
+  reason:
+    - determinism: system_clock_is_non_deterministic
+    - authority: time_must_be_authority_bound
+    - audit: all_time_access_must_be_logged
+```
+
+---
+
+## VII. Integration
+
+```yaml
+integration:
+  - component: hasi
+    interface: time_interface
+  - component: haceto
+    interface: scheduler_time_binding
+  - component: hacetime
+    interface: verification_time_check
+  - component: DIM
+    interface: time_context_overlay
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.hasi.v1.0.0
+  enforced_by: Moment Authority Engine
+  canon_status: CONFIRMED
+```

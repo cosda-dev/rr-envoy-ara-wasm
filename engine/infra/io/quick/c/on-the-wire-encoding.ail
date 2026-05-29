@@ -1,0 +1,61 @@
+---
+header:
+  id: QUICK://infra.io.quick.qoe.v1
+  intent: DEFINE_WIRE_ENCODING
+  status: CANON
+  alias: QOE
+  locale: vi-85
+  version: 1.0.0
+  authority_owner: CTO
+  depends_on:
+    - QUICK://infra.io.quick.bridge.v1
+    - RC://cosda.identity.aide-engine.v1
+  sealed: true
+  updated_at: "2026-03-17"
+---
+
+# Quick On-the-Wire Encoding (QOE) v1
+
+## 1. Compression Doctrine
+
+1. **No Strings:** Key chuyen thanh Short-ID (2-byte) theo ADMT mapping.
+2. **Fixed-Point Scaling:** Float (0.0–1.0) → u8 (0–255).
+3. **Segment Hashing:** Segment nhay cam chi gui commitment hash; reveal sau.
+
+---
+
+## 2. CVID Bit-Bundle Schema
+
+| Field | Size (bits) | Y nghia |
+| :--- | :--- | :--- |
+| Magic Byte | 8 | QOE version (`0x51`) |
+| Epoch | 16 | AIDE timestamp |
+| Public Vector | 32 | RY (4bit), RL (4bit), flags |
+| Protected Vector | 48 | ATP (8bit), GOV (8bit) | 
+| Confidential Tag | 256 | HMAC-SHA256 | 
+| Auth Signature | 512 | AIDE signature |
+
+---
+
+## 3. Rust Bit-Packing (Concept)
+
+```rust
+#[repr(C, packed)]
+pub struct QuickCvidWire {
+    header: u8,
+    trust_scores: u16,  // ATP | GOV (u8)
+    node_info: u16,     // RY | RL (4bit each)
+    confidential_hash: [u8; 32],
+}
+```
+
+---
+
+## 4. Emit & Verify
+
+1. Sender (QIDE/AIDE) pack CVID → `CVID_TICKET` transport parameter (0x4141).
+2. Receiver (QuickNode) verify auth signature with AIDE public key.
+3. If fail → drop before stream open.
+
+---
+**Status:** CANON

@@ -1,0 +1,111 @@
+---
+id: AIL://hace.k.topics.rac.glossary.v1
+intent: DECLARE_GLOSSARY
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "RAC Glossary (Canon)"
+  vi: "Bảng thuật ngữ RAC (Canon)"
+canon:
+  sealed: true
+  level: c
+---
+
+# RAC glossary (canon)
+
+## RAC
+**Remote Actor Call / Command / Connect** — an IO protocol for deterministic, authority-aware remote calls across surfaces/domains.
+
+> vi: RAC là giao thức IO để Actor gọi/ra lệnh/kết nối từ xa, có authority và tính quyết định (deterministic).
+
+## RC
+**Reality Contract** — the contract/spec that defines what an intent means and how it may be executed/validated (policy + schema).
+
+> vi: RC là “hợp đồng” mô tả intent và rule.
+
+## RcInput (RC Frame)
+The normalized intent payload carried by RAC. RcInput is treated as **opaque bytes** by carriers/adapters.
+
+> vi: RcInput là “khung intent” đưa vào; carrier/adapter không được hiểu/đụng nội dung.
+
+## RC-T
+**Reality Contract Transport Profile** — deterministic transport constraints/policy bound to an RcInput (security profile, QoS class, retry policy, error policy, etc.). In the canonical envelope, RC-T is represented by `profile_hash`.
+
+> vi: RC-T là “hồ sơ vận chuyển” gắn với RC/intent; trong envelope chỉ mang hash để đảm bảo bất biến.
+
+## APE
+**Actor Process Executor** — an execution-capable actor composite (Actor + Engine + Authority scope).
+
+> vi: APE = Actor có engine để thực thi và có authority scope.
+
+## RAC Server
+Builder/signer/dispatcher for canonical envelopes (caller-side).
+
+> vi: RAC Server dựng + ký envelope và dispatch ra transport.
+
+## Gateway (Enforcement)
+Validation + enforcement node that verifies signatures, authority monotonicity, federation commitments, and ledger/WAL semantics.
+
+> vi: Gateway là điểm kiểm soát/thi hành; xác minh và ghi sổ.
+
+## Carrier / Transport
+Carrier-only byte movement binding (MCP/HTTP/etc.). Untrusted.
+
+> vi: Transport chỉ mang bytes; không hiểu RAC.
+
+## Adapter
+Translation layer between RAC envelope bytes and the chosen carrier message format (e.g., base64 in MCP JSON-RPC). Adapter MUST be stateless w.r.t. RAC semantics.
+
+> vi: Adapter chỉ chuyển đổi format (serialize/deserialize), không validate/execute.
+
+## Federation
+Multi-hop routing where each hop enforces constraints and may only **narrow** authority.
+
+> vi: Federation = nhiều hop; quyền (authority) chỉ được thu hẹp.
+
+## Sealed Federation Path (Merkle commitment)
+A cryptographic commitment to the planned federation path (and any committed fee/metadata), represented as a Merkle root included in the signed region.
+
+> vi: Đường đi federation được “seal” bằng Merkle root để chống sửa đường.
+
+## call_id
+Deterministic 16-byte identifier derived from canonical inputs; used for replay detection and retry safety. It MUST NOT be randomly generated in canonical/production guidance.
+
+> vi: `call_id` phải deterministic để retry giữ nguyên và ledger chặn replay.
+
+## correlation_id
+Client-supplied correlator used for request/response pairing and observability; not a substitute for `call_id`.
+
+## COMET
+**Actor Internet Layer** between Actor runtime (APE) and Kernel I/O.
+
+Canonical definition:
+```text
+COMET = RAC + RAB + RAM + RAX
+```
+
+> vi: COMET là “Actor Internet” — truyền Intent → Reality Event, không truyền function call.
+
+## RAB
+**Actor Binding** — binds actor identity + capability + authority scope into a binding usable by COMET and Kernel I/O.
+
+> vi: RAB = binding Actor → capability/authority (đưa vào execution policy).
+
+## RAM
+**Address Resolution** — resolves actor addresses (`actor://`, `node://`, `zone://`) to routable targets.
+
+> vi: RAM giống DNS/IP mapping nhưng cho Actor.
+
+## RAX
+**Exchange Network / Fabric** — transport fabric for actor event exchange (local bus, p2p, cluster, global).
+
+> vi: RAX là “network fabric” của actor internet.
+
+## RACE
+**RAC Macro Engine** — an orchestration/execution engine that implements COMET logic for RAC protocol operations (build, sign, dispatch, verify, ledger integration) without owning business logic.
+
+> vi: RACE là “bộ máy xử lý logic của RAC protocol” (macro engine), khác với Kernel execution (RR).
+
+> vi: `correlation_id` dùng để trace; không thay thế `call_id`.

@@ -1,0 +1,53 @@
+name: Sync from Helio
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # daily 02:00 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install rsync
+        run: sudo apt-get update && sudo apt-get install -y rsync
+
+      - name: Setup SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.HELIO_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.HELIO_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Rsync from Helio
+        env:
+          HELIO_HOST: ${{ secrets.HELIO_HOST }}
+          HELIO_USER: ${{ secrets.HELIO_USER }}
+          HELIO_PATH: ${{ secrets.HELIO_PATH }}
+          HELIO_PORT: ${{ secrets.HELIO_PORT }}
+        run: |
+          PORT_OPT=""
+          if [ -n "$HELIO_PORT" ]; then
+            PORT_OPT="-p $HELIO_PORT"
+          fi
+          rsync -avz --delete -e "ssh $PORT_OPT" "$HELIO_USER@$HELIO_HOST:$HELIO_PATH/" ./
+
+      - name: Commit and push
+        run: |
+          if git status --porcelain | grep -q .; then
+            git config user.name "allia-know-sync"
+            git config user.email "allia-know-sync@users.noreply.github.com"
+            git add -A
+            git commit -m "sync: helio → repo"
+            git push
+          else
+            echo "No changes to commit."
+          fi

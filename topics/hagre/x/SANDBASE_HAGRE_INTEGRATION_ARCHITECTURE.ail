@@ -1,0 +1,925 @@
+# SANDBASE × HAGRE INTEGRATION ARCHITECTURE
+## Era 5 Unified Storage & Query Layer Design
+
+**Version:** 1.0  
+**Status:** Architecture Proposal  
+**CSA:** Sodina (System Architecture Council)  
+**Date:** Era 5 Foundation  
+
+---
+
+## EXECUTIVE SUMMARY
+
+**Objective:** Integrate Sandbase (distributed storage abstraction) with Hagre (PostgreSQL + pgvector OLAP) to create a unified data layer combining structured querying power with decentralized storage capabilities.
+
+**Core Insight:**
+- **Hagre** = High-performance transactional & vector queries (PostgreSQL + pgvector)
+- **Sandbase** = Universal storage abstraction with multi-cloud/P2P providers (QCA v2.0, ASD paths)
+- **Integration** = Hagre maintains query performance locally; Sandbase handles large blob/dataset persistence and replication
+
+**Architecture Pattern:** Adapter-based, following SRBE (Sandbase Reference Backend Engine) hybrid bridge design.
+
+---
+
+## I. CURRENT STATE ANALYSIS
+
+### 1.1 Hagre Capabilities
+```
+Reality Shards (PostgreSQL)
+├── Query Engine (High-performance OLAP & transactional)
+├── Vector Storage (pgvector embeddings)
+├── Authority Binding (AJO cryptographic sealing)
+├── Replication (Phase D: local → follower nodes)
+└── Metadata Layer (shard versioning, provenance, consent)
+```
+
+**Limitations:**
+- Single PostgreSQL instance (local authority)
+- Blobs stored as BYTEA (not ideal for large files)
+- No built-in multi-cloud replication
+- Decentralized persistence requires manual setup
+
+### 1.2 Sandbase Capabilities
+```
+Multi-Cloud & P2P Storage (QCA v2.0)
+├── Provider Abstraction (S3, GCS, Azure, IPFS, Arweave, etc.)
+├── QCA Addressing (Content-based, deterministic)
+├── Path Resolver (QCA → ASD hierarchical paths)
+├── Multi-Mode Storage (Local L, Cloud C, Decentralized D)
+└── Manifest Support (Multi-chunk, versioned collections)
+```
+
+**Limitations:**
+- No structured query engine (key-value + graph only)
+- No vector search capabilities
+- No transactional semantics
+
+### 1.3 Gap Analysis
+
+| Requirement | Hagre | Sandbase | Solution |
+|---|---|---|---|
+| **Structured Queries** | ✅ OLAP + SQL | ❌ KV/Graph only | Hagre native |
+| **Vector Search** | ✅ pgvector | ❌ Not available | Hagre native |
+| **Multi-Cloud** | ❌ Local only | ✅ Full support | Sandbase native |
+| **Decentralized** | ❌ Manual setup | ✅ IPFS/Arweave | Sandbase native |
+| **Blob Storage** | ⚠️ BYTEA limited | ✅ Optimized | Sandbase native |
+| **Transactional** | ✅ ACID guarantees | ❌ Eventual consistency | Hagre native |
+
+---
+
+## II. INTEGRATION ARCHITECTURE
+
+### 2.1 Layered Design
+
+```
+┌─────────────────────────────────────────────────┐
+│          RC USER APPLICATIONS                    │
+│  (Intention Engines, NestBrain, Contracts, etc.)│
+└────────────────┬────────────────────────────────┘
+                 │
+┌────────────────v────────────────────────────────┐
+│        ADT-HAGRE ADAPTER (Projection Layer)     │
+│  • Query routing (metadata → Hagre cache)       │
+│  • Blob routing (large objects → Sandbase)      │
+│  • QCA generation for shard collections         │
+│  • Consent enforcement (AJO binding)            │
+└────────────────┬────────────────────────────────┘
+                 │
+        ┌────────┴────────┐
+        │                 │
+┌───────v──────┐  ┌──────v────────────┐
+│    HAGRE     │  │   SANDBASE        │
+│  (Queries)   │  │   (Storage)       │
+│              │  │                   │
+│ Postgres 16  │  │ QCA v2.0 Routing |
+│ + pgvector   │  │ ASD Paths        │
+│ + Authority  │  │ Multi-Cloud      │
+└──────────────┘  │ P2P via IPFS      │
+                  └───────────────────┘
+```
+
+### 2.2 Data Partition Strategy
+
+**Rule:** Hagre maintains "hot" metadata + small-medium datasets. Sandbase holds "cold" blobs + large versioned collections.
+
+```javascript
+// ADT-Hagre Router Logic
+
+class AdtHagreRouter {
+  
+  routeWrite(data: ShardData, size: usize, contentType: string): WriteTarget {
+    
+    // Metadata → Hagre always
+    if (isMetadata(data)) {
+      return WriteTarget::Hagre;
+    }
+    
+    // Small objects (< 10 MB) → Hagre
+    if (size < 10 * 1024 * 1024) {
+      return WriteTarget::Hagre;
+    }
+    
+    // Large blobs (>= 10 MB) → Sandbase
+    if (size >= 10 * 1024 * 1024) {
+      return WriteTarget::Sandbase;
+    }
+    
+    // Media (images, video) → Sandbase
+    if (isMediaType(contentType)) {
+      return WriteTarget::Sandbase;
+    }
+    
+    // Default: Hagre
+    return WriteTarget::Hagre;
+  }
+  
+  routeQuery(query: HagreQuery): QueryTarget {
+    
+    // Timestamp-based lookups → Hagre (fast path)
+    if (query.hasSingleTimestamp()) {
+      return QueryTarget::HagreCache;
+    }
+    
+    // Range scans → Hagre
+    if (query.isRangeScan()) {
+      return QueryTarget::HagreCache;
+    }
+    
+    // Vector similarity → Hagre + Sandbase lookup
+    if (query.isVectorSearch()) {
+      return QueryTarget::HagreThenSandbase;
+    }
+    
+    // Default: Hagre
+    return QueryTarget::HagreCache;
+  }
+}
+```
+
+### 2.3 Reality Shards → QCA Mapping
+
+**Convention:** Each reality_shard collection gets a Sandbase address.
+
+```
+Reality Shard: reality_shards
+├── Metadata (JSONB) → Hagre
+├── Vector Embeddings → Hagre
+├── History BLOBs → Sandbase
+└── Attached Files → Sandbase
+
+QCA Address Scheme:
+  qca://sn-{shard_id_hex}-v{version}.{chunk_idx}
+  
+  Example:
+  - Metadata snapshot: qca://sn-a1b2c3d4000-meta-v1
+  - History blob v1:   qca://sn-a1b2c3d4000-hist-v1
+  - History blob v2:   qca://sn-a1b2c3d4000-hist-v2
+  - Attachment file:   qca://s3-{deterministic_hash}
+```
+
+**ASD Path Mapping for Reality Shards:**
+
+```bash
+/ASD/SB/S/L/reality-shards/
+├── a1b2c3d4000-meta-v1.json         # Metadata (Structured type S)
+├── a1b2c3d4000-hist-v1.bin          # History archive (File type F)
+├── a1b2c3d4000-hist-v2.bin
+└── manifest-a1b2c3d4000.json        # Master manifest (references all versions)
+
+# Manifest structure:
+{
+  "manifest_version": "v1.2",
+  "manifest_qca": "qca://sn-a1b2c3d4000-manifest-v1",
+  "reality_shard_id": "a1b2c3d4000",
+  "parts": [
+    {
+      "type": "metadata",
+      "qca": "qca://sn-a1b2c3d4000-meta-v1",
+      "size": 45678,
+      "timestamp": "2025-01-15T10:30:00Z"
+    },
+    {
+      "type": "history",
+      "version": 1,
+      "qca": "qca://sn-a1b2c3d4000-hist-v1",
+      "size": 12345678,
+      "timestamp": "2025-01-15T10:25:00Z"
+    },
+    {
+      "type": "history",
+      "version": 2,
+      "qca": "qca://sn-a1b2c3d4000-hist-v2",
+      "size": 23456789,
+      "timestamp": "2025-01-15T11:00:00Z"
+    }
+  ]
+}
+```
+
+---
+
+## III. ADT-HAGRE ADAPTER DESIGN
+
+### 3.1 Component Architecture
+
+```
+ADT-Hagre Adapter (Hybrid Python/Rust)
+├── Python Orchestrator (soul/)
+│   ├── HagreProjection (processes Hagre transaction commits)
+│   ├── SandbaseRouter (routes blobs to Sandbase)
+│   ├── QcaGenerator (creates QCA addresses from shard data)
+│   └── ConsentEnforcer (validates AJO authority bindings)
+│
+└── Rust Bridge (cdylib FFI)
+    ├── QueryProjector (projects Hagre mutations into SB paths)
+    ├── PathResolver (QCA ↔ ASD mapping)
+    ├── StorageAdapter (write blobs, read metadata)
+    └── ManifestBuilder (creates/updates manifest files)
+```
+
+### 3.2 Core Types
+
+```rust
+// Core commit event (from Hagre)
+pub struct HagreCommitEvent {
+    pub commit_id: [u8; 32],           // SHA3-256 of commit
+    pub shard_id: [u8; 32],            // reality_shards.id
+    pub timestamp: u64,                // Epoch microseconds
+    pub actor_id: [u8; 32],            // Authority (AJO)
+    pub mutations: Vec<Mutation>,      // Changes to apply
+    pub hlc: u64,                      // Hybrid logical clock
+    pub consent_proof: Vec<u8>,        // Cryptographic consent
+}
+
+pub struct Mutation {
+    pub mutation_type: MutationType,   // Write | Delete | Replicate
+    pub data: Vec<u8>,                 // Payload
+    pub size_bytes: u64,               // For routing decision
+    pub content_hash: [u8; 32],        // For dedup
+    pub is_blob: bool,                 // Blob vs metadata
+}
+
+pub enum MutationType {
+    Write,                             // Add/update
+    Delete,                            // Soft delete
+    Replicate,                         // Multi-cloud copy
+    UpdateManifest,                    // Refresh metadata
+}
+
+pub struct QueryProjection {
+    pub query_id: [u8; 32],
+    pub query_type: QueryType,         // Metadata | BlobLookup | Vector
+    pub targets: Vec<StorageTarget>,   // Hagre | Sandbase | Both
+    pub consent_bound: bool,           // AJO enforced?
+    pub result_path: String,           // Where to store result
+}
+
+pub enum QueryType {
+    MetadataQuery,                     // SQL against Hagre
+    BlobLookup,                        // Fetch from Sandbase
+    VectorSimilarity,                  // pgvector search
+    ManifestQuery,                     // Read manifest.json
+}
+
+pub enum StorageTarget {
+    HagreCache,                        // Fast local query
+    SandbaseLocal,                     // /ASD/SB/L/*
+    SandbaseCloud,                     // /ASD/SB/C/*
+    SandbaseDecentralized,             // /ASD/SB/D/*
+}
+```
+
+### 3.3 Projection Flow
+
+```
+HagreCommitEvent (from Hagre)
+        ↓
+    [Deserialize]
+        ↓
+┌──────────────────────────┐
+│ Consent Validation (AJO) │ ← Verify authority binding
+└────────────┬─────────────┘
+             ↓
+┌──────────────────────────┐
+│ Mutation Router          │ ← Size-based routing
+│ • Metadata → Hagre       │
+│ • Large blob → Sandbase  │
+└────────────┬─────────────┘
+             ↓
+┌──────────────────────────┐
+│ QCA Generation           │ ← Create addresses
+│ qca://sn-{shard_id}      │
+└────────────┬─────────────┘
+             ↓
+┌──────────────────────────┐
+│ Write Operations         │ ← Parallel writes
+│ • Hagre: INSERT/UPDATE   │
+│ • Sandbase: PUT blob     │
+└────────────┬─────────────┘
+             ↓
+┌──────────────────────────┐
+│ Manifest Update          │ ← Reference catalog
+│ Updates manifest.json    │
+└────────────┬─────────────┘
+             ↓
+    [ProjectionResult]
+    Success | Error
+```
+
+### 3.4 Adapter Trait Implementation
+
+```rust
+use crate::adapter::ProjectionAdapter;
+use crate::core::{ProjectionResult, SrbCommitEvent};
+
+pub struct HagreProjector {
+    hagre_conn: String,        // PostgreSQL connection
+    sandbase_path: String,     // /ASD/SB/ root
+    consent_validator: Box<dyn ConsentValidator>,
+}
+
+impl ProjectionAdapter for HagreProjector {
+    
+    fn project(&mut self, event: &SrbCommitEvent) -> ProjectionResult {
+        
+        // 1. Parse as HagreCommitEvent
+        let hagre_event = deserialize_hagre_event(event)?;
+        
+        // 2. Validate consent
+        self.consent_validator.validate(&hagre_event.consent_proof)?;
+        
+        // 3. Route mutations
+        let (hagre_writes, sb_writes) = self.route_mutations(&hagre_event.mutations);
+        
+        // 4. Execute in parallel
+        let hagre_result = self.apply_hagre_mutations(hagre_writes)?;
+        let sb_result = self.apply_sandbase_mutations(sb_writes)?;
+        
+        // 5. Update manifests
+        self.update_shard_manifest(&hagre_event.shard_id)?;
+        
+        Ok(ProjectionResult {
+            status: "committed",
+            commit_id: event.commit_id.to_vec(),
+            mutations_applied: hagre_event.mutations.len(),
+        })
+    }
+}
+
+impl HagreProjector {
+    
+    fn route_mutations(&self, mutations: &[Mutation]) 
+        -> (Vec<Mutation>, Vec<Mutation>) {
+        
+        mutations.iter().partition(|m| {
+            if m.is_blob && m.size_bytes > 10 * 1024 * 1024 {
+                false  // → Sandbase
+            } else {
+                true   // → Hagre
+            }
+        })
+    }
+    
+    fn apply_hagre_mutations(&mut self, mutations: Vec<Mutation>) 
+        -> Result<usize> {
+        
+        // Execute via PostgreSQL prepared statements
+        // Transactional: all or nothing
+        
+        let mut conn = PgConnection::connect(&self.hagre_conn)?;
+        let mut count = 0;
+        
+        for mutation in mutations {
+            match mutation.mutation_type {
+                MutationType::Write => {
+                    conn.execute(
+                        "INSERT INTO reality_shards (id, data, version) 
+                         VALUES ($1, $2, $3)
+                         ON CONFLICT (id) DO UPDATE SET data = $2, version = $3"
+                    )?;
+                    count += 1;
+                },
+                MutationType::Delete => {
+                    conn.execute(
+                        "UPDATE reality_shards SET tombstone = NOW() WHERE id = $1"
+                    )?;
+                    count += 1;
+                },
+                _ => {}
+            }
+        }
+        
+        Ok(count)
+    }
+    
+    fn apply_sandbase_mutations(&mut self, mutations: Vec<Mutation>)
+        -> Result<usize> {
+        
+        // Write to Sandbase paths
+        // Generate QCA addresses
+        
+        let mut count = 0;
+        for mutation in mutations {
+            let qca = self.generate_qca(&mutation);
+            let path = self.resolve_qca_to_path(&qca)?;
+            
+            fs::write(&path, &mutation.data)?;
+            count += 1;
+        }
+        
+        Ok(count)
+    }
+    
+    fn generate_qca(&self, mutation: &Mutation) -> String {
+        // qca://sn-{shard_id}-{timestamp}-{hash}
+        let hash_hex = hex::encode(&mutation.content_hash);
+        format!("qca://sn-{}", &hash_hex[..20])
+    }
+    
+    fn update_shard_manifest(&mut self, shard_id: &[u8; 32]) 
+        -> Result<()> {
+        
+        // Read manifest
+        let manifest_path = format!(
+            "{}/reality-shards/manifest-{}.json",
+            self.sandbase_path,
+            hex::encode(shard_id)
+        );
+        
+        // Query Hagre for current state
+        let metadata = self.query_hagre_shard_metadata(shard_id)?;
+        
+        // Update manifest.json with new parts
+        let manifest = Manifest {
+            manifest_version: "v1.2".to_string(),
+            reality_shard_id: hex::encode(shard_id),
+            timestamp: chrono::Utc::now(),
+            parts: metadata.parts,
+        };
+        
+        // Write manifest
+        let json = serde_json::to_string_pretty(&manifest)?;
+        fs::write(&manifest_path, json)?;
+        
+        Ok(())
+    }
+}
+
+// Consent validation trait
+pub trait ConsentValidator {
+    fn validate(&self, proof: &[u8]) -> Result<()>;
+}
+
+pub struct AjoConsentValidator {
+    authority_id: [u8; 32],
+}
+
+impl ConsentValidator for AjoConsentValidator {
+    fn validate(&self, proof: &[u8]) -> Result<()> {
+        // Verify cryptographic signature against authority
+        // Follows AJO-RC sealing protocol
+        
+        // Pseudo-code:
+        // 1. Extract signature from proof
+        // 2. Recover public key from signature
+        // 3. Verify: recovered_key == authority_id
+        
+        Ok(())
+    }
+}
+```
+
+---
+
+## IV. REPLICATION & FAILOVER STRATEGY
+
+### 4.1 Three-Tier Replication Model
+
+```
+Tier 1: Local (Hagre Authority)
+├── Read: Fast (PostgreSQL)
+├── Write: Authoritative (commit log)
+└── Failure Impact: HIGH
+
+Tier 2: Cloud Regions (Sandbase)
+├── Read: Medium latency (S3, GCS, etc.)
+├── Write: Async replication
+└── Failure Impact: MEDIUM
+
+Tier 3: Decentralized (IPFS/Arweave)
+├── Read: Slow (DHT lookup)
+├── Write: Append-only log
+└── Failure Impact: LOW (data preservation)
+```
+
+### 4.2 Failover Flow
+
+```
+Hagre Local Unavailable (node down, network partition)
+        ↓
+Client Detects Timeout
+        ↓
+    [Fallback Decision]
+        ↓
+    Can we query from:
+    ├─> Cloud Tier? (S3 + manifest.json) → Read-only mode
+    ├─> Decentralized Tier? (IPFS) → Read historical only
+    └─> Both unavailable → Error with graceful degradation
+        
+Client resumes writes when Hagre recovers
+    ↓
+[Rebase and Consistency Check]
+    ↓
+    Verify no conflicts against Cloud Tier
+    ↓
+    Merge writes atomically
+```
+
+### 4.3 Manifest as Fence Protocol
+
+```javascript
+// Manifest.json acts as consensus mechanism
+
+{
+  "manifest_version": "v1.2",
+  "manifest_qca": "qca://sn-...",
+  "reality_shard_id": "a1b2c3d4",
+  
+  // Fence: latest committed version
+  "current_version": 42,
+  
+  // All known parts
+  "parts": [
+    { "type": "history", "version": 42, "qca": "...", "timestamp": "..." },
+    { "type": "history", "version": 41, "qca": "...", "timestamp": "..." },
+    ...
+  ],
+  
+  // Consensus metadata
+  "authority": {
+    "id": "ajo-sodina-..." ,
+    "timestamp": "2025-01-15T11:00:00Z",
+    "signature": "0xabcd..."
+  }
+}
+```
+
+**Use Case:** When recovering from failure, clients read manifest.json first to determine the authoritative version.
+
+---
+
+## V. INTEGRATION PHASES
+
+### Phase E: Sandbase Binding (From Hagre Phase Model)
+
+**Duration:** 2 weeks  
+**Owner:** Platform Engineering  
+**Blockers:** None (Hagre Phase D complete)
+
+#### E.1 Infrastructure Setup
+- [ ] Deploy Sandbase nodes (srb/sand)
+- [ ] Configure multi-cloud providers (S3, GCS, optional IPFS)
+- [ ] Setup ASD path hierarchy: `/ASD/SB/{F,S,K,J,G,C,P}/{L,C,D}/`
+- [ ] Test QCA generation and path resolution
+- [ ] Validate Sandbase ↔ Hagre network connectivity
+
+#### E.2 ADT-Hagre Adapter Implementation
+- [ ] Create `ha:/partners/hace/engine/me/srbe/adt-hagre/` directory
+- [ ] Implement Rust cdylib bridge (`src/lib.rs`)
+- [ ] Implement Python orchestrator (`soul/orch.py`)
+- [ ] Create projection trait for HagreProjector
+- [ ] Implement consent validator (AJO binding)
+- [ ] Write unit tests (target: 85% coverage)
+
+#### E.3 Integration Testing
+- [ ] Write Shard → QCA → Path roundtrip tests
+- [ ] Test blob routing (size-based partitioning)
+- [ ] Test manifest generation and updates
+- [ ] Test failover scenarios (local outage recovery)
+- [ ] Test multi-cloud replication
+
+#### E.4 Deployment Verification
+- [ ] Run end-to-end integration test with mock RC data
+- [ ] Verify Hagre ↔ Sandbase latencies
+- [ ] Validate manifest integrity checks
+- [ ] Test consent enforcement (reject unauthorized writes)
+- [ ] Benchmark: metadata query latency (target: < 100ms)
+
+### Phase F: Production Scaling (Future)
+- Implement smart cache eviction (Hagre)
+- Add multi-region failover orchestration
+- Implement manifest gossip protocol (eventual consistency)
+- Add monitoring & alerting (latency, storage growth, replication lag)
+
+---
+
+## VI. CONFIGURATION & DEPLOYMENT
+
+### 6.1 Environment Variables
+
+```bash
+# Hagre Connection
+HAGRE_DB_URL=postgresql://user:pass@localhost:5432/reda
+
+# Sandbase Paths
+SANDBASE_ROOT=/mnt/asd/SB
+SANDBASE_LOCAL_MODE=true
+
+# Providers
+SANDBASE_PROVIDER_S3_ENABLED=true
+SANDBASE_PROVIDER_S3_BUCKET=rc-shards-prod
+SANDBASE_PROVIDER_S3_REGION=us-west-2
+
+SANDBASE_PROVIDER_IPFS_ENABLED=false
+SANDBASE_PROVIDER_IPFS_API=http://ipfs.node:5001
+
+# Authority
+AUTHORITY_ID=ajo-sodina-era5
+CONSENT_VALIDATOR=AjoRc2025
+
+# Adapter
+ADT_HAGRE_LOG_LEVEL=info
+ADT_HAGRE_PROJECTION_TIMEOUT_MS=5000
+ADT_HAGRE_BLOB_SIZE_THRESHOLD=10485760  # 10 MB
+ADT_HAGRE_MAX_MANIFEST_SIZE=1048576     # 1 MB
+```
+
+### 6.2 Docker Compose for Local Dev
+
+```yaml
+version: '3.8'
+
+services:
+  hagre-postgres:
+    image: postgres:16-pgvector
+    environment:
+      POSTGRES_DB: reda
+      POSTGRES_USER: hagre
+      POSTGRES_PASSWORD: dev-only-password
+    ports:
+      - "5432:5432"
+    volumes:
+      - hagre_data:/var/lib/postgresql/data
+      - ./hagre/sql/:/docker-entrypoint-initdb.d/
+
+  sandbase-local:
+    image: sandbase:latest
+    environment:
+      SB_ROOT: /mnt/asd/SB
+      SB_MODE: local
+    ports:
+      - "9999:9999"  # SB API
+    volumes:
+      - sandbase_data:/mnt/asd/SB
+
+  adt-hagre-bridge:
+    build:
+      context: ./srbe/adt-hagre/rust
+      dockerfile: Dockerfile
+    environment:
+      HAGRE_DB_URL: postgresql://hagre:dev-only-password@hagre-postgres:5432/reda
+      SANDBASE_ROOT: /mnt/asd/SB
+    ports:
+      - "8888:8888"  # FFI bridge health check
+    depends_on:
+      - hagre-postgres
+      - sandbase-local
+
+volumes:
+  hagre_data:
+  sandbase_data:
+```
+
+---
+
+## VII. API & INTERFACE DESIGN
+
+### 7.1 Python Orchestrator API
+
+```python
+from adt_hagre import (
+    HagreProjector,
+    HagreCommitEvent,
+    ProjectionResult,
+    AjoConsentValidator,
+)
+
+# Initialize
+consent_validator = AjoConsentValidator(
+    authority_id="ajo-sodina-era5"
+)
+
+projector = HagreProjector(
+    hagre_db_url="postgresql://...",
+    sandbase_root="/mnt/asd/SB",
+    consent_validator=consent_validator,
+)
+
+# Process a commit
+event = HagreCommitEvent(
+    commit_id=b"...",  # SHA3-256
+    shard_id=b"a1b2c3d400000000...",
+    timestamp=int(time.time() * 1e6),
+    actor_id=b"ajo-sodina-...",
+    mutations=[...],
+    hlc=42,
+    consent_proof=b"...",  # Cryptographic signature
+)
+
+result: ProjectionResult = projector.project(event)
+print(f"Status: {result.status}")
+print(f"Mutations: {result.mutations_applied}")
+
+# Query manifest
+manifest = projector.get_manifest(shard_id=b"a1b2c3d400000000...")
+print(f"Current version: {manifest['current_version']}")
+print(f"Parts: {len(manifest['parts'])}")
+
+# Failover query
+fallback_data = projector.query_sandbase(
+    qca="qca://sn-a1b2c3d4000-hist-v1"
+)
+```
+
+### 7.2 Query API (Client-Facing)
+
+```python
+# Example: Read reality shard with Sandbase fallback
+
+from hagre import RealityShardQuery
+
+query = RealityShardQuery(
+    shard_id="a1b2c3d4000",
+    timestamp_range=(start_ts, end_ts),
+    include_embeddings=True,
+    fallback_to_sandbase=True,  # Automatic failover
+)
+
+result = hagre_client.query(query)
+
+if result.source == "hagre":
+    print(f"Metadata from PostgreSQL (fresh)")
+    print(f"Query latency: {result.latency_ms}ms")
+elif result.source == "sandbase":
+    print(f"Metadata from Sandbase manifest (stale, Hagre down)")
+    print(f"Fallback latency: {result.latency_ms}ms")
+```
+
+---
+
+## VIII. MONITORING & OBSERVABILITY
+
+### 8.1 Key Metrics
+
+```
+Adapter Layer Metrics:
+├── projection_latency_ms_p50/p95/p99
+├── mutation_routing_ratio (Hagre % vs Sandbase %)
+├── consent_validation_rate
+├── manifest_update_latency_ms
+├── sandbase_write_latency_ms
+└── failover_detection_time_ms
+
+Hagre Integration Metrics:
+├── reality_shards_total_count
+├── reality_shards_cached_bytes
+├── reality_shards_sandbase_refs
+├── vector_search_latency_ms
+└── authority_binding_success_rate
+
+Sandbase Integration Metrics:
+├── qca_generation_rate_per_sec
+├── path_resolution_cache_hit_rate
+├── multi_cloud_replication_lag_ms
+├── decentralized_tier_availability_%
+└── manifest_availability_by_region_%
+```
+
+### 8.2 Logging Strategy
+
+```
+Log Levels:
+├── ERROR: Failed consent validation, data loss risks, adapter crashes
+├── WARN: Failover triggered, slow mutations, replication lag
+├── INFO: Commit processed, manifest updated, provider switched
+└── DEBUG: Mutation routing decisions, QCA generation, path resolution
+
+Example Log Entry:
+  [2025-01-15T11:05:42.123Z] INFO adt-hagre: 
+    commit_id=e4a12c59a22d88f30dc7ea1f
+    shard_id=a1b2c3d400000000
+    mutations_hagre=3 mutations_sandbase=1
+    manifest_updated=true
+    consent=valid
+    latency_ms=24
+```
+
+---
+
+## IX. REFERENCE IMPLEMENTATION
+
+### 9.1 File Structure
+
+```
+ha:/partners/hace/engine/me/srbe/adt-hagre/
+├── Cargo.toml                    # Rust package manifest
+├── README.md                     # Developer guide
+├── src/
+│   ├── lib.rs                    # CDylib FFI entry point
+│   ├── projector.rs              # HagreProjector impl
+│   ├── router.rs                 # Mutation router
+│   ├── consent.rs                # AJO validation
+│   ├── qca.rs                    # QCA generation
+│   ├── manifest.rs               # Manifest operations
+│   └── tests/
+│       ├── projection_tests.rs
+│       ├── routing_tests.rs
+│       ├── consent_tests.rs
+│       └── manifest_tests.rs
+│
+├── soul/                         # Python orchestrator
+│   ├── __init__.py
+│   ├── orch.py                   # SrbeOrchestrator main
+│   ├── events.py                 # Event types
+│   ├── routes.py                 # Mutation routing logic
+│   └── tests/
+│       ├── test_orch.py
+│       ├── test_routes.py
+│       └── test_integration.py
+│
+└── examples/
+    ├── basic_projection.py        # Minimal example
+    ├── failover_recovery.py       # Fallback pattern
+    └── manifest_operations.py     # Manifest API
+```
+
+### 9.2 Cargo.toml Template
+
+```toml
+[package]
+name = "adt-hagre"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tokio = { version = "1.35", features = ["full"] }
+sqlx = { version = "0.7", features = ["postgres", "runtime-tokio"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+sha3 = "0.10"
+hex = "0.4"
+chrono = "0.4"
+tracing = "0.1"
+
+# FFI
+ffi-support = "0.4"
+libc = "0.2"
+
+# For consent validation
+ecdsa = "0.16"
+k256 = "0.13"
+
+[dev-dependencies]
+tempfile = "3.8"
+mockall = "0.12"
+```
+
+---
+
+## X. VALIDATION CHECKLIST
+
+- [ ] Architecture aligns with ALLIA abstraction (DNA/Core/IO/MOD)
+- [ ] Adapter follows SRBE hybrid pattern (Rust FFI + Python orchestrator)
+- [ ] QCA tagging schema supports version history (v1, v2, ...)
+- [ ] Consent validation binds to AJO authorities
+- [ ] Failover doesn't violate ACID semantics
+- [ ] Manifest design prevents split-brain scenarios
+- [ ] Path resolution supports all storage modes (L/C/D)
+- [ ] Replication strategy covers all 3 tiers
+- [ ] Monitoring covers critical latency paths
+- [ ] Configuration matches production scale (8GB → 100GB+ shards)
+
+---
+
+## CONCLUSION
+
+**Sandbase × Hagre integration** creates a unified data layer:
+
+1. **Query Power:** Hagre provides SQL + vector search + transactional properties
+2. **Storage Scalability:** Sandbase provides multi-cloud + P2P persistence
+3. **Authority Binding:** AJO consent layer bridges both systems
+4. **Resilience:** Three-tier replication ensures data survival across failure domains
+
+This architecture supports Era 5 vision of **decentralized intelligence** where reality shards persist across planets, clouds, and peer networks—while maintaining fast queries at the edge.
+
+---
+
+**Approved for Phase E Implementation**  
+CSA: Sodina  
+Date: Era 5 Foundation  
+Status: ✅ Ready for Engineering Handoff

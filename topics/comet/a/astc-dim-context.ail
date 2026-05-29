@@ -1,0 +1,142 @@
+---
+header:
+  id: RC://cosda.comet.authority.astc-dim-context.v1
+  intent: DECLARE_SCHEMA
+  status: CRITICAL
+  authority: CRD
+---
+
+# Authority Context (ASTC + DIM)
+
+## Critical Gap in v1.1
+
+```
+QIDE = path identity only
+```
+
+**Vấn đề**:
+- Spoof path vẫn xảy ra
+- Authority drift
+- Không đủ context để verify
+
+## v1.2 Requirement
+
+```
+QIDE + ASTC + DIM = Authority Context
+```
+
+## Components
+
+### 1. QIDE (Identity)
+```yaml
+function: "Path addressing + Entity identification"
+format: "ha:/node/rosa-01"
+output: "qide_path + identity"
+```
+
+### 2. ASTC (Authority Alignment)
+```yaml
+function: "Verify execution aligns with authority structure"
+check: "Does caller have permission for this action?"
+enforcement: "Block if ASTC misaligned"
+```
+
+**Example**:
+```
+Caller: qide://user.guest
+Action: reactor_shutdown
+ASTC Check: FAIL (guest không có quyền shutdown)
+Result: Execution blocked
+```
+
+### 3. DIM (Context Propagation)
+```yaml
+function: "Snapshot dimensional context at execution time"
+capture: "State of system when command issued"
+propagate: "DIM travels with execution through all stages"
+```
+
+**Purpose**:
+- Audit: "Tại thời điểm này, context là gì?"
+- Replay: "Tái tạo chính xác context để replay"
+- Legal: "Chứng minh context hợp lệ"
+
+## Complete Flow
+
+```
+[1] QIDE Resolve
+    → qide_path + identity
+
+[2] ASTC Check
+    → authority_aligned: true/false
+    → If false: BLOCK
+    → If true: Continue
+
+[3] DIM Injection
+    → dim_snapshot captured
+    → Bind to execution
+
+[4] Authority Context Complete
+    → QIDE + ASTC + DIM
+    → Ready for RC Binding
+```
+
+## Integration with RC Instance
+
+**Không có Authority Context → Không có RC Entry**
+
+```
+if (!ASTC.aligned || !DIM.captured) {
+  reject("Authority Context incomplete");
+  return;
+}
+
+rc_entry = RC.create({
+  qide: qide_path,
+  astc: authority_proof,
+  dim: context_snapshot
+});
+```
+
+## Security Implications
+
+### Without Authority Context
+- Phishing paths
+- Authority escalation
+- Context confusion
+- No audit trail
+
+### With Authority Context
+- Verified identity (QIDE)
+- Permission enforcement (ASTC)
+- Full context (DIM)
+- Complete audit capability
+
+## Implementation Requirements
+
+```yaml
+stage_2_astc_check:
+  input: qide_path + identity
+  process:
+    - Lookup permission matrix
+    - Check caller authority level
+    - Verify action allowed
+  output: authority_aligned (bool)
+  
+stage_3_dim_injection:
+  input: authority_aligned = true
+  process:
+    - Capture system state
+    - Snapshot dimensional context
+    - Bind to execution chain
+  output: dim_snapshot
+```
+
+## Canon Rule
+
+> "Mọi execution cần ASTC alignment. Không có DIM snapshot = không có legal proof."
+
+## Status
+- **Design**: COMPLETE (CRD specified)
+- **Implementation**: PENDING (CSA to define DIM schema)
+- **Enforcement**: PENDING (CTO to implement checks)

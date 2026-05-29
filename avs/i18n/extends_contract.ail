@@ -1,0 +1,98 @@
+---
+header:
+  id: SURFACE://avs.extends.contract.v1.0.0
+  intent: DECLARE_AVS_EXTENSION_FRAMEWORK
+  status: ACTIVE
+  locale: vi-85
+  created: 2026-03-22
+  author: CSA
+  write_authority: [CSA, CVA]
+---
+
+# AVS Extension Contract — Partner Widget Framework
+
+## I. Nguyên tắc
+
+```yaml
+laws:
+  - Partners extends AVS, không replace AVS Core
+  - Mọi widget phải khai báo target_slot hợp lệ
+  - ASTC gate bắt buộc cho slot.toolbar.action
+  - i18n bundle (vi-85 + en-US) bắt buộc kèm mọi extension
+  - Technical terms (RFN, APA, ASTC, ARA) KHÔNG được dịch
+```
+
+---
+
+## II. Slots
+
+```yaml
+slots:
+
+  slot.sidebar.primary:
+    type: NavGroup
+    max_items: 5
+    astc_required: false
+    i18n_required: true
+    example: "Trae Forge tool group"
+
+  slot.workspace.preview:
+    type: iData_Viewer
+    constraints: [mimetype_supported]
+    astc_required: false
+    i18n_required: true
+    example: "APA bundle viewer"
+
+  slot.toolbar.action:
+    type: ActionButton
+    astc_required: true      # authority_gate L2+ required
+    i18n_required: true
+    example: "Enforce Intent button"
+
+  slot.status_bar.metrics:
+    type: MetricChip
+    astc_required: false
+    i18n_required: false     # numeric display, no label needed
+    example: "APA burn-rate counter"
+```
+
+---
+
+## III. Partner Manifest Format
+
+```yaml
+# ha:/partners/<id>/surface/manifest.ail
+extension:
+  id: "<partner_id>.<widget_id>"
+  target_slot: "slot.sidebar.primary"
+  widget_class: "<DartClassName>"
+  i18n_ref: "ha:/partners/<id>/surface/i18n/"
+  capabilities: ["k.io.weld", "k.auth.gate"]  # optional
+  min_authority_level: 2   # L2_edge default
+```
+
+---
+
+## IV. Registration Flow
+
+```
+partner/manifest.ail
+    ↓ on_surface_init
+AVS resolver reads manifest
+    ↓
+validate slot + i18n_ref + capabilities
+    ↓ PASS
+RedaRegistry.register(extension.id, widget_builder)
+    ↓
+slot renders widget at correct position
+```
+
+---
+
+## V. i18n Hook
+
+```dart
+// Partner widget uses context.avsi18n(key) — resolved at render time
+// Fallback: partner_default → system_fallback (en-US)
+Text(context.avsi18n('trae.forge_tool.label'))
+```

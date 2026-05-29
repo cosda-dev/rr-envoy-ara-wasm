@@ -1,0 +1,151 @@
+# INFRA/IO/LOAD: Configuration Loader
+
+```yaml
+header:
+  id: OLYM://infra.io.load.v2.0.0
+  intent: DEFINE_CONFIG_LOADING
+  status: ACTIVE
+  scope: local
+  version: 2.0.0
+  parent: OLYM://infra.io.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+LOAD chịu trách nhiệm load configuration files từ filesystem và external sources, chuyển thành config_map để các stage khác consume.
+
+---
+
+## II. Position in Pipeline
+
+```
+Filesystem/External → [LOAD] → config_map
+```
+
+Support pipeline: có thể được gọi ở nhiều stage khác nhau.
+
+---
+
+## III. Supported Sources
+
+```yaml
+sources:
+  filesystem:
+    - .are/config.yaml
+    - .are/target.lock
+    - .are/profiles/*.yaml
+  environment:
+    - ARE_*
+    - HACE_*
+  external:
+    - http(s)://
+    - git://
+```
+
+---
+
+## IV. Config Map Structure
+
+```yaml
+config_map:
+  sources:
+    - path: string
+      type: file|env|http|git
+      loaded_at: iso8601
+      checksum: sha256
+  
+  values:
+    target_defaults: {}
+    profile_overrides: {}
+    variant_configs: {}
+    capability_mappings: {}
+  
+  metadata:
+    load_order: [string]
+    merge_strategy: last_wins|deep_merge|lattice
+```
+
+---
+
+## V. Load Pipeline
+
+```yaml
+load_pipeline:
+  stages:
+    - discover:
+        scan: [.are/, environment, external_urls]
+        pattern: "*.yaml|*.json|*.toml"
+    
+    - validate:
+        schema: config_schema_v2
+        on_error: warn_and_skip
+    
+    - merge:
+        strategy: lattice_merge
+        priority: [variant > profile > host > arch > default]
+    
+    - freeze:
+        output: immutable_config_map
+```
+
+---
+
+## VI. Merge Strategy
+
+```yaml
+merge_strategy:
+  name: lattice_merge
+  rules:
+    - scalar_values: last_wins
+    - maps: deep_merge
+    - arrays: append_unique
+    - null: preserve_existing
+  
+  priority_order:
+    1: variant_override
+    2: profile_config
+    3: host_config
+    4: arch_config
+    5: default_config
+```
+
+---
+
+## VII. Error Handling
+
+```yaml
+error_handling:
+  file_not_found:
+    action: skip
+    log: warn
+  parse_error:
+    action: skip
+    log: error
+  schema_violation:
+    action: warn_and_skip
+    log: warn
+  merge_conflict:
+    action: use_priority
+    log: info
+```
+
+---
+
+## VIII. Implementation Notes
+
+- Lazy loading: chỉ load khi cần
+- Caching: cache parsed configs
+- Watch mode: support hot reload (optional)
+- Atomic: load atomically, không partial state
+
+---
+
+## IX. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.v2.0.0
+  enforced_by: Config Loader Engine
+```

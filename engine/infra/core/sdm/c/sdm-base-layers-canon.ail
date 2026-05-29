@@ -1,0 +1,298 @@
+# SDM Flat / Rock / Sand — Canon Specification
+
+```yaml
+header:
+  id: OLYM://infra.core.sdm.base-layers.canon.v1.0.0
+  type: canon_spec
+  intent: DECLARE_FLAT_ROCK_SAND_CANON
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.sdm.canon.overview.v1.0.0
+  write_authority: [CSA, CTO]
+  created: 2026-03-22
+  author: CSA
+  synced_from: ha:/engine/hace/infra/core/sdm/{flat,rock,sand}/
+```
+
+---
+
+## I. Flatbase Core (`flat/`)
+
+```yaml
+crate: flatbase-core
+version: 0.1.0
+runtime: no_std
+publish: false
+deps: [atd, sdm-file-core]
+```
+
+### 1.1 Binary Layout
+
+```
+Slab format (little-endian):
+  [u16 count] [record_0] [record_1] ... [record_N]
+
+record:
+  [u16 klen][u16 vlen][k bytes][v bytes]
+```
+
+### 1.2 Module Map
+
+```yaml
+modules:
+  slab:
+    desc: Core slab reader/writer theo layout trên
+    operations: [read_key, write_entry, count]
+
+  backend:
+    desc: FileBackend trait + FileError
+    trait: FileBackend { read, write, flush }
+
+  config:
+    desc: BackendConfig + BackendFactory
+    types:
+      BackendKind: Native | Named(&str)
+      BackendConfig: { kind: BackendKind }
+    fn: map_backend(cfg, factory) → &dyn FileBackend
+```
+
+### 1.3 Use Case
+
+```
+nano/micro device: IoT sensor config, WASM bundle data
+no heap allocation, compile-time fixed layout
+inject backend via BackendFactory trait
+```
+
+---
+
+## II. Rockbase Core (`rock/`)
+
+```yaml
+crate: rockbase-core
+version: 0.1.0
+runtime: no_std (std + rocksdb optional via feature)
+publish: false
+features:
+  default: []
+  std: []
+  rocksdb: [std, dep:rocksdb]
+deps:
+  atd: ha:/engine/rr/infra/refine/atd
+  rocksdb: "0.22" (optional)
+```
+
+### 2.1 StorageProvider (C-safe fn-ptr trait)
+
+```rust
+struct StorageProvider {
+  authority: AuthorityId,   // newtype u64
+  ctx: *mut c_void,         // opaque context
+  read:  fn(ctx, key, out) → Result<usize, Error>,
+  write: fn(ctx, key, val) → Result<(), Error>,
+}
+
+// API:
+StorageProvider::new(ctx, read, write)
+StorageProvider::new_with_authority(authority, ctx, read, write)
+provider.read(key, out_buf) → Result<usize, Error>
+provider.write(key, value) → Result<(), Error>
+provider.authority() → AuthorityId
+```
+
+### 2.2 Error Types
+
+```yaml
+Error:
+  - NotFound
+  - BufferTooSmall
+  - ProviderFailure
+```
+
+### 2.3 Smoke Test
+
+```rust
+// smoke.rs — no_std roundtrip test
+smoke_roundtrip(provider: &StorageProvider) → Result<(), Error>
+  // writes "qca:/sn-smoke" → "rockbase"
+  // reads back, byte-compares
+  // validates SPI correctness without std
+```
+
+### 2.4 QCA Key Pattern
+
+Rock sử dụng QCA key scheme:
+```
+key format: "qca:/<px>-<qx>"
+ví dụ: b"qca:/sn-smoke"
+```
+
+### 2.5 Use Case
+
+```
+edge / mini device: persistent K/V với authority binding
+no_std core: chạy trên bare-metal / embedded OS
+feature "rocksdb": enable full RocksDB persistence
+AuthorityId tracking: mọi provider đều gắn authority
+```
+
+---
+
+## III. Sandbase Core (`sand/`)
+
+```yaml
+crate: sandbase-core
+version: 0.1.0
+runtime: no_std core + std via feature
+publish: false
+features:
+  default: []          # pure no_std
+  std: []              # enable std
+  flat: [flatbase-core] # flat backend
+  local: [std, flat, sdm-file-core]  # local file system
+  sqlite: [std, rusqlite/bundled]    # SQLite
+  mysql: []            # stub
+  mongo: []            # stub
+  postgre: []          # stub (Hagre là impl chính)
+deps:
+  atd: ha:/engine/rr/infra/refine/atd
+  flatbase-core: optional
+  rusqlite: "0.31" (optional, bundled)
+  sdm-file-core: optional
+```
+
+### 3.1 QCA v2.0 Encoder/Decoder (no_std)
+
+```yaml
+module: qca (sand/src/qca.rs)
+format: "qca:/<px>-<qx>"
+  QCA_PREFIX: b"qca:/"  (5 bytes)
+  px: [u8; 2]           (2-byte namespace prefix)
+  separator: b'-'
+  qx: &[u8]             (variable identifier)
+
+functions:
+  encode_qca(px, qx, out: &mut [u8]) → Result<usize, Error>
+  decode_qca(input, px_out: &mut [u8;2], qx_out: &mut [u8]) → Result<usize, Error>
+  encode_with_authority(key: &QcaKey, out) → Result<usize, Error>
+
+QcaKey:
+  authority: AuthorityId
+  px: [u8; 2]
+  qx: &[u8]
+
+errors:
+  InvalidFormat     # prefix không khớp hoặc không có '-'
+  BufferTooSmall    # output buffer nhỏ hơn encoded length
+
+test: roundtrip_qca — encode "sn"/"e4a12c59" rồi decode, assert equal
+```
+
+### 3.2 Adapter Trait
+
+```yaml
+module: adapter (sand/src/adapter.rs)
+desc: Backend adapter trait cho multi-backend switching
+pattern: inject backend qua feature flag
+```
+
+### 3.3 Runtime (std only)
+
+```yaml
+module: runtime (sand/src/runtime.rs)
+requires: feature = "std"
+desc: std runtime helpers cho sandbox execution
+```
+
+### 3.4 Backend Selection Matrix
+
+```
+Feature flag    → Backend
+─────────────────────────────
+(none)          → no_std core only
+std             → std helpers
+flat            → Flatbase file slab
+local           → Flatbase + sdm-file-core
+sqlite          → SQLite (rusqlite bundled)
+mysql           → (stub, future)
+mongo           → (stub, future)
+postgre         → (stub, Hagre là primary impl)
+```
+
+### 3.5 Use Case
+
+```
+mini device:   feature=local  → local file storage
+laptop/server: feature=sqlite → SQLite embedded DB
+cloud scale:   feature=postgre → route to Hagre (T3)
+QCA routing:   sand là canonical QCA address handler
+              cho tất cả T0-T2 storage
+```
+
+---
+
+## IV. Shared Patterns Across All Layers
+
+```yaml
+shared_patterns:
+  atd_dep: |
+    Tất cả 3 module (flat, rock, sand) đều depend vào
+    ha:/engine/rr/infra/refine/atd — ATD là
+    core sync primitive (AuthorityId, AtomicTypes, Duration)
+
+  qca_addressing: |
+    Rock: sử dụng QCA key trực tiếp (b"qca:/sn-*")
+    Sand: canonical QCA v2.0 encode/decode (no_std fixed buffer)
+    Flat: backend-agnostic, key format do caller định nghĩa
+
+  no_std_first: |
+    flat: #![no_std] hoàn toàn
+    rock: #![no_std] hoàn toàn (std là feature)
+    sand: #![cfg_attr(not(feature="std"), no_std)]
+
+  authority_binding: |
+    rock: AuthorityId trên mọi StorageProvider
+    sand: QcaKey.authority field
+    flat: chưa có (future: inject qua BackendFactory)
+    hagre: AJOGate + RCValidator (Phase 1 stub → Phase 2 full)
+
+  sdm_file_core_dep: |
+    flat và sand(local) đều depend vào
+    ha:/engine/rr/infra/core/sdm/file
+    → đây là shared file backend trait
+```
+
+---
+
+## V. Integration với Hagre (T2 → T3 Bridge)
+
+```
+sand (feature=postgre)
+  ↓ (future routing)
+Hagre HagreAdapter
+  ↓
+PostgreSQL + pgvector
+```
+
+Hiện tại: sand `postgre` feature là stub.
+Phase 2: sand sẽ route qua Hagre adapter khi `feature=postgre`.
+
+---
+
+## VI. Dependency Map (Full)
+
+```
+flatbase-core
+  └─ atd (rr/infra/refine/atd)
+  └─ sdm-file-core (rr/infra/core/sdm/file)
+
+rockbase-core
+  └─ atd (rr/infra/refine/atd)
+  └─ rocksdb "0.22" [optional, feature=rocksdb]
+
+sandbase-core
+  └─ atd (rr/infra/refine/atd)
+  └─ flatbase-core [optional, feature=flat]
+  └─ rusqlite "0.31" [optional, feature=sqlite, bundled]
+  └─ sdm-file-core [optional, feature=local]
+```

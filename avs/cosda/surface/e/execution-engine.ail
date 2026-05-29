@@ -1,0 +1,237 @@
+﻿# e/execution-engine.ail
+# COSDA SURFACE FACTORY — Execution Visualization Engine (DAGE-aligned)
+# "DAGE stream → ExecutionProvider → Timeline → Visual Engine"
+
+header:
+  id: COSDA://surface.execution.engine.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+
+# =============================================================================
+# I. DAGE PIPELINE MODEL
+# =============================================================================
+
+dage_pipeline:
+  flow: [pre_dispatch, inject_authority, verify, execute, commit]
+  enforcement: sequential  # Stage N khong the chay neu Stage N-1 chua success
+
+  stages:
+    pre_dispatch:
+      index: 0
+      color: system
+      icon: send
+      label: "Pre-Dispatch"
+      short: PRE
+
+    inject_authority:
+      index: 1
+      color: hi
+      icon: shield
+      label: "Inject Authority"
+      short: AUTH
+      note: "Stage nay glow manh nhat — authority binding"
+
+    verify:
+      index: 2
+      color: policy
+      icon: verified_user
+      label: "Verify"
+      short: VRF
+      note: "Fail o day → dung toan bo pipeline"
+
+    execute:
+      index: 3
+      color: node
+      icon: electric_bolt
+      label: "Execute"
+      short: EXE
+
+    commit:
+      index: 4
+      color: success
+      icon: task_alt
+      label: "Commit"
+      short: CMT
+
+  failure_propagation:
+    rule: "Neu fail o verify → dung toan bo pipeline"
+    visual: "node do (#FF1744) + glow failed"
+
+# =============================================================================
+# II. TIMELINE COMPONENT
+# =============================================================================
+
+cosda_timeline:
+  file: "lib/components/timeline/cosda_timeline.dart"
+  animation: true
+  features:
+    - "5-stage DAGE pipeline nodes"
+    - "Animated pulse on running stage (CosdaGlow.pulse)"
+    - "Gradient connectors between success stages"
+    - "Glow on success (CosdaGlow.node intensity 0.4)"
+    - "Red on failed (CosdaGlow.failed)"
+    - "compact mode (28px) vs normal (36px)"
+
+  color_logic:
+    if_success: CosdaTheme.success
+    if_running: CosdaTheme.running
+    if_failed:  CosdaTheme.failed
+    else_semantic_by_stage: true
+
+# =============================================================================
+# III. NODE MAP COMPONENT (CAEM-grade)
+# =============================================================================
+
+cosda_node_map:
+  file: "lib/components/node_map/cosda_node_map.dart"
+  engine: CustomPainter
+  features:
+    - "Canvas-based trust graph"
+    - "Edge travel dot animation (active connections)"
+    - "Per-node trust color + pulse animation"
+    - "selectedId → HI glow highlight"
+    - "Fractional position coordinates [0,1]"
+
+  edge_painter:
+    normal_edge:  { color: "#2A3558", width: 1.0 }
+    active_edge:  { color: "#00E5FF", width: 1.5, animated_dot: true }
+
+  default_nodes:
+    - { id: rosa,   trust: high,   position: [0.2, 0.3] }
+    - { id: helio,  trust: high,   position: [0.5, 0.15] }
+    - { id: hace,   trust: high,   position: [0.8, 0.3] }
+    - { id: trae,   trust: medium, position: [0.35, 0.65] }
+    - { id: sodina, trust: medium, position: [0.65, 0.65] }
+    - { id: ext1,   trust: low,    position: [0.15, 0.8] }
+
+  default_edges:
+    - { from: helio, to: rosa,   active: true }
+    - { from: helio, to: hace,   active: true }
+    - { from: rosa,  to: trae,   active: true }
+    - { from: hace,  to: sodina, active: false }
+    - { from: trae,  to: ext1,   active: false }
+
+# =============================================================================
+# IV. RECEPTOR COMPONENT (AI Vision Layer)
+# =============================================================================
+
+cosda_receptor:
+  file: "lib/components/receptor/cosda_receptor.dart"
+  features:
+    - "Scan-line animation (Era 5 signature) — repeat 2400ms"
+    - "Bounding boxes with confidence labels + color"
+    - "Radial heatmap gradient overlay"
+
+  bounding_box_colors:
+    confidence_high: { threshold: "> 0.7", color: "#00E676" }
+    confidence_mid:  { threshold: "0.4-0.7", color: "#FFD54F" }
+    confidence_low:  { threshold: "< 0.4", color: "#FF5252" }
+
+  heatmap:
+    painter: RadialGradient
+    colors: ["#0A0F1C", "#00E5FF", "#FFFFFF"]
+
+# =============================================================================
+# V. DRAG & DROP ENGINE (Interaction Layer)
+# =============================================================================
+
+drag_drop_engine:
+  file: "lib/components/drag_drop/drag_drop_engine.dart"
+
+  knowledge_particle:
+    fields:
+      id:              "QID / SKID"
+      label:           "Display name"
+      path:            "e.g. /.know/topics/uni-surface/..."
+      type:            "knowledge | node | rule | command | asset"
+      ascWeight:       "0.0-1.0 — ASC weight (authority score)"
+      requiredLevel:   "AuthorityLevel needed to drag"
+
+    types_and_colors:
+      knowledge: "#00E5FF"
+      node:      "#00C853"
+      rule:      "#7C4DFF"
+      command:   "#FFAB00"
+      asset:     "#00B0FF"
+
+  authority_gate:
+    rule: "canDrag returns false if currentLevel < requiredLevel"
+    hi_bypass: true
+    visual: "show lock icon if unauthorized, dim the card"
+
+  drop_zones:
+    stage:     { hint: "Nap vao Stage", trigger: "load particle to QPVM" }
+    console:   { hint: "Gui lenh",      trigger: "exec: particle.path" }
+    enforce:   { hint: "Enforce NKC",   trigger: "simulatePipeline()" }
+    nodeMap:   { hint: "Gan vao Node",  trigger: "node binding" }
+    allia:     { hint: "Hoi Sodina",    trigger: "send to Allia Talks" }
+    bottombar: { hint: "Ket noi",       trigger: "connection setup" }
+
+  glow_resonance:
+    description: "Khi hat bay qua drop zone → zone glow cyan + hint banner"
+    color: "#00E5FF"
+    animation: pulse (600ms repeat)
+    border_width_hot: 1.5
+    blur_radius: 12
+
+  aso_weight_rule:
+    min_asc_weight: 0.5
+    note: "Only particles with ASC weight > 0.5 accepted by default"
+    hi_bypass: "HI can drag any particle regardless of ASC"
+
+# =============================================================================
+# VI. ALLIA TALKS ENGINE
+# =============================================================================
+
+allia_talks:
+  file: "lib/components/stage/cosda_allia_talks.dart"
+  hia_default: Sodina
+  features:
+    - "HIA chat panel — right stage split"
+    - "Typing indicator with orbiting dots"
+    - "User / HIA / System message types"
+    - "Particle drop → auto-send analysis to Allia"
+
+  message_types:
+    user:   { bubble: level3, border: level4 }
+    hia:    { bubble: level2, border: "hi opacity 0.15", avatar: "hi-colored letter" }
+    system: { centered, italic, textDisabled }
+
+# =============================================================================
+# VII. MULTI-THEME ENGINE
+# =============================================================================
+
+multi_theme:
+  contract: UniTheme
+  hot_switch: true
+  device_detection: true
+
+  themes:
+    cosda:
+      desc: "Era 5 Signature — full effects, Pulse + Glow + Scan-line"
+      glowIntensity: 1.0
+      use_for: "Zeus Desktop, production Forge sessions"
+
+    lite:
+      desc: "Cat Lazy Tech — light effects, optimized RAM"
+      glowIntensity: 0.3
+      use_for: "Weak devices, quick processing"
+
+    modern:
+      desc: "Modern — reduced glow, cleaner aesthetics"
+      glowIntensity: 0.5
+      use_for: "VPS web sessions"
+
+    classic:
+      desc: "Terminal-style — minimal, stable"
+      glowIntensity: 0.0
+      use_for: "Lao lang, stability preference"
+
+  device_auto_resolve:
+    mobile:   lite
+    tablet:   modern
+    desktop:  cosda
+
+  semantic_invariant:
+    rule: "Semantic colors (hi/policy/node/system) KHONG duoc thay doi giua cac theme"
+    only_adjustable: [glowIntensity, background, text, borderRadius]

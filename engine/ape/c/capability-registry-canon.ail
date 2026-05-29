@@ -1,0 +1,180 @@
+---
+id: AIL://ha.engine.ape.capability-registry.canon.v1
+intent: DECLARE_CANON
+status: CANON
+entity: Capability Registry Canon
+language: en-core_vi-85
+---
+
+# Capability Registry Canon
+
+This canon defines the registry model used by APE Resolver and Hace CLI for capability discovery, compatibility resolution, and assembly.  
+Canon nay dinh nghia mo hinh registry duoc APE Resolver va Hace CLI su dung de discovery capability, resolve compatibility, va assembly.
+
+## Core Principle
+
+Capability must not be resolved directly from raw code or filesystem paths.  
+Capability khong duoc resolve truc tiep tu code tho hoac filesystem path.
+
+All capabilities must be declared and registered in a registry layer before they become discoverable and assemblable.  
+Moi capability phai duoc khai bao va dang ky vao tang registry truoc khi co the duoc discover va assemble.
+
+## Registry Mapping
+
+```yaml
+mapping:
+  - RFN
+  - Capability
+  - Artifact
+```
+
+Registry is the source of truth for:
+
+```yaml
+truth_roles:
+  - discoverable
+  - verifiable
+  - compatible
+  - trusted
+```
+
+## Registry Architecture
+
+```yaml
+registry_layers:
+  - capability_registry
+  - artifact_registry
+  - provider_registry
+  - compatibility_matrix
+```
+
+## 1. Capability Registry
+
+```yaml
+capability_entry:
+  capability_id:
+  rfn:
+  category:
+  description:
+  required_inputs:
+  produced_outputs:
+  supported_engines:
+  provider_scope:
+```
+
+## 2. Artifact Registry
+
+```yaml
+artifact_entry:
+  artifact_id:
+  type:
+  provider:
+  version:
+  rfn_supported:
+  capability_provided:
+  capability_required:
+  abi_version:
+  seal_grade:
+```
+
+## 3. Provider Registry
+
+```yaml
+provider_entry:
+  provider_id:
+  organization:
+  trust_grade:
+  contact:
+  artifact_count:
+```
+
+```yaml
+trust_grade:
+  - internal
+  - alliance
+  - verified_partner
+  - external
+```
+
+## 4. Compatibility Matrix
+
+```yaml
+compatibility_matrix:
+  artifact:
+  compatible_with:
+  required_adapter:
+  incompatible_with:
+  notes:
+```
+
+## Resolver Flow
+
+```yaml
+resolver_flow:
+  - intent_received
+  - resolve_rfn
+  - query_capability_registry
+  - list_candidate_artifacts
+  - filter_by_compatibility
+  - filter_by_trust
+  - select_best_match
+```
+
+## Hace CLI Integration
+
+```yaml
+cli_commands:
+  - hace cap:discover
+  - hace cap:inspect
+  - hace cap:providers
+  - hace cap:compatibility
+```
+
+Examples:
+
+```text
+hace cap:discover slug
+hace cap:inspect rfn:u.str.slug
+```
+
+## Registration Flow
+
+```yaml
+registration_flow:
+  - artifact_manifest_submit
+  - capability_declaration_check
+  - abi_validation
+  - compatibility_matrix_update
+  - seal_verification
+  - registry_publish
+```
+
+## Evidence and Audit
+
+```yaml
+registry_evidence:
+  - artifact_hash
+  - provider_signature
+  - registration_timestamp
+  - compatibility_revision
+```
+
+## Registry Storage
+
+```yaml
+registry_storage:
+  local:
+    path: T:/hace/.hace/registry
+  alliance:
+    path: ha:/cosda/registry
+  market:
+    path: helio:/capability-market
+```
+
+## Final Principle
+
+Capability Registry is the discovery brain of the ecosystem.  
+Capability Registry la bo nao discovery cua ecosystem.
+
+Without registry, intent-to-engine resolution becomes unsafe heuristic behavior.  
+Khong co registry, intent-to-engine resolution se tro thanh hanh vi heuristic khong an toan.

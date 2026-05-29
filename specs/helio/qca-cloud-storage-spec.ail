@@ -1,0 +1,70 @@
+---
+id: AIL://helio.storage.qca-cloud.spec.v1
+intent: DECLARE_SPEC
+status: DRAFT-STABLE
+entity: Helio QCA Cloud Storage Specification
+language: en-core_vi-85
+---
+
+# Helio QCA Cloud Storage Specification
+
+```yaml
+goal:
+  - use QCA as universal artifact locator for media and artifact storage
+  - support semantic routing, trust evaluation, and federated resolution
+storage_domains:
+  gala:
+    purpose: large_media_artifacts
+    examples: [video, audio, image, model, dataset, avatar]
+  cloud:
+    purpose: generic_object_storage
+    examples: [cap, map, avs, doc, artifact_bundle]
+  mirror:
+    purpose: external_storage_bridge
+    providers: [youtube, gcs, s3, ftp, minio, http]
+  cache:
+    purpose: edge_cached_artifacts
+uri_patterns:
+  - ho:/gala/<qca>
+  - ho:/cloud/<qca>
+  - ho:/mirror/<provider>/<external-id>
+qca_schema:
+  fields:
+    - schema_version
+    - entity_type
+    - owner_id
+    - timestamp
+    - atp
+    - content_address
+artifact_type_mapping:
+  CAP:
+    storage: ho:/cloud
+  MAP:
+    storage: ho:/gala
+  AVS:
+    storage: ho:/cloud
+  DOC:
+    storage: ho:/cloud
+trust_model:
+  atp:
+    range: 0-100
+    grades:
+      A: 90-100
+      B: 70-89
+      C: 50-69
+  evidence:
+    - provenance
+    - hash_verification
+    - owner_signature
+resolution_flow:
+  - read_schema_version
+  - load_schema_from_cache_or_registry
+  - decode_entity_type
+  - determine_storage_domain
+  - resolve_content_address
+  - fetch_artifact
+constraints:
+  - Helio must not require raw CID-only addressing for first-class artifacts.
+  - QCA resolvers must preserve both semantic and integrity layers through fetch.
+  - External mirror references may appear in content_address only if schema permits provider prefixes.
+```

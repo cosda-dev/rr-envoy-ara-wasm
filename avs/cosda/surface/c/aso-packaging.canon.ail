@@ -1,0 +1,177 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.aso-packaging.v1
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (line 8700-9500)
+```
+
+# ASO PACKAGING SPEC v1 (.aso file format)
+
+## Definition
+
+```
+.aso = Authority Surface Object (packaged)
+ASO != asset / widget
+ASO  = Executable + Ownable + Tradable Surface Unit
+     = Actor-capable Surface Unit
+```
+
+## File Structure
+
+```
+my-theme.aso
+├── manifest.ail          # Authority + metadata (REQUIRED)
+├── payload/
+│   ├── ui.dart           # Flutter widget/component
+│   ├── layout.json       # layout hints (wid-/lay-)
+│   ├── tokens.json       # design tokens (color, glow...)
+│   └── sound/            # optional aura assets
+├── logic/
+│   └── aqpi.wasm         # optional A-QPI execution logic
+├── assets/               # images, fonts, etc
+└── signature.al          # Alue seal (CRITICAL)
+```
+
+## Manifest Schema
+
+```yaml
+aso:
+  id:      "aso.theme.modern.v1"   # QID format
+  type:    "theme"                  # theme|widget|layout|audio|composite
+  version: "1.0.0"
+
+  author:
+    org:    "t3c"
+    signer: "qid://t3c.core"
+
+  runtime:
+    target:      "flutter"
+    min_surface: "1.0.0"
+
+  authority:
+    min_asc:        0.3
+    required_roles: [HI, DEV]
+
+  hooks:
+    - "lay-adaptive"
+    - "wid-theme-provider"
+    - "btn-enforce-style"
+
+  layout_hint:
+    preferred_zone: "global"
+    priority:       5
+
+  economy:
+    license: "commercial"  # public|private|paid
+    price:   12.5
+    royalty: 0.1
+    tradable: true
+
+  integrity:
+    hash: "sha256:..."
+    seal: "alue://..."
+```
+
+## ASO Types
+
+```yaml
+types:
+  theme:      { hooks: [wid-theme-provider, lay-adaptive] }
+  widget:     { hooks: [wid-*] }
+  layout:     { hooks: [lay-*] }
+  audio:      { hooks: [snd-*] }
+  composite:  { hooks: [wid-*, lay-*, snd-*] }
+```
+
+## Packaging Pipeline
+
+```bash
+# 1. Build
+avs build-aso ./modern-theme/
+# -> compiles ui.dart, minifies tokens, normalizes manifest
+
+# 2. Seal (Alue signature)
+avs seal-aso my-theme.aso --key=qid://t3c.core
+# -> creates signature.al
+# -> ensures: no tampering, authority not forged
+
+# 3. Publish to Marda
+avs publish my-theme.aso --to=ho:/marda/themes/
+```
+
+## Runtime Loading (AsoLoader in Dart)
+
+```dart
+class AsoLoader {
+  Future<void> load(File asoFile) async {
+    final bundle = await _unpack(asoFile);
+
+    // 1. Verify Alue seal
+    if (!verifyAlue(bundle.signature)) throw Exception("Invalid Authority Seal");
+
+    // 2. Parse manifest
+    final manifest = parseAil(bundle.manifest);
+
+    // 3. Authority gate
+    if (!authorityGate(manifest.authority)) return;  // silent reject
+
+    // 4. Register to SRS
+    SrsRegistry.register(AsoParticle(
+      id:         manifest.id,
+      layoutHint: manifest.layout_hint,
+      hooks:      manifest.hooks,
+    ));
+
+    // 5. Inject to runtime
+    _inject(bundle);
+  }
+}
+```
+
+## Multi-Namespace Resolution
+
+```yaml
+namespaces:
+  t:  local_core        # fallback
+  ho: helio_cloud       # cloud distribution
+  ha: partner_workspace # override (highest priority)
+
+priority_order:
+  1: ha  # partner refines override everything
+  2: ho  # cloud distribution
+  3: t   # core fallback
+
+resolver:
+  resolve(aid) -> _fromHa(aid) ?? _fromHo(aid) ?? _fromT(aid)
+```
+
+## Security Model
+
+```yaml
+security:
+  seal_required: true      # Alue signature mandatory
+  wasm_isolated: true      # aqpi.wasm runs in WASM isolate
+  authority_gate: true     # min_asc checked before mount
+  capabilities:
+    - render_only
+    - layout_adjust
+    - sound_play
+
+reject_if:
+  - aso_without_seal
+  - aso_authority_insufficient
+  - conflicting_layout_override
+  - malicious_hook (infinite_loop / state_mutation)
+```
+
+## Economy (Marda-ready)
+
+```yaml
+marda_economy:
+  ownership:  "nft-like (transferable)"
+  royalty:    "0.1 (10% to creator on each activation)"
+  ledger:     "Poly Ledger (PL) event emission per use"
+  settlement: [ownership_transfer, royalty_split, local_ingest]
+```

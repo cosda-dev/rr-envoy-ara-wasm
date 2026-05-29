@@ -1,0 +1,42 @@
+﻿---
+header:
+  id: RC://rosa.hyda.desktop_scanner.runtime.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: HI://Gatong
+  issued_by: CSA
+  updated_at: "2026-03-13"
+  location: ha:/.know/rosa/hace/hydas/desktop-scanner/r/02-runtime-spec.ail
+  source_ref:
+    - "T:/docs/rosa/hyda/hace-desktop-scanner/Hace Desktop Scanner Architecture.html"
+---
+
+# Runtime Spec — Hyda Desktop Scanner
+
+## Narrative
+
+Runtime tối ưu là **Rust core + Python soul (optional) + Dart surface**.
+Rust chạy FS scanner và RAC publisher để đạt tốc độ và kiểm soát cao.
+Python chỉ xử lý phân tích tri thức, không chạy trong core kernel.
+Mọi publish đều qua RAC, gắn authority token và có thể ghi RAC capsule.
+
+## Technical
+
+```yaml
+runtime_stack:
+  core: rust
+  soul: python_optional
+  surface: dart
+pipeline:
+  - scan_local_fs
+  - build_resource_index
+  - publish_rac
+rac:
+  envelope: required
+  authority_gate: required
+  transport: comet_network
+performance:
+  target: low_latency_high_throughput
+```

@@ -1,0 +1,150 @@
+---
+header:
+  id: "AIL://ha.know.topics.skel.d.usage-guide.v1"
+  intent: DECLARE_DRAFT
+  status: DRAFT
+  locale: vi-85
+  topic: skel
+  zone: d
+  author: CSA
+  date: 2026-03-22
+  promote_to: c
+  review_by: CSA
+---
+
+# SKEL Usage Guide — Viber & Partner L4
+
+## Dành cho ai?
+
+- **Viber (L5):** Dùng no-code/low-code, prompt-based — copy template, fill config
+- **Partner L4 (Extender):** Bắt đầu hook_impl hoặc plugin mới
+- **Partner L3 (Producer):** Reference khi khởi tạo Atom/APE mới
+
+---
+
+## Quick Start
+
+### 1. NAP (Hàm thuần — nhanh nhất)
+
+```bash
+# Copy template
+cp ha:/.hace/skel/nap/pure/nap_template.rs  \
+   my_feature/nap_my_feature.rs
+
+# Fill vào file
+# - Đổi tên function
+# - Implement logic (max 10 lines)
+# - Không cần manifest
+```
+
+```rust
+// Kết quả mong đợi:
+pub fn my_feature(input: InputType) -> OutputType {
+    // logic tại đây — tối đa 10 lines
+    transform(input)
+}
+```
+
+---
+
+### 2. APE (Service đầy đủ)
+
+```bash
+# Copy template
+cp -r ha:/.hace/skel/ape/service/  my_service/
+
+# Cấu trúc sau copy:
+my_service/
+├── dna/
+│   ├── identity.toml   ← fill: name, version, partner
+│   └── traits.rs       ← implement trait cho APE này
+├── core/
+│   ├── orch.rs         ← orchestration logic
+│   └── ara.rs          ← authority binding
+├── io/
+│   ├── ipo.rs          ← input/process/output
+│   └── peg.rs          ← port/execute/gate
+├── x/                  ← để trống ban đầu
+└── manifest.ail        ← PHẢI fill trước khi run
+```
+
+**Bước bắt buộc — fill manifest.ail:**
+
+```yaml
+# manifest.ail — điền 5 fields này trước
+header:
+  id: "AIL://my_domain.my_service.v1"
+  status: DRAFT
+  authority: "L3_partner"   # hoặc L4, L5
+
+metadata:
+  name: "MyService"
+  scale: APE
+
+authority:
+  ladder_level: L3_partner
+  token_tier: sw_tier
+```
+
+---
+
+### 3. Hook Implementation (L4 Extender)
+
+```bash
+# Copy hook template
+cp ha:/.hace/skel/hook/impl/hook_template.rs  \
+   hooks/hook_pre_exec_my_feature.rs
+
+# Bind vào hookpoint đã declared (KHÔNG tạo mới)
+```
+
+```rust
+// Pattern chuẩn cho hook impl
+#[hook_bind(hookpoint_id = "pre_execution", level = "L4_ext")]
+pub fn my_pre_exec_hook(input: AbiPacket) -> HookResult {
+    // transform hoặc validate
+    // emit_apa! nếu cần evidence
+    HookResult::Pass(transformed_input)
+}
+```
+
+---
+
+## ⚠️ Những lỗi thường gặp
+
+```yaml
+mistakes:
+  1:
+    wrong: "Tự thêm hookpoint mới vào x/"
+    right: "Chỉ impl hookpoint đã declared bởi L3+ owner"
+
+  2:
+    wrong: "Bỏ manifest.ail"
+    right: "manifest.ail là bắt buộc — CAEM dùng nó để map"
+
+  3:
+    wrong: "Đặt business logic trong io/rac/"
+    right: "io/ chỉ chứa IPO/PEG/RAC protocol — logic trong core/"
+
+  4:
+    wrong: "Copy trực tiếp từ rr/ source"
+    right: "Copy từ skel/ templates — không đụng rr root"
+
+  5:
+    wrong: "Dùng std::thread, std::time, std::fs"
+    right: "Dùng hasi::tube, hasi::moment, hasi::rb (pre-wired trong template)"
+```
+
+---
+
+## Checklist trước khi submit
+
+```yaml
+checklist:
+  - "manifest.ail đã fill: id, name, scale, authority_level"
+  - "FES dir structure đúng (dna/core/io/x/)"
+  - "Không dùng std::* trực tiếp"
+  - "evidence emit path có sẵn (emit_apa! macro)"
+  - "Nếu L4: đã bind hookpoint hợp lệ (không tạo mới)"
+  - "Nếu L5 Viber: chỉ dùng config surface, không write core"
+```

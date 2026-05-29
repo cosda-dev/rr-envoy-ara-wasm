@@ -1,0 +1,173 @@
+# RAC BICATEGORY FOUNDATION
+## Nền tảng lý thuyết phạm trù hai chiều cho RAC
+
+```yaml
+header:
+  id: RC://rac.bicat-foundation.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.rac.bicat.foundation"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "rac"
+  seal_date: "{{to_be_sealed}}"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+  rule:
+    - "deterministic-build-rule.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**RAC (Remote Actor Call / Remote Actor Command)** là cơ chế tương tác giữa các Actor trong hệ ROS, được mô hình hóa qua **lý thuyết bicategory** — đảm bảo tính đúng đắn toán học và khả năng kiểm chứng hình thức (formal verification).
+
+RAC không phải RPC đơn thuần. RAC là:
+- Authority-bound invocation
+- Governance-checked at every hop
+- Formally composable via bicategory laws
+- Ledger-traceable
+
+---
+
+## 📐 BICATEGORY MODEL
+
+### Định nghĩa
+
+RAC được mô hình hóa như một **bicategory B** với:
+
+```yaml
+bicategory:
+  definition:
+    name: "RAC_Bicat"
+    objects: "Actors (A1, A2, A3, AO, AC)"
+    morphisms_1:
+      name: "RAC calls (1-cells)"
+      notation: "f: Ax → Ay"
+      meaning: "Actor Ax gọi Actor Ay"
+    morphisms_2:
+      name: "RAC transformations (2-cells)"
+      notation: "α: f ⇒ g"
+      meaning: "Biến đổi giữa hai cách gọi, ví dụ delegation re-routing"
+```
+
+### Ba luật bicategory
+
+```yaml
+bicat_laws:
+  horizontal_composition:
+    rule: "Nếu f: A → B và g: B → C thì g∘f: A → C"
+    meaning: "RAC call có thể chain qua nhiều actor"
+    authority_constraint: "Mỗi bước phải verify authority scope"
+
+  vertical_composition:
+    rule: "Nếu α: f ⇒ g và β: g ⇒ h thì β·α: f ⇒ h"
+    meaning: "Delegation re-routing có thể compose"
+    authority_constraint: "Scope không được expand qua re-routing"
+
+  interchange_law:
+    rule: "(β∘α)·(δ∘γ) = (β·δ)∘(α·γ)"
+    meaning: "Thứ tự compose không ảnh hưởng kết quả"
+    authority_constraint: "S-B3R phải preserved dưới interchange"
+```
+
+---
+
+## 🔗 RAC CATEGORIES
+
+```yaml
+rac_types:
+  rac_a1_to_a3:
+    notation: "RAC(A1, A3)"
+    meaning: "Owner A1 ra lệnh trực tiếp cho A3 (owned actor)"
+    authority: "Full owner authority"
+    governance: "ARME validates ownership chain"
+
+  rac_a2_to_a3:
+    notation: "RAC(A2, A3)"
+    meaning: "Operator A2 gọi A3 trong phạm vi được delegate"
+    authority: "Scoped operator authority"
+    governance: "ARME validates delegation + TTL"
+
+  rac_a1_to_a1:
+    notation: "RAC(A1, A1)"
+    meaning: "Peer-to-peer owner call — federation contract"
+    authority: "Mutual agreement required"
+    governance: "RWL layer alignment + ar-contract"
+
+  rac_ao_to_ac:
+    notation: "RAC(AO, AC)"
+    meaning: "Org unit gọi Actor Cluster"
+    authority: "Hierarchical org authority"
+    governance: "Delegation propagates down AO hierarchy"
+```
+
+---
+
+## 📊 FORMAL COMPOSITION RULES
+
+```yaml
+composition_rules:
+  rule_chain:
+    precondition: "authority(f) ⊆ owner_mask(Ax)"
+    postcondition: "authority(g∘f) = min(authority(f), authority(g))"
+    invariant: "Không được escalate qua chain"
+
+  ttl_chain:
+    rule: "TTL(g∘f) = min(TTL(f), TTL(g))"
+    meaning: "TTL rút ngắn theo bước yếu nhất"
+
+  scope_chain:
+    rule: "scope(g∘f) = scope(f) ∩ scope(g)"
+    meaning: "Scope là giao — không mở rộng"
+
+  realm_chain:
+    rule: "realm(g∘f) must be compatible"
+    check: "ARME realm_mask_verify"
+```
+
+---
+
+## 🔐 AUTHORITY INVARIANTS
+
+```yaml
+authority_invariants:
+  no_escalation:
+    statement: "∀ f: Ax → Ay, authority(f) ⊄ owner(Ax)"
+    formal: "Γ ⊢ ar-owner(A1,A3) cannot be derived from operator path"
+
+  scope_monotone:
+    statement: "scope(g∘f) ≤ scope(f) ∧ scope(g∘f) ≤ scope(g)"
+
+  ttl_bounded:
+    statement: "TTL(f) is finite and decreasing"
+
+  realm_consistent:
+    statement: "realm(f) ∈ allowed_realms(Ax)"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  layer: "constitution"
+  enforced_by: "ARME (Authority Right Management Engine)"
+  verified_by: "ABC (Authority Bicategory Calculus)"
+  sealed_by: "Alue Seal Protocol"
+  principle: "Quân tử - không vượt quyền HI"
+```
+
+---
+
+**END: rac/01-bicat-foundation.ail v1.0.0**

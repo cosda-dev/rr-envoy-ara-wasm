@@ -1,0 +1,951 @@
+---
+id: "AIL://ha.know.topics.haceptor.ape-architecture.v1"
+intent: DECLARE_ARCHITECTURE
+type: executor_architecture
+status: CANONICAL
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CSA + CGE"
+classification: CORE—ALLIA
+depends_on:
+  - haceptor-o-a-e-model.ail
+  - haceptor-ara-manifest.ail
+  - haceptor-rc-binding.ail
+  - hyda-coda-system-architecture.ail
+  - caem-fractal-hierarchy-v2.ail
+---
+
+# Haceptor APE Architecture — Allia Process Executor Framework
+
+> **Status:** CANONICAL | **Date:** 2026-03-19
+>
+> Defines the **APE (Allia Process Executor)** architecture in the context of
+> Cosda/Rosa distributed systems and Haceptor as a sovereign Allia actor.
+>
+> **Core Principle:** APE is the universal execution unit that bridges
+> cognitive intent (Coda) with physical action (Hyda), mediated by
+> authority (ARA) and policy (RC).
+
+---
+
+## PART I: APE CONCEPTUAL FRAMEWORK
+
+### 1.1 What is APE?
+
+```yaml
+ape_definition:
+  
+  full_name: "Allia Process Executor / Actor Process Executor"
+  
+  conceptual:
+    "APE is the instantiation of the E (Execute) layer in the O-A-E model."
+    "APE is a stateless executor that runs within authority and resource bounds."
+    "APE is the concrete mechanism by which Intent becomes Reality."
+  
+  operational:
+    "APE is a lightweight, ephemeral process that executes a single skill/action."
+    "APE is created fresh for each Intent and destroyed after execution completes."
+    "APE enforces three-filter pipeline: ARA check → RC check → Constraint validation."
+  
+  allia_context:
+    "In Era 5 architecture, APE is part of the 'Allia' family:"
+    "  - Alliat (Tech artifact): Software/service component"
+    "  - Alliag (Agent): AI/agent actor (e.g., Coda)"
+    "  - Alliah (Human): Human actor (e.g., Sodina)"
+    "  - APE: The executor bridge between cognitive (Coda) and physical (Hyda)"
+  
+  haceptor_role:
+    "In Haceptor (sovereign Allia), APE is the main execution engine."
+    "Haceptor collectively owns APE pool; no single APE owns state."
+    "APE runs both on Hyda (local device) and Coda (cloud), with different engines."
+
+ape_lifecycle:
+  |
+  ┌─────────────────────────────────────────────────────────┐
+  │ 1. Creation: Intent arrives via Ant Tubes               │
+  │    └─ APE<'action> instantiated (lifetime scoped)       │
+  │                                                         │
+  │ 2. Authority: ARA policy checked                        │
+  │    └─ source_authority >= required_rights? → PASS/FAIL │
+  │                                                         │
+  │ 3. Policy: RC constraints validated                     │
+  │    └─ skill ∈ allowed_skills? limits OK? → PASS/FAIL   │
+  │                                                         │
+  │ 4. Wrapping: Skill integrity verified                   │
+  │    └─ Is skill AMO-wrapped (not raw shell)? → YES/NO   │
+  │                                                         │
+  │ 5. Metering: Resource limits established               │
+  │    └─ CPU/memory/disk budgets from RC set              │
+  │                                                         │
+  │ 6. Execution: RR engine runs skill deterministically   │
+  │    └─ Output produced (text, file, state change)       │
+  │                                                         │
+  │ 7. Evidence: CommitLog + ZE-Proof generated            │
+  │    └─ Immutable record appended (audit trail)          │
+  │                                                         │
+  │ 8. Destruction: APE<'action> lifetime expires          │
+  │    └─ All state cleaned up; no persistence             │
+  └─────────────────────────────────────────────────────────┘
+```
+
+### 1.2 APE vs Traditional RPC vs Haceptor Intent Model
+
+```yaml
+comparison_three_paradigms:
+  
+  traditional_rpc:
+    name: "Remote Procedure Call (OpenClaw)"
+    mechanism: "Function call over network"
+    trust_model: "Trust pairing (paired devices)"
+    cost: "1. Establish connection 2. Send params 3. Execute 4. Return result"
+    problems:
+      - "No authority verification (trusts connection)"
+      - "No resource limits (runaway code possible)"
+      - "No evidence logging (blame after failure)"
+      - "Centralized gateway (single point of failure)"
+      - "IP-based addressing (brittle, trackable)"
+  
+  haceptor_intent_model:
+    name: "Intent Exchange + APE (via RAC-A2A)"
+    mechanism: "Authority-aware Intent broadcast"
+    trust_model: "Authority verification (ARA + RC)"
+    cost: "1. ARA check 2. RC check 3. Create APE 4. Meter resources 5. Execute 6. Evidence"
+    benefits:
+      - "✅ Authority explicit (every APE verifies ARA)"
+      - "✅ Resource bounded (RC metering prevents runaway)"
+      - "✅ Evidence immutable (CommitLog + ZE-Proof)"
+      - "✅ Mesh topology (no single gateway)"
+      - "✅ RNA addressing (permanent device identity)"
+  
+  key_difference:
+    openClaw: "Questions asked AFTER failure → Too late"
+    Haceptor: "Authority verified BEFORE execution → Prevention by design"
+
+  cost_breakdown_example:
+    openClaw_tax_scan:
+      trust_pairing: "5 sec (if paired)"
+      network_latency: "50 ms"
+      execution: "10 sec"
+      no_audit: "0 sec"
+      total: "~15 sec (no evidence)"
+    
+    haceptor_tax_scan:
+      ara_check: "5 ms (policy lookup)"
+      rc_check: "10 ms (constraint validation)"
+      ape_creation: "10 ms (lightweight instantiation)"
+      skill_execution: "10 sec (actual work)"
+      evidence_generation: "50 ms (ZE-Proof + CommitLog)"
+      total: "~10.1 sec (with immutable audit trail)"
+      
+      observation: "APE overhead is negligible compared to RPC setup"
+```
+
+---
+
+## PART II: APE ARCHITECTURE IN COSDA/ROSA SYSTEMS
+
+### 2.1 APE on Rosa (Hyda) — Device Layer
+
+```yaml
+hyda_ape_architecture:
+  
+  purpose: "Local device execution; direct hardware access"
+  location: "On-device Rosa node (Hyda instance)"
+  language: "Rust (no_std, minimal dependencies)"
+  root: "ha:/rosa/hace/Hyda/Engine/APE/"
+  
+  core_structure:
+    
+    ape_bootstrap:
+      description: "APE instantiation and lifecycle management"
+      components:
+        - "IntentReceiver: Listen on Ant Tubes for Intent"
+        - "APEFactory: Spawn APE<'action> instances"
+        - "LifetimeManager: Track 'action lifetime scope"
+        - "InstancePool: Manage APE pool (avoid allocation thrashing)"
+      
+      code_pattern: |
+        struct APE<'action> {
+          owner: Hyda,                          // Who spawned this APE
+          authority: ARA<LOCAL>,                // Narrowed from Sodina→LOCAL
+          executor: RR,                         // Royda Reactor engine
+          lifetime: PhantomData<'action>,      // Scoped to action
+          resource_meter: ResourceMeter,        // CPU/mem/disk tracking
+          intent: Intent,                       // What to execute
+        }
+        
+        impl<'action> APE<'action> {
+          fn new(intent: Intent) -> Self { /* spawn */ }
+          fn execute(&mut self) -> Result { /* run */ }
+          fn cleanup(self) { /* destroy */ }
+        }
+    
+    authority_layer:
+      description: "ARA enforcement on Hyda"
+      responsibilities:
+        - "Load ARA policy for Intent source"
+        - "Compare source authority >= target required_rights"
+        - "PASS: Continue to RC check"
+        - "FAIL: SILENT_DROP (log, no notification)"
+      
+      example_check: |
+        // Intent from Sodina to execute 'tax:scanning'
+        required_rights = ARA::RX  // Read + Execute
+        source_authority = ARA::GLOBAL  // Sodina
+        
+        // Global >= Read+Execute? YES ✓
+        // → Proceed to RC check
+        
+        // Intent from Unknown to execute 'system:reboot'
+        required_rights = ARA::X  // Execute
+        source_authority = ARA::UNKNOWN
+        
+        // Unknown >= Execute? NO ✗
+        // → SILENT_DROP (logged, no error to Coda)
+    
+    policy_layer:
+      description: "RC constraint enforcement"
+      responsibilities:
+        - "Load RC document matching Intent.goal"
+        - "Verify Intent.goal ∈ RC.allowed_skills"
+        - "Check all constraints from RC"
+        - "PASS: Create metering context"
+        - "FAIL: SILENT_DROP"
+      
+      rc_constraints_enforced:
+        - "max_duration_ms: Kill APE if exceeds"
+        - "max_disk_mb: Block writes beyond limit"
+        - "max_external_api_calls: Count API calls, reject >limit"
+        - "max_concurrent_intents: Queue overflow → drop"
+        - "network_isolation: Allow/forbid network access"
+        - "filesystem_isolation: Restrict file access zones"
+      
+      skill_wrapping_check:
+        - "Only execute AMO-wrapped skills"
+        - "Forbidden: shell_exec, raw_socket, unrestricted_file_delete"
+        - "Allowed: peekaboo, mouse, keyboard, file:safe"
+    
+    execution_layer:
+      description: "RR engine with metering and evidence"
+      responsibilities:
+        - "Run skill deterministically via RR"
+        - "Track resource consumption (CPU, memory, disk)"
+        - "Catch exceptions (resource exceeded → immediate stop)"
+        - "Measure execution time"
+        - "Capture skill output (text, files, state change)"
+      
+      metering_example: |
+        struct ResourceMeter {
+          start_time: Instant,
+          cpu_percent: Gauge,      // Monitor CPU usage
+          memory_bytes: Gauge,     // Current RSS
+          disk_bytes: Gauge,       // File writes
+          api_calls: Counter,      // External API invocations
+        }
+        
+        // Tax scan with constraints:
+        // max_duration: 300s, max_disk: 500MB, max_api: 10
+        
+        loop {
+          elapsed = now() - start_time;
+          if elapsed > 300s { break; }  // Timeout
+          if disk_bytes > 500MB { break; }  // Disk limit
+          if api_calls > 10 { break; }  // API limit
+          
+          // Execute skill step
+        }
+    
+    evidence_layer:
+      description: "Immutable audit trail"
+      responsibilities:
+        - "Create CommitLog entry (action record)"
+        - "Generate ZE-Proof (hash chain proof)"
+        - "Sign with AJO key"
+        - "Append to RockDB (immutable append-only)"
+      
+      evidence_structure: |
+        struct CommitLogEntry {
+          timestamp: u64,
+          intent_id: UUID,
+          source_actor: FID,
+          target_skill: String,
+          authority_granted: ARA,
+          rc_constraints: RC,
+          execution_time_ms: u64,
+          resources_used: ResourceMeter,
+          output: SkillOutput,
+          status: ExecutionStatus,  // SUCCESS, TIMEOUT, RESOURCE_EXCEED, etc.
+          ze_proof: CompactProof,
+        }
+        
+        // Stored in RockDB: hyda.local/commitlog/TIMESTAMP_ACTION_ID
+        // Readable by: Hyda (owner), Coda (read-only mirror)
+        // Immutable: RockDB schema enforces append-only
+  
+  subsystems_on_hyda:
+    
+    ant_bush_subscriber:
+      name: "Ant Tubes Intent Reception"
+      function: "Listen for Intent broadcasts from Coda"
+      protocol: "RAC-A2A (mesh topology, no central hub)"
+      message_format: "Intent { goal, params, signature, timestamp }"
+    
+    amo_manager:
+      name: "AMO (Authority Module Object) Loader"
+      function: "Load wrapped skills and verify signatures"
+      security: "Cryptographic signature on skill file"
+      cache: "LRU cache for frequently loaded skills"
+    
+    double_check_gate:
+      name: "User Confirmation for Destructive Actions"
+      function: "Pause execution and wait for Sodina confirmation (30s window)"
+      triggers: "file:delete, pay, account:change, permission:grant"
+      mechanism: "Sodina sees prompt via Hacer Studio → clicks APPROVE/DENY"
+    
+    skill_executor:
+      name: "RR + Macro Engine"
+      function: "Run AMO-wrapped skill deterministically"
+      isolation: "Container-like execution (no cross-APE state)"
+      output: "Text, files, side effects (mouse, keyboard, actuators)"
+    
+    rockdb_writer:
+      name: "CommitLog Persistence"
+      function: "Append immutable evidence records"
+      schema: "Append-only (RockDB enforces)"
+      durability: "fsync to disk on every commit"
+    
+    mirror_sync_sender:
+      name: "Result Broadcaster to Coda"
+      function: "Send execution result + evidence back to Coda"
+      protocol: "Mirror-Sync (2Hz heartbeat, 30s batch window)"
+      content: "Success/failure, output data, ZE-Proof, metrics"
+
+ape_execution_example_hyda:
+  scenario: "Sodina initiates tax document scan"
+  
+  timeline: |
+    
+    [0ms] Hyda receives Intent via Ant Tubes
+    ├─ intent.goal = "scan:tax:pdf"
+    ├─ intent.source = "FID:cosda:coda.wide"
+    ├─ intent.rc = "rc://haceptor:tax_processing:v2"
+    └─ intent.signature = "signed_by_sodina"
+    
+    [5ms] APE<'tax_scan_001'> instantiated
+    ├─ owner = Hyda
+    ├─ authority = ARA<LOCAL, [R,W,X]>  (narrowed from Sodina's GLOBAL)
+    ├─ lifetime_scope = 'tax_scan_001
+    └─ resource_meter = ResourceMeter::new()
+    
+    [5ms] ARA Authority Check
+    ├─ Load ARA policy for Coda source
+    ├─ Coda authority = ARA<RX>  (Read+Execute)
+    ├─ Required = ARA<R>  (Scan requires Read of docs)
+    ├─ RX >= R? YES ✓
+    └─ → Proceed to RC check
+    
+    [10ms] RC Policy Check
+    ├─ Load RC: rc://haceptor:tax_processing:v2
+    ├─ Intent.goal = "scan:tax:pdf"
+    ├─ "scan:tax:pdf" ∈ allowed_skills? YES ✓
+    ├─ Check constraints:
+    │  ├─ max_duration: 300s (5 min) — enough for PDF scan
+    │  ├─ max_disk: 500MB — enough for batch of PDFs
+    │  ├─ max_api_calls: 10 — OCR needs ~3-5 calls
+    │  └─ filesystem: ~/Documents/Tax/ only — OK
+    └─ All checks PASS ✓
+    
+    [10ms] Wrapping Check
+    ├─ APE loads skill: peekaboo:v1 (screenshot)
+    ├─ Signature verified? YES ✓
+    ├─ Is AMO-wrapped? YES ✓
+    └─ Safe to execute ✓
+    
+    [50ms] Double-Check Gate (if destructive)
+    ├─ This is READ-ONLY, no user confirmation needed
+    └─ → Skip Double-Check
+    
+    [50ms] Execution Begins (RR Engine)
+    ├─ start_time = 50ms
+    ├─ Execute peekaboo:v1
+    │  ├─ Capture screen
+    │  ├─ Convert to searchable PDF
+    │  ├─ Feed to OCR API (call 1/10)
+    │  └─ Extract text (task completion 1 of 5 documents)
+    ├─ Monitor resources
+    │  ├─ elapsed = 2s
+    │  ├─ memory = 45MB (< 500MB limit)
+    │  └─ api_calls = 1 (< 10 limit)
+    └─ Continue...
+    
+    [10100ms] Execution Completes
+    ├─ All 5 documents scanned
+    ├─ Total elapsed = 10s (< 300s limit) ✓
+    ├─ Total disk used = 250MB (< 500MB limit) ✓
+    ├─ Total API calls = 5 (< 10 limit) ✓
+    └─ Result = {scanned_count: 5, text_extracted: 42000 chars}
+    
+    [10100ms] Evidence Generation
+    ├─ Create CommitLogEntry
+    │  ├─ timestamp = 10100ms
+    │  ├─ intent_id = intent.id
+    │  ├─ source_actor = "FID:cosda:coda.wide"
+    │  ├─ authority_granted = ARA<LOCAL, [R]>
+    │  ├─ resources_used = {elapsed: 10s, disk: 250MB, api: 5}
+    │  └─ status = SUCCESS
+    ├─ Generate ZE-Proof
+    │  ├─ hash_chain = sha256(prev_entry) || entry_data
+    │  └─ signature = sign_with_ajo_key(hash_chain)
+    └─ Write to RockDB (immutable)
+    
+    [10150ms] Mirror-Sync Send
+    ├─ Package result, evidence, metrics
+    ├─ Send to Coda via Ant Tubes
+    └─ Coda receives updated mirror (can read result)
+    
+    [10150ms] APE<'tax_scan_001'> Destroyed
+    ├─ lifetime 'tax_scan_001 expires
+    ├─ All resources deallocated
+    ├─ No persistent state remains
+    └─ → Ready for next Intent
+```
+
+### 2.2 APE on Cosda (Coda) — Cloud Cognitive Layer
+
+```yaml
+coda_ape_architecture:
+  
+  purpose: "Cloud reasoning and intent generation"
+  location: "Cloud Cosda node (Coda cluster)"
+  language: "Python, LLM APIs, SQL"
+  root: "ha:/cosda/hace/Coda/Engine/APE/"
+  
+  key_difference_from_hyda:
+    "Coda APE is NOT an executor; it's a PROPOSER"
+    "Coda APE reads results, reasons, and broadcasts Intent"
+    "Coda APE has READ-ONLY authority (cannot mutate Hyda)"
+  
+  core_structure:
+    
+    intent_reception_layer:
+      description: "Receive Sodina's objective from Hacer Studio"
+      components:
+        - "HIInterface: Human Intent → structured Objective"
+        - "ObjectiveParsing: Natural language → goal + parameters"
+        - "IntentPlanning: LLM decompose goal into action sequence"
+      
+      example: |
+        Sodina says: "Handle my taxes by scanning documents and filing electronically"
+        
+        Objective parsed:
+        ├─ goal: "complete_tax_filing"
+        ├─ subtasks: [
+        │   "scan_tax_documents",
+        │   "extract_key_information",
+        │   "validate_amounts",
+        │   "file_electronically"
+        │ ]
+        └─ constraints: "non-destructive", "safe", "high_confidence"
+    
+    mirror_sync_reception_layer:
+      description: "Receive Hyda results via mirror-sync (continuous)"
+      components:
+        - "MirrorSyncListener: Subscribe to Hyda results"
+        - "ScreenBuffering: Store recent frames (FPS controlled)"
+        - "EvidenceVerification: Validate ZE-Proofs from Hyda"
+        - "ResultStore: Keep 30-day rolling log of all results"
+      
+      feedback_loop: |
+        Coda observes Hyda state continuously:
+        ├─ Every 2Hz: MirrorFrame arrives (screen, state, metrics)
+        ├─ Every 30s: EvidenceBatch arrives (CommitLog entries + ZE-Proofs)
+        ├─ Coda reasoning thread: "What next?"
+        └─ Coda broadcasts Intent: "Hyda, please do [next_action]"
+    
+    cognitive_engine_layer:
+      description: "LLM-based reasoning and planning"
+      components:
+        - "VisionLLM: Understand screen content (OCR + semantic)"
+        - "SemanticGraph: Map UI elements to semantic meaning"
+        - "PlanningEngine: Decompose goal into executable steps"
+        - "ARMESolver: Association Mapping Engine (find resources)"
+        - "RiskAssessment: Detect potential failures (guardrails)"
+      
+      reasoning_pattern: |
+        while goal_not_met && attempt < max_attempts:
+          
+          current_state = mirror_sync.latest_frame()
+          task_progress = evidence_store.get_progress()
+          
+          next_step = vision_llm.reasoning(
+            goal=objective,
+            current_state=current_state,
+            already_done=task_progress,
+            constraints=constraints
+          )
+          
+          if next_step.is_risky():
+            double_check_required = True
+          
+          intent = Intent(
+            goal=next_step,
+            params=next_step.extract_parameters(current_state),
+            rc_required=next_step.matching_rc(),
+            risk_level=next_step.assess_risk()
+          )
+          
+          broadcast_intent_to_hyda(intent)
+          
+          wait_for_mirror_sync_result(timeout=timeout)
+    
+    intent_broadcast_layer:
+      description: "Formulate and broadcast Intent to Hyda"
+      components:
+        - "IntentPacker: Serialize intent + metadata"
+        - "RCMatcher: Find RC document matching intent.goal"
+        - "IntentSigner: Sign with Sodina's key (ASC signature)"
+        - "AntBroadcaster: Broadcast via Ant Tubes (mesh)"
+      
+      intent_format: |
+        Intent {
+          id: UUID,
+          goal: String,                 // "scan:tax:pdf"
+          params: Map<String, Any>,     // { file_path: "~/Documents/Tax", ... }
+          source: FID,                  // "FID:cosda:coda.wide"
+          rc: RCDocument,               // RC defining constraints
+          signature: Signature,         // Signed by ASC (Sodina's delegated authority)
+          timestamp: u64,
+          priority: PriorityLevel,      // NORMAL, HIGH, MAX
+          target_filter: TargetFilter,  // Which Hyda nodes can execute? (e.g., "region=us")
+        }
+        
+        // Broadcast via Ant Tubes (mesh topology)
+        // Hyda nodes subscribe to goals matching their capability
+        // Hyda filter by target_filter (region, SKU, capability)
+    
+    reasoning_loop_example:
+      scenario: "Coda guiding Hyda through tax scanning"
+      
+      timeline: |
+        
+        [0s] Sodina says: "Scan my tax documents"
+        └─ Objective: goal=[scan, extract, validate, file]
+        
+        [1s] Coda observes Hyda screen via mirror-sync
+        ├─ Current screen: Desktop
+        ├─ Documents found: None visible
+        └─ Next step: Open file browser
+        
+        [1s] Coda broadcasts Intent-1
+        ├─ goal: "open:file_browser"
+        ├─ params: { target_dir: "~/Documents/Tax" }
+        ├─ rc: rc://haceptor:general_computer_use:v1 (permissive)
+        └─ signature: signed_by_sodina
+        
+        [2s] Hyda executes Intent-1
+        ├─ ARA check: Can Coda authorize file_browser? YES ✓
+        ├─ RC check: Allowed? YES ✓
+        ├─ Execute: File browser opens + navigates
+        ├─ Evidence: CommitLog entry + ZE-Proof
+        └─ Result sent to Coda via mirror-sync
+        
+        [2.5s] Coda observes new state
+        ├─ Screen: File browser showing ~/Documents/Tax
+        ├─ Files found: [tax_2025_A.pdf, tax_2025_B.pdf, ... (5 files)]
+        └─ Next step: Scan documents with OCR
+        
+        [2.5s] Coda broadcasts Intent-2
+        ├─ goal: "scan:tax:pdf"
+        ├─ params: { files: [list of 5 PDFs] }
+        ├─ rc: rc://haceptor:tax_processing:v2 (specific constraints)
+        └─ signature: signed_by_sodina
+        
+        [3s] Hyda executes Intent-2 (see Hyda timeline above)
+        └─ Takes 10 seconds + metering (documented in Hyda section)
+        
+        [13s] Coda receives result
+        ├─ Evidence: All 5 documents scanned + OCR extracted
+        ├─ Data: 42000 chars of text (tax forms, schedules, etc.)
+        ├─ Coda LLM analyzes: "Are income amounts consistent? Any red flags?"
+        └─ Assessment: "Looks complete and valid. Ready to file."
+        
+        [13.5s] Coda broadcasts Intent-3
+        ├─ goal: "file:electronically:irs"
+        ├─ params: { tax_data: <extracted>, filing_type: "1040" }
+        ├─ rc: rc://haceptor:tax_filing:v1 (high-trust, handles network)
+        └─ requires_double_check: false (Sodina pre-authorized)
+        
+        [14s] Hyda executes Intent-3
+        ├─ ARA check: Can Coda authorize electronic filing? YES ✓
+        ├─ RC check: Only IRS domain allowed? YES ✓
+        ├─ Network isolation: Allowed? YES ✓
+        ├─ Execute: Form submitted, confirmation code received
+        ├─ Evidence: Filed successfully
+        └─ Result sent to Coda
+        
+        [14.5s] Coda receives filing confirmation
+        ├─ Status: "Tax return filed successfully"
+        ├─ Confirmation: "IRS reference #2026-TX-1234567"
+        └─ Report to Sodina: "All done! Your taxes filed."
+        
+        [15s] Sodina sees completion message in Hacer Studio
+        ├─ Audit trail: 3 Intents executed in 15 seconds
+        ├─ Evidence: All steps immutably logged
+        └─ Next: Can review full history or print evidence
+```
+
+---
+
+## PART III: APE IN HACEPTOR AS A SOVEREIGN ALLIA
+
+### 3.1 Haceptor as APE Orchestrator
+
+```yaml
+haceptor_ape_ownership:
+  
+  principle:
+    "Haceptor (Hyda + Coda collectively) OWNS the APE execution pool."
+    "Individual APE instances have no persistent state."
+    "APE lifespan = Intent lifespan (created, executed, destroyed)."
+  
+  ownership_model:
+    hyda_owns_local_ape:
+      "Hyda owns APE instances running on local device"
+      "Hyda can refuse APE creation if policy violated"
+      "Hyda maintains CommitLog (immutable evidence only)"
+    
+    coda_proposes_ape:
+      "Coda proposes Intent → triggers APE creation"
+      "Coda cannot force Hyda to create APE"
+      "Coda can only request (broadcast Intent)"
+    
+    sodina_authorizes:
+      "Sodina (constitutional owner) delegates authority to Hyda/Coda"
+      "Sodina can see all APE activity (audit transparency)"
+      "Sodina cannot directly manipulate APE (must go through governance)"
+  
+  collective_responsibility:
+    "Haceptor = mutual accountability"
+    "If Hyda refuses to execute valid Intent → Coda logs refusal"
+    "If Hyda violates policy → Coda detects and escalates"
+    "If Coda proposes harmful Intent → Hyda's ARA check rejects"
+
+haceptor_ape_diversity:
+  
+  ape_variants_in_haceptor:
+    
+    alliat_ape:
+      name: "Technical APE"
+      capability: "Software services, APIs, integrations"
+      example: "OCR service (third-party), PDF processing, database queries"
+      security: "Wrapped in AMO (Authority Module Object)"
+      authority: "Limited RX rights (read + execute specific skill)"
+    
+    alliag_ape:
+      name: "Agent APE"
+      capability: "AI/ML reasoning, planning, decision-making"
+      example: "Coda LLM engine, vision model, semantic analysis"
+      security: "Sandboxed (Cosda cloud, no hardware access)"
+      authority: "Read-only authority on Hyda results (mirror-sync)"
+    
+    alliah_ape:
+      name: "Human APE"
+      capability: "User actions, decisions, confirmations"
+      example: "Sodina clicking Double-Check button, approving Intent"
+      security: "UI/UX controls, confirmation timeout"
+      authority: "Constitutional (ultimate authority)"
+    
+    alliar_ape:
+      name: "Robot APE"
+      capability: "Hardware control, sensor reading"
+      example: "Mouse/keyboard actuator, screen capture sensor"
+      security: "Isolated to device (no network)"
+      authority: "LOCAL (cannot affect other devices)"
+    
+    alliac_ape:
+      name: "Cluster APE"
+      capability: "Parallel/distributed execution"
+      example: "Map-reduce over multiple tax documents"
+      security: "Coordination via REM (ROSA Execute Mapping)"
+      authority: "Inherited from parent cluster policy"
+
+ape_clustering_in_haceptor:
+  
+  scenario: "Scanning 100 tax documents (batch job)"
+  
+  traditional_approach:
+    "Execute sequentially: APE₁ (doc1), APE₂ (doc2), ... APE₁₀₀ (doc100)"
+    "Total time: ~1000 seconds (if 10s per doc)"
+    "Problem: Very slow for large batches"
+  
+  haceptor_cluster_approach:
+    "Create AC (Actor Cluster) with N parallel APE instances"
+    "Each APE handles subset of documents"
+    "REM coordinates across cluster"
+    "Total time: ~100 seconds (10 APE instances in parallel)"
+    
+    architecture: |
+      Intent: scan:tax:pdf:batch
+      ├─ docs: [1..100]
+      ├─ strategy: parallel (N=10 APE instances)
+      └─ rc: rc://haceptor:batch_processing:v1
+      
+      Haceptor creates AC (Actor Cluster):
+      ├─ APE₁: docs 1-10
+      ├─ APE₂: docs 11-20
+      ├─ ...
+      ├─ APE₁₀: docs 91-100
+      └─ Coordination: Wait for all APE instances to complete
+      
+      REM zoom levels:
+      ├─ L2 (Cluster): AC overview (10 APE instances, 100 docs total)
+      ├─ L4 (Actor): Individual APE status (progress % per instance)
+      ├─ L5 (Executor): APE detail (current doc, resource usage)
+      ├─ L6 (Engine): Skill being executed (peekaboo, OCR, etc.)
+      ├─ L7 (Reactor): RR bytecode (low-level execution)
+      └─ L8 (Instruction): CPU instruction (if debugging needed)
+      
+      Result aggregation:
+      ├─ Collect results from all 10 APE instances
+      ├─ Merge outputs (all 100 docs scanned)
+      ├─ Generate unified evidence (batched ZE-Proof)
+      ├─ Write to Hyda CommitLog (single entry: "Batch scan completed")
+      └─ Mirror-sync to Coda (results + metrics)
+```
+
+### 3.2 APE Interaction with O-A-E Model
+
+```yaml
+ape_o_a_e_mapping:
+  
+  ownership_o_layer:
+    "Who creates and owns APE instances?"
+    haceptor_collectively: "Hyda + Coda = Haceptor Allia"
+    hyda_custodian: "Hyda custodians the device and APE execution"
+    individual_ape: "Each APE instance is ephemeral (no ownership transfer)"
+    principle: "1 Hyda owner, N ACT (Allia Collective Trust) borrows"
+  
+  authority_a_layer:
+    "What rights does APE have?"
+    ara_narrowing: |
+      Sodina (GLOBAL) 
+      ↓ delegates to Coda
+      Coda (READ-ONLY + INTENT broadcast)
+      ↓ broadcasts Intent
+      Hyda (LOCAL on device)
+      ↓ creates APE with narrowed authority
+      APE (METERED within RC constraints)
+    
+    ape_authority_vector: "ARA<METERED, [R,W,X], TEMPORARY>"
+    
+    rights_granted:
+      read: "R — Read Intent params, local files, sensor data"
+      write: "W — Write to CommitLog (append), temp files, actuators"
+      execute: "X — Execute wrapped skill, not shell commands"
+    
+    constraints:
+      temporal: "APE lifetime = Intent lifetime (creation to destruction)"
+      resource: "CPU, memory, disk, network limits from RC"
+      capability: "Only skills in RC.allowed_skills can run"
+      isolation: "Cannot communicate with other APE instances"
+  
+  execution_e_layer:
+    "How does APE execute?"
+    executor: "RR (Royda Reactor) — deterministic engine"
+    metering: "ResourceMeter tracks all resource usage"
+    evidence: "ZE-Proof + CommitLog capture execution proof"
+    
+    execution_contract: |
+      if ARA_check.pass && RC_check.pass:
+        ape.execute()
+      else:
+        SILENT_DROP()  // No error, just log and stop
+      
+      // Evidence ALWAYS generated, regardless of pass/fail
+      commit_log.append(entry)
+      poly_ledger.append(ze_proof)
+
+ape_constraints_from_rc:
+  
+  resource_constraints:
+    max_duration_ms:
+      description: "Maximum execution time"
+      enforcement: "Timer interrupt; APE killed if exceeded"
+      example: "300000 ms (5 minutes for tax scan)"
+    
+    max_disk_mb:
+      description: "Maximum disk writes"
+      enforcement: "Write syscall interception; deny if exceeded"
+      example: "500 MB for tax processing"
+    
+    max_external_api_calls:
+      description: "Maximum remote API invocations"
+      enforcement: "Counter; reject if exceeded"
+      example: "10 calls for OCR service"
+    
+    max_concurrent_intents:
+      description: "Parallel execution limit"
+      enforcement: "Admission control at Hyda level"
+      example: "1 (serialize tax operations)"
+    
+    network_isolation:
+      description: "Network access permissions"
+      enforcement: "Firewall rules at kernel level"
+      options: ["none" (no network), "internal" (only LAN), "all" (internet)]
+    
+    filesystem_isolation:
+      description: "File access zones"
+      enforcement: "Path-based ACL"
+      example: "~/Documents/Tax/ only" or "/tmp/ for temp files"
+  
+  skill_constraints:
+    allowed_skills:
+      description: "Whitelist of executable skills"
+      example: ["peekaboo:v1", "mouse:v1", "keyboard:v1", "file:safe:v1"]
+    
+    forbidden_skills:
+      description: "Blacklist of dangerous skills"
+      example: ["shell_exec", "system:reboot", "file:unrestricted:delete"]
+    
+    evidence_requirement:
+      description: "Must generate immutable proof"
+      always_required: true
+      types: ["CommitLog entry", "ZE-Proof with AJO signature"]
+```
+
+---
+
+## PART IV: APE GOVERNANCE & COMPLIANCE
+
+### 4.1 APE Lifecycle Guarantees
+
+```yaml
+ape_lifecycle_guarantees:
+  
+  guarantee_1_authority_verified:
+    description: "Every APE execution is authority-verified before creation"
+    enforcement: "ARA check before APE_factory::new()"
+    implication: "No APE runs without explicit authority"
+    audit: "PASS/FAIL recorded in CommitLog"
+  
+  guarantee_2_policy_enforced:
+    description: "RC constraints are enforced throughout APE lifetime"
+    enforcement: "ResourceMeter + kernel-level limits"
+    implication: "No resource leak or runaway code possible"
+    audit: "Resource usage reported in CommitLog"
+  
+  guarantee_3_evidence_immutable:
+    description: "Evidence cannot be deleted or modified"
+    enforcement: "RockDB append-only + ZE-Proof signatures"
+    implication: "Full audit trail forever preserved"
+    audit: "Poly Ledger contains immutable global record"
+  
+  guarantee_4_stateless_execution:
+    description: "APE has no persistent state between invocations"
+    enforcement: "Lifetime scoping + cleanup on destruction"
+    implication: "No state corruption or data leakage between APE instances"
+    audit: "Fresh APE instance created for each Intent"
+  
+  guarantee_5_safety_on_refusal:
+    description: "If Hyda refuses, system goes to safe state"
+    enforcement: "SILENT_DROP pattern"
+    implication: "No error messages leak to untrusted sources"
+    audit: "Refusal reason logged locally (Hyda only)"
+
+ape_anomaly_detection:
+  
+  red_flag_1_authority_escalation:
+    detect: "APE authority increases (should only narrow)"
+    example: "APE suddenly has RWX when only R was granted"
+    response: "Immediate APE termination + security alert"
+  
+  red_flag_2_resource_abuse:
+    detect: "Resource usage exceeds RC constraints"
+    example: "Disk write exceeds 500MB limit (budget now 600MB)"
+    response: "Kill APE + investigate process memory map"
+  
+  red_flag_3_forbidden_skill_execution:
+    detect: "Skill not in RC.allowed_skills tries to run"
+    example: "shell_exec invoked when only peekaboo allowed"
+    response: "Reject + SILENT_DROP + log as violation attempt"
+  
+  red_flag_4_evidence_tampering:
+    detect: "CommitLog entry modified or deleted"
+    example: "CommitLog entry hash changes after write"
+    response: "RockDB immutability check fails + alert CSA"
+  
+  red_flag_5_intent_timeout:
+    detect: "APE execution exceeds max_duration"
+    example: "Tax scan still running after 300 seconds"
+    response: "Force timeout + kill APE + partial result + evidence"
+```
+
+### 4.2 APE Auditability
+
+```yaml
+ape_audit_trail:
+  
+  what_gets_recorded:
+    - "Every APE creation (timestamp, intent, source actor)"
+    - "Every authority check (ARA policy, result: PASS/FAIL)"
+    - "Every RC validation (RC document, constraints checked)"
+    - "Every execution step (skill, timing, resources)"
+    - "Every resource event (CPU peak, disk written, API call)"
+    - "Every execution completion (success, timeout, error, partial)"
+    - "Every evidence generation (ZE-Proof hash, signature)"
+  
+  audit_storage:
+    hyda_side: "CommitLog in RockDB (local, immutable append-only)"
+    coda_side: "ZE-Proof in Poly Ledger (global, auditable)"
+    sodina_view: "Hacer Studio can query both (transparency)"
+  
+  audit_replayability:
+    scenario: "CSA investigates 'Did APE X execute skill Y on date Z?'"
+    
+    process: |
+      1. CSA queries Poly Ledger for Hyda CommitLog entries
+      2. Filter by: date=Z, source=X
+      3. Find entry matching APE execution
+      4. Retrieve ZE-Proof from entry
+      5. Verify signature (AJO key) — immutability proof
+      6. Retrieve resource usage metrics
+      7. Retrieve output data (if non-destructive)
+      8. Conclusion: "YES, APE executed skill Y on date Z"
+      
+      confidence: "Cryptographic (cannot forge or modify evidence)"
+```
+
+---
+
+## CONCLUSION
+
+**APE (Allia Process Executor)** is the execution engine that bridges cognitive intent (Coda) with physical action (Hyda) in Haceptor, mediated by **authority (ARA)** and **policy (RC)**.
+
+**Key Characteristics:**
+✅ **Stateless:** No persistent state (lifetime scoped to Intent)  
+✅ **Metered:** Resource limits enforced (no runaway)  
+✅ **Authority-aware:** ARA verified before execution  
+✅ **Policy-driven:** RC constraints enforced throughout  
+✅ **Auditable:** Every execution immutably logged  
+✅ **Safe-by-default:** SILENT_DROP on policy violation  
+✅ **Clusterable:** Supports parallel execution via REM  
+
+**In Haceptor's O-A-E Model:**
+- **O (Ownership):** Haceptor collectively owns APE pool
+- **A (Authority):** APE has METERED authority (narrowed from Sodina → LOCAL → METERED)
+- **E (Execute):** APE runs via RR engine (deterministic, provable)
+
+**Final Principle:**
+> APE is not a tool. APE is the embodiment of the principle that
+> **every action in Haceptor is authorized, constrained, executed,
+> and proven immutable**. This is how Haceptor scales from
+> single-device execution (Hyda) to distributed clusters (AC)
+> while maintaining perfect auditability at every level.
+
+---
+
+**Document Status:** CANONICAL  
+**Authority:** CSA (Constitutional Systems Authority)  
+**Effective Date:** 2026-03-19  
+**Classification:** CORE—ALLIA

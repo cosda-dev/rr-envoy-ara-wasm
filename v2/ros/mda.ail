@@ -1,0 +1,327 @@
+# MDA — Macro Decentralized Actor
+## Tài liệu định nghĩa chuẩn tắc | ROS Era 5
+
+```yaml
+header:
+  id: SMF://ros.mda.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2025-02-27"
+  domain: "actor"
+  source: "HKT-lite Integration Design v1.5"
+  hash_anchor: "{{to_be_sealed}}"
+
+metadata:
+  fractal_name: "ros.mda.spec"
+  lazy_type: "concept_definition"
+  authority: "AA (Authority Alliance)"
+  tags: ["MDA", "actor", "multi-space", "HA", "HO", "CO", "ROS"]
+```
+
+---
+
+## 🎯 I. Định Nghĩa Cốt Lõi
+
+MDA (**Macro Decentralized Actor**) là một **thực thể hành động đa lớp**, có thể tồn tại đồng thời trên các không gian khác nhau: **HA (local), HO (cloud), CO (network layer)**.
+
+```yaml
+core_definition:
+  full_name: "Macro Decentralized Actor"
+  abbreviation: "MDA"
+  type: "multi_space_actor_entity"
+
+  positioning:
+    vi: >
+      MDA là thực thể hành động (authority, Agent, Artifact/SW) đồng thời
+      (MDA instances) bao trên các không gian khác nhau: HO cloud, CO network, HA Local.
+    en: >
+      MDA is an action entity (authority, Agent, Artifact/SW) that can exist simultaneously
+      across spaces: HO cloud, CO network, HA Local.
+
+  actor_classes:
+    - "Authority (HI/HIA) — thẩm quyền con người"
+    - "Agent (AIA) — đại lý AI tự trị"
+    - "Artifact (SW composite) — hệ thống phần mềm phức hợp"
+    - "SW composite (multi-runtime) — kết hợp nhiều runtime"
+```
+
+---
+
+## 🧬 II. Thực Thể MDA (Chuẩn Hóa)
+
+```yaml
+entity:
+  name: MacroDecentralizedActor
+  fields:
+    mda_id:
+      type: string
+      label: "Mã MDA duy nhất"
+      format: "canonical string"
+
+    actor_class:
+      type: enum<AUTHORITY|AGENT|ARTIFACT|SW_COMPOSITE>
+      label: "Phân loại actor"
+
+    spaces:
+      type: array<enum<HA|HO|CO>>
+      label: "Các không gian MDA tồn tại"
+
+    instances:
+      type: array<MdaInstance>
+      label: "Tập hợp MDA instances đang active"
+
+    workspace_id:
+      type: string
+      label: "Workspace chứa MDA"
+
+    canon_ref:
+      type: string
+      label: "Tham chiếu canon định danh MDA"
+
+    status:
+      type: enum<ACTIVE|SUSPENDED|MIGRATING|DEPRECATED>
+      label: "Trạng thái tổng thể"
+```
+
+---
+
+## 🔀 III. MDA Instance Model
+
+Một MDA có thể có nhiều instance — mỗi instance tương ứng một không gian và vai trò riêng.
+
+```yaml
+entity:
+  name: MdaInstance
+  fields:
+    mda_id:
+      type: string
+      label: "Mã MDA cha"
+
+    instance_id:
+      type: string
+      label: "Mã instance duy nhất"
+
+    space:
+      type: enum<HA|HO|CO>
+      label: "Không gian tồn tại"
+
+    runtime:
+      type: enum<PY|RU|GO|VM|NONE>
+      label: "Runtime thực thi"
+
+    authority_level:
+      type: enum<AIA|HI|HIA|SYSTEM>
+      label: "Cấp độ thẩm quyền instance này"
+
+    active:
+      type: bool
+      label: "Instance đang hoạt động"
+
+    sync_state:
+      type: enum<SYNCED|PENDING|OFFLINE>
+      label: "Trạng thái đồng bộ với các instance khác"
+```
+
+---
+
+## 🌐 IV. Không Gian HA / HO / CO
+
+```yaml
+spaces:
+  HA:
+    full_name: "Human Authority (local)"
+    vi: "Môi trường cục bộ — thiết bị vật lý người dùng"
+    mda_role: "Thực thi với full authority, offline-capable"
+    typical_actors: ["HI", "AIA local agent"]
+
+  HO:
+    full_name: "Hybrid Operation (cloud)"
+    vi: "Môi trường cloud — phối hợp và đồng bộ"
+    mda_role: "Coordination, registry sync, HO authority"
+    typical_actors: ["SYSTEM", "HIA"]
+
+  CO:
+    full_name: "Compute Only (network)"
+    vi: "Môi trường mạng — compute thuần không có Human Authority trực tiếp"
+    mda_role: "Network propagation, edge compute"
+    typical_actors: ["SYSTEM", "AIA network agent"]
+```
+
+---
+
+## 📊 V. Ví Dụ MDA Instances
+
+```yaml
+example:
+  mda_name: "AllianceCouncil"
+  instances:
+    - space: "HA"
+      role: "Human authority — quyết định cuối cùng"
+      authority_level: "HIA"
+    - space: "HO"
+      role: "Cloud coordination — đồng bộ và phối hợp"
+      authority_level: "SYSTEM"
+    - space: "CO"
+      role: "Network propagation — lan truyền quyết định"
+      authority_level: "SYSTEM"
+
+  mda_name_2: "WorkflowProcessor"
+  instances:
+    - space: "HA"
+      role: "Local processing"
+      authority_level: "AIA"
+    - space: "HO"
+      role: "Cloud orchestration"
+      authority_level: "AIA"
+```
+
+---
+
+## 🏢 VI. Workspace Context (Alliance Actor Co-working)
+
+Workspace là logical container để nhóm nhiều MDA phối hợp.
+
+```yaml
+entity:
+  name: Workspace
+  fields:
+    workspace_id:
+      type: string
+      label: "Mã workspace"
+
+    name:
+      type: string
+      label: "Tên workspace"
+
+    spaces:
+      type: array<enum<HA|HO|CO>>
+      label: "Các không gian workspace bao phủ"
+
+    projects:
+      type: array<string>
+      label: "Danh sách project IDs"
+
+    actors:
+      type: array<string>
+      label: "Danh sách MDA IDs tham gia"
+
+    languages:
+      type: array<string>
+      label: "Ngôn ngữ hỗ trợ"
+      default: ["VI", "EN"]
+      planned: ["ZH", "AR"]
+
+    multi_runtime:
+      type: bool
+      label: "Workspace hỗ trợ multi-runtime"
+```
+
+---
+
+## ⚡ VII. ACE — Alliance Co-Execute Protocol
+
+ACE là giao thức phối hợp thực thi giữa nhiều MDA.
+
+```yaml
+ace_protocol:
+  full_name: "Alliance Co-Execute"
+  abbreviation: "ACE"
+  purpose: "Giao thức phối hợp đồng thực thi giữa nhiều MDA trên các không gian"
+
+  trigger_conditions:
+    - "Multi-space transaction"
+    - "Cross-MDA authority delegation"
+    - "Distributed consensus execution"
+    - "Multi-runtime artifact pipeline"
+
+  contract:
+    coordinator: "MDA với authority_level cao nhất"
+    participants: "Các MDA instance còn lại"
+    agreement: "Canonical execution sequence được định trước"
+    audit: "Mọi ACE event phải emit Observation"
+
+  future_formalization:
+    reference: "ace-protocol.clo (planned P2)"
+    vi: "ACE sẽ được formal hóa trong giai đoạn Phase 2"
+```
+
+---
+
+## 🗂️ VIII. MDA vs. RDA — Ranh Giới Rõ Ràng
+
+```yaml
+mda_rda_boundary:
+  columns: ["Chiều", "MDA", "RDA"]
+  rows:
+    - ["Tầng", "Actor-level", "App-level"]
+    - ["Instance", "Multi-instance (HA+HO+CO)", "Device-bound (single)"]
+    - ["Authority", "Có thể mang authority", "Không có authority"]
+    - ["Abstraction", "Abstract entity", "Concrete executable"]
+    - ["Lifecycle", "Phân tán, đa không gian", "Gắn với ARE host"]
+    - ["Collaboration", "ACE protocol", "ARE orchestration"]
+
+  key_rule:
+    vi: "MDA là actor concept; RDA là app concept. Một MDA có thể quản lý nhiều RDA instances."
+    en: "MDA is an actor concept; RDA is an app concept. One MDA may govern multiple RDA instances."
+```
+
+---
+
+## 🔐 IX. Authority Propagation (MDA)
+
+```yaml
+authority_propagation:
+  rule: "Authority propagation từ MDA phải qua APA (Authority Propagation Architecture)"
+  delegation:
+    allowed: "HI → HIA → AIA (downward)"
+    forbidden: "AIA → HI (upward elevation)"
+  cross_space:
+    rule: "Cross-space authority claims phải được seal và verify"
+    mechanism: "atrust-protocol.clo"
+```
+
+---
+
+## 🗺️ X. MTO (Mapping to Obsolete)
+
+```yaml
+mto:
+  vi_to_en:
+    "Thực thể phân tán vĩ mô": "Macro Decentralized Actor"
+    "Không gian cục bộ": "Local Space (HA)"
+    "Không gian đám mây": "Cloud Space (HO)"
+    "Không gian tính toán": "Compute Space (CO)"
+    "Đồng thực thi": "Co-Execute"
+    "Lan truyền thẩm quyền": "Authority Propagation"
+    "Phối hợp đa diễn viên": "Multi-Actor Coordination"
+```
+
+---
+
+## 🔗 XI. References
+
+```yaml
+references:
+  source_doc: "HKT-lite Integration Design v1.5"
+  related_clo:
+    - "ros-charter.clo"
+    - "authority-boundary-law.clo"
+    - "apa-inheritance-law.clo"
+  related_ail:
+    - "are.ail"
+    - "rda.ail"
+    - "ape.ail"
+  future:
+    - "ace-protocol.clo (P2)"
+    - "mda-instance-lifecycle.clo (P2)"
+  future_locales: ["zh", "ar", "pt", "fr", "it"]
+```
+
+---
+
+**END OF MDA SPEC v1.0.0**
+*Domain: ROS Era 5 | Locale: vi-85*
+*Hash: {{to_be_computed}}*

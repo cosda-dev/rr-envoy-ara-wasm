@@ -1,0 +1,475 @@
+---
+header:
+  id: SMF://infra.core.fan.integration-guide.v1
+  intent: DECLARE_DESIGN
+  status: DESIGN_COMPLETE
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA
+  date: 2026-03-15
+---
+
+# FAN INTEGRATION GUIDE — DESIGN KNOWLEDGE v1.0
+
+## 🎯 PURPOSE
+
+Hướng dẫn tích hợp (integration) giữa các FANs trong Cosda Ecosystem, covering:
+- Integration patterns
+- Communication protocols
+- Data contracts
+- Error handling
+- Testing strategies
+
+---
+
+## 🔌 INTEGRATION PATTERNS
+
+### Pattern 1: Direct Call (Gọi trực tiếp)
+
+**When to use:** Synchronous, same-process integration
+
+```yaml
+scenario: "FAN A calls FAN B directly"
+
+example:
+  caller: atrust.avs.home_screen
+  callee: atrust.aso.identity_adapter
+  method: direct_function_call
+  
+implementation:
+  # Rust
+  use atrust::aso::identity_adapter;
+  
+  let result = identity_adapter::authenticate(credentials)?;
+```
+
+**Pros:**
+- Simple, straightforward
+- Low latency
+- Type-safe (compile-time checking)
+
+**Cons:**
+- Tight coupling
+- Same process only
+- Hard to replace/mock
+
+---
+
+### Pattern 2: Interface/Trait (Giao diện)
+
+**When to use:** Loose coupling, multiple implementations
+
+```yaml
+scenario: "FAN A depends on interface, FANs B/C/D implement"
+
+example:
+  caller: atrust.aso.workflow
+  interface: IdentityAdapter trait
+  implementations:
+    - atrust.aso.identity_adapter.google
+    - atrust.aso.identity_adapter.apple
+    - atrust.aso.identity_adapter.email
+```
+
+**Implementation:**
+
+```rust
+// Define interface
+pub trait IdentityAdapter {
+    fn authenticate(&self, req: AuthRequest) -> Result<Identity>;
+}
+
+// Implement for Google
+impl IdentityAdapter for GoogleAdapter {
+    fn authenticate(&self, req: AuthRequest) -> Result<Identity> {
+        // Google-specific logic
+    }
+}
+
+// Use via interface
+fn do_auth(adapter: &dyn IdentityAdapter, req: AuthRequest) {
+    let identity = adapter.authenticate(req)?;
+}
+```
+
+**Pros:**
+- Loose coupling
+- Easy to swap implementations
+- Testable (can mock interface)
+
+**Cons:**
+- Slightly more complex
+- Runtime polymorphism overhead (small)
+
+---
+
+### Pattern 3: Event Bus (Sự kiện)
+
+**When to use:** Asynchronous, pub/sub, decoupled
+
+```yaml
+scenario: "FAN A emits event, FANs B/C subscribe"
+
+example:
+  publisher: atrust.aso.workflow
+  event: AuthenticationSucceeded
+  subscribers:
+    - atrust.analytics.auth_tracker
+    - atrust.notification.success_notifier
+```
+
+**Implementation:**
+
+```rust
+// Define event
+#[derive(Clone, Debug)]
+struct AuthSucceeded {
+    actor_id: String,
+    timestamp: i64,
+}
+
+// Publisher
+event_bus.publish(AuthSucceeded {
+    actor_id: "alice",
+    timestamp: now(),
+});
+
+// Subscriber
+event_bus.subscribe::<AuthSucceeded>(|event| {
+    analytics::track_auth(event);
+});
+```
+
+**Pros:**
+- Complete decoupling
+- Multiple subscribers
+- Async processing
+
+**Cons:**
+- No return value
+- Harder to debug
+- Event ordering complexity
+
+---
+
+### Pattern 4: Message Queue (Hàng đợi)
+
+**When to use:** Cross-process, reliable delivery
+
+```yaml
+scenario: "FAN A sends message, FAN B processes asynchronously"
+
+example:
+  sender: atrust.aso.workflow
+  queue: auth_events
+  receiver: helio.audit.logger
+```
+
+**Pros:**
+- Reliable delivery
+- Load balancing
+- Retry mechanism
+
+**Cons:**
+- Infrastructure needed (queue service)
+- Higher latency
+- Complexity
+
+---
+
+### Pattern 5: API Call (HTTP/RPC)
+
+**When to use:** Cross-system, network boundary
+
+```yaml
+scenario: "FAN A calls FAN B over network"
+
+example:
+  client: atrust.aso.aoc_mapper
+  server: helio.aoc.registry
+  protocol: REST API / gRPC
+```
+
+**Implementation:**
+
+```rust
+// Client side
+async fn map_to_aoc(web2_id: &str) -> Result<String> {
+    let url = "https://helio.cloud/api/aoc/resolve";
+    let response = http_client
+        .post(url)
+        .json(&json!({ "web2_id": web2_id }))
+        .send()
+        .await?;
+    
+    let aoc: String = response.json().await?;
+    Ok(aoc)
+}
+```
+
+**Pros:**
+- Cross-system integration
+- Language-agnostic
+- Well-understood patterns
+
+**Cons:**
+- Network latency
+- Error handling complexity
+- Authentication/authorization needed
+
+---
+
+## 📋 DATA CONTRACTS
+
+### Contract Definition
+
+```yaml
+contract_id: atrust.aso.identity_adapter.authenticate
+
+input_schema:
+  type: object
+  required: [provider, credentials]
+  properties:
+    provider:
+      type: string
+      enum: [google, apple, email]
+    credentials:
+      type: object
+      # Provider-specific
+
+output_schema:
+  type: object
+  required: [identity, metadata]
+  properties:
+    identity:
+      type: object
+      required: [provider_id, email]
+    metadata:
+      type: object
+```
+
+### Versioning Contracts
+
+```yaml
+contract_evolution:
+  v1.0:
+    - Initial version
+    
+  v1.1:
+    - Add optional field: phone_number
+    - Backward compatible
+    
+  v2.0:
+    - Rename field: provider_id → external_id
+    - Breaking change
+    - Must increment major version
+```
+
+---
+
+## 🔄 COMMUNICATION PROTOCOLS
+
+### Synchronous (Đồng bộ)
+
+```yaml
+use_case: "Caller needs immediate response"
+
+examples:
+  - Function call
+  - REST API (request-response)
+  - gRPC
+
+characteristics:
+  - Blocking
+  - Response guaranteed
+  - Simple error handling
+```
+
+### Asynchronous (Bất đồng bộ)
+
+```yaml
+use_case: "Fire-and-forget or delayed processing"
+
+examples:
+  - Event bus
+  - Message queue
+  - Async function call
+
+characteristics:
+  - Non-blocking
+  - No immediate response
+  - Eventual consistency
+```
+
+---
+
+## 🛡️ ERROR HANDLING
+
+### Error Categories
+
+```yaml
+error_types:
+  
+  client_error:
+    code: 4xx
+    examples:
+      - Invalid input
+      - Missing required field
+      - Authentication failed
+    handling: Return error to caller
+    
+  server_error:
+    code: 5xx
+    examples:
+      - Database down
+      - Out of memory
+      - Unexpected exception
+    handling: Retry or fallback
+    
+  network_error:
+    examples:
+      - Timeout
+      - Connection refused
+      - DNS lookup failed
+    handling: Retry with backoff
+```
+
+### Error Handling Strategies
+
+```yaml
+strategy_1_fail_fast:
+  when: "Error is unrecoverable"
+  action: "Return error immediately"
+  example: "Invalid authentication credentials"
+
+strategy_2_retry:
+  when: "Transient error"
+  action: "Retry with exponential backoff"
+  example: "Network timeout"
+  
+strategy_3_fallback:
+  when: "Service unavailable"
+  action: "Use cached data or alternative service"
+  example: "AOC registry down → use local cache"
+  
+strategy_4_circuit_breaker:
+  when: "Repeated failures"
+  action: "Stop calling failing service temporarily"
+  example: "Helio Cloud unreachable for 5+ attempts"
+```
+
+---
+
+## 🧪 INTEGRATION TESTING
+
+### Test Levels
+
+```yaml
+unit_test:
+  scope: Single FAN
+  dependencies: Mocked
+  focus: Business logic
+  
+integration_test:
+  scope: Multiple FANs
+  dependencies: Real (or test doubles)
+  focus: Integration points
+  
+e2e_test:
+  scope: Full flow
+  dependencies: Real
+  focus: User scenarios
+```
+
+### Test Patterns
+
+```yaml
+pattern_1_mock:
+  description: "Replace real dependency with mock"
+  use_case: "Unit testing"
+  
+  example:
+    fan: atrust.aso.workflow
+    mock: identity_adapter (mock)
+    verify: Workflow logic only
+
+pattern_2_stub:
+  description: "Provide hardcoded responses"
+  use_case: "Testing specific scenarios"
+  
+  example:
+    fan: atrust.aso.aoc_mapper
+    stub: helio.aoc.registry (always returns "AOC-123")
+    
+pattern_3_spy:
+  description: "Record calls to verify behavior"
+  use_case: "Verify integration calls"
+  
+  example:
+    fan: atrust.aso.workflow
+    spy: audit_logger
+    verify: Logger was called with correct event
+```
+
+---
+
+## 📊 INTEGRATION METRICS
+
+### Performance Metrics
+
+```yaml
+latency:
+  metric: "Time from call to response"
+  target: "< 100ms for internal, < 1s for external"
+  
+throughput:
+  metric: "Requests per second"
+  target: "> 1000 rps for critical paths"
+  
+error_rate:
+  metric: "Failed requests / Total requests"
+  target: "< 0.1%"
+```
+
+### Reliability Metrics
+
+```yaml
+availability:
+  metric: "Uptime percentage"
+  target: "> 99.9%"
+  
+retry_success_rate:
+  metric: "Successful retries / Total retries"
+  target: "> 80%"
+```
+
+---
+
+## ✅ INTEGRATION CHECKLIST
+
+```yaml
+before_integration:
+  - [ ] Define data contract
+  - [ ] Choose integration pattern
+  - [ ] Document error scenarios
+  - [ ] Plan for retries/fallbacks
+  - [ ] Write integration tests
+
+during_integration:
+  - [ ] Implement according to contract
+  - [ ] Add error handling
+  - [ ] Add logging/monitoring
+  - [ ] Test with real dependencies
+  
+after_integration:
+  - [ ] Monitor metrics
+  - [ ] Document integration
+  - [ ] Update dependency graph
+  - [ ] Alert on failures
+```
+
+---
+
+**STATUS:** ✅ COMPLETE  
+**VERSION:** v1.0  
+**DATE:** 2026-03-15

@@ -1,0 +1,224 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-cognition-loop.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-core-logic.ail"
+  - "ha:/.know/topics/ape/c/ape-intent-capsule.ail"
+  - "ha:/.know/topics/ape/c/ape-oae-fed-model.ail"
+---
+
+# APE Cognition Loop — Vòng lặp nhận thức của Alliag
+
+## Narrative
+
+**Cognition Loop** là cơ chế "nghĩ" của Alliag bên trong APE —
+thống nhất giữa strategy AI, evolution, và RAC decision thành
+một vòng lặp nhất quán:
+
+```
+Perceive → Reason → Plan → Act → Reflect
+```
+
+Nếu Evolution Protocol là "cơ chế tiến hóa theo thời gian",
+thì Cognition Loop là "cơ chế tư duy theo từng task" — micro-level.
+
+### Không phải "Chain of Thought" đơn giản
+
+Cognition Loop của APE khác với prompt chaining thông thường vì:
+1. **Grounded**: mọi reasoning đều anchored vào RC + ARA
+2. **Skill-aware**: reason dựa trên Skills có sẵn, không hallucinate
+3. **Intent-preserving**: goal trong Intent Capsule không được drift
+4. **Authority-bounded**: plan không được vượt authority_class
+
+---
+
+## Technical
+
+```yaml
+ape_cognition_loop:
+  version: "1.0"
+  alias: "ACL"
+  full_name: "APE Cognition Loop"
+  scope: "Alliag internal — mỗi task execution"
+
+  # === 5 STAGES ===
+  stages:
+
+    S1_perceive:
+      name: "Perceive — Tiếp nhận & Định hướng"
+      input: ["Intent Capsule", "context_data", "skill_vectors"]
+      actions:
+        - "Parse Intent Capsule: extract goal, constraints, invariants_ref"
+        - "Load relevant Skills từ CVID vector store (top-K similar)"
+        - "Check Knowledge: RC Prompt + resource availability"
+        - "Assess authority scope từ ARA binding"
+        - "Detect ambiguity: goal có rõ ràng không?"
+      outputs:
+        perception_frame:
+          goal_parsed: string
+          skill_candidates: list     # top-K skill vectors
+          rc_anchors: list           # RC hash refs loaded
+          authority_scope: object    # ARA scope hiện tại
+          ambiguity_score: float     # 0.0=clear, 1.0=very ambiguous
+      on_ambiguity_high:
+        threshold: 0.7
+        action: "Emit CLARIFY request → pause execution"
+
+    S2_reason:
+      name: "Reason — Suy luận & Đánh giá"
+      input: ["perception_frame", "knowledge_context"]
+      actions:
+        - "Cross-check goal với RC constraints"
+        - "Evaluate: goal có trong ARA permitted_actions không?"
+        - "Identify relevant Alliat tools từ EFC codes"
+        - "Estimate: task khó không? Cần sub-APE không?"
+        - "Risk assessment: failure class nào có thể xảy ra?"
+      outputs:
+        reasoning_result:
+          feasibility: enum[FEASIBLE, PARTIAL, INFEASIBLE]
+          required_tools: list         # Alliat EFC codes cần
+          required_sub_ape: boolean    # cần delegate không?
+          risk_profile: object         # failure class + probability
+          estimated_steps: integer
+      on_infeasible:
+        action: "Emit INFEASIBLE signal → degrade gracefully (AFR L4)"
+      on_authority_insufficient:
+        action: "Emit AUTHORITY failure → escalate HI"
+
+    S3_plan:
+      name: "Plan — Lập kế hoạch thực thi"
+      input: ["reasoning_result", "skill_vectors"]
+      desc: "Tạo WFP (Workflow Profile) cụ thể"
+      wfp_structure:
+        work:
+          id: "WFP-{capsule_id}"
+          goal_ref: "intent_capsule.goal"
+          rc_ref: "rc_anchors[0]"
+        phases:
+          - phase_id: string
+            description: string
+            alliat_tool: string       # tool sẽ dùng
+            input_schema: string
+            output_schema: string
+            timeout_ms: integer
+            fallback: string          # nếu phase fail
+        delegation:
+          sub_ape_tasks: list         # nếu cần delegate
+          rac_targets: list           # RNA của sub-APE
+      outputs:
+        wfp: "Workflow Profile object"
+        execution_plan: "Ordered phase list"
+      plan_constraints:
+        - "Plan không được yêu cầu action vượt ARA scope"
+        - "Plan phải fit trong capacity (X-E) của APE"
+        - "Plan phải có fallback cho mỗi critical phase"
+
+    S4_act:
+      name: "Act — Thực thi"
+      input: ["wfp", "execution_plan"]
+      desc: "Alliag orchestrate Alliat thực thi từng phase"
+      execution_model:
+        sequential: "Phases chạy tuần tự (default)"
+        parallel: "Phases không phụ thuộc nhau → chạy song song"
+        conditional: "Phase chỉ chạy nếu điều kiện trước thỏa"
+      alliat_invocation:
+        - "Alliag gọi Alliat tool qua internal IPC"
+        - "Alliat nhận input từ phase, trả output"
+        - "Alliag validate output schema ngay lập tức"
+        - "Nếu output invalid → retry phase hoặc fallback"
+      rac_delegation:
+        trigger: "wfp.delegation.sub_ape_tasks không rỗng"
+        flow: "Wrap task → Intent Capsule → RAC call → chờ result"
+        timeout: "Phase timeout áp dụng cho cả RAC delegation"
+      stream_output:
+        enabled: true
+        desc: "Emit partial results ngay khi phase hoàn tất"
+        consumer: "Intent Capsule issuer"
+
+    S5_reflect:
+      name: "Reflect — Phản tư & Học hỏi"
+      input: ["execution_results", "original_wfp"]
+      trigger: "Sau khi toàn bộ phases hoàn tất (hoặc failed)"
+      actions:
+        - "Compare: kết quả thực tế vs expected_output trong IC"
+        - "Score quality: 0.0–1.0 theo schema + completeness"
+        - "Identify gaps: điều gì không đạt kỳ vọng?"
+        - "Extract lessons: rule mới nào có thể thêm vào Skills?"
+        - "Detect drift: có invariant nào bị vi phạm không?"
+      outputs:
+        observation_report:
+          quality_score: float
+          gaps: list
+          lessons: list
+          drift_detected: boolean
+        skill_update_candidates:
+          new_patterns: list
+          new_fix_rules: list
+      on_quality_below_threshold:
+        threshold: 0.8
+        action: "Trigger audit → evolution cycle"
+      on_drift_detected:
+        action: "Freeze APE + alert HI (FDL §STRUCT violation)"
+
+  # === UNIFIED LOOP ===
+  unified_loop:
+    desc: "5 stages chạy liên tục, không phải waterfall"
+    ascii: |
+      ┌──────────────────────────────────────────────┐
+      │         APE COGNITION LOOP                   │
+      │                                              │
+      │  Intent Capsule                              │
+      │       ↓                                      │
+      │  [S1 Perceive] ──ambiguous──→ CLARIFY        │
+      │       ↓ clear                                │
+      │  [S2 Reason]  ──infeasible──→ DEGRADE        │
+      │       ↓ feasible             auth_fail→HI    │
+      │  [S3 Plan]    ──invalid──────→ REJECT        │
+      │       ↓ valid                                │
+      │  [S4 Act]     ──phase_fail──→ RETRY/FALLBACK │
+      │       ↓ done                                 │
+      │  [S5 Reflect] ──low_quality─→ AUDIT+EVOLVE  │
+      │       ↓ high_quality                         │
+      │  Seal → Emit Result                          │
+      └──────────────────────────────────────────────┘
+    feedback_loop: "S5 lessons → S1 Skills (next execution)"
+
+  # === CROSS-COMPONENT INTEGRATION ===
+  integrations:
+    with_intent_capsule:
+      s1: "Parse IC goal, constraints, invariants_ref, trust_requirement"
+      s5: "Compare result vs IC.expected_output"
+    with_wfp:
+      s3: "Generate WFP"
+      s4: "Execute WFP"
+    with_evolution_protocol:
+      s5: "Trigger AEP if quality < threshold"
+    with_failure_recovery:
+      s4: "On phase fail → invoke AFR classify + recover"
+    with_skills:
+      s1: "Load top-K skill vectors"
+      s5: "Propose skill_update_candidates"
+    with_rc:
+      s2: "Validate reasoning against RC constraints"
+      s3: "Embed RC ref trong WFP"
+
+  # === COGNITION INVARIANTS ===
+  cognition_invariants:
+    CL1: "S5 LUÔN chạy — kể cả khi S4 fail (phải reflect)"
+    CL2: "Goal trong IC KHÔNG được modify trong bất kỳ stage nào"
+    CL3: "ARA scope KHÔNG được expand trong S2/S3 — chỉ narrow"
+    CL4: "S4 không được emit cross-engine side-effect ngoài WFP"
+    CL5: "Skill update chỉ được propose trong S5 — không trong S3/S4"
+
+  canon:
+    statement: "Cognition Loop = cách APE nghĩ — không phải prompt chain"
+    rule: "5 stages Perceive→Reason→Plan→Act→Reflect LUÔN đầy đủ"
+    key_difference: "Grounded trong RC+ARA+Skills — không hallucinate authority"
+```

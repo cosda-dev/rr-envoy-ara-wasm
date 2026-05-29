@@ -1,0 +1,107 @@
+---
+header:
+  id: KNOW://sb3r.graph.v1
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+---
+
+# S-B3R — Graph (Flow Map)
+
+## Luồng 4 chiều trên cây FAM
+
+```
+                    [Sodina]
+                       ↑ Rt(+3.75)  ← từ Alliah tốt
+                       |
+                    [Allio]
+                       ↑ Rt(+7.5)   B(+7.5)
+                       ↑ R(-9.375)  ← từ Alliar bị hack
+                       |
+                    [Alliha]
+                    ↑      ↓
+               Rt(+15)   Rp(-5)     ← chịu TN về Alliag vi phạm
+               B(+15)    |
+                       [Alliah]  →→→ B(+30) gốc
+                       [Alliag]  ←←← R(-20) vi phạm
+                       [Allix]
+                          ↓ Rp
+                       [Alliar]  ←←← R(-50) bị hack
+```
+
+## Ký hiệu luồng
+
+```
+↑ xanh lá  = B (Benefit) lan UP — tích cực
+↑ đỏ       = R (Risk) lan UP — tiêu cực, amplified 1.5×
+↓ cam      = Rp (Responsibility) lan DOWN — trách nhiệm
+↕ xanh dương = Rt (Reputation) 2 chiều, decay 0.5
+```
+
+## Heat Map — Cường độ theo depth
+
+```
+Depth | B impact | R impact (×1.5) | Rt impact
+------|----------|-----------------|----------
+  0   |  100%    |  150%           |  100%
+  1   |   50%    |   75%           |   50%
+  2   |   25%    |   37.5%         |   25%
+  3   |   12.5%  |   18.75%        |   12.5%
+  4   |    6.25% |    9.375%       |    6.25%
+  5   |    3.13% |    4.69%        |    3.13%
+  6   |    1.56% |    2.34%        |    1.56%
+  7   |    0.78% |    1.17%        |    0.78%
+```
+
+## Asymmetry insight
+
+```
+Cùng 1 event magnitude = 100:
+  B tại depth 3 → +12.5 ATP cho ông
+  R tại depth 3 → -18.75 ATP cho ông
+
+→ Rủi ro đau gấp 1.5× so với lợi ích cùng tầm
+→ Thiết kế có chủ ý: khuyến khích phòng ngừa hơn là ăn may
+```
+
+## Cross-entity Rt network (monthly average)
+
+```
+Alliha_1 ←──── Rt ────→ Allio ←──── Rt ────→ Alliha_2
+    ↕                      ↕                      ↕
+ Alliah_1               Allia_1               Alliah_2
+```
+
+Khi Allio tăng trưởng → toàn bộ members được hưởng Rt
+Khi 1 Alliha vi phạm → Rt của toàn Allio bị kéo xuống
+
+## Canonical flow (event lifecycle)
+
+```
+ActionEvent
+    ↓
+[sb3r::distribution::dispatch]
+    ↓              ↓              ↓              ↓
+propagate_up(B) propagate_up(R) propagate_down(Rp) propagate_up(Rt)
+    ↓
+[atpe::compute_atp] per entity
+    ↓
+[Poly Ledger write]
+    ↓
+[AALS validate]
+    ↓
+SETTLED
+```
+
+entity:
+  name: SB3R_Graph
+  fields:
+    flow_types:
+      type: array
+      label: "Các loại luồng"
+    asymmetry_ratio:
+      type: float
+      label: "Tỷ lệ bất đối xứng R/B"
+    max_meaningful_depth:
+      type: integer
+      label: "Depth có ý nghĩa thực tế"

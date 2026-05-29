@@ -1,0 +1,187 @@
+# RWL ALIGNMENT — A1-to-A1 RAC
+## Căn chỉnh Reality World Layer cho giao thức peer federation
+
+```yaml
+header:
+  id: RC://rac.rwl-alignment-a1-a1.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.rac.rwl.alignment"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "rac"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "override-precedence-law.clo"
+    - "poly-ledger-anchor-law.clo"
+  protocol:
+    - "rwl-ownership-protocol.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**RAC(A1, A1)** là loại giao tiếp đặc biệt nhất trong hệ RAC — peer-to-peer giữa hai Owner. Đây là nền tảng của **federation**, **licensing**, và **contracting** giữa các thực thể độc lập.
+
+Vì cả hai đều là Owner, không có delegation chain — thay vào đó là **mutual agreement** dưới sự giám sát của **RWL (Reality World Layer)**.
+
+---
+
+## 🌐 RWL CONTEXT
+
+```yaml
+rwl_context:
+  definition: "Reality World Layer — lớp neo thực tế pháp lý và kinh tế"
+  components:
+    legal_domain:
+      description: "Khung pháp lý chi phối giao dịch A1↔A1"
+      examples: ["jurisdiction", "contract law", "IP rights"]
+    realm_vector:
+      description: "Vector không gian thực tại — 64-bit bitmask"
+      alignment_rule: "Cả hai A1 phải có realm overlap"
+    ledger_anchor:
+      description: "Poly-Ledger commit cho mọi A1↔A1 agreement"
+    sb3r_binding:
+      description: "S-B3R phải satisfied cho mọi federation"
+```
+
+---
+
+## 📐 A1-A1 RAC TYPES
+
+```yaml
+a1_a1_rac_types:
+  ar_contract:
+    name: "Authority Contract"
+    label: "Hợp đồng thẩm quyền"
+    description: "Thỏa thuận song phương xác định quyền và nghĩa vụ"
+    schema:
+      contract_id: string
+      party_a: actor_ref       # A1
+      party_b: actor_ref       # A1
+      scope_a: authority_mask  # A chấp nhận cho B
+      scope_b: authority_mask  # B chấp nhận cho A
+      legal_domain: string
+      duration: duration
+      realm_overlap: vector_64
+      sb3r_proof: proof_ref
+      seal: alue_seal
+    invariants:
+      - "scope_a ⊆ owner_mask(party_a)"
+      - "scope_b ⊆ owner_mask(party_b)"
+      - "realm_overlap != 0 (phải có giao)"
+      - "sb3r_valid(contract)"
+
+  ar_license:
+    name: "Authority License"
+    label: "Giấy phép thẩm quyền"
+    description: "A1 cấp phép đơn phương cho A1 khác sử dụng capability"
+    schema:
+      license_id: string
+      licensor: actor_ref      # A1 cấp phép
+      licensee: actor_ref      # A1 được cấp
+      capability_mask: authority_mask
+      terms: license_terms
+      ttl: duration
+      realm_required: vector_64
+      revocable: boolean
+      fee_model: fee_schema
+    invariants:
+      - "capability_mask ⊆ owner_mask(licensor)"
+      - "ttl > 0"
+
+  ar_federate:
+    name: "Authority Federation"
+    label: "Liên bang thẩm quyền"
+    description: "Kết nối hai A1 thành liên minh với shared governance"
+    schema:
+      federation_id: string
+      member_a: actor_ref
+      member_b: actor_ref
+      shared_scope: authority_mask
+      governance_model: federation_governance
+      realm_vector: vector_64
+      consensus_required: boolean
+      sb3r_proof: proof_ref
+      ledger_anchor: ledger_ref
+    invariants:
+      - "shared_scope ⊆ intersection(mask_a, mask_b)"
+      - "realm_vector compatible for both members"
+      - "sb3r_valid(federation)"
+```
+
+---
+
+## 🔐 ALIGNMENT RULES
+
+```yaml
+alignment_rules:
+  realm_compatibility:
+    rule: "realm(A1a) ∩ realm(A1b) ≠ ∅"
+    meaning: "Hai A1 phải có ít nhất một realm chung"
+    error: "REALM_INCOMPATIBLE"
+
+  legal_domain_check:
+    rule: "legal_domain(A1a) compatible legal_domain(A1b)"
+    meaning: "Khung pháp lý không xung đột"
+    error: "LEGAL_DOMAIN_CONFLICT"
+
+  mutual_consent:
+    rule: "Both A1s must sign the agreement"
+    mechanism: "Dual-signature with ARME verification"
+    error: "MISSING_CONSENT"
+
+  sb3r_required:
+    rule: "S-B3R invariant must hold for A1↔A1 agreements"
+    check: "SB3R_VERIFY opcode in AIR"
+    error: "SB3R_VIOLATION"
+
+  no_coercion:
+    rule: "Không A1 nào có thể ép A1 khác ký agreement"
+    mechanism: "HI oversight + HRH review"
+```
+
+---
+
+## 📊 FEDERATION TOPOLOGY
+
+```yaml
+federation_topology:
+  bilateral:
+    description: "Hai A1 trực tiếp"
+    pattern: "A1a ↔ A1b"
+    governance: "ar-contract"
+
+  multilateral:
+    description: "Nhiều A1 trong liên minh"
+    pattern: "A1a ↔ A1b ↔ A1c (via AC)"
+    governance: "ar-federate + AC consensus"
+
+  hierarchical_via_ao:
+    description: "Federation qua AO hierarchy"
+    pattern: "AO1 ↔ AO2 (members inherit)"
+    governance: "AO authority + member opt-in"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  oversight: "HI (Human Interface) — không AIA nào tự ký A1↔A1"
+  ledger: "Poly-Ledger mandatory commit"
+  hrh_review: "HRH review required for federation with external realm"
+  principle: "Hai vua ngang hàng — chỉ thỏa thuận tự nguyện"
+```
+
+---
+
+**END: rac/04-rwl-alignment-a1-a1.ail v1.0.0**

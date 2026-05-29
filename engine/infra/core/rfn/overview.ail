@@ -1,0 +1,148 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.rfn.overview.v1_1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: RFN-CANON-00-OVERVIEW
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+  patch_version: "1.1"
+  patch_ref: "t:/hace/.know/infra/core/rfn/namespace-layout-v11.ail"
+
+---
+
+# RFN — Root Fractal Name: Overview
+
+## Định nghĩa
+
+RFN (Root Fractal Name) là **Luật Nhận Diện** (Law of Identity) cốt lõi của toàn bộ kiến trúc Era 5. RFN không phải cú pháp đặt tên thông thường — đây là cơ chế identity duy nhất được Reality Contract công nhận. Một thực thể không có RFN hợp lệ **không tồn tại** theo nghĩa Authority.
+
+## Vai trò trong Infra
+
+Trong tầng Infra, RFN phục vụ 3 mục đích không thể tách rời:
+
+**1. Authority Anchor** — Mọi Engine, NEP, và AMO đều phải có RFN để được cấp authority weight. Không có RFN → không có authority → không được `Apply!`.
+
+**2. Resolver Entry Point** — Fractal Resolver sử dụng RFN làm key duy nhất để map Fractal Name → Engine Core (`.wasm`, `.so`, `.ae`). Không có RFN hợp lệ → Resolver từ chối phân giải.
+
+**3. Cross-link Backbone** — Toàn bộ cross-reference giữa RFN, FEH, HRH, SRM đều dùng RFN làm primary identifier. FEH được compute từ schema record gắn với RFN. HRH hook được đăng ký theo RFN namespace.
+
+## Ghi chú triển khai: RFN-R và RFN-A
+
+Trong triển khai Macro Engine, RFN thường được nhìn qua 2 lớp:
+
+- **RFN-R (Relative)**: RFN theo Law M.C.A (functional identity) — key cho governance.
+- **RFN-A (Absolute)**: khóa chọn implementation (provider + version) để materialize CEP/AMO; phải pass FEH/HRH/DNA/Loader gates.
+
+## Quan hệ với FEH, HRH, SRM
+
+```
+RFN (identity anchor)
+  ├── FEH: SHA3_256(schema || shard_root || epoch) → hash-locked tới RFN
+  ├── HRH: hook manifest → registered under RFN namespace
+  └── SRM: shard record → keyed by RFN hash
+```
+
+RFN là **upstream dependency** của cả 3 hệ thống. Thay đổi RFN (không được phép sau seal) sẽ invalidate toàn bộ FEH binding và HRH registration liên quan.
+
+## Luật Bất biến
+
+- RFN sau khi seal là **immutable** — không thể rename, không thể alias ngầm
+- Phân giải RFN phải qua Fractal Resolver, không bao giờ string-match trực tiếp
+- RFN không ánh xạ trực tiếp tới file path, URL, syscall, hay memory address
+
+## Namespace v1.1 (Refined)
+
+Patch v1.1 chuẩn hóa hai không gian tách biệt:
+
+```
+Knowledge (spec only):   ha:/know/infra/core/rfn/*
+Runtime canon (exec):    <space>:/e/rr/rfn/{mother}/*
+Runtime partner:         <space>:/e/<partner>/{me,ape,avs}/*
+```
+
+**Knowledge tree** — zero runtime privilege, chỉ là specification.
+**Runtime RR** — sovereign, immutable, FEH-bound, SRM-registered.
+**Partner** — bounded, FEH-required, HRH-governed, không shadow `/e/rr/*`.
+
+→ Chi tiết: `namespace-layout-v11.ail` (RFN-CANON-04)
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: RfnEntry
+  fields:
+    rfn:
+      type: string
+      label: "Root Fractal Name đầy đủ"
+      pattern: "^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*){1,4}$"
+      example: "u.str.slug"
+    mother:
+      type: string
+      label: "Mother Engine (Authority Root)"
+      example: "u"
+    domain:
+      type: string
+      label: "Macro Engine / Functional Domain (tùy chọn)"
+      example: "str"
+    anchor:
+      type: string
+      label: "Micro Engine Anchor Point (bắt buộc)"
+      example: "slug"
+    facet:
+      type: string
+      label: "Facet mở rộng (tùy chọn)"
+      example: "vi"
+    sealed:
+      type: boolean
+      label: "Đã seal — immutable"
+      default: false
+    authority_weight:
+      type: float
+      label: "Trọng số thẩm quyền (0.0–1.0)"
+    feh_binding:
+      type: string
+      label: "FEH đã bind với RFN này"
+    hrh_namespace:
+      type: string
+      label: "HRH hook namespace tương ứng"
+    srm_shard_id:
+      type: bytes32
+      label: "SRM shard ID chứa schema record"
+
+cross_links:
+  feh:
+    doc: "t:/hace/.know/infra/core/feh/overview.ail"
+    relationship: "FEH is derived from RFN-keyed SRM record"
+  hrh:
+    doc: "t:/hace/.know/infra/core/hrh/overview.ail"
+    relationship: "HRH hooks registered under RFN namespace"
+  srm:
+    doc: "t:/hace/.know/infra/core/srm/00-overview.ail"
+    relationship: "SRM shard record keyed by hash(RFN)"
+  namespace_v11:
+    doc: "t:/hace/.know/infra/core/rfn/namespace-layout-v11.ail"
+    relationship: "Patch v1.1 knowledge/runtime namespace separation — RFN-CANON-04"
+
+validation:
+  rfn:
+    rule: "MUST match pattern — no abbreviation, no alias"
+    failure: INVALID_RFN_FORMAT
+  sealed:
+    rule: "Once true, RFN entry MUST NOT change"
+    failure: SEALED_RFN_MUTATION
+  mother:
+    rule: "MUST be one of 17 canonical Mother Engines"
+    failure: UNKNOWN_MOTHER
+  runtime_path:
+    rule: "Runtime RFN nodes MUST reside under /e/rr/* (royal) or /e/<partner>/* (extension)"
+    failure: INVALID_RUNTIME_NAMESPACE
+    ref: "namespace-layout-v11.ail § III"
+```

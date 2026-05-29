@@ -1,0 +1,177 @@
+---
+header:
+  id: SMF://infra.core.fan.dependency-patterns.v1
+  intent: DECLARE_DESIGN
+  status: DESIGN_COMPLETE
+  locale: vi-85
+  version: 1.0.0
+  authority: CSA
+  date: 2026-03-15
+---
+
+# FAN DEPENDENCY PATTERNS — DESIGN KNOWLEDGE v1.0
+
+## 🎯 PURPOSE
+
+Document này định nghĩa các **dependency patterns** (mẫu phụ thuộc) chuẩn cho FANs trong Cosda Ecosystem, giúp:
+- Tổ chức dependencies một cách có hệ thống
+- Tránh circular dependencies
+- Optimize build & runtime performance
+- Enable parallel development
+
+---
+
+## 🔗 DEPENDENCY TYPES
+
+### 1. Internal Dependencies (Nội bộ)
+
+**Định nghĩa:** Dependencies giữa các FANs trong cùng một scope/system
+
+```yaml
+pattern: "{scope}.{domain_a}.{feature_a} → {scope}.{domain_b}.{feature_b}"
+
+example:
+  from: atrust.avs.home_screen
+  to: atrust.aso.identity_adapter
+  type: internal
+  reason: AVS cần gọi ASO để authenticate
+```
+
+**Characteristics:**
+- Same scope/system
+- Controlled by same team
+- Version coordination easier
+- Can use internal APIs
+
+**Best Practices:**
+```yaml
+do:
+  - Keep dependencies within logical boundaries
+  - Use interfaces for loose coupling
+  - Document dependency reasons
+  
+dont:
+  - Create circular dependencies
+  - Skip layers (e.g., UI → Database directly)
+  - Over-depend (too many internal deps)
+```
+
+---
+
+### 2. External Dependencies (Ngoại vi)
+
+**Định nghĩa:** Dependencies sang FANs của scope/system khác
+
+```yaml
+pattern: "{scope_a}.* → {scope_b}.*"
+
+example:
+  from: atrust.aso.aoc_mapper
+  to: helio.aoc.registry
+  type: external
+  reason: Atrust cần query AOC từ Helio Cloud
+```
+
+**Characteristics:**
+- Cross-scope/system
+- Managed by different teams
+- Version coordination critical
+- Must use stable public APIs
+
+**Best Practices:**
+```yaml
+do:
+  - Use versioned APIs
+  - Pin dependency versions
+  - Handle failures gracefully
+  - Cache external calls
+  
+dont:
+  - Depend on internal APIs of other scopes
+  - Assume always available
+  - Ignore version compatibility
+```
+
+---
+
+### 3. Platform Dependencies (Nền tảng)
+
+**Định nghĩa:** Dependencies vào platform-specific APIs/services
+
+```yaml
+pattern: "*.* → {platform}.{api}"
+
+examples:
+  - from: atrust.trust.hardware_fingerprint
+    to: windows.tpm
+    platform: Windows
+    
+  - from: atrust.trust.hardware_fingerprint
+    to: macos.secure_enclave
+    platform: macOS
+```
+
+**Best Practices:**
+```yaml
+do:
+  - Use adapter pattern
+  - Abstract platform differences
+  - Provide fallbacks
+  - Test on all platforms
+  
+dont:
+  - Hardcode platform APIs in business logic
+  - Assume platform availability
+```
+
+---
+
+### 4. Library Dependencies (Thư viện)
+
+**Định nghĩa:** Dependencies vào third-party libraries/packages
+
+```yaml
+pattern: "*.* → {library}@{version}"
+
+examples:
+  - from: atrust.crypto.hash
+    to: libsodium@^1.0.18
+    type: native_library
+```
+
+---
+
+## 📊 DEPENDENCY GRAPH PATTERNS
+
+### Pattern 1: Linear Chain
+### Pattern 2: Fan-Out
+### Pattern 3: Diamond
+### Pattern 4: Layered
+
+---
+
+## 🚫 ANTI-PATTERNS
+
+### Anti-Pattern 1: Circular Dependency
+### Anti-Pattern 2: God Object
+### Anti-Pattern 3: Dependency Hell
+
+---
+
+## 📐 DEPENDENCY DECLARATION
+
+```yaml
+fan_id: {scope}.{domain}.{feature}
+
+dependencies:
+  internal: [...]
+  external: [...]
+  platform: [...]
+  library: [...]
+```
+
+---
+
+**STATUS:** ✅ COMPLETE  
+**VERSION:** v1.0  
+**DATE:** 2026-03-15

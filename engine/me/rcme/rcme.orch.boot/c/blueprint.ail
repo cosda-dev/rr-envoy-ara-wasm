@@ -1,0 +1,218 @@
+# RFN: rcme.orch.boot — Blueprint Specification (Canon)
+# Đặc tả kỹ thuật đầy đủ cho Alliance Cogen
+
+```yaml
+header:
+  id: "RFN://rcme.orch.boot.blueprint.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  authority: "CSA"
+```
+
+---
+
+## I. FUNDAMENTAL INTENTION (FI)
+
+> **rcme.orch.boot** khởi động RCME execution pipeline từ trạng thái `Idle`,
+> thực thi đầy đủ 9-step canonical pipeline, và đảm bảo mọi RC artifact
+> được validate → execute → seal theo đúng luật RC Framework v2.4.0.
+
+**Atomic — không thể chia nhỏ hơn.**
+
+---
+
+## II. IPO SPECIFICATION
+
+```yaml
+ipo:
+  input:
+    rc_artifact_ref:
+      type: "Hash256"
+      desc: "RCO hash reference — không phải raw artifact"
+      required: true
+    execution_mode:
+      type: "SINGLE_BRANCH | MULTI_BRANCH"
+      default: "SINGLE_BRANCH"
+      required: true
+    caller_authority_token:
+      type: "AuthorityToken (ATK)"
+      desc: "Token từ ASO — xác thực người gọi"
+      required: true
+    tpo_input:
+      type: "bytes (sealed)"
+      desc: "Input cho TPO execution nếu có"
+      required: false
+
+  process:
+    pipeline_steps:
+      1: "RCME.Load()          — Load RCO, sơ bộ verify seal"
+      2: "AuthorityValidate()  — Lineage → RC-L1, AoP scope, sig chain"
+      3: "BoundaryCheck()      — schema.json, jurisdiction constraints"
+      4: "SCA()               — Static Complexity Analyzer ≤ declared class"
+      5: "AllocateEnergy(AEP) — Lock energy budget"
+      6: "BuildExecFrame()    — Bind frame, authority (immutable), tpo_input"
+      7: "RCVM.Execute()      — Deterministic bytecode execution"
+      8: "EnergyFinalize()    — Verify energy_used ≤ budget"
+      9: "SealEvidence()      — Seal + Emit ALR → Poly Ledger"
+
+    fsm_states:
+      - Idle
+      - Loading
+      - AuthorityValidated
+      - BoundaryChecked
+      - SCA_Passed
+      - EnergyAllocated
+      - Executing
+      - Completed
+      - Sealed
+    
+    invariant: "Không step nào được bỏ qua. Thứ tự bất biến."
+
+  output:
+    boot_result:
+      type: "BootResult"
+      fields:
+        status: "COMPLETED | ABORTED"
+        rc_id: "Hash256"
+        energy_used: "uint64"
+        trace_hash: "Hash256"
+        alr_sequence: "uint64"
+        seal_hash: "Hash256"
+        abort_reason: "AbortReason | null"
+      required: true
+    execution_evidence:
+      type: "sealed ALR record"
+      target: "Poly Ledger"
+      required: true
+```
+
+---
+
+## III. BOUNDARY (Ranh giới tuyệt đối)
+
+```yaml
+boundary:
+  MUST:
+    - "Thực thi đủ 9 bước — không skip"
+    - "Authority validate TRƯỚC khi invoke RCVM"
+    - "Emit ALR dù success hay fail"
+    - "Enforce energy_limit từ RC manifest"
+    - "Authority context immutable sau step 2"
+
+  MUST_NOT:
+    - "Mutate RC manifest hoặc RCO artifact"
+    - "Bypass BoundaryCheck hoặc SCA"
+    - "Tự tăng energy budget"
+    - "Expose authority graph xuống RCVM"
+    - "Retry tự động khi RCVM fail"
+    - "Thực thi khi seal invalid"
+
+  ON_VIOLATION: "NULLIFICATION — abort + emit evidence"
+```
+
+---
+
+## IV. AUTHORITY SCOPE
+
+```yaml
+authority:
+  mode: "asc"
+  aop_scopes_required:
+    - execute    # Quyền invoke RCVM
+    - endorse    # Quyền seal evidence
+  aop_scopes_forbidden:
+    - produce    # Orch không tạo RC mới
+    - revoke     # Không thu hồi authority
+    - federate   # Không liên bang hóa
+  
+  caller_verification:
+    require_atk: true
+    atk_source: "atrust.aso.trigger"
+    atk_scope_min: "execute"
+```
+
+---
+
+## V. ERROR HANDLING
+
+```yaml
+error_handling:
+  on_seal_invalid:
+    action: "ABORTED(SEAL_INVALID)"
+    emit_alr: true
+    retry: false
+  
+  on_authority_denied:
+    action: "ABORTED(AUTHORITY_DENIED)"
+    emit_alr: true
+    escalate_to: "RC-M"
+  
+  on_sca_fail:
+    action: "ABORTED(INVARIANT_VIOLATED)"
+    emit_alr: true
+    note: "SCA fail TRƯỚC khi energy allocated"
+  
+  on_energy_exhausted:
+    action: "ABORTED(ENERGY_EXHAUSTED)"
+    emit_alr: true
+  
+  on_rcvm_error:
+    action: "ABORTED(VM_ERROR)"
+    emit_alr: true
+    compensate: false
+    note: "No auto retry. Seal failure evidence."
+```
+
+---
+
+## VI. INTEGRATION HOOKS
+
+```yaml
+hooks:
+  pre_boot:
+    slot: "ha/e/rcme/hooks/pre_boot"
+    desc: "Health check, dependency verify trước khi boot"
+    authority: "asc"
+  
+  post_seal:
+    slot: "ha/e/rcme/hooks/post_seal"
+    desc: "Notify sau khi ALR sealed"
+    authority: "ara"
+  
+  on_abort:
+    slot: "ha/e/rcme/hooks/on_abort"
+    desc: "Escalation handler khi abort"
+    authority: "asc"
+```
+
+---
+
+## VII. COGEN IMPLEMENTATION NOTES
+
+```yaml
+cogen_notes:
+  implement_in: "/x/impl.draft.ail"
+  language_target: "Rust (no_std preferred)"
+  compile_target: "rcme-orch-boot.wasm"
+  
+  critical_constraints:
+    - "FSM phải enforce đúng thứ tự 9 steps — no skip"
+    - "authority_context phải immutable sau AuthorityValidated"
+    - "delta_buffer chỉ commit khi Completed"
+    - "Mọi branch trong MULTI_BRANCH mode phải isolated RCVM"
+  
+  reference_specs:
+    - "RCME-RCVM-SPEC-v1.0.ail §I.3 IPO Layer"
+    - "RCME-V2-SPEC.md §IV State Machine"
+    - "RC-INTEGRATION-SPEC-v1.0.ail §II Canonical Pipeline"
+  
+  review_checklist:
+    - "[ ] 9-step pipeline hoàn chỉnh"
+    - "[ ] FSM transitions đúng"
+    - "[ ] Authority context immutable"
+    - "[ ] Energy tracking accurate"
+    - "[ ] ALR emission ở cả success và fail path"
+    - "[ ] no_std compliant"
+```

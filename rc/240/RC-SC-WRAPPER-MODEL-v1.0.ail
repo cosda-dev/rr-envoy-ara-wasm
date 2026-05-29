@@ -1,0 +1,563 @@
+# RC-SC Wrapper Model v1.0
+# RC Frame bọc Smart Contract — Constitutional Governance trên Economic Settlement
+
+```yaml
+header:
+  id: "SMF://era5.rc-sc-wrapper-model.v1.0"
+  intent: EXECUTE_LOGIC
+  status: CANONICAL
+  version: "1.0"
+  parent: "ROS-SUPPLEMENT-v1.0.ail"
+  locale: vi-85
+  
+  model_definition: >
+    RC-SC Wrapper Model là kiến trúc cho phép RC Framework
+    bọc và điều phối Smart Contract như một oracle-bound domain
+    có kiểm soát hiến định, mà không phá vỡ tính permissionless
+    của blockchain phía dưới.
+```
+
+---
+
+## I. TẠI SAO CẦN WRAPPER MODEL?
+
+Smart Contract và RC Framework phục vụ hai mục đích khác nhau nhưng bổ sung cho nhau. Câu hỏi thực tiễn là: **làm sao tận dụng cả hai mà không hy sinh tính chất của mỗi bên?**
+
+```yaml
+motivation:
+  problem_statement: >
+    Các hệ thống sovereign (chính phủ, smart city, y tế, tài chính)
+    cần governance layer (RC) nhưng cũng muốn tận dụng:
+    - Tính permissionless của DeFi liquidity
+    - NFT marketplace đã có ecosystem
+    - Cross-border settlement layer của blockchain
+    - Token economy đã có mà không cần xây lại
+  
+  solution: >
+    RC-SC Wrapper Model: RC Frame bọc Smart Contract như
+    một oracle-bound domain — RC điều phối, SC settle.
+  
+  key_insight:
+    rc_role: "Governance, authority, legal binding"
+    sc_role: "Economic settlement, permissionless execution"
+    separation: "Tách biệt hoàn toàn — RC không biết SC internals, SC không biết RC"
+```
+
+---
+
+## II. KIẾN TRÚC TỔNG QUAN
+
+```
+┌────────────────────────────────────────────────────────┐
+│                  RC LAYER (Constitutional)              │
+│                                                         │
+│   RC-L1/L2/L3 → RC-K → RC-E → RC-F → RC-T/RC-C       │
+│                                                         │
+│   RCME ──────────────────────────────────────────────  │
+│     │ Orchestrate                                        │
+│     ▼                                                   │
+│   RC-SC Bridge Adapter ◄──── RC Frame (SC-bound)       │
+│     │                                                   │
+└─────┼───────────────────────────────────────────────────┘
+      │ Oracle-bound injection (normalized + sealed)
+      ▼
+┌────────────────────────────────────────────────────────┐
+│              SC ADAPTER LAYER                           │
+│   (Không biết RC — chỉ thấy signed transaction)        │
+│                                                         │
+│   ABI Encoder ─── Tx Builder ─── Nonce Manager         │
+└─────────────────────────────┬──────────────────────────┘
+                              │ Signed Tx
+                              ▼
+┌────────────────────────────────────────────────────────┐
+│           BLOCKCHAIN LAYER (Permissionless)             │
+│                                                         │
+│   Smart Contract ◄── EVM ◄── Consensus                 │
+│   (Không biết RC — thực thi thuần túy)                 │
+└────────────────────────────────────────────────────────┘
+                              │ On-chain Events / State
+                              ▼
+┌────────────────────────────────────────────────────────┐
+│           RC-K ORACLE LAYER (Sealed Return)             │
+│                                                         │
+│   Event Listener → Normalize → Hash → Seal → Inject    │
+└────────────────────────────────────────────────────────┘
+```
+
+---
+
+## III. RC FRAME CHO SC — CẤU TRÚC HIẾN ĐỊNH
+
+RC Frame wrap Smart Contract phải khai báo đầy đủ:
+
+```yaml
+rc_frame_sc_wrapper:
+  meta:
+    micro_rc_id: "RC-K::SC-WRAPPER::ERC20-Transfer::v1.0"
+    model: K       # Oracle Model — vì SC là external oracle
+    execution_class: oracle_bound
+    energy_class: C3
+
+  functional_identity:
+    name: "Smart Contract ERC20 Transfer Wrapper"
+    atomic_action: "Invoke SC transfer → Observe on-chain result → Emit evidence"
+    boundary: "Chỉ được gọi SC methods đã khai báo trong sc_interface"
+
+  authority:
+    aop_scope: [execute, endorse]
+    lineage_required: true
+    multisig_threshold: 2    # Human + AIA minimum
+
+  sc_interface:                    # Khai báo SC mà RC này wrap
+    chain: "ethereum"
+    network: "mainnet"
+    contract_address: "0x..."
+    abi_hash: "sha256:..."         # Hash của ABI — bất biến
+    allowed_methods:
+      - name: "transfer"
+        selector: "0xa9059cbb"
+        parameters:
+          - { name: "to", type: "address", validation: "RC-D scope check" }
+          - { name: "amount", type: "uint256", validation: "≤ aop_limit_per_tx" }
+      - name: "balanceOf"
+        selector: "0x70a08231"
+        readonly: true
+    
+    forbidden_methods:
+      - "transferFrom"    # Không được phép trong context này
+      - "approve"         # Phải qua RC-E riêng
+
+  oracle_config:
+    provider: "RC-K::EthereumOracle"
+    trust_score_minimum: 0.95
+    confirmation_blocks: 12      # Đợi 12 blocks trước khi consider finalized
+    event_filters:
+      - "Transfer(address indexed from, address indexed to, uint256 value)"
+
+  evidence:
+    emit_to: "Poly Ledger"
+    format:
+      - tx_hash
+      - block_number
+      - gas_used
+      - transfer_amount
+      - normalized_result_hash
+
+  boundary_prohibitions:
+    - "Gọi SC methods ngoài allowed_methods"
+    - "Bypass confirmation_blocks"
+    - "Inject raw on-chain data chưa normalize vào RCVM"
+```
+
+---
+
+## IV. RC-SC BRIDGE ADAPTER — ĐẶC TẢ
+
+**RC-SC Bridge Adapter** là component trung gian — nằm giữa RC layer và SC layer. Đây là nơi duy nhất hai thế giới tiếp xúc nhau.
+
+```yaml
+rc_sc_bridge_adapter:
+  location: "RCME execution context — không phải on-chain"
+  
+  responsibilities:
+    outbound:
+      description: "RC → SC direction"
+      steps:
+        1:
+          action: "Nhận authorized parameters từ RCME"
+          input: "Normalized, schema-validated parameters"
+        2:
+          action: "ABI Encode"
+          detail: "Encode theo SC ABI đã khai báo trong RC Frame"
+        3:
+          action: "Build Transaction"
+          fields: [to, data, value, gas_limit, nonce]
+          gas_limit: "Lấy từ RC energy_limit — không dynamic"
+        4:
+          action: "Sign Transaction"
+          signer: "Key của RC-authorized wallet — trong TEE"
+          note: "Private key không rời TEE"
+        5:
+          action: "Broadcast"
+          target: "Blockchain RPC node"
+          retry_policy: "Khai báo trong RC Frame"
+    
+    inbound:
+      description: "SC → RC direction (oracle return)"
+      steps:
+        1:
+          action: "Listen for on-chain events"
+          filter: "Theo event_filters trong RC Frame"
+        2:
+          action: "Wait confirmation_blocks"
+          reason: "Đảm bảo finality trước khi report"
+        3:
+          action: "Normalize on-chain data"
+          output: "Canonical form — type-safe"
+        4:
+          action: "Hash normalized data"
+          algorithm: "SHA-256"
+        5:
+          action: "Seal với RC-K attestation"
+          meaning: "Đây là data đã verified bởi RC-K oracle"
+        6:
+          action: "Inject vào RCME"
+          boundary: "Chỉ inject qua RC-K oracle boundary — không raw"
+  
+  security_properties:
+    key_isolation: "Private key chỉ tồn tại trong TEE"
+    method_whitelist: "Chỉ gọi allowed_methods — hardcoded"
+    abi_pinning: "ABI hash verified trước mọi encode"
+    no_raw_injection: "Không bao giờ inject raw blockchain data vào RCVM"
+```
+
+---
+
+## V. EXECUTION FLOW HOÀN CHỈNH
+
+```yaml
+complete_execution_flow:
+
+  phase_1_rc_initiation:
+    trigger: "Human hoặc AIA request SC action"
+    steps:
+      1: "RCME.Load(RC-SC-Wrapper Frame)"
+      2: "AuthorityValidate() — verify lineage, scope, multi-sig"
+      3: "BoundaryCheck() — verify action trong allowed_methods"
+      4: "SCA() — static complexity ≤ C3"
+      5: "AllocateEnergy(AEP)"
+      6: "BuildExecutionFrame()"
+  
+  phase_2_outbound:
+    trigger: "RCME passes to RC-SC Bridge Adapter"
+    steps:
+      1: "ABI Encode parameters"
+      2: "Build + Sign Tx (in TEE)"
+      3: "Broadcast to blockchain"
+      4: "Receive tx_hash"
+      5: "Return tx_hash to RCME (pending state)"
+  
+  phase_3_blockchain:
+    environment: "Permissionless blockchain — RC không can thiệp"
+    steps:
+      1: "Tx propagate qua mempool"
+      2: "Miner/Validator include vào block"
+      3: "EVM execute Smart Contract"
+      4: "Emit on-chain events"
+      5: "Wait confirmation_blocks"
+  
+  phase_4_inbound_oracle:
+    trigger: "Confirmation đủ"
+    steps:
+      1: "RC-K Oracle Listener detect event"
+      2: "Normalize on-chain data → canonical form"
+      3: "Hash normalized data"
+      4: "Seal với RC-K attestation"
+      5: "Inject sealed result vào RCME as oracle input"
+  
+  phase_5_evidence:
+    steps:
+      1: "RCME verify oracle result"
+      2: "RCVM process kết quả (nếu cần logic)"
+      3: "EnergyFinalize()"
+      4: "SealEvidence() — emit ALR lên Poly Ledger"
+      5: "Return kết quả cho caller"
+```
+
+---
+
+## VI. MULTI-SIG INTEGRATION
+
+RC-SC Wrapper đòi hỏi multi-sig vì đây là cross-domain action:
+
+```yaml
+multisig_for_sc_wrapper:
+  minimum_threshold:
+    human: 1          # Ít nhất 1 Human approval (biometric/key)
+    aia: 1            # AIA verify logic hợp hiến
+    total: 2
+  
+  high_value_threshold:    # Cho giao dịch lớn
+    human: 2          # CFO + CEO chẳng hạn
+    aia: 1
+    total: 3
+  
+  approval_flow:
+    step_1: "AIA kiểm tra: action trong allowed_methods? amount ≤ limit?"
+    step_2: "Human biometric approval (FaceID / hardware key)"
+    step_3: "RCME verify đủ threshold"
+    step_4: "Bridge Adapter proceed"
+  
+  emergency_override:
+    condition: "RC-S approval + RC-M escalation"
+    note: "Chỉ dùng cho security incident — không phải bypass governance"
+```
+
+---
+
+## VII. RC MODEL PHỐI HỢP TRONG SC WRAPPER
+
+Wrapper Model sử dụng nhiều RC model cùng lúc:
+
+```yaml
+rc_model_coordination:
+
+  rc_k_oracle:
+    role: "Cầu nối on-chain ↔ RC layer"
+    function: "Listen events, normalize, seal, inject"
+    trust_decay: "On-chain data có TTL — stale block data bị reject"
+  
+  rc_e_escrow:
+    role: "Giữ tài sản trước khi SC finalize"
+    function: >
+      Nếu SC action là payment: RC-E giữ tài sản nội bộ.
+      Chỉ release khi SC confirm và RC-K seal kết quả.
+    flow: "RC-E(hold) → SC execute → RC-K(confirm) → RC-E(release)"
+  
+  rc_f_finance:
+    role: "Kiểm soát giá trị giao dịch"
+    function: "Verify amount ≤ aop_limit, risk model check"
+  
+  rc_m_monitoring:
+    role: "Giám sát SC interaction"
+    triggers:
+      - "SC revert → emit evidence → RC-M alert"
+      - "Gas higher than expected → RC-M throttle"
+      - "Unusual on-chain activity → RC-M quarantine"
+  
+  rc_d_data:
+    role: "Kiểm soát dữ liệu on-chain"
+    function: "Wallet address phải trong RC-D allowed scope"
+```
+
+---
+
+## VIII. EVIDENCE MODEL CHO SC WRAPPER
+
+Mỗi SC interaction phải có evidence đầy đủ trên Poly Ledger:
+
+```yaml
+sc_wrapper_evidence:
+  alr_structure:
+    rc_frame_id: "RC-K::SC-WRAPPER::..."
+    action_type: "SC_INVOKE"
+    
+    outbound_proof:
+      tx_hash: "On-chain transaction hash"
+      signed_by: "TEE-attested wallet address"
+      method: "Tên method đã gọi"
+      abi_hash: "Hash ABI đã dùng"
+      parameters_hash: "Hash của parameters"
+    
+    inbound_proof:
+      block_number: "Block chứa kết quả"
+      event_hash: "Hash of on-chain event"
+      confirmation_blocks: "Số blocks đã đợi"
+      oracle_attestation: "RC-K seal"
+      normalized_result_hash: "Hash kết quả đã normalize"
+    
+    energy_used: "AEP consumed"
+    timestamp: "block_time (authoritative)"
+    multisig_proof: "Hash của approval signatures"
+  
+  audit_capability:
+    replay: "Có thể verify lại kết quả từ tx_hash"
+    legal_binding: "rc.md của RC Frame khai báo ý chí pháp lý"
+    dispute: "RC-L3 có thể arbitrate dựa trên evidence này"
+```
+
+---
+
+## IX. RC-SC WRAPPER VARIANTS
+
+Ba cách RC có thể tương tác với Smart Contract:
+
+```yaml
+wrapper_variants:
+
+  variant_1_oracle_query:
+    name: "SC as Read Oracle"
+    description: "RC hỏi SC về on-chain state (balanceOf, ownerOf...)"
+    flow: "RC-K query → normalize → inject → RC logic"
+    use_case: "Verify on-chain ownership, check balance"
+    execution_class: oracle_bound
+  
+  variant_2_trigger_and_observe:
+    name: "RC triggers SC, observes result"
+    description: "RC gửi transaction → đợi confirm → seal result"
+    flow: "RC-authorized Tx → Broadcast → Confirm → RC-K seal → Evidence"
+    use_case: "Token transfer, NFT mint, DeFi action"
+    execution_class: oracle_bound
+  
+  variant_3_event_listener:
+    name: "SC events trigger RC action"
+    description: "On-chain event kích hoạt RC workflow"
+    flow: "SC emit event → RC-K detect → normalize → RCME invoke RC"
+    use_case: "Escrow trigger khi payment confirmed, NFT ownership change"
+    execution_class: oracle_bound
+    note: "RC là reactive — không phải initiator"
+```
+
+---
+
+## X. BOUNDARY & PROHIBITIONS
+
+```yaml
+boundary_prohibitions:
+
+  rc_side:
+    forbidden:
+      - "Gọi SC methods ngoài allowed_methods"
+      - "Bypass multi-sig threshold"
+      - "Inject raw on-chain data chưa seal"
+      - "Assume SC state mà không có RC-K confirmation"
+      - "Tự tăng aop_limit_per_tx"
+  
+  sc_side:
+    note: "SC không biết RC — không có RC-specific logic trong SC"
+    forbidden_sc_design:
+      - "SC có whitelist RC address — tạo coupling"
+      - "SC có RC-specific modifier"
+    why: >
+      RC-SC separation phải clean. SC phải là standard contract.
+      RC là governance layer bên ngoài, không phải bên trong SC.
+  
+  bridge_adapter:
+    forbidden:
+      - "Private key expose ra ngoài TEE"
+      - "Sign transaction ngoài allowed_methods"
+      - "Inject unverified blockchain data"
+      - "Bypass RC-K oracle boundary"
+```
+
+---
+
+## XI. SECURITY MODEL
+
+```yaml
+security_model:
+  
+  key_management:
+    storage: "TEE (ATE-Local hoặc ATE-Cloud)"
+    access: "Chỉ Bridge Adapter trong TEE được dùng key"
+    rotation: "Theo RC-D policy — không tự động"
+  
+  oracle_security:
+    confirmation_requirement: "Minimum 12 blocks (Ethereum) — configurable"
+    reorg_protection: "Nếu reorg → RC-K invalidate result → escalate RC-M"
+    trust_score: "Oracle provider phải maintain score ≥ 0.95"
+  
+  abi_pinning:
+    rule: "ABI hash trong RC Frame phải match on-chain bytecode ABI"
+    verification: "Verify tại load time — không runtime"
+    change_process: "ABI thay đổi → phải issue RC Frame mới + re-seal"
+  
+  gas_limit:
+    source: "energy_limit từ RC Frame — không dynamic"
+    rationale: "Prevent gas griefing và cost unpredictability"
+    failure: "Nếu SC cần gas > limit → tx fail → RC-M alert"
+  
+  replay_protection:
+    nonce: "Nonce managed trong Bridge Adapter — deterministic"
+    tx_hash: "Recorded trong ALR — duplicate detection"
+```
+
+---
+
+## XII. DEPLOYMENT CHECKLIST
+
+```yaml
+deployment_checklist:
+  
+  before_deploy:
+    rc_frame:
+      - "RC-SC Wrapper Frame được seal bởi RC-L authority"
+      - "sc_interface.abi_hash verified"
+      - "allowed_methods reviewed và approved"
+      - "energy_limit đủ cho SC gas requirement"
+      - "multisig_threshold appropriate"
+    
+    bridge_adapter:
+      - "Deploy trong TEE (ATE-Cloud hoặc ATE-Local)"
+      - "Private key generated và sealed trong TEE"
+      - "RC-K oracle provider configured"
+      - "Confirmation blocks setting reviewed"
+    
+    sc_side:
+      - "SC đã audit (standard security audit)"
+      - "ABI extracted và hash computed"
+      - "Contract address verified on-chain"
+  
+  post_deploy_verification:
+    - "Test read query (variant_1)"
+    - "Test small value trigger (variant_2)"
+    - "Verify ALR emitted trên Poly Ledger"
+    - "Verify RC-K oracle sealing chain"
+    - "RC-M monitoring configured"
+```
+
+---
+
+## XIII. FORMAL MODEL
+
+```
+RC-SC Wrapper System là sound khi:
+
+∀ sc_interaction i:
+  RC_frame_valid(i)                    ∧  # Seal, lineage, scope valid
+  method ∈ allowed_methods(RC_frame)   ∧  # Chỉ gọi whitelisted methods
+  multisig_threshold_met(i)            ∧  # Đủ approvals
+  oracle_result_sealed(i)              ∧  # RC-K seal trước inject
+  confirmation_blocks_waited(i)        ∧  # Finality ensured
+  evidence_emitted(i)                      # ALR trên Poly Ledger
+```
+
+---
+
+## XIV. CHIẾN LƯỢC TÍCH HỢP DÀI HẠN
+
+```yaml
+long_term_integration_strategy:
+  
+  phase_1_wrapper:
+    description: "RC wrap existing Smart Contracts"
+    effort: "Medium — chỉ cần RC Frame + Bridge Adapter"
+    value: "Tận dụng existing DeFi/NFT ecosystem"
+  
+  phase_2_hybrid_sc:
+    description: "Smart Contract thiết kế để RC-friendly"
+    approach: "SC emit events theo RC-K compatible format"
+    value: "Giảm normalization effort, tăng oracle reliability"
+  
+  phase_3_rc_native:
+    description: "RC-native economic layer thay thế dần SC layer"
+    mechanism: "RC-E/F xử lý settlement; SC chỉ dùng cho cross-chain"
+    value: "Full constitutional governance — không phụ thuộc SC"
+  
+  principle: >
+    RC-SC Wrapper là stepping stone — không phải end state.
+    Long-term vision là RC-native economy với SC như legacy bridge.
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "1.0"
+  
+  artifacts_complete:
+    - "ROS-SUPPLEMENT-v1.0.ail       — Index"
+    - "IPO-FES-RULE-v1.0.ail         — IPO Constitutional Rule + FES"
+    - "AMO-SPEC-v1.0.ail             — AMO Binary Layout"
+    - "RC-VS-SC-COMPARATIVE.ail      — So sánh kiến trúc"
+    - "RC-SC-WRAPPER-MODEL-v1.0.ail  — Tài liệu này"
+  
+  synthesis: >
+    Smart Contract = Economic execution fabric.
+    RC Framework = Constitutional execution fabric.
+    RC-SC Wrapper = Bridge — cho phép RC govern mà SC settle.
+    
+    "AI không viết luật — AI chỉ thi hành luật."
+    "Smart Contract không biết RC — RC govern Smart Contract."
+```

@@ -1,0 +1,316 @@
+---
+id: AIL://ha.know.topics.zone-law.v1
+intent: DECLARE_LAW
+status: CANON
+version: "1.1.0"
+locale: vi-85
+date: 2026-03-14
+authority: CSA
+seal: PENDING_CGE
+changelog: "v1.1.0 — Thêm ARA ruleset, thêm 3 meta files (index.mto, changelogs.ail, readme.ail)"
+---
+
+# ha:/k/topics — Zone Law (Canon)
+
+> Luật quản lý khu vực **ha:/k/topics/<topic>/** —  
+> Nơi **tất cả các Actors** có thể **suggest, draft, refine, extend** knowledge.
+
+---
+
+## 1. Cấu trúc Topic (Bất biến)
+
+```
+ha:/k/topics/
+  <topic>/
+    c/              ← Canon       — sealed, immutable
+    d/              ← Draft       — working area, mutable
+    x/              ← Extends     — vendor/partner/AIA contribution
+    r/              ← Runtime     → promote → ha:/e (engine)
+    g/              ← Government  → promote → go:/ (Gopia)
+    a/              ← Actors      → promote → ao:/ (Allia)
+    index.mto       ← MTO index   — machine-readable, fast query
+    changelogs.ail  ← Changelog   — append-only, every change logged
+    readme.ail      ← README      — intro, governance, members, release
+```
+
+```yaml
+zone_map:
+  c: {name: Canon,      seal: true,  mutable: false, promote_to: null,    authority: [CSA, CGE, CEO]}
+  d: {name: Draft,      seal: false, mutable: true,  promote_to: c,       authority: [CRD, CSA, CTO, all_actors]}
+  x: {name: Extends,    seal: false, mutable: true,  promote_to: c,       authority: [T3C, AIA_Cogen, Partners]}
+  r: {name: Runtime,    seal: false, mutable: true,  promote_to: "ha:/e", authority: [CSA, CTO, T3C]}
+  g: {name: Government, seal: false, mutable: true,  promote_to: "go:/",  authority: [CGE, CEO, CRD]}
+  a: {name: Actors,     seal: false, mutable: true,  promote_to: "ao:/",  authority: [CGE, CEO, all_actors]}
+
+meta_files:
+  index.mto:
+    type: MTO
+    purpose: "Machine-readable index, fast query — update sau mỗi thay đổi"
+    mutable: true
+    owner: Topic_Owner
+  changelogs.ail:
+    type: CHANGELOG
+    purpose: "Append-only log mọi thay đổi — không xóa entry"
+    mutable: append_only
+    owner: All_Actors
+  readme.ail:
+    type: README
+    purpose: "Intro, governance, member actors, release schedule"
+    mutable: true
+    owner: Topic_Owner
+```
+
+---
+
+## 2. ARA Ruleset — New Topic (Actor Right Actions)
+
+> ARA định nghĩa **quyền hành động cụ thể** của từng Actor khi tương tác với topic.  
+> Áp dụng cho cả việc **tạo topic mới** và **contribute vào topic đang active**.
+
+### 2.1 ARA — Tạo Topic Mới
+
+```yaml
+ara_new_topic:
+  rule_id: ARA-TOPIC-001
+  intent: "Ai được phép tạo topic mới trong ha:/k/topics/"
+
+  permitted:
+    CSA:
+      actions: [CREATE_TOPIC, SCAFFOLD_ZONES, SET_OWNER, INVITE_MEMBERS]
+      condition: "Unconditional — CSA có full authority"
+    CRD:
+      actions: [CREATE_TOPIC, SCAFFOLD_ZONES]
+      condition: "Phải notify CSA trong 24h"
+    CGE:
+      actions: [CREATE_TOPIC, SCAFFOLD_ZONES, SET_OWNER]
+      condition: "Cho topics liên quan đến governance/civilization"
+    CTO:
+      actions: [CREATE_TOPIC]
+      condition: "Chỉ cho topics kỹ thuật (r/ dominant), phải có CSA co-sign"
+
+  forbidden:
+    T3C_AIA_Cogen:
+      actions: [CREATE_TOPIC]
+      reason: "T3C contribute vào topic existing, không tạo topic mới"
+    Partners:
+      actions: [CREATE_TOPIC]
+      reason: "Partners đề xuất qua /d hoặc /x, CSA/CRD mới tạo topic"
+
+  new_topic_checklist:
+    - "Copy _template/ → rename <topic-id>/"
+    - "Fill readme.ail: id, name, owner, description, members, release schedule"
+    - "Fill index.mto: topic metadata"
+    - "Add first entry vào changelogs.ail"
+    - "Register trong ha:/k/topics/INDEX.ail master index"
+    - "Notify relevant Actors via CO (Comet RAC)"
+```
+
+### 2.2 ARA — Contribute vào Topic
+
+```yaml
+ara_contribute:
+  rule_id: ARA-TOPIC-002
+  intent: "Quyền write/read theo zone"
+
+  read_all:
+    actors: [CSA, CRD, CTO, CGE, CEO, T3C, AIA_Cogen, Partners]
+    zones: [c, d, x, r, g, a, meta_files]
+    condition: "Mọi Actor đều được đọc — knowledge là public trong Ecosystem"
+
+  write_zones:
+    c:
+      permitted: [CSA, CEO]
+      action: SEAL_AND_WRITE
+      condition: "Chỉ sau audit gate + CEO approval"
+    d:
+      permitted: [ALL_ACTORS]
+      action: SUBMIT_DRAFT
+      condition: "Theo naming convention, phải có header AIL hợp lệ"
+    x:
+      permitted: [T3C, AIA_Cogen, Partners]
+      action: SUBMIT_EXTENSION
+      condition: "Partners cần cert; T3C/Cogen tự do"
+    r:
+      permitted: [CSA, CTO, T3C]
+      action: WRITE_RUNTIME_SPEC
+      condition: "Theo IPO/FES/PEG model"
+    g:
+      permitted: [CGE, CEO, CRD]
+      action: WRITE_POLICY
+      condition: "Phải có policy_code hợp lệ"
+    a:
+      permitted: [CGE, CEO]
+      action: WRITE_ACTOR_SPEC
+      condition: "Phải align với RWL (Real World Law)"
+
+  write_meta:
+    index.mto:
+      permitted: [Topic_Owner, CSA]
+      action: UPDATE_INDEX
+      trigger: "After every file add/promote/deprecate"
+    changelogs.ail:
+      permitted: [ALL_ACTORS]
+      action: APPEND_ENTRY
+      rule: "APPEND ONLY — không sửa entry cũ"
+    readme.ail:
+      permitted: [Topic_Owner, CSA]
+      action: UPDATE_README
+      condition: "Version bump required nếu governance thay đổi"
+```
+
+### 2.3 ARA — Promote Actions
+
+```yaml
+ara_promote:
+  rule_id: ARA-TOPIC-003
+  intent: "Quyền promote content lên higher authority zones"
+
+  d_x_to_c:
+    propose: [All_Actors]      # Ai cũng có thể đề xuất
+    review:  [Topic_Owner]     # Topic Owner review weekly
+    approve: [CSA]             # CSA approve
+    seal:    [CEO]             # CEO seal → immutable
+    validate: "ho:/think score ≥ 7"
+
+  r_to_engine:
+    propose: [CSA, CTO, T3C]
+    review:  [CSA]
+    approve: [CSA, CTO]
+    build:   [T3C, AIA_Cogen]
+    target:  "ha:/e/<partner>/<domain>/<engine>/"
+
+  g_to_gopia:
+    propose: [CRD, CGE]
+    review:  [CGE]
+    approve: [CGE, CEO]
+    deploy:  "go:/c/<policy-domain>/"
+    ledger:  "PLB (Poly Ledger Block)"
+
+  a_to_allio:
+    propose: [CGE, all_actors]
+    review:  [CGE]
+    approve: [CGE, CEO]
+    register: "ao:/<allia-type>/<actor-id>/"
+    ledger:   "PLB"
+
+  forbidden_promotes:
+    - "c → d  (không downgrade — tạo version mới trong /d)"
+    - "T3C promote bất cứ zone nào"
+    - "Skip audit gate"
+    - "Promote khi ho:/think score < 7"
+```
+
+### 2.4 ARA — Meta File Actions
+
+```yaml
+ara_meta:
+  rule_id: ARA-TOPIC-004
+  intent: "Quyền với index.mto, changelogs.ail, readme.ail"
+
+  index_mto:
+    update_trigger:
+      - "File mới được add vào bất kỳ zone nào"
+      - "File được promote"
+      - "File được deprecate/archive"
+    who_updates: "Topic Owner (hoặc CSA nếu Owner không available)"
+    format: "YAML machine-readable, theo schema trong _template/index.mto"
+
+  changelogs:
+    write_rule: "APPEND ONLY — mọi Actor có quyền append entry"
+    delete_rule: "NEVER DELETE — archive thay thế delete"
+    format: "Theo schema trong _template/changelogs.ail"
+    minimum_fields: [date, actor, type, zone, file, summary]
+
+  readme:
+    update_triggers:
+      - "Governance thay đổi (owner, members, release schedule)"
+      - "Major topic milestone"
+      - "Breaking change trong zone structure"
+    version_bump: "Required khi governance thay đổi"
+    who_updates: [Topic_Owner, CSA]
+```
+
+---
+
+## 3. Luật truy cập tổng hợp
+
+```yaml
+access_rules:
+  CEO:   {read: all, write: [g,a], seal: [c], promote: [g→go:/, a→ao:/]}
+  CGE:   {read: all, write: [g,a,d], seal: [c], promote: [d→c, g→go:/, a→ao:/]}
+  CSA:   {read: all, write: [c,d,r,meta], seal: [c], promote: [d→c, r→ha:/e, x→c]}
+  CTO:   {read: all, write: [d,r], promote: [r→ha:/e (với CSA approval)]}
+  CRD:   {read: all, write: [d,g], promote: [d→c (propose, CSA approves)]}
+  T3C_AIA_Cogen: {read: [c,d,x,r], write: [x,d], promote: NONE}
+  Partners: {read: [c,x], write: [x], promote: NONE, cert_required: true}
+```
+
+---
+
+## 4. Release Cadence
+
+```yaml
+release_cadence:
+  d_x_to_c:   {frequency: monthly,  gate: [CSA_audit, CEO_seal]}
+  r_to_engine: {frequency: sprint,   gate: [CSA_approve, CTO_build]}
+  g_to_gopia:  {frequency: monthly,  gate: [CGE_approve, CEO_seal]}
+  a_to_allio:  {frequency: monthly,  gate: [CGE_approve, CEO_seal]}
+  index_mto:   {frequency: on_change, gate: Topic_Owner}
+  changelogs:  {frequency: on_change, gate: none}
+```
+
+---
+
+## 5. Forbidden Actions
+
+```yaml
+forbidden:
+  - "Edit /c directly after seal"
+  - "Write /g or /a without CGE/CEO authority"
+  - "T3C/Cogen write to /c, /g, /a"
+  - "Promote without audit gate"
+  - "Delete any entry in changelogs.ail"
+  - "Delete any file in /c — archive only"
+  - "Circular promotion: c → d"
+  - "Hardcode path strings — dùng FAP/RRP resolver"
+  - "Create topic without registering in INDEX.ail master"
+  - "Skip index.mto update sau khi add/promote file"
+```
+
+---
+
+## 6. Integration Points
+
+```yaml
+integrations:
+  github_actions:
+    repo: "ho:/hkt/tank"
+    ci: "ho:/think"
+    trigger: "PR merge → auto validate + promote"
+
+  caem: "r/ nodes → CAEM slot khi promote → ha:/e"
+  poly_ledger: "FAH ghi vào PLB on seal/promote"
+  comet_rac: "Notify Actors on topic events via CO"
+```
+
+---
+
+## 7. Topic Governance Model
+
+```yaml
+topic_owner_duties:
+  weekly:
+    - review_d_x_submissions
+    - update_index_mto
+    - run_ho_think_validation
+  monthly:
+    - propose_c_promotion
+    - sync_r_to_engine
+    - sync_g_to_gopia
+    - sync_a_to_allio
+    - update_readme_stats
+  quarterly:
+    - full_topic_audit
+    - archive_obsolete_drafts
+    - update_roadmap
+```

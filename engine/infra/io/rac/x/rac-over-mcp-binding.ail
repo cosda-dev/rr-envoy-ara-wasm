@@ -1,0 +1,55 @@
+---
+id: AIL://hace.k.engine.infra.io.rac.rac-over-mcp-binding.v1
+intent: SPECIFY_BINDING
+status: EXTENSION
+locale: vi-85
+lang_core: en
+version: 0.1.0
+title:
+  en: "RAC-over-MCP Binding Notes"
+  vi: "Ghi chú binding RAC-over-MCP"
+canon:
+  level: x
+  sealed: false
+dependencies:
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+    - "ha:/k/topics/rac/r/boundary-invariants-reference.ail"
+    - "ha:/k/engine/infra/io/rac/r/rac-protocol-and-bindings.ail"
+---
+
+# RAC-over-MCP binding notes
+
+This document narrows the general binding reference into a practical MCP convention.
+
+> vi: Đây là quy ước “chạy được” khi dùng MCP làm carrier cho RAC.
+
+## Carrier-only rule (MCP)
+
+- MCP MUST carry the canonical envelope bytes as an **opaque** base64 string.
+- MCP tooling MUST NOT parse/modify canonical envelope bytes.
+- Transport-level IDs (JSON-RPC `id`, message ids, etc.) MUST NOT be treated as `call_id`.
+
+## Recommended JSON-RPC method shape
+
+Example (request):
+
+```json
+{
+  "jsonrpc": "2.0",
+  "method": "rac:envelope",
+  "params": {
+    "envelope_b64": "<base64(canonical_envelope_bytes)>",
+    "metadata": {
+      "source": "rac-server",
+      "transport": "mcp"
+    }
+  },
+  "id": "msg-123"
+}
+```
+
+Notes:
+- `metadata` is non-canonical and MUST NOT affect signature verification.
+- If you echo `correlation_id` for debugging, treat it as a mirror only.
+

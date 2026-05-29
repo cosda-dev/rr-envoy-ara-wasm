@@ -1,0 +1,292 @@
+---
+id: AIL://hace.k.engine.me.hole.c.hole-blueprint.v1
+intent: EXECUTE_LOGIC
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+created: 2026-03-23
+author: CSA
+---
+
+# HOLE Engine — Implementation Blueprint (Draft)
+
+## I. Core Traits (no_std)
+
+```rust
+// ha:/e/me/hole/core/src/lib.rs
+#![no_std]
+extern crate alloc;
+
+/// HOLE engine mode discriminant
+#[repr(u8)]
+pub enum HoleMode {
+    Security = 0, // Runtime anomaly detection (TEE-safe)
+    Build    = 1, // Source scan for STUB markers (dev mode)
+}
+
+/// A detected hole entry
+#[derive(Debug, Clone)]
+pub struct HoleEntry<'a> {
+    pub hole_id:    &'a str,      // e.g. "HOLE_CRYPTO_01_BLAKE3"
+    pub status:     HoleStatus,
+    pub priority:   HolePriority,
+    pub domain:     HoleDomain,
+    pub file:       &'a str,
+    pub line:       u32,
+    pub effort_est: &'a str,      // e.g. "~30min"
+    pub blocks:     &'a [&'a str], // other HOLE IDs this blocks
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleStatus {
+    Open      = 0,
+    Filled    = 1,
+    Skipped   = 2,
+    Blocked   = 3,  // blocked by another HOLE
+    InTrial   = 4,  // NKC trial in progress
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HolePriority {
+    P0 = 0, // critical — system halted
+    P1 = 1, // blocking ZeProof / FAH
+    P2 = 2, // high — WASM/CBOR/sig
+    P3 = 3, // medium — infra/binding
+    P4 = 4, // polish — hook logic
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoleDomain {
+    Crypto    = 0,
+    Clock     = 1,
+    Wasm      = 2,
+    Abi       = 3,
+    Fah       = 4,
+    Budget    = 5,
+    Authority = 6,
+    Actor     = 7,
+    Avs       = 8,
+    Policy    = 9,
+    Exploit   = 10,
+    Economy   = 11,
+    Lock      = 12,
+    Infra     = 13,
+}
+
+/// Hole scan result
+pub struct HoleRegistry<'a> {
+    pub holes:    &'a [HoleEntry<'a>],
+    pub total:    u16,
+    pub open:     u16,
+    pub filled:   u16,
+}
+
+impl<'a> HoleRegistry<'a> {
+    /// P1 holes — fill these first (critical path)
+    pub fn p1_open(&self) -> impl Iterator<Item = &HoleEntry<'a>> {
+        self.holes.iter().filter(|h|
+            h.priority == HolePriority::P1 && h.status == HoleStatus::Open
+        )
+    }
+
+    /// Progress ratio [0.0 .. 1.0]
+    pub fn progress(&self) -> u8 {
+        if self.total == 0 { return 100; }
+        (self.filled as u32 * 100 / self.total as u32) as u8
+    }
+}
+```
+
+---
+
+## II. Security Detector (MODE_A)
+
+```rust
+// ha:/e/me/hole/core/src/detector.rs
+#![no_std]
+
+use crate::{HoleEntry, HolePriority, HoleDomain, HoleStatus};
+
+/// Security anomaly signals from APA records
+pub struct ApaEvent {
+    pub trace_id:   u64,
+    pub abort_code: u32,
+    pub hook_id:    u64,
+    pub stage_flag: u32,
+}
+
+/// Map APA abort code → HolePriority + HoleDomain
+pub fn classify_security_event(event: &ApaEvent) -> (HolePriority, HoleDomain) {
+    match event.abort_code {
+        418 | 419 => (HolePriority::P0, HoleDomain::Exploit),  // Xhook anomaly
+        401       => (HolePriority::P1, HoleDomain::Authority), // auth insufficient
+        403       => (HolePriority::P1, HoleDomain::Policy),    // policy reject
+        402       => (HolePriority::P2, HoleDomain::Economy),   // budget exceeded
+        429       => (HolePriority::P1, HoleDomain::Budget),    // resource exceeded
+        _         => (HolePriority::P3, HoleDomain::Infra),
+    }
+}
+
+/// Check if abort_code requires immediate BSME isolation
+pub fn requires_isolation(abort_code: u32) -> bool {
+    matches!(abort_code, 418 | 419 | 401)
+}
+```
+
+---
+
+## III. Build Scanner (MODE_B)
+
+```rust
+// ha:/e/me/hole/core/src/scanner.rs
+// MODE_B: std allowed (dev machine)
+
+/// Scan patterns — markers that indicate a HOLE
+pub const STUB_MARKER:  &str = "STUB_NOT_FOR_PRODUCTION";
+pub const FIX_MARKER:   &str = "FIX: Temporary";
+pub const TODO_MARKER:  &str = "// FIX:";
+pub const ERA5_MARKER:  &str = "ERA5:";
+
+/// Classify domain from file path + line content
+pub fn classify_domain(path: &str, line: &str) -> HoleDomain {
+    if line.contains("hash") || line.contains("blake3") || line.contains("djb2") {
+        return HoleDomain::Crypto;
+    }
+    if line.contains("wasmtime") || line.contains("wasm_bridge") || line.contains("WasmStub") {
+        return HoleDomain::Wasm;
+    }
+    if line.contains("RealityClock") || line.contains("MockClock") {
+        return HoleDomain::Clock;
+    }
+    if line.contains("AbiPtrBridge") || line.contains("CBOR") || line.contains("abi_adapter") {
+        return HoleDomain::Abi;
+    }
+    if line.contains("fah") || line.contains("FAH") || line.contains("verify_fah") {
+        return HoleDomain::Fah;
+    }
+    if line.contains("actor_level") || line.contains("min_authority") || line.contains("AstcProfile") {
+        return HoleDomain::Authority;
+    }
+    if line.contains("ActorKind") || line.contains("Alliag") || line.contains("budget_steps") {
+        return HoleDomain::Actor;
+    }
+    if line.contains("ShookStub") || line.contains("AVS") {
+        return HoleDomain::Avs;
+    }
+    if line.contains("GhookStub") || line.contains("policy") {
+        return HoleDomain::Policy;
+    }
+    if line.contains("XhookStub") || line.contains("anomaly") || line.contains("exploit") {
+        return HoleDomain::Exploit;
+    }
+    if line.contains("EhookStub") || line.contains("fee") || line.contains("APA fee") {
+        return HoleDomain::Economy;
+    }
+    if line.contains("flatbase") || line.contains("single-writer") || line.contains("advisory lock") {
+        return HoleDomain::Lock;
+    }
+    HoleDomain::Infra
+}
+```
+
+---
+
+## IV. FAN Generator (x/hok/fan_generator.rs)
+
+```rust
+// Auto-generate FAN workbuffer spec from HoleEntry
+// Output: ha:/ha/allia/workbuffers/fan_<domain>_<n>.ail
+
+pub fn generate_fan_spec(hole: &HoleEntry) -> String {
+    format!(r#"---
+id: AIL://hace.allia.workbuffers.fan_{domain}_{seq}.auto.v1
+intent: DECLARE_SCHEMA
+status: ACTIVE
+fan_id: FAN_{domain_upper}_{seq}
+hole_id: {hole_id}
+priority: {priority}
+generated: true
+---
+
+# FAN_{domain_upper}_{seq} — Auto-generated from HOLE scan
+
+## Location
+file:     {file}
+line:     {line}
+effort:   {effort}
+
+## HOLE description
+{hole_id}: Replace {stub_type} with production implementation.
+
+## Crystallization target
+ha:/e/me/hole/cep/{domain}_{seq}_v1.rs
+"#,
+        domain = format!("{:?}", hole.domain).to_lowercase(),
+        domain_upper = format!("{:?}", hole.domain).to_uppercase(),
+        seq = "01",
+        hole_id = hole.hole_id,
+        priority = format!("{:?}", hole.priority),
+        file = hole.file,
+        line = hole.line,
+        effort = hole.effort_est,
+        stub_type = "stub implementation",
+    )
+}
+```
+
+---
+
+## V. Current Hole State (RR Infra Snapshot)
+
+```yaml
+rr_infra_hole_snapshot:
+  scan_date: "2026-03-23"
+  scanned_from: "engine/rr/infra/**/*.rs"
+
+  summary:
+    total_files_with_stubs: 5    # post-session-11 (down from 16)
+    total_individual_holes: 20
+    filled: 1    # HOLE_D10_02
+    open:   19
+
+  p1_open:
+    HOLE_CRYPTO_01_BLAKE3:
+      domain:   Crypto
+      file:     "core/evidence/src/hash.rs"
+      effort:   "~30min"
+      blocks:   [HOLE_FAH_01, HOLE_ABI_CS, ZeProof_integrity]
+
+    HOLE_FAH_01_BLAKE3_VERIFY:
+      domain:   Fah
+      file:     "infra/hooks/src/registry/global_hook_registry.rs"
+      effort:   "~20min"
+      depends:  HOLE_CRYPTO_01
+
+    HOLE_D10_01_ACTOR_ASTC:
+      domain:   Authority
+      file:     "core/src/runtime.rs"
+      effort:   "~1hr"
+
+  p2_open:
+    HOLE_WASM_01_WASMTIME:   { domain: Wasm,  effort: "~1hr" }
+    HOLE_WASM_02_READ_PAYLOAD: { domain: Wasm, effort: "~30min" }
+    HOLE_ABI_01_CBOR_SCHEMA: { domain: Abi,   effort: "~45min" }
+    HOLE_CRYPTO_02_ED25519:  { domain: Crypto, effort: "~2hr" }
+
+  p3_open:
+    HOLE_CLOCK_01:           { domain: Clock,  effort: "~3hr" }
+    HOLE_ABI_02_PROFILE:     { domain: Abi,    effort: "~20min" }
+    HOLE_FLATBASE_LOCK:      { domain: Lock,   effort: "~4hr" }
+    HOLE_FLATBASE_BUF:       { domain: Lock,   effort: "~30min" }
+
+  p4_open:
+    HOLE_D11_ACTOR_POLICY:   { domain: Actor,  effort: "~2hr" }
+    HOLE_GHOOK_POLICY:       { domain: Policy, effort: "~4hr" }
+    HOLE_XHOOK_EXPLOIT:      { domain: Exploit,effort: "~8hr" }
+    HOLE_EHOOK_FEE:          { domain: Economy,effort: "~4hr" }
+    HOLE_SHOOK_AVS:          { domain: Avs,    effort: "~6hr" }
+    HOLE_NR_01_ENGINE_LOADER:{ domain: Infra,  effort: "~2hr" }
+```

@@ -1,0 +1,473 @@
+---
+version: v1.5.1
+type: CANONICAL_DATA
+title: NKC Lease Model & Lifecycle
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# NKC Lease Model v1.5.1
+
+## Overview
+
+**Lease** = **Authority token that grants explicit, bounded permission**
+
+Core principle: **No execution without a valid lease.**
+
+---
+
+## Lease Definition
+
+```rust
+pub struct Lease {
+  /// Globally unique lease ID
+  pub lease_id: LeaseID,
+  
+  /// Actor who owns/controls this lease
+  pub actor_id: ActorID,
+  
+  /// What this lease permits
+  pub scope: Scope,
+  
+  /// When lease expires (absolute Unix timestamp)
+  pub expiry: Timestamp,
+  
+  /// What operation (READ=1, WRITE=2, EXEC=4, ...)
+  pub right_class: u8,
+  
+  /// Who delegated this to us (if delegated)
+  pub delegated_from: Option<ActorID>,
+  
+  /// Parent lease (for delegation chains)
+  pub parent_lease: Option<LeaseID>,
+  
+  /// How far can we sub-delegate
+  pub max_delegation_depth: u8,
+  
+  /// Creation timestamp
+  pub created_at: Timestamp,
+  
+  /// Lease revision/version
+  pub generation: u64,
+}
+```
+
+---
+
+## Lease Lifecycle
+
+### Phase 1: Issuance
+
+```
+Authority System (ACE/ARM)
+  ├─ Verify actor capability
+  ├─ Check actor doesn't exceed quota
+  ├─ Determine scope (what objects)
+  ├─ Set expiry (time bound)
+  └─ Create Lease
+       ├─ lease_id = new unique ID
+       ├─ actor_id = recipient
+       ├─ scope = [objects, fields, time]
+       ├─ expiry = now + duration
+       └─ Write to lease table
+
+Lease state: ACTIVE
+```
+
+### Phase 2: Binding
+
+```
+During AAGA state machine:
+
+LeaseBound state:
+  1. Retrieve lease by ID
+  2. Check: lease.actor_id == current_actor_id
+  3. Check: lease.expiry > now
+  4. Check: lease.scope covers operation
+  5. If all pass: ArAction binds to this lease
+  6. If any fail: Transition to Rejected
+
+Lease state: BOUND_TO_ACTION
+```
+
+### Phase 3: Execution
+
+```
+Mutating state (Reality Reactor):
+
+  1. Lease guards applied
+  2. Operation executed within scope
+  3. Resource access validated against lease.scope
+  4. All mutations observed by lease constraints
+
+Lease state: IN_USE
+```
+
+### Phase 4: Completion/Revocation
+
+```
+When action completes:
+  - If action succeeded: Lease remains valid
+  - If action failed: Lease remains valid
+  
+Lease expires:
+  - Time-based: lease.expiry < now → EXPIRED
+  - Manual revocation: admin call → REVOKED
+  
+Lease state: EXPIRED or REVOKED
+```
+
+---
+
+## Scope Definition
+
+```rust
+pub struct Scope {
+  /// What entities can be accessed
+  pub objects: Vec<ObjectFilter>,
+  
+  /// What fields in those objects
+  pub fields: Vec<FieldFilter>,
+  
+  /// Time constraints (optional)
+  pub time_window: Option<TimeWindow>,
+  
+  /// Rate limiting (optional)
+  pub frequency_limit: Option<FrequencyLimit>,
+  
+  /// Network access?
+  pub network_allowed: bool,
+}
+
+pub struct ObjectFilter {
+  /// Path pattern (e.g., /data/users/*, /home/alice/*)
+  pub path: String,
+  
+  /// Entity type (file, database, queue, ...)
+  pub entity_type: String,
+}
+
+pub struct FieldFilter {
+  /// JSON path or field name (e.g., email, phone, ssn)
+  pub field: String,
+  
+  /// Sensitivity (1=public, 5=secret)
+  pub sensitivity: u8,
+}
+
+pub struct TimeWindow {
+  pub start: Timestamp,
+  pub end: Timestamp,
+}
+
+pub struct FrequencyLimit {
+  pub max_ops_per_window: u32,
+  pub window_duration_ms: u64,
+}
+```
+
+### Example Scopes
+
+```
+Scope 1: Read-only email
+  objects: [ObjectFilter { path: /user/alice/*, entity: database }]
+  fields: [FieldFilter { field: email, sensitivity: 2 }]
+  expiry: 2026-03-23
+  network_allowed: false
+  frequency_limit: None
+
+Scope 2: Write with rate limit
+  objects: [ObjectFilter { path: /data/*, entity: file }]
+  fields: [] (all fields)
+  time_window: Some { start: 2026-03-16, end: 2026-03-30 }
+  frequency_limit: Some { max: 100 ops, window: 60s }
+  network_allowed: true
+
+Scope 3: System privilege (special)
+  objects: [] (all)
+  fields: [] (all)
+  time_window: None
+  frequency_limit: None
+  network_allowed: true
+  (but requires system_flag in actor envelope)
+```
+
+---
+
+## Delegation Model
+
+### Direct Delegation
+
+```
+Actor A (has lease_id=100)
+  ├─ Wants to delegate to Actor B
+  ├─ Creates new lease:
+  │   ├─ lease_id = 101 (new)
+  │   ├─ actor_id = B
+  │   ├─ delegated_from = A
+  │   ├─ parent_lease = 100
+  │   ├─ max_delegation_depth = 2 (one less than parent)
+  │   ├─ scope = subset of parent scope
+  │   └─ expiry = earlier than parent
+  │
+  └─ Actor B receives lease_id=101
+```
+
+### Delegation Chain
+
+```
+A → B → C → D
+
+Each delegation:
+  1. Must keep max_delegation_depth > 0
+  2. Scope can only shrink (not expand)
+  3. Expiry must be before parent
+  4. Must be explicitly approved by each actor
+```
+
+### Delegation Constraints
+
+```
+If parent lease has:
+  max_delegation_depth = 2
+
+Then:
+  A delegates to B
+    └─ B's lease has max_delegation_depth = 1
+    └─ B can delegate to C
+       └─ C's lease has max_delegation_depth = 0
+       └─ C CANNOT delegate to D (depth exhausted)
+```
+
+---
+
+## Revocation Mechanisms
+
+### Type 1: Time-based Expiry
+
+```
+Lease expires automatically when:
+  current_time > lease.expiry
+
+Check in AAGA LeaseBound state:
+  if (lease.expiry < now) {
+    transition to Rejected
+  }
+```
+
+### Type 2: Immediate Revocation
+
+```
+Admin or authority system:
+  1. Retrieve lease
+  2. Mark as REVOKED
+  3. Flush from cache
+  4. Future lookups fail
+
+In-flight actions:
+  - Already bound: Continue (safety)
+  - Not yet bound: Rejected at next check
+```
+
+### Type 3: Cascade Revocation
+
+```
+If parent lease revoked:
+  → All child leases (delegated) also revoked
+  
+Example:
+  A's lease (ID=100) revoked
+  ├─ B's lease (ID=101, parent=100) → revoked
+  ├─ C's lease (ID=102, parent=100) → revoked
+  └─ D's lease (ID=103, parent=101) → revoked
+```
+
+---
+
+## Scope Matching Algorithm
+
+```
+fn check_scope_match(
+  lease: &Lease,
+  operation: &Operation,
+) -> Result<(), MatchError> {
+  
+  // 1. Check object path
+  let object_match = lease.scope.objects
+    .iter()
+    .any(|filter| pattern_match(filter.path, operation.path));
+  
+  if !object_match {
+    return Err("Object not in scope");
+  }
+  
+  // 2. Check field access
+  if !operation.fields.is_empty() {
+    let field_match = operation.fields
+      .iter()
+      .all(|field| {
+        lease.scope.fields
+          .iter()
+          .any(|filter| filter.field == field)
+      });
+    
+    if !field_match {
+      return Err("Field not in scope");
+    }
+  }
+  
+  // 3. Check time window
+  if let Some(window) = &lease.scope.time_window {
+    if operation.timestamp < window.start || operation.timestamp > window.end {
+      return Err("Outside time window");
+    }
+  }
+  
+  // 4. Check frequency limit
+  if let Some(limit) = &lease.scope.frequency_limit {
+    let recent_ops = count_recent_operations(
+      lease.lease_id,
+      limit.window_duration_ms,
+    );
+    if recent_ops >= limit.max_ops_per_window {
+      return Err("Frequency limit exceeded");
+    }
+  }
+  
+  // 5. Check network access
+  if operation.requires_network && !lease.scope.network_allowed {
+    return Err("Network not allowed");
+  }
+  
+  Ok(())
+}
+```
+
+---
+
+## Lease Table Storage
+
+### Indexing Strategy
+
+```
+LeaseTable:
+  ├─ by_lease_id: HashMap<LeaseID, Lease>
+  │   Purpose: Fast lookup by ID
+  │   Used in: AAGA LeaseBound state
+  │
+  ├─ by_actor_id: HashMap<ActorID, Vec<LeaseID>>
+  │   Purpose: Find all leases of an actor
+  │   Used in: Actor revocation (cascade)
+  │
+  ├─ expiry_queue: PriorityQueue<(Timestamp, LeaseID)>
+  │   Purpose: Efficient expiry cleanup
+  │   Used in: Background cleanup job
+  │
+  └─ delegation_graph: Graph<LeaseID, LeaseID>
+      Purpose: Track delegation chains
+      Used in: Cascade revocation
+```
+
+### Performance Characteristics
+
+```
+| Operation        | Complexity | Notes                    |
+|------------------|------------|--------------------------|
+| Lookup by ID     | O(1)       | Hash table              |
+| Find by actor    | O(1)       | Hash table              |
+| Cascade revoke   | O(n)       | n = delegation depth    |
+| Cleanup expired  | O(m)       | m = expired leases      |
+| Scope match      | O(p+f)     | p = path filters, f = field filters |
+```
+
+---
+
+## Lease ID Generation
+
+```rust
+pub struct LeaseIDGenerator {
+  counter: AtomicU64,
+}
+
+impl LeaseIDGenerator {
+  pub fn generate(&self) -> LeaseID {
+    self.counter.fetch_add(1, Ordering::SeqCst)
+  }
+}
+
+// Invariants:
+// - LeaseID is never 0 (reserved)
+// - LeaseID is always unique
+// - LeaseID is monotonically increasing
+// - No reuse even after revocation/expiry
+```
+
+---
+
+## Validation Rules
+
+```
+A lease is valid if:
+  1. lease_id != 0                          ✓
+  2. actor_id matches pattern               ✓
+  3. scope is non-empty                     ✓
+  4. expiry > now                           ✓ (for active check)
+  5. right_class is valid [1,2,4,8,16]    ✓
+  6. max_delegation_depth >= 0              ✓
+  7. created_at < now                       ✓
+  8. (if delegated) parent_lease exists     ✓
+  9. (if delegated) delegation_depth valid  ✓
+```
+
+---
+
+## Serialization
+
+### JSON
+
+```json
+{
+  "lease_id": 42,
+  "actor_id": "alice@alliance.ai",
+  "scope": {
+    "objects": [
+      {
+        "path": "/data/users/alice/*",
+        "entity_type": "file"
+      }
+    ],
+    "fields": [
+      {
+        "field": "email",
+        "sensitivity": 2
+      }
+    ],
+    "time_window": {
+      "start": 1710000000,
+      "end": 1710086400
+    },
+    "network_allowed": false
+  },
+  "expiry": 1710086400,
+  "right_class": 1,
+  "delegated_from": null,
+  "created_at": 1709740800,
+  "generation": 1
+}
+```
+
+---
+
+## Conclusion
+
+**Lease is the core authority token in NKC.**
+
+Key properties:
+- ✅ **Explicit** — No implicit permissions
+- ✅ **Bounded** — Time, scope, rate constraints
+- ✅ **Auditable** — Full delegation chain
+- ✅ **Revocable** — Immediate or cascading
+- ✅ **Verifiable** — Deterministic scope matching
+
+**Integration:** AAGA LeaseBound state validates leases before execution.

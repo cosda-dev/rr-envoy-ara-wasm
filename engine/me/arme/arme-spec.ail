@@ -1,0 +1,289 @@
+# ARME — SPECIFICATION
+## Đặc tả DSL, Input Contract, Output, và Determinism Constraints
+
+```yaml
+header:
+  id: RC://arme.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  layer: authority_governance
+  domain: TIE
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: "infra/core/ara/e/arme-spec.ail"
+  created: "2026-02-28"
+
+spec:
+  name: ARME_DSL_v1
+  execution_model: pure_evaluator
+  input:
+    - policy: PolicyDocument
+    - context: EvalContext
+  output:
+    - view_envelope: ViewEnvelope
+  determinism_level: strict
+
+dependencies:
+  knowledge:
+    - "me/arme/arme-overview.ail"
+    - "v2/ara/03-ara64-spec.ail"
+```
+
+---
+
+## 1. Input Contract
+
+### 1.1 EvalContext (Ngữ cảnh đánh giá)
+
+```yaml
+eval_context:
+  actor:
+    id: string           # Actor identity (AIA, HIE, TIA, PIE, ...)
+    roles: list          # Danh sách role được gán
+    attributes: map      # Extended attributes (department, tier, ...)
+  aso:
+    state_hash: string   # Immutable snapshot hash của ASO
+    fields: map          # Nội dung field tại thời điểm eval
+    lifecycle: enum      # INIT | READY | ACTIVE | SUSPEND | CLOSED
+  environment:
+    surface: string      # Surface context (web, mobile, api, ...)
+    region: string       # Geo/jurisdiction context
+```
+
+> **Nguyên tắc Rust:** Context là **immutable borrow** — ARME chỉ đọc, không bao giờ mutate.
+
+### 1.2 Policy Document (DSL)
+
+```yaml
+policy:
+  version: "1.0"
+  rules:
+    - id: "rule_id"
+      when:
+        all:
+          - role: "admin"
+          - field_equals:
+              path: "aso.fields.status"
+              value: "ACTIVE"
+      allow:
+        read: ["*"]
+        write_intents: ["update", "close"]
+      deny:
+        read: []
+```
+
+---
+
+## 2. Condition Grammar
+
+### 2.1 Logical Operators
+
+```yaml
+when:
+  all: [...]     # AND — tất cả điều kiện phải đúng
+  any: [...]     # OR  — ít nhất một điều kiện đúng
+  not: {...}     # NOT — đảo ngược điều kiện
+```
+
+### 2.2 Predicates (Bộ vị từ chuẩn)
+
+```yaml
+# Role check
+- role: "admin"
+
+# Field equality (hỗ trợ $actor.id variable)
+- field_equals:
+    path: "aso.fields.owner_id"
+    value: "$actor.id"
+
+# Field in set
+- field_in:
+    path: "aso.fields.status"
+    values: ["READY", "ACTIVE"]
+
+# Actor attribute match
+- actor_attr_equals:
+    key: "department"
+    value: "finance"
+```
+
+> **Không có:** custom function, scripting, dynamic evaluation.
+
+---
+
+## 3. Allow / Deny Semantics
+
+### 3.1 Read
+
+```yaml
+allow:
+  read: ["*"]              # Mọi field
+  read: ["title", "body"]  # Field cụ thể
+```
+- `"*"` → tất cả field có thể đọc
+- Masked fields được handle bởi AVS (không phải ARME)
+
+### 3.2 Write Intents
+
+```yaml
+allow:
+  write_intents: ["approve", "reject", "update", "close"]
+```
+- Intent là **tên hành động** (không phải field mutation trực tiếp)
+- ARME chỉ cấp phép; AMO/RCME thực thi
+
+### 3.3 Deny Override
+
+```yaml
+deny:
+  read: ["secret_field"]
+  write_intents: ["delete"]
+```
+- Deny **luôn thắng** allow
+- Không có priority rule ngoài deny override
+
+---
+
+## 4. Resolution Algorithm
+
+```
+Load policy
+     ↓
+Evaluate rules top-down
+     ↓
+Collect matched rules
+     ↓
+Merge allow (union)
+     ↓
+Apply deny override (subtract)
+     ↓
+Produce View Envelope
+```
+
+### 4.1 Merge Strategy
+
+```
+read           = union(all matched allow.read)
+write_intents  = union(all matched allow.write_intents)
+deny.read      removes from read
+deny.write     removes from write_intents
+```
+
+Không có rule priority. Không có implicit override ngoài deny.
+
+---
+
+## 5. Output: View Envelope
+
+```yaml
+view_envelope:
+  readable_fields: list      # Field actor được đọc
+  writable_intents: list     # Intent actor được thực hiện
+  masked_fields: list        # Field bị ẩn (AVS handle)
+  policy_hash: string        # canonical hash(policy + context snapshot)
+```
+
+### 5.1 Policy Hash (Determinism Proof)
+
+```
+policy_hash = SHA256(canonical_yaml(policy) + aso.state_hash)
+```
+
+- **Deterministic:** Same input → same hash → same result
+- Dùng để audit, replay, cross-node verification trong ECHE/ACME
+
+---
+
+## 6. Determinism Constraints
+
+```yaml
+determinism_constraints:
+  policy_must_be_canonical_yaml: true  # sorted keys
+  no_dynamic_code: true
+  no_external_reference: true
+  no_clock: true
+  no_floating_comparison: true
+  no_recursion: true
+  max_rules_count: configurable        # default 512
+```
+
+---
+
+## 7. Formal Properties
+
+```yaml
+formal_properties:
+  pure_function: true             # f(policy, context) → envelope
+  idempotent: true                # f(f(x)) = f(x)
+  order_stable: true              # BTreeSet output
+  no_hidden_state: true
+  no_side_effects: true
+  referentially_transparent: true
+```
+
+---
+
+## 8. AIA (Agent) Integration — Double Gate
+
+Với Actor loại AIA (Cognitive Actor Engine), ARME gate **hai lần**:
+
+```
+RC-bound Input
+     ↓
+ARME pre-think check   ← Gate 1: được phép nhận prompt này không?
+     ↓
+Sandboxed Think (AIA)
+     ↓
+ARME post-reply check  ← Gate 2: được phép output kết quả này không?
+     ↓
+RC(Output) → AVSE
+```
+
+Không có "free compute" — mọi cognitive action đều bị authority envelope bao quanh.
+
+---
+
+## 9. WASM Sandbox Mode
+
+```yaml
+wasm_profile:
+  isolation: required
+  fuel_metering: true
+  max_fuel_per_eval: 10000
+  memory_cap_pages: 64            # ~4MB
+  no_wasi: true
+  no_clock: true
+  no_randomness: true
+  host_imports_whitelist:
+    - host_log
+    - host_abort
+  host_imports_blacklist:
+    - host_execute_rc
+    - host_access_state
+    - host_storage_write
+```
+
+---
+
+## 10. Threat Model
+
+| Threat                | Mitigation                              |
+|-----------------------|-----------------------------------------|
+| Infinite loop policy  | Fuel metering                           |
+| Memory abuse          | Fixed memory cap (64 pages)             |
+| Intent escalation     | ARME chỉ return envelope, không execute |
+| State tampering       | Host cung cấp immutable snapshot copy   |
+| Non-determinism       | No clock / no rand / canonical YAML     |
+| Policy injection      | Compile-time DSL validation             |
+
+---
+
+## Tóm tắt Spec (vi-85)
+
+ARME DSL là ngôn ngữ chính sách thuần khai báo: bạn nói **"khi nào thì ai được làm gì"**, ARME đánh giá và trả về **ViewEnvelope**. Không có scripting, không có side effect, không có dynamic eval — đây là thiết kế có chủ ý, lấy cảm hứng từ Rust ownership system: sự an toàn đến từ **tính không thể bypass**, không phải từ độ phức tạp.
+
+---
+
+**END: me/arme/arme-spec.ail v1.0.0**
+*Source: infra/core/ara/e/arme-spec.ail*

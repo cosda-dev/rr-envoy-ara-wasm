@@ -1,0 +1,242 @@
+# Haceptor Architecture — CSA Clarification
+# Alliance Intent Language (AIL) v0.1 | hybrid md+yaml | English core · Vietnamese locale
+# Topic: Coda Wide (Cosda Cloud) vs Hyda Local (Rosa Node) — Full Architecture Map
+# Status: AUTHORITATIVE | Author: CGE (Gà Tổng) | Updated: 2026-03-19
+
+---
+
+## meta
+```yaml
+id: haceptor.architecture.csa.v1
+domain: architecture
+locale:
+  core: en
+  display: vi-VN
+layer: system-design
+classification: CSA (Core System Architecture)
+```
+
+---
+
+## 1. The Two Worlds — Hai Thế giới
+
+```
+╔══════════════════════════════════════════════════════╗
+║  COSDA — Mirror World (Cloud / Soul)                 ║
+║  ┌────────────────────────────────────────────┐      ║
+║  │  Coda Wide (Haceptor Coda)                 │      ║
+║  │  • Receives Intent from Sodina (HI)        │      ║
+║  │  • ARME: maps targets                      │      ║
+║  │  • Packages IntentAtron (ASC-signed)       │      ║
+║  │  • Broadcasts into Ant Tubes               │      ║
+║  │  • Receives Evidence Bundles (read-only)   │      ║
+║  │  • Hagre (Postgres): stores results        │      ║
+║  └────────────────┬───────────────────────────┘      ║
+╚═══════════════════╪══════════════════════════════════╝
+                    │  ANT TUBES (RAC over NATS/QUIC)
+                    │  Authority-based Pub/Sub
+                    │  Priority-aware; ASC_PRIORITY_MAX preempts
+╔═══════════════════╪══════════════════════════════════╗
+║  ROSA — Real World (On-Device / Body)                ║
+║  ┌────────────────┴───────────────────────────┐      ║
+║  │  Hyda Node A   Hyda Node B   Hyda Node C   │      ║
+║  │                                            │      ║
+║  │  Each Hyda:                                │      ║
+║  │  • AntBusSubscriber (always listening)     │      ║
+║  │  • Filter: Authority → Resource → Skill    │      ║
+║  │  • SkillRunner (AMO-wrapped OpenClaw)      │      ║
+║  │  • ActuatorGuard (mouse/kb, Double-Check)  │      ║
+║  │  • ScreenReceptor (→ Coda brain)           │      ║
+║  │  • Commit-Log → RockDB (local evidence)    │      ║
+║  └────────────────────────────────────────────┘      ║
+╚══════════════════════════════════════════════════════╝
+```
+
+---
+
+## 2. Authority Matrix — Ma trận Thẩm quyền
+
+```yaml
+AuthorityLevels:
+  ASC_PRIORITY_MAX:
+    issued_by: "Sodina (HI) directly"
+    can: "Preempt all traffic; trigger Emergency Cut-off"
+    hyda_response: "Immediate drop of current task → serve HI"
+
+  ASC_GLOBAL:
+    issued_by: "Coda Wide (Alliance Council)"
+    can: "Broadcast to all matching Rosa Nodes"
+    hyda_response: "Pick-up if 3 filters pass"
+
+  LOCAL_ONLY:
+    issued_by: "Hyda self (local automation)"
+    can: "Execute on local device only; no Ant Tube required"
+    hyda_response: "Direct execution, still writes Commit-Log"
+
+  READONLY:
+    issued_by: "Coda (Cosda) — cognition layer"
+    can: "Analyze, plan, suggest — cannot write to Rosa directly"
+    hyda_response: "N/A — Coda never issues hardware commands directly"
+```
+
+---
+
+## 3. Coda Wide Capabilities — Khả năng Coda Wide
+
+```yaml
+CodaWide:
+  CAN:
+    - Receive Intent from Sodina via Hace Studio
+    - Map targets using ARME (Association Mapping Engine)
+    - Sign IntentAtron with ASC authority
+    - Broadcast via Ant Tubes
+    - Receive Evidence Bundles from Hyda (read-only)
+    - Store results in Hagre (Postgres)
+    - Synthesize reports for Sodina
+    - Coordinate multi-node tasks (Haceptor Swarm Controller)
+    - Issue Emergency Cut-off (cascade via Ant Tubes)
+
+  CANNOT:
+    - Directly access hardware on Rosa Nodes
+    - Execute mouse/keyboard actions without Hyda relay
+    - Override Hyda's local AJO Seal
+    - Bypass Hyda's 3-filter validation
+```
+
+---
+
+## 4. Hyda Local Capabilities — Khả năng Hyda Local
+
+```yaml
+HydaLocal:
+  CAN:
+    - Listen to Ant Tubes continuously
+    - Pick-up valid IntentAtrons (after 3-filter)
+    - Execute AMO Skills (OpenClaw-compatible)
+    - Drive hardware: mouse, keyboard, display, sensors
+    - Capture screen → send to Coda brain (Mirror-Sync)
+    - Double-Check UI state before destructive actions
+    - Write Commit-Log to RockDB (immutable local evidence)
+    - Send Evidence Bundle to Coda Wide (via Ant Tubes)
+    - REFUSE intents that fail authority or resource check ("Từ chối quân tử")
+
+  CANNOT:
+    - Modify its own DNA/RMB (read-only after init)
+    - Execute intents without valid ASC signature
+    - Bypass its own AJO Seal for local policy
+```
+
+---
+
+## 5. Mirror-Sync Protocol — Giao thức Gương-Đồng bộ
+
+```yaml
+MirrorSync:
+  direction: "Rosa Hyda → Cosda Coda"
+  transport: "RAC over Ant Tubes (dedicated mirror subject)"
+  content:
+    - screen_frame: "JPEG compressed, device_id, timestamp"
+    - evidence_bundle: "ZE-Proof + task result metadata"
+    - heartbeat: "every 30s — node health status"
+  security:
+    - Hyda signs each packet with device AJO key
+    - Coda verifies before accepting into Hagre
+    - No raw data stored — ZE-Proof is compact representation only
+
+  implementation:
+    Hyda_side: "Rosa/hace/Hyda/haceptor/sensor/mirror_sync_sender.rs"
+    Coda_side: "Cosda/hace/Coda/haceptor/mirror_sync/mirror_sync_receiver.py"
+```
+
+---
+
+## 6. File Layout Reference — Bố cục File
+
+```
+Rosa/hace/Hyda/haceptor/
+├── authority/
+│   ├── ant_bus_subscriber.rs     # 3-filter pick-up engine
+│   ├── commit_log.rs             # Immutable evidence → RockDB
+│   └── ajo_seal.rs               # Local AJO key management
+├── sensor/
+│   ├── screen_capture.rs         # Peekaboo equivalent (Rust)
+│   ├── mirror_sync_sender.rs     # Push frames/evidence to Cosda
+│   └── zalo_receptor.rs          # Zalo channel ingestion (VN)
+├── driver/
+│   ├── actuator.rs               # enigo-based mouse/keyboard
+│   ├── skill_runner.rs           # AMO-wrapped skill executor
+│   └── amo/                      # Authority Module Objects
+│       ├── gmail/
+│       ├── zalo/
+│       ├── homeassistant/
+│       └── {skill_name}/
+└── config/
+    └── node-dna.toml             # Immutable node identity + policy
+
+Cosda/hace/Coda/haceptor/
+├── brain/
+│   ├── ui_recognizer.py          # Vision LLM → UI element coords
+│   ├── zalo_parser.py            # Vietnamese NL → Intent (vi-VN)
+│   └── semantic_analyzer.py     # General intent understanding
+├── planner/
+│   ├── action_planner.py         # Multi-step workflow planning
+│   └── replan_handler.py         # Handle NACK from Hyda
+├── mirror_sync/
+│   ├── intent_broadcaster.py     # Package + broadcast IntentAtron
+│   ├── mirror_sync_receiver.py   # Receive + validate from Hyda
+│   └── ant_relay.py              # HACETO batch aggregator
+└── config/
+    └── alliance-rules.ail        # g/alliance-rules — node priority
+```
+
+---
+
+## 7. Alliance Rules Template — Mẫu Quy tắc Liên minh
+
+```yaml
+# g/alliance-rules.ail
+AllianceRules:
+  conflict_resolution:
+    # When two nodes have same skill affinity, which picks up first?
+    priority_factors:
+      - factor: "resource_score"      weight: 0.4
+      - factor: "node_reliability"    weight: 0.3   # historical success rate
+      - factor: "geographic_proximity" weight: 0.2  # latency to target system
+      - factor: "authority_level"     weight: 0.1
+
+  isolation_triggers:
+    - "3 consecutive Commit-Log failures → quarantine node"
+    - "AJO key mismatch → immediate excision from Alliance"
+    - "Resource theft (exceeds metering limit) → throttle + alert"
+
+  auto_scale:
+    # Auto-admit new Hyda nodes to Alliance
+    admission_criteria:
+      - "Valid AJO certificate from trusted CA"
+      - "Passes bootstrap skill affinity test"
+      - "Heartbeat stable for 5 minutes"
+    admission_process: "Coda Wide issues provisional ASC token (24h TTL)"
+```
+
+---
+
+## 8. Glossary — Bảng chú giải đầy đủ
+
+| Term | Layer | Vietnamese | Definition |
+|------|-------|-----------|-----------|
+| Haceptor | Both | Điều phối viên | The hybrid AI agent system |
+| Coda | Cosda | Linh hồn | Cognitive actor on cloud |
+| Hyda | Rosa | Thể xác | Hybrid actor on device |
+| Coda Wide | Cosda | Liên minh Rộng | Multi-node orchestration layer |
+| Ant Tubes | Bus | Ống kiến | Authority-aware pub/sub bus |
+| RAC | Protocol | Lệnh từ xa | Remote Actor Call (replaces HTTP) |
+| ASC | Authority | Hội đồng | Authority Signing Council |
+| AJO Seal | Authority | Con dấu | Local authority binding |
+| AMO | Driver | Module Thẩm quyền | Authority Module Object (wrapped Skill) |
+| ARME | Engine | Công cụ Ánh xạ | Association Mapping Engine |
+| RMB | Storage | Ký ức nền | Resident Memory Base (node DNA) |
+| Hagre | Storage | Kho tri thức | Postgres knowledge store on Cosda |
+| HACETO | Protocol | Gói hàng | Hierarchical batch + compress |
+| ZE-Proof | Crypto | Bằng chứng gọn | Zero-knowledge evidence packet |
+| HI | User | Chủ nhân | Human Intelligence (Sodina) |
+| IntentAtron | Packet | Hạt lệnh | ASC-signed broadcast intent packet |

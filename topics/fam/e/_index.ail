@@ -1,0 +1,84 @@
+---
+header:
+  id: KNOW://fam.engine.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+---
+
+# FAM — Engine (Rust Core)
+
+## Crate: fam
+## Path: go:/e/royda/me/atpe/core/fam_resolver.rs
+
+```rust
+use dashmap::DashMap;
+use std::sync::Arc;
+
+pub struct FamGraph {
+    // parent_of[child_id] = parent_id
+    parent_of: Arc<DashMap<String, String>>,
+    // children_of[parent_id] = [child_ids]
+    children_of: Arc<DashMap<String, Vec<String>>>,
+}
+
+impl FamGraph {
+    pub fn new() -> Self {
+        Self {
+            parent_of: Arc::new(DashMap::new()),
+            children_of: Arc::new(DashMap::new()),
+        }
+    }
+
+    pub fn get_parent(&self, id: &str) -> Option<String> {
+        self.parent_of.get(id).map(|v| v.clone())
+    }
+
+    pub fn get_children(&self, id: &str) -> Vec<String> {
+        self.children_of
+            .get(id)
+            .map(|v| v.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn get_ancestors(&self, id: &str) -> Vec<(String, u32)> {
+        let mut result = Vec::new();
+        let mut current = id.to_string();
+        let mut depth = 0u32;
+
+        while let Some(parent) = self.get_parent(&current) {
+            depth += 1;
+            result.push((parent.clone(), depth));
+            current = parent;
+            if depth > 7 { break; } // RC-FAM-003
+        }
+        result
+    }
+
+    pub fn register(&self, child: &str, parent: &str) {
+        self.parent_of.insert(child.to_string(), parent.to_string());
+        self.children_of
+            .entry(parent.to_string())
+            .or_insert_with(Vec::new)
+            .push(child.to_string());
+    }
+}
+```
+
+## Performance
+- DashMap: lock-free concurrent access
+- O(depth) cho ancestor traversal, max depth = 7
+- Memory: ~200 bytes per node
+
+entity:
+  name: FAM_Engine
+  fields:
+    crate_name:
+      type: string
+      label: "Tên crate"
+    storage:
+      type: string
+      label: "Cơ chế lưu trữ"
+    max_depth:
+      type: integer
+      label: "Độ sâu tối đa"

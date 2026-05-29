@@ -1,0 +1,55 @@
+# rcme.l1.constitution — Manifest
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.l1.constitution.manifest.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  date: 2026-03-10
+
+manifest:
+  rfn_id: "rcme.l1.constitution"
+  rfn_version: "1.0.0"
+  engine_path: "ha/e/rcme/core/constitution"
+
+  ports:
+    - id: "port.constitution.verify"
+      protocol: [Hostcall, RPC]
+      direction: IN
+      allowed_callers: ["rcme.orch.boot", "RC-M", "RC-A"]
+      note: "INTERNAL ONLY — không expose ra ngoài RCME"
+
+  gates:
+    - id: "gate.constitution.result"
+      direction: OUT
+      target: "rcme.orch.boot"
+      delivers: [LineageResult, ScopeValidationResult, TopologyResult]
+
+  hooks:
+    declared:
+      - id: "hook.on_lineage_verified"
+        description: "Notify khi lineage verified — RC-M có thể listen"
+        allowed_callers: ["RC-M"]
+      - id: "hook.on_authority_denied"
+        description: "Alert khi authority denied — critical security event"
+        allowed_callers: ["RC-M", "RC-S"]
+
+  dependencies:
+    mandatory: []    # Self-sufficient — constitutional root
+    optional:
+      - "kip:rcme.l1.authority.topology.v1"   # Topology knowledge
+
+  boot_order: 1     # Phải boot TRƯỚC rcme.orch.boot (boot_order=2)
+
+  authority:
+    mode: asc
+    tee: ATE         # Highest isolation
+    aop: [endorse, read]
+    immutable_after_ratify: true
+    refine_policy:
+      rr: "core/src — immutable always"
+      big_tech_partner: "FORBIDDEN — constitutional root không được refine"
+      vendor_cogen: "FORBIDDEN"
+      note: "rcme.l1.constitution chỉ có rr authority. Không ai được refine."
+```

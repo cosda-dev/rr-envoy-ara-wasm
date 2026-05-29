@@ -1,0 +1,268 @@
+---
+header:
+  id: INFRA://ime.system.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  owner: rr
+  layer: infra-ime
+  date: 2026-03-22
+  gap_id: G5
+---
+
+# IME — Infrastructure Mapping Engine
+
+## Narrative
+
+```yaml
+narrative: |
+  IME là "GPS của CAEM" — Execution Coordinate System.
+
+  Không có IME: execution xảy ra nhưng không biết "ở đâu trong thực tại".
+  Có IME: mọi execution đều có tọa độ rõ ràng → CAEM có thể map.
+
+  IME làm 3 việc:
+  1. RESOLVE: RFN/RURI → canonical execution target
+  2. MAP: Actor → Endpoint, Artifact → Runtime Slot, Level → Authority
+  3. METRICS: capture execution metrics → feed CAEM datapoints
+
+  IME là observe-only layer — không execute, không mutate authority.
+  IME binds với hacetime (observability) và CAEM (orchestration).
+```
+
+---
+
+## I. IME ARCHITECTURE
+
+```yaml
+ime_architecture:
+
+  position: "Pre-execute stage trong execution_contract"
+  role: "resolve + map TRƯỚC khi kernel execute"
+
+  pipeline_integration:
+    stage: "1_ime_resolve (before 2_authority_gate)"
+    input:  execution_intent (rfn + actor_id + level)
+    output: ime_resolution (target + slot + authority_map)
+
+  components:
+    resolver:
+      description: "RFN/RURI → canonical execution target"
+      input:  [rfn, ruri, actor_id]
+      output: canonical_target
+
+    mapper:
+      description: "Actor/Artifact → Runtime binding"
+      mappings:
+        - actor_to_endpoint:   "ActorId → RAC endpoint"
+        - artifact_to_slot:    "ArtifactId → Runtime slot"
+        - level_to_authority:  "Level → AuthorityTier"
+        - rfn_to_fap:          "RFN → Feature Allia Path"
+        - fap_to_rrp:          "FAP → Reality Resource Path"
+
+    metrics:
+      description: "Execution metrics capture → CAEM feed"
+      captures:
+        - execution_time_ns
+        - energy_apa_consumed
+        - authority_level
+        - hook_count
+        - success_rate
+        - anomaly_count
+      output: caem_datapoint
+```
+
+---
+
+## II. RESOLVER
+
+```yaml
+ime_resolver:
+
+  input:
+    primary:   rfn     # "Feature Name" — primary key
+    secondary: ruri    # "Reality URI" — alternative
+    context:   actor_id + level + dim_position
+
+  algorithm:
+    1: "Lookup RFN trong hook_registry"
+    2: "Verify actor_id has permission for rfn (ARM check)"
+    3: "Resolve FAP from rfn (RFN → Feature Allia Path)"
+    4: "Resolve RRP from fap (FAP → Reality Resource Path)"
+    5: "Return canonical_target"
+
+  cache:
+    key:   feh    # Feature Execution Hash = f(input, rfn, output)
+    ttl:   "execution_epoch"
+    invalidate_on: "artifact update / hookpoint change"
+
+  output:
+    type: ImeResolution
+    fields:
+      - rfn:              string
+      - fap:              "ha:/e/<partner>/<domain>/<engine>"
+      - rrp:              "absolute path"
+      - execution_node:   CaemNodeId
+      - authority_tier:   enum
+      - slot_id:          RuntimeSlotId
+      - feh:              SHA256
+
+  failure:
+    rfn_not_found:    "REJECT — emit evidence, cannot execute"
+    permission_denied: "REJECT — ARM verdict DENY"
+    slot_unavailable:  "DEFER — queue for next slot"
+```
+
+---
+
+## III. MAPPER
+
+```yaml
+ime_mapper:
+
+  actor_endpoint_map:
+    key:    ActorId
+    value:  RacEndpoint
+    update: "on actor registration / deregistration"
+    storage: "ime/state/actor_map (in-memory + snapshot)"
+
+  artifact_slot_map:
+    key:    ArtifactId
+    value:  RuntimeSlot
+    fields:
+      - slot_id:          RuntimeSlotId
+      - are_id:           AreId
+      - capacity:         ResourceQuota
+      - current_load:     float
+    update: "on artifact deploy / undeploy"
+
+  level_authority_map:
+    description: "Binding từ evolution ladder level → ARE authority tier"
+    mapping:
+      L0_rr:          hi_tier
+      L1_hace:        hw_tier
+      L2_bigtech:     sw_tier
+      L3_partner:     sw_tier
+      L4_ext:         os_tier
+      L5_viber:       session_tier
+    source: "AR://rr.infra.dna.authority_ladder.v1"
+
+  rfn_fap_map:
+    description: "RFN canonical name → Feature Allia Path"
+    key:    RFN (string)
+    value:  FAP (string)
+    format: "ha:/e/<partner>/<domain>/<subdomain>/<engine>"
+    rules:
+      - "no relative paths"
+      - "no wildcard expansion"
+      - "must match DNA identity"
+```
+
+---
+
+## IV. METRICS & CAEM FEED
+
+```yaml
+ime_metrics:
+
+  capture_point: "post_execution (observe hook)"
+
+  datapoint:
+    type: CaemDatapoint
+    fields:
+      id:               SHA256  # hash of (actor_id + rfn + moment)
+      actor_id:         ActorId
+      rfn:              string
+      execution_node:   CaemNodeId
+      level:            enum[L0..L5]
+      input_hash:       SHA256
+      output_hash:      SHA256
+      execution_time_ns: u64
+      energy_apa:       u64
+      hook_count:       u32
+      status:           enum[SUCCESS, REJECTED, QUARANTINED, VOID]
+      evidence_hash:    SHA256
+      moment:           Moment
+
+  constraints:
+    - append_only:    true
+    - verifiable:     true
+    - no_pii:         true   # không chứa payload data
+
+  feed_target:
+    primary:    "CAEM observe layer (INFRA://observability.caem.feed.v1)"
+    secondary:  "poly_ledger_anchor (ALR)"
+    tertiary:   "ha:/k/ (knowledge pattern analysis)"
+```
+
+---
+
+## V. IME STATE MACHINE
+
+```yaml
+ime_states:
+
+  IDLE:         "chờ resolution request"
+  RESOLVING:    "đang lookup RFN/RURI"
+  MAPPING:      "đang map actor/artifact/level"
+  RESOLVED:     "resolution complete, sẵn sàng cho authority_gate"
+  CAPTURING:    "post-execution metrics capture"
+  ERROR:        "resolution failed"
+
+  transitions:
+    IDLE        → RESOLVING:  "execution_contract step 1"
+    RESOLVING   → MAPPING:    "RFN found in registry"
+    RESOLVING   → ERROR:      "RFN not found"
+    MAPPING     → RESOLVED:   "all maps resolved"
+    MAPPING     → ERROR:      "slot unavailable or permission denied"
+    RESOLVED    → IDLE:       "execution proceeds (IME done)"
+    IDLE        → CAPTURING:  "post_execution hook fires"
+    CAPTURING   → IDLE:       "datapoint emitted"
+```
+
+---
+
+## VI. INTEGRATION REFERENCES
+
+```yaml
+integration:
+  depends_on:
+    - id: "AR://rr.infra.dna.authority_ladder.v1"
+      note: "level_authority_map source"
+    - id: "AR://rr.infra.dna.execution_contract.v1"
+      note: "IME is step 1 in execution_contract"
+    - id: "AR://rr.infra.core.rights.arm.v1"
+      note: "ARM check during resolver permission check"
+    - id: "INFRA://core.hookpoint.contract.v1"
+      note: "IME metrics capture = observe hook"
+
+  used_by:
+    - id: "CAEM://execution.map.v1.0"
+      note: "CAEM ime_binding section — GPS for execution nodes"
+    - id: "INFRA://observability.caem.feed.v1"
+      note: "IME metrics → CAEM datapoint stream"
+    - id: "ha:/k/"
+      note: "knowledge pattern analysis from IME metrics"
+```
+
+---
+
+## VII. FILE STRUCTURE
+
+```yaml
+ime_files:
+  readme.ail:  "T:/hace/.know/engine/infra/ime/readme.ail (this)"
+  mapping.ail: "T:/hace/.know/engine/infra/ime/mapping.ail"
+  
+  impl_target:
+    rr:    "T:/hace/engine/rr/infra/ime/ (TO CREATE)"
+    hace:  "T:/hace/engine/hace/infra/ime/ (TO CREATE)"
+```
+
+---
+
+**END OF IME SYSTEM v1.0**
+*Infrastructure Mapping Engine — GPS của CAEM*
+*owner: rr | authority: CSA | status: ACTIVE | gap_id: G5*

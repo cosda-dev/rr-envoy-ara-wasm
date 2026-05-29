@@ -1,0 +1,195 @@
+# ARA FEDERATION VECTOR
+## Vector liên bang cho thẩm quyền đa lãnh địa
+
+```yaml
+header:
+  id: RC://ara.federation-vector.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.federation.vector"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "authority-boundary-law.clo"
+    - "poly-ledger-anchor-law.clo"
+  spec:
+    - "arvm-authority-safety-coprocessor.clo"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**ARA Federation Vector** là cấu trúc dữ liệu cho phép một Actor mang **nhiều ARA segment** ứng với nhiều realm/domain khác nhau — phục vụ cho tình huống actor hoạt động xuyên biên giới lãnh địa (cross-realm).
+
+Thay vì một bitmask 64-bit đơn lẻ, federation vector là `Vec<ARA_Segment>`, mỗi segment gắn với một realm.
+
+---
+
+## 📐 FEDERATION VECTOR SCHEMA
+
+```yaml
+ara_federation_vector:
+  definition: "Vec<ARA_Segment> — ordered by realm_id lexicographic"
+
+  segment_schema:
+    ARA_Segment:
+      fields:
+        realm_id:
+          type: string
+          label: "Mã lãnh địa"
+          format: "realm:<domain>:<subdomain>"
+          examples:
+            - "realm:vn:legal"
+            - "realm:global:finance"
+            - "realm:helio:market"
+
+        authority_mask:
+          type: uint64
+          label: "Mặt nạ quyền"
+          description: "ARA bitmask cho realm này"
+
+        effective_from:
+          type: timestamp
+          label: "Hiệu lực từ"
+
+        effective_until:
+          type: timestamp
+          label: "Hết hiệu lực"
+          constraint: "effective_until > effective_from"
+
+        granted_by:
+          type: actor_ref
+          label: "Actor cấp quyền"
+          constraint: "must be A1 of this realm"
+
+        legal_basis:
+          type: string
+          label: "Cơ sở pháp lý"
+          description: "Tham chiếu legal domain (ar-contract, ar-license)"
+
+        sb3r_proof:
+          type: proof_ref
+          required: true
+
+        ledger_anchor:
+          type: ledger_ref
+          required: true
+```
+
+---
+
+## 🔐 FEDERATION VECTOR RULES
+
+```yaml
+vector_rules:
+  ordering:
+    rule: "Segments sorted lexicographically by realm_id"
+    reason: "Deterministic hash computation"
+    enforced_by: "ARME + AIR canonicalization"
+
+  no_overlap:
+    rule: "No two segments may have same realm_id"
+    error: "DUPLICATE_REALM_SEGMENT"
+
+  realm_compatibility:
+    rule: "Each segment's realm must be in actor's allowed_realms"
+    check: "REALM_MASK_VERIFY opcode"
+    error: "REALM_NOT_ALLOWED"
+
+  authority_bound:
+    rule: "authority_mask(segment) ⊆ owner_mask(granted_by) for that realm"
+    error: "CROSS_REALM_ESCALATION"
+
+  temporal_validity:
+    rule: "Only segments with current time in [effective_from, effective_until] are active"
+    check: "TTL_VERIFY opcode per segment"
+
+  sb3r_per_segment:
+    rule: "Each segment must have valid SB3R proof"
+    error: "SEGMENT_SB3R_INVALID"
+
+  vector_integrity:
+    rule: "Merkle root of all segments must match declared root"
+    method: "SHA256 Merkle tree, leaves = segments sorted by realm_id"
+```
+
+---
+
+## 📊 VECTOR OPERATIONS
+
+```yaml
+vector_operations:
+  merge:
+    name: "Vector Merge (Federation Join)"
+    semantics: "ARA_A ∨ ARA_B per matching realm"
+    algorithm: |
+      for realm in union(realms(A), realms(B)):
+        seg_a = A.get(realm) ?? BOTTOM
+        seg_b = B.get(realm) ?? BOTTOM
+        result[realm] = join(seg_a.mask, seg_b.mask)
+    use_case: "ar-federate(A1a, A1b)"
+
+  intersect:
+    name: "Vector Intersection (Delegation)"
+    semantics: "ARA_A ∧ ARA_B per matching realm"
+    algorithm: |
+      for realm in intersection(realms(A), realms(B)):
+        result[realm] = meet(A[realm].mask, B[realm].mask)
+    use_case: "Compute effective scope for delegated A2"
+
+  filter_active:
+    name: "Active Segments Filter"
+    semantics: "Remove expired segments"
+    algorithm: |
+      active = [seg for seg in vector if TTL_VERIFY(seg)]
+    use_case: "Runtime ARA evaluation"
+
+  projection:
+    name: "Realm Projection"
+    semantics: "Project vector onto single realm"
+    result: "uint64 authority_mask for that realm"
+    use_case: "ARME realm-specific check"
+```
+
+---
+
+## 🔄 CROSS-REALM RAC FLOW
+
+```yaml
+cross_realm_rac:
+  scenario: "A1 (realm:vn:legal) calls A3 (realm:global:finance)"
+  steps:
+    1: "Extract A1's federation vector"
+    2: "Find segment for realm:global:finance"
+    3: "If segment missing: REALM_NOT_ALLOWED"
+    4: "REALM_MASK_VERIFY(segment, target_realm)"
+    5: "TTL_VERIFY(segment)"
+    6: "SB3R_VERIFY(segment.sb3r_proof)"
+    7: "Authority check: required_mask ⊆ segment.authority_mask"
+    8: "If all pass: proceed RAC"
+    9: "Ledger commit with cross-realm annotation"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  multi_realm: "Vector cho phép actor hoạt động đa lãnh địa mà không break isolation"
+  audit: "Mỗi segment có ledger anchor riêng — truy vết độc lập"
+  principle: "Cross-realm không nghĩa là cross-authority — mỗi realm vẫn tự trị"
+```
+
+---
+
+**END: ara/11-ara-federation-vector.ail v1.0.0**

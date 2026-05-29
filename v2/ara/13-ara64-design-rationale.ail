@@ -1,0 +1,171 @@
+# ARA-64 — DESIGN RATIONALE
+## CSA Insights về các quyết định thiết kế ARA-64
+
+```yaml
+header:
+  id: RC://ara.ara64-design-rationale.v1
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.design.rationale"
+  lazy_type: "knowledge_insight"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  actor: "csa"
+  source: "infra/core/ara/x/csa/insight-ara64-design-rationale.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/03-ara64-spec.ail"
+```
+
+---
+
+## INS-001: Tại sao 64-bit, không phải 128-bit ngay từ đầu?
+
+**Decision:** Chọn 64-bit thay vì 128-bit.
+
+**Rationale:**
+64-bit native integer là đơn vị so sánh tự nhiên trên mọi CPU kiến trúc hiện đại (x86_64, ARM64, RISC-V 64). Một phép kiểm tra `(a & b) == b` là **1 instruction**:
+
+```
+64-bit:   AND rax, rbx → CMP rax, rbx   [2–3 cycles]
+128-bit:  AND + AND → CMP + CMP + AND   [5–7 cycles]
+```
+
+Với millions of RAC evaluations/sec trong hot path, sự chênh lệch này có ý nghĩa thực tế. 128-bit chỉ nên kích hoạt khi domain space vượt 16 engines — không phải trước. **Mitigation:** ARA-128 extension path đã được pre-declared trong canon.
+
+---
+
+## INS-002: ACTION field — Tại sao bitset thay vì rank (như ARA-32)?
+
+ARA-32 dùng rank model (0x01, 0x02, 0x04... — escalation ladder). ARA-64 dùng bitset (multiple bits đồng thời).
+
+**Lý do thay đổi:**
+ARA-32 rank model giả định quyền là tuyến tính: VIEW < READ < UPDATE < DELETE. Nhưng trong thực tế:
+- `audit` không "nguy hiểm hơn" `delete` — nó là orthogonal
+- `sign` và `transfer` không cùng axis
+- `freeze` có thể được grant mà không grant `update`
+
+Rank model buộc phải cấp toàn bộ "lower" permissions khi cấp "higher" — **implicit permission explosion**.
+
+Bitset cho phép: "freeze only, no update, no delete" — không thể express bằng rank. **Trade-off nhận:** Mất simplicity của rank comparison (`>=`), thay bằng subset check (`(a & b) == b`) — vẫn O(1) nhưng semantics rõ hơn.
+
+---
+
+## INS-003: CONTROL field tách biệt — Architectural Boundary
+
+**Critical insight:** Control flags KHÔNG phải permission. Chúng là **execution constraint** — khác về bản chất.
+
+```
+Permission:  "Bạn ĐƯỢC làm X"
+Constraint:  "Khi làm X, bạn PHẢI làm Y"
+```
+
+Nếu nhét constraint vào ACTION field:
+- Bit explosion: mỗi action × mỗi constraint = N×M bits
+- Semantic confusion: `ACTION.transfer_with_hsm` vs `ACTION.transfer`
+- Không composable: thêm constraint mới → thêm action bits
+
+CONTROL field tách biệt cho phép: `action.transfer | control.require_hsm | control.audit_mandatory` — independent composition.
+
+**Rule quan trọng:** `(control_bits_set) ⟹̸ (action_bits_set)`. Tự động set action bits khi control bits set là **implicit escalation bug**.
+
+---
+
+## INS-004: Anti-escalation — Algebraic invariant, không phải policy rule
+
+RBAC anti-escalation là policy rule — có thể bị bypass qua code path không kiểm tra.
+
+ARA anti-escalation là **algebraic consequence**:
+
+```
+τ_delegated = τ_parent ∧ τ_grant = τ_parent & τ_grant
+∀ bits b: b ∈ τ_delegated ⟹ b ∈ τ_parent    [bitwise AND property]
+```
+
+Không có code path nào có thể produce `τ_delegated ⊋ τ_parent` nếu dùng AND. Không cần policy check. Cấu trúc ngăn chặn nó. **Implication:** Chỉ cần validate delegation operator là AND — không cần validate "does delegatee have enough rights".
+
+---
+
+## INS-005: Zero-mask là structural invalid, không phải "no permission"
+
+```python
+allow_ara64(caller=0x0000, required=0x0000) == True  # BUG!
+# Vì (0 & 0) == 0 → True
+```
+
+Zero required_mask passes every caller. Zero caller_mask passes zero required. Cả hai đều wrong semantically. **Rule:** `mask=0` PHẢI bị rejected tại token issuance, không phải evaluation.
+
+```python
+def issue_token(mask: int) -> Token:
+    if mask == 0:
+        raise ValueError("Zero-mask token invalid")
+    return Token(mask=mask, ...)
+```
+
+---
+
+## INS-006: Domain field — Authority scope, không phải namespace
+
+Sai lầm phổ biến: treat domain như "service namespace". Domain trong ARA-64 là **authority boundary** — ai có quyền phát hành token cho domain này.
+
+- D3 (Economy): chỉ CRD và Economy Engine Lead có thể issue tokens với D3 set
+- D5 (Constitution): chỉ CRD
+
+Cross-domain token cần approval từ cả hai leads — **authority co-signature model**. **Gotcha:** Engine trong Economy domain KHÔNG tự động có quyền issue tokens với D3 set. Issuance authority ≠ evaluation authority.
+
+---
+
+## INS-007: Transport independence — Invariant, không phải feature
+
+Teams sẽ muốn shortcut: "gRPC internal calls trust internally, skip ARA." **Đây là authority drift và phải bị từ chối.**
+
+Lý do:
+1. "Internal" là topology concept, không phải trust concept
+2. Topology thay đổi → trust assumption break
+3. Audit trail bị gap
+
+**Pattern để reduce friction:** Pre-issued engine-to-engine tokens với ngắn expiry (5 phút HLC window), refreshed automatically. Cost amortized; invariant preserved.
+
+---
+
+## INS-008: Freeze window — ARA là enforcement layer, không phải freeze logic
+
+ARA không define freeze logic. ARA cung cấp bits để freeze logic dùng:
+- `ACTION.freeze` (A17): quyền phát ra lệnh freeze
+- `CONTROL.require_barrier` (C3): freeze phải qua barrier gate
+
+Freeze logic sống trong NKC/FRZ engine. ARA chỉ answer: "caller này có authority để trigger freeze không?" **Anti-pattern:** Nhúng freeze logic vào ARA evaluation.
+
+---
+
+## INS-009: Federation scaling — Domain field là bottleneck
+
+Khi federation grow:
+- ACTION bits: unlikely to exhaust (24 defined, 8 reserved = 32 total)
+- CONTROL bits: unlikely to exhaust (11 defined, 5 reserved = 16 total)
+- **DOMAIN bits: likely bottleneck** (16 defined = 16 engines, no reserved)
+
+Mitigation strategies:
+1. **Domain grouping:** Một bit = domain class (e.g., D3 = all economy engines)
+2. **ARA-128:** Two 64-bit masks
+
+Không repurpose reserved ACTION bits cho sub-domains trước khi thử domain grouping.
+
+---
+
+## INS-010: Capability Token — Ed25519 là minimum, không phải recommendation
+
+Trong HSM contexts (`CONTROL.require_hsm` set): token PHẢI được sign bởi HSM-backed key. Trong TEE contexts (`CONTROL.require_tee` set): token nên include TEE attestation quote.
+
+**Implementation note:** ARA evaluation algorithm không thay đổi dù signature scheme là gì. Signature verification là **pre-condition** của ARA evaluation — tách rõ hai layers này.
+
+---
+
+**END: v2/ara/13-ara64-design-rationale.ail v1.0.0**
+*Source: infra/core/ara/x/csa/insight-ara64-design-rationale.ail*

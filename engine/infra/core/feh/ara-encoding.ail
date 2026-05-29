@@ -1,0 +1,121 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.feh.ara_encoding.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: FEH-CANON-02-ARA
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# FEH — ARA Encoding
+
+## ARA và FEH
+
+ARA (Authority Right Action) là cơ chế xác định **quyền được thực hiện hành động nào** trong hệ sinh thái RC. FEH encoding trong context ARA có nghĩa là: mỗi ARA grant được gắn với một FEH cụ thể — Engine chỉ có quyền execute **trong phạm vi của FEH đã bind**.
+
+ARA-FEH binding ngăn chặn tình trạng Engine được grant authority rộng hơn functional scope của nó. Nếu Engine `u.str.slug` có FEH bind với schema "string-to-slug converter", Engine đó không thể dùng ARA để access storage, authentication, hay bất kỳ chức năng nào ngoài schema đó.
+
+## Bitmask Encoding
+
+FEH trong ARA context được encode kèm bitmask quyền:
+
+```
+ARA_FEH_Grant = {
+    feh:        [u8; 32],    // FEH value
+    permission_mask: u64,    // 64-bit bitmask
+    scope_rfn:  String,      // RFN scope của grant
+    expires_epoch: u64,      // Epoch hết hạn
+    grantor_sig: [u8; 64],   // Chữ ký của authority grantor
+}
+```
+
+Bitmask 64-bit phân bổ như sau:
+
+```
+Bits 0-7:   EXECUTE permissions (read, write, transform, validate...)
+Bits 8-15:  RESOURCE permissions (memory, storage, network...)
+Bits 16-23: CROSS-MOTHER permissions (requires explicit HI RC Frame)
+Bits 24-31: AUDIT permissions (read evidence, export proof...)
+Bits 32-63: RESERVED — must be zero, non-zero = REJECT
+```
+
+## ARA Grant Lifecycle
+
+```
+HI → RC Frame (ARA scope) → ARA_FEH_Grant (with bitmask)
+                                ↓
+                        FEH Binding Layer verify
+                                ↓
+                    Engine execute within scope
+                                ↓
+                    ARA_FEH_Grant expires at epoch
+```
+
+Grant không thể extend — khi expire phải tạo ARA_FEH_Grant mới qua HI → RC Frame cycle.
+
+## Scope Restriction Rule
+
+ARA grant scope phải là **equal or narrower** hơn FEH schema scope. Không thể grant "storage write" cho một FEH mà schema chỉ define "string transform". Scope mismatch → `ARA_SCOPE_EXCEEDS_FEH`.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: AraFehGrant
+  fields:
+    grant_id:
+      type: bytes32
+      label: "Định danh grant (hash unique)"
+    feh:
+      type: bytes32
+      label: "FEH value gắn với grant này"
+    permission_mask:
+      type: u64
+      label: "64-bit bitmask quyền"
+    scope_rfn:
+      type: string
+      label: "RFN scope giới hạn grant"
+    expires_epoch:
+      type: u64
+      label: "Epoch hết hạn (monotonic)"
+    grantor_signature:
+      type: bytes64
+      label: "Chữ ký của ACME/HI grantor"
+    granted_to_rfn:
+      type: string
+      label: "RFN của Engine được grant"
+    grant_state:
+      type: string
+      label: "Trạng thái grant"
+      values: [ACTIVE, EXPIRED, REVOKED]
+
+cross_links:
+  feh_binding:
+    doc: "t:/hace/.know/infra/core/srm/03-feh-binding-layer.ail"
+    relationship: "ARA grant validated after FEH binding accepted"
+  rfn:
+    doc: "t:/hace/.know/infra/core/rfn/overview.ail"
+    relationship: "scope_rfn and granted_to_rfn are valid RFN entries"
+
+validation:
+  permission_mask:
+    rule: "Bits 32-63 MUST be zero — reserved bits must not be set"
+    failure: RESERVED_BITS_SET
+  expires_epoch:
+    rule: "MUST be > current epoch at grant time"
+    failure: EXPIRED_EPOCH_GRANT
+  scope_rfn:
+    rule: "Grant scope MUST NOT exceed FEH schema scope"
+    failure: ARA_SCOPE_EXCEEDS_FEH
+  grant_state:
+    rule: "Engine MUST check grant_state ACTIVE before every execution"
+    failure: EXPIRED_GRANT_EXECUTION
+```

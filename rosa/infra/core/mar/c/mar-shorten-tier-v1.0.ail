@@ -1,0 +1,268 @@
+# 🎯 MAR Shorten Tier Macro Calls v1.0
+
+```yaml
+header:
+  id: RC://ros.mar.shorten-call.tier.v1.0
+  intent: DECLARE_SCHEMA
+  locale: vi-85
+  status: ACTIVE
+  scope: infra/core/mar/tier
+  compliance: [FAPE, MCT, OBS, FDAL]
+  fractal_type: "macro.syntax"
+```
+
+---
+
+**Context:**  
+Chuẩn hóa hệ **Shorten Tier Macro Calls** trong `infra/core/mar/*`.
+
+Thay vì chỉ dùng:
+
+```rust
+#e!("ha:/e/me/fap")
+```
+
+Chúng ta định nghĩa các macro rút gọn theo tier:
+
+```rust
+e!("me.fap")
+k!("fi.tax-policy-2026")
+r!("arena.tmp-buffer")
+s!("canon.fdal.profile")
+```
+
+Các macro này:
+
+- Chỉ là compile-time sugar
+- Tự động expand thành Canon FAP
+- Bắt buộc literal
+- Không cho phép RRP
+- Luôn được phân giải đến RRP bởi FAPE runtime
+
+---
+
+## I. Tier Canon
+
+```yaml
+tier_registry:
+  e:
+    meaning: engine
+    base: ha:/e/
+  k:
+    meaning: knowledge
+    base: ha:/k/
+  r:
+    meaning: resource
+    base: ha:/r/
+  s:
+    meaning: standard
+    base: ha:/s/
+```
+
+---
+
+## II. Shorten Grammar
+
+### 1️⃣ Engine Tier
+
+```rust
+e!("me.fap")
+→ ha:/e/me/fap
+```
+
+### 2️⃣ Knowledge Tier
+
+```rust
+k!("fi.tax-policy-2026")
+→ ha:/k/fi/tax-policy-2026
+```
+
+### 3️⃣ Resource Tier
+
+```rust
+r!("arena.tmp-buffer")
+→ ha:/r/arena/tmp-buffer
+```
+
+### 4️⃣ Standard Tier
+
+```rust
+s!("canon.fdal.profile")
+→ ha:/s/canon/fdal/profile
+```
+
+---
+
+## III. Macro Definitions
+
+### 1️⃣ Engine
+
+```rust
+#[macro_export]
+macro_rules! e {
+    ($slug:literal) => {{
+        const FAP: &str = $crate::mar::build_fap("e", $slug);
+        $crate::mar::e::EngineCall::new(FAP)
+    }};
+}
+```
+
+### 2️⃣ Knowledge
+
+```rust
+#[macro_export]
+macro_rules! k {
+    ($slug:literal) => {{
+        const FAP: &str = $crate::mar::build_fap("k", $slug);
+        $crate::mar::k::KnowledgeCall::new(FAP)
+    }};
+}
+```
+
+Tương tự cho `r!` và `s!`.
+
+---
+
+## IV. build_fap() Normalizer
+
+```rust
+pub const fn build_fap(tier: &str, slug: &str) -> &str {
+    // 1. reject RRP patterns
+    // 2. ensure slug valid
+    // 3. convert "." to "/"
+    // 4. prepend "ha:/<tier>/"
+    slug
+}
+```
+
+Compile-time fail nếu:
+
+* Có `t:/`
+* Có hash pattern
+* Có uppercase
+* Có `..`
+* Tier không thuộc registry
+
+---
+
+## V. Invocation Model
+
+Ví dụ trong artifact Rust:
+
+```rust
+let result = e!("me.fap")
+    .mod("core")
+    .parts(["arg_gate"])
+    .invoke(ctx);
+```
+
+or
+
+```rust
+let policy = k!("fi.tax-policy-2026")
+    .invoke(ctx);
+```
+
+---
+
+## VI. Runtime Resolution Flow
+
+```yaml
+flow:
+  macro_expand:
+    - build canonical FAP
+  builder_frame:
+    - construct EngineCall
+  dispatch:
+    - send to FAPE
+  fape:
+    - MCT check
+    - CMV mapping
+    - RRP resolve
+    - OBS sanitize
+  output:
+    - EngineResult / VRP
+```
+
+MAR không resolve RRP.
+FAPE là resolver duy nhất.
+
+---
+
+## VII. Fractal Safety Constraints
+
+| Constraint        | Enforcement      |
+| ----------------- | ---------------- |
+| Tier must exist   | compile error    |
+| Literal only      | macro rule       |
+| No RRP            | string guard     |
+| No dynamic concat | type restriction |
+| No bypass FAPE    | dispatch only    |
+
+---
+
+## VIII. Deterministic Invariance
+
+Dù gọi:
+
+```rust
+#e!("ha:/e/me/fap")
+#e!("ha:e.me.fap")
+e!("me.fap")
+```
+
+→ Sau normalize:
+
+```
+ha:/e/me/fap
+```
+
+FAPE luôn phân giải theo:
+
+```
+FAP + MCT + CVID → RRP
+```
+
+---
+
+## IX. Folder Layout Extension
+
+```text
+infra/core/mar/
+├── lib.rs
+├── registry.rs
+├── normalize.rs
+├── e/
+├── k/
+├── r/
+├── s/
+```
+
+Mỗi tier có:
+
+* call struct
+* builder
+* dispatch adapter
+
+---
+
+## X. Canon Statement
+
+mar/{e,k,r,s,...} là:
+
+* Shorten fractal call syntax
+* Compile-time FAP builder
+* Authority-safe
+* Deterministic
+* Zero-RRP exposure
+* Fully dependent on FAPE resolution
+
+Chúng không thực thi.
+Chúng chỉ tạo tọa độ.
+
+Thực tại được đúc ở FAPE.
+
+---
+
+*MAR Shorten Tier Macro Calls v1.0*
+*Compile-time Tier Syntax + FAPE Runtime Resolution*

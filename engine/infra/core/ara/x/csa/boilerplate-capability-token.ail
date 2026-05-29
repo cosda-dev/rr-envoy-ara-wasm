@@ -1,0 +1,414 @@
+# CSA Boilerplate — Capability Token Issuance & Validation
+# Actor: csa (Chief System Architect)
+# Type: boilerplate | Intent: capability-token
+# Ref: AR://authority.ara64.canon.v1
+
+---
+
+## 1. Token Structure Canonical (JSON Schema)
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12",
+  "$id": "AR://authority.ara64.canon.v1/capability-token",
+  "title": "ARA-64 Capability Token",
+  "type": "object",
+  "required": [
+    "version", "issuer_raid", "subject_raid", "acting_as_raid",
+    "ara_mask", "expiry_hlc", "issued_at_hlc", "nonce",
+    "delegation_chain", "signature", "canon"
+  ],
+  "properties": {
+    "version":          { "type": "string", "const": "1" },
+    "canon":            { "type": "string", "const": "AR://authority.ara64.canon.v1" },
+    "issuer_raid":      { "type": "string", "pattern": "^raid:[A-Z0-9:]+$" },
+    "subject_raid":     { "type": "string", "pattern": "^raid:[A-Z0-9:]+$" },
+    "acting_as_raid":   { "type": "string", "pattern": "^raid:[A-Z0-9:]+$" },
+    "ara_mask":         {
+      "type": "string",
+      "description": "64-bit ARA mask as 0x-prefixed uppercase hex, 16 digits",
+      "pattern": "^0x[0-9A-F]{16}$"
+    },
+    "expiry_hlc":       { "type": "integer", "minimum": 1 },
+    "issued_at_hlc":    { "type": "integer", "minimum": 1 },
+    "nonce":            { "type": "string", "description": "base64url-encoded 16-byte nonce" },
+    "delegation_chain": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^raid:[A-Z0-9:]+$" },
+      "minItems": 1,
+      "maxItems": 5
+    },
+    "signature":        { "type": "string", "description": "base64url-encoded ed25519 signature" },
+    "justification":    { "type": "string", "description": "optional audit trail text" }
+  }
+}
+```
+
+---
+
+## 2. Token Issuance Boilerplate (Python)
+
+```python
+# capability_token.py
+# Drop-in boilerplate for any engine needing to issue tokens.
+
+import os
+import json
+import base64
+import hashlib
+from dataclasses import dataclass, field, asdict
+from typing import List, Optional
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey, Ed25519PublicKey
+)
+
+CANON_ID = "AR://authority.ara64.canon.v1"
+
+
+@dataclass
+class ARA64Token:
+    version:          str   = "1"
+    canon:            str   = CANON_ID
+    issuer_raid:      str   = ""
+    subject_raid:     str   = ""
+    acting_as_raid:   str   = ""
+    ara_mask:         str   = ""      # "0x..." hex string
+    expiry_hlc:       int   = 0
+    issued_at_hlc:    int   = 0
+    nonce:            str   = ""      # base64url
+    delegation_chain: List[str] = field(default_factory=list)
+    signature:        str   = ""      # base64url, filled by sign()
+    justification:    str   = ""
+
+    # ── Helpers ─────────────────────────────────────────────────────────────────
+
+    @property
+    def mask_int(self) -> int:
+        return int(self.ara_mask, 16)
+
+    @staticmethod
+    def format_mask(mask: int) -> str:
+        d = (mask >> 48) & 0xFFFF
+        a = (mask >> 16) & 0xFFFFFFFF
+        c =  mask        & 0xFFFF
+        return f"0x{d:04X}{a:08X}{c:04X}"
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), separators=(",", ":"))
+
+    def signing_payload(self) -> bytes:
+        """Deterministic signing payload (signature field excluded)."""
+        d = asdict(self)
+        d.pop("signature")
+        return json.dumps(d, separators=(",", ":"), sort_keys=True).encode()
+
+
+class TokenFactory:
+    """
+    Stateless token factory.
+    One instance per engine/issuer; holds the signing key.
+    """
+
+    def __init__(
+        self,
+        issuer_raid:    str,
+        private_key:    Ed25519PrivateKey,
+        max_mask:       int,
+        max_expiry_sec: int = 300
+    ):
+        self.issuer_raid    = issuer_raid
+        self._private_key   = private_key
+        self.max_mask       = max_mask
+        self.max_expiry_sec = max_expiry_sec
+
+    def issue(
+        self,
+        subject_raid:     str,
+        acting_as_raid:   str,
+        requested_mask:   int,
+        requested_expiry_hlc: int,
+        delegation_chain: Optional[List[str]] = None,
+        justification:    str = "",
+        current_hlc:      Optional[int] = None,
+    ) -> "ARA64Token":
+        """
+        Issue a signed capability token.
+        granted_mask = requested_mask ∧ max_mask (anti-escalation via AND).
+        """
+
+        now_hlc = current_hlc or hlc_now()
+
+        # Anti-escalation: meet operation
+        granted_mask = requested_mask & self.max_mask
+        if granted_mask == 0:
+            raise ValueError(
+                f"Issuer cannot grant requested mask. "
+                f"requested={hex(requested_mask)}, max={hex(self.max_mask)}"
+            )
+
+        # Structural validation
+        _validate_mask(granted_mask)
+
+        # Expiry ceiling
+        max_exp = now_hlc + (self.max_expiry_sec * HLC_TICKS_PER_SEC)
+        granted_expiry = min(requested_expiry_hlc, max_exp)
+
+        if granted_expiry <= now_hlc:
+            raise ValueError("Granted expiry is in the past")
+
+        # Constitutional tokens: max 60s expiry
+        if _is_constitutional_structural(granted_mask):
+            const_max = now_hlc + (60 * HLC_TICKS_PER_SEC)
+            granted_expiry = min(granted_expiry, const_max)
+
+        chain = delegation_chain or [self.issuer_raid]
+
+        token = ARA64Token(
+            issuer_raid      = self.issuer_raid,
+            subject_raid     = subject_raid,
+            acting_as_raid   = acting_as_raid,
+            ara_mask         = ARA64Token.format_mask(granted_mask),
+            expiry_hlc       = granted_expiry,
+            issued_at_hlc    = now_hlc,
+            nonce            = _b64u(os.urandom(16)),
+            delegation_chain = chain,
+            justification    = justification,
+        )
+
+        token.signature = self._sign(token)
+        return token
+
+    def _sign(self, token: ARA64Token) -> str:
+        raw_sig = self._private_key.sign(token.signing_payload())
+        return _b64u(raw_sig)
+
+
+class TokenValidator:
+    """
+    Stateless token validator.
+    One instance per enforcement point; holds the trusted public keys.
+    """
+
+    def __init__(self, trusted_keys: dict):
+        """
+        trusted_keys: {issuer_raid: Ed25519PublicKey}
+        """
+        self._keys = trusted_keys
+
+    def validate(self, token: ARA64Token, current_hlc: Optional[int] = None) -> ValidationResult:
+        """
+        Full token validation pipeline.
+        Returns ValidationResult(ok: bool, reason: str).
+        """
+
+        now_hlc = current_hlc or hlc_now()
+
+        # ── Structural checks ──────────────────────────────────────────────────
+        if token.version != "1":
+            return ValidationResult.fail("VERSION_MISMATCH")
+        if token.canon != CANON_ID:
+            return ValidationResult.fail("CANON_MISMATCH")
+        if not token.ara_mask.startswith("0x"):
+            return ValidationResult.fail("MASK_FORMAT_INVALID")
+
+        try:
+            mask = token.mask_int
+        except ValueError:
+            return ValidationResult.fail("MASK_NOT_HEX")
+
+        try:
+            _validate_mask(mask)
+        except ValueError as e:
+            return ValidationResult.fail(f"MASK_INVALID:{e}")
+
+        # ── Expiry ─────────────────────────────────────────────────────────────
+        if now_hlc > token.expiry_hlc:
+            return ValidationResult.fail("TOKEN_EXPIRED")
+
+        if token.issued_at_hlc >= token.expiry_hlc:
+            return ValidationResult.fail("EXPIRY_BEFORE_ISSUANCE")
+
+        # ── Signature ──────────────────────────────────────────────────────────
+        pub_key = self._keys.get(token.issuer_raid)
+        if pub_key is None:
+            return ValidationResult.fail(f"UNKNOWN_ISSUER:{token.issuer_raid}")
+
+        try:
+            sig_bytes = base64.urlsafe_b64decode(token.signature + "==")
+            pub_key.verify(sig_bytes, token.signing_payload())
+        except Exception:
+            return ValidationResult.fail("SIGNATURE_INVALID")
+
+        # ── Delegation chain ───────────────────────────────────────────────────
+        if not token.delegation_chain:
+            return ValidationResult.fail("EMPTY_DELEGATION_CHAIN")
+        if token.delegation_chain[0] not in self._keys:
+            return ValidationResult.fail("CHAIN_ROOT_UNTRUSTED")
+        if len(set(token.delegation_chain)) != len(token.delegation_chain):
+            return ValidationResult.fail("CIRCULAR_DELEGATION_CHAIN")
+
+        return ValidationResult.ok()
+
+
+# ── Internal helpers ────────────────────────────────────────────────────────────
+
+def _validate_mask(mask: int) -> None:
+    """Structural mask invariants. Raises ValueError on violation."""
+    if mask == 0:
+        raise ValueError("zero-mask")
+    # Reserved action bits (A24–A31) must be zero
+    if mask & (0xFF000000 << 16):
+        raise ValueError("reserved-action-bits-set")
+    # Reserved control bits (C11–C15) must be zero
+    if mask & 0xF800:
+        raise ValueError("reserved-control-bits-set")
+
+def _is_constitutional_structural(mask: int) -> bool:
+    domain_bits = (mask >> 48) & 0xFFFF
+    action_bits = (mask >> 16) & 0xFFFFFFFF
+    constitutional_domain = bool(domain_bits & 0x0020)  # D5 = rc
+    structural_action = bool(action_bits & (
+        0x00020000 | 0x00040000 | 0x00001000 | 0x00002000  # freeze|unfreeze|bind|unbind
+    ))
+    return constitutional_domain and structural_action
+
+def _b64u(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+# ── Constants (inject from runtime) ────────────────────────────────────────────
+HLC_TICKS_PER_SEC = 1_000_000_000  # 1 tick = 1 nanosecond
+def hlc_now() -> int: ...           # implement per runtime
+```
+
+---
+
+## 3. Token Serialization (Binary)
+
+```python
+# ara64_token_binary.py
+# Compact binary format for hot-path transmission.
+# Format: [version:1][mask:8][issued:8][expiry:8][nonce:16][sig:64] = 105 bytes fixed header
+#         + variable: [issuer_len:2][issuer:N][subject_len:2][subject:N]...
+
+import struct
+
+TOKEN_MAGIC   = b"\xAR\x64"   # 2 bytes
+TOKEN_VERSION = 0x01
+
+def serialize_token_binary(token: ARA64Token) -> bytes:
+    mask         = token.mask_int
+    issued       = token.issued_at_hlc
+    expiry       = token.expiry_hlc
+    nonce        = base64.urlsafe_b64decode(token.nonce + "==")
+    sig          = base64.urlsafe_b64decode(token.signature + "==")
+    issuer_b     = token.issuer_raid.encode()
+    subject_b    = token.subject_raid.encode()
+    acting_b     = token.acting_as_raid.encode()
+
+    header = struct.pack(
+        ">2sBQQQ16s64s",
+        TOKEN_MAGIC, TOKEN_VERSION,
+        mask, issued, expiry,
+        nonce, sig
+    )
+    var = (
+        struct.pack(">H", len(issuer_b))  + issuer_b  +
+        struct.pack(">H", len(subject_b)) + subject_b +
+        struct.pack(">H", len(acting_b))  + acting_b
+    )
+    return header + var
+
+
+def deserialize_token_binary(data: bytes) -> ARA64Token:
+    magic, ver, mask, issued, expiry, nonce, sig = struct.unpack_from(
+        ">2sBQQQ16s64s", data, 0
+    )
+    if magic != TOKEN_MAGIC or ver != TOKEN_VERSION:
+        raise ValueError("Invalid token magic/version")
+
+    offset = 2 + 1 + 8 + 8 + 8 + 16 + 64  # = 107
+
+    def read_str(off: int):
+        length = struct.unpack_from(">H", data, off)[0]
+        return data[off+2:off+2+length].decode(), off+2+length
+
+    issuer,  offset = read_str(offset)
+    subject, offset = read_str(offset)
+    acting,  offset = read_str(offset)
+
+    return ARA64Token(
+        issuer_raid    = issuer,
+        subject_raid   = subject,
+        acting_as_raid = acting,
+        ara_mask       = ARA64Token.format_mask(mask),
+        issued_at_hlc  = issued,
+        expiry_hlc     = expiry,
+        nonce          = _b64u(nonce),
+        signature      = _b64u(sig),
+        delegation_chain = [issuer],  # minimal; full chain in JSON form if needed
+    )
+```
+
+---
+
+## 4. Test Token Factory (for test environments)
+
+```python
+# test_token_factory.py
+# Generates test tokens with real ARA masks but test CRD key.
+# Never trust in production: test_crd_public_key not in prod trusted_keys.
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+class TestTokenFactory:
+    """
+    Drop-in replacement for production TokenFactory in tests.
+    Uses fixed test key — never seed from production keys.
+    """
+
+    TEST_CRD_RAID    = "raid:TEST-CRD"
+    TEST_MAX_MASK    = 0xFFFF_00FFFFFF_07FF  # all non-reserved bits
+
+    def __init__(self):
+        self._key     = Ed25519PrivateKey.generate()
+        self.pub_key  = self._key.public_key()
+        self._factory = TokenFactory(
+            issuer_raid    = self.TEST_CRD_RAID,
+            private_key    = self._key,
+            max_mask       = self.TEST_MAX_MASK,
+            max_expiry_sec = 3600  # 1 hour for tests
+        )
+
+    def token_for(
+        self,
+        caller_raid: str,
+        mask:        int,
+        ttl_sec:     int = 300,
+        current_hlc: int = None
+    ) -> ARA64Token:
+        now = current_hlc or hlc_now()
+        return self._factory.issue(
+            subject_raid         = caller_raid,
+            acting_as_raid       = caller_raid,
+            requested_mask       = mask,
+            requested_expiry_hlc = now + (ttl_sec * HLC_TICKS_PER_SEC),
+            justification        = "TEST_TOKEN",
+            current_hlc          = now,
+        )
+
+    def trusted_keys(self) -> dict:
+        """Pass to TokenValidator constructor in tests."""
+        return {self.TEST_CRD_RAID: self.pub_key}
+
+
+# ── Usage in test ───────────────────────────────────────────────────────────────
+# test_factory = TestTokenFactory()
+# validator    = TokenValidator(test_factory.trusted_keys())
+#
+# token = test_factory.token_for(
+#     caller_raid = "raid:TEST-ENGINE-01",
+#     mask        = build_mask(["e"], ["transfer"], ["require_hsm"])
+# )
+# result = validator.validate(token)
+# assert result.ok
+```

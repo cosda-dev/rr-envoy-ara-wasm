@@ -1,0 +1,132 @@
+# AVS GOVERNANCE — Policy, Authority Matrix, Release Gates
+
+```yaml
+header:
+  id: AVS://governance.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+```
+
+## I. AVS Governance Pillars
+
+```yaml
+pillars:
+  P1_surface_is_pure_view:
+    rule: "AVS Surface cannot execute business logic — only visualize"
+    enforced_by: ARS-001
+
+  P2_authority_always_visible:
+    rule: "QID + HI weight ALWAYS visible in navbar"
+    enforced_by: SP-002
+
+  P3_fractal_consistency:
+    rule: "5 regions invariant across all platforms and partners"
+    enforced_by: SRFN-001, NKC-SF-004
+
+  P4_evidence_everything:
+    rule: "Every render, mount, and transition emits DAGE evidence"
+    enforced_by: ARS-003, I18N-004, ISTC-005
+
+  P5_knowledge_sovereignty:
+    rule: "Only HI can move particles with ascWeight > 0.8"
+    enforced_by: NKC-SF-006
+```
+
+## II. Modification Authority
+
+```yaml
+modification_authority:
+
+  region_topology:
+    requires: hi
+    files: ["c/layout-contract.canon.ail", "r/core/ars-runtime-system.canon.ail"]
+    reason: "5 regions are invariant — HI only can declare topology change"
+
+  semantic_colors:
+    requires: policy
+    files: ["c/authority-visualization.canon.ail", "i18n/vi-85.ail"]
+    reason: "Color = authority signal — policy must approve"
+
+  abi_version_bump:
+    requires: [CSA, CRD]
+    files: ["r/bridge/ffi-contract.ail"]
+    reason: "Breaking ABI requires both Rust + Dart coordinated update"
+
+  new_srfn_system_namespace:
+    requires: CSA
+    files: ["srfn/c/srfn-canon.ail"]
+    reason: "avs.hace.* and avs.core.* are system namespaces"
+
+  new_partner_extension:
+    requires: node
+    files: ["i18n/extends_contract.ail", "srfn/c/srfn-canon.ail"]
+    reason: "Partner extensions within their namespace"
+
+  test_vectors:
+    requires: CSA
+    files: ["r/validation/test-vectors.ail"]
+    reason: "Test vectors are canonical truth — CSA owns"
+```
+
+## III. Release Gates
+
+```yaml
+release_gates:
+
+  before_partner_onboard:
+    - [ ] Partner has vi-85 + en-US i18n bundle
+    - [ ] Partner namespace registered: avs.<partner_id>.*
+    - [ ] Partner manifest.ail has valid id + Alue seal
+    - [ ] All SRFN nodes pass TV-AUTH tests
+    - [ ] SIE validates all partner i18n labels (ALLOW)
+
+  before_ars_runtime_deploy:
+    - [ ] cargo test --package avs_runtime (all pass)
+    - [ ] ABI version: avs_version() == "avs-ars-v1"
+    - [ ] TV-FFI-001..004 pass
+    - [ ] TV-AUTH-001..003 pass
+    - [ ] flutter analyze (0 errors)
+    - [ ] avs_runtime.dll in windows/runner/
+
+  before_aso_publish_marda:
+    - [ ] .aso has valid Alue seal
+    - [ ] manifest declares license + price + royalty
+    - [ ] Thumbnail in public/thumbnails/
+    - [ ] SIE validates all i18n labels (no REJECT)
+    - [ ] TV-SRFN-001 equivalent passes for this .aso
+
+  before_production_release:
+    - [ ] All P0 Gates above pass
+    - [ ] Error recovery spec tested (error_recovery section)
+    - [ ] ARS_MODE=live tested (not just mock)
+    - [ ] DAGE evidence visible in Poly Ledger
+```
+
+## IV. Knowledge Update Policy
+
+```yaml
+knowledge_update:
+  avs_r_runtime:
+    cadence: "per sprint (bi-weekly)"
+    gate:    [CSA, CRD]
+    reason:  "Runtime specs change with Rust/Dart evolution"
+
+  avs_c_canon:
+    cadence: monthly
+    gate:    [CSA, CEO]
+    reason:  "Canonical docs require board-level sign-off"
+
+  avs_e_engineering:
+    cadence: weekly
+    gate:    CSA
+    reason:  "Engineering specs evolve fast"
+
+  avs_i18n_bundles:
+    cadence: per-sprint
+    gate:    CSA
+    sie_check: mandatory
+    reason:  "Every bundle change must pass SIE"
+```

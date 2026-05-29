@@ -1,0 +1,153 @@
+# AEP ZE-BINDING â€” Updated v1.1
+# AIL://ha.know.topics.aep.d.ze-binding.v1.1
+# intent: EXECUTE_LOGIC | status: DRAFT | locale: vi-85
+# updated: 2026-03-31 â€” incorporate RISC0 full executable + ZE Logic Engine
+
+---
+
+## Mo ta
+
+ZE-AEPE cho phep xac minh energy_used ma khong can re-execute.
+File nay cap nhat dua tren full RISC0 integration code
+tu session "HASI Guest SDK Integration + ZE Logic Engine".
+
+---
+
+## 1. ZE STATEMENT (Canon)
+
+```yaml
+ze_statement:
+  proves:
+    - "Execution tuan thu FEH (Feature Execute Hash)"
+    - "energy_used = SUM(cost_rules) â€” constraint enforce"
+    - "Khong overflow, khong bypass fuel"
+
+  public_inputs:
+    feh:          "bytes32 â€” hash(binary || config || interface)"
+    energy_used:  "u64    â€” tong AEP tieu thu"
+    input_hash:   "bytes32 â€” SHA256(input_data)"
+    output_hash:  "bytes32 â€” SHA256(output_data)"
+
+  witness_private:
+    - "EnergyTrace {instr: u64, io: u32, log: u32}"
+    - "EnergyPrice {compute_per_10k, io_per_call, log_per_kb}"
+```
+
+---
+
+## 2. ENERGY TRACE
+
+```yaml
+energy_trace:
+  struct: "EnergyTrace"
+  fields:
+    instr: "u64 â€” tong WASM instruction count (tu Wasmtime fuel)"
+    io:    "u32 â€” so lan goi hasi_io_read"
+    log:   "u32 â€” tong byte ghi log"
+
+  derive_energy:
+    formula: "(instr / 10_000) + (io * 5) + (log / 1024 * 2)"
+    deterministic: true
+    canonical: true
+    integer_only: true   # tranh float de circuit don gian
+
+  collect_from:
+    wasmtime: "Store<HasiState>.data().trace sau run.call()"
+    royda:    "on_instruction / on_io / on_log hooks"
+```
+
+---
+
+## 3. BA PHA (CONSOLIDATED)
+
+```yaml
+phases:
+  phase_1_hash:
+    name: "Hash-based Proof (SHA256)"
+    status: RUNNABLE
+    size: "32 bytes"
+    latency: "microseconds"
+    prove: "SHA256(instr_le || io_le || log_le)"
+    verify: "recompute and compare"
+    alr_field: "ze_proof = trace_hash (bytes32)"
+
+  phase_2_risc0:
+    name: "RISC0 zkVM Proof"
+    status: INTEGRATION
+    size: "256B (Groth16) hoac 200KB (STARK)"
+    latency: "seconds (RISC0_DEV_MODE=1 -> ms)"
+    guest_input: "[wasm_bytes, input_bytes, feh_bytes32]"
+    guest_commit: "env::commit(&(output_hash, energy, feh))"
+    host_verify: "receipt.verify(methods::GUEST_ID)"
+    alr_field: "ze_proof = receipt.inner.groth16().seal"
+    notes:
+      - "wasmi interpreter chay ben trong zkVM guest"
+      - "Deterministic: no syscalls, no random, no time"
+      - "Dev mode: RISC0_DEV_MODE=1 cho test nhanh"
+
+  phase_3_recursive:
+    name: "Nova / Halo2 Recursive Aggregation"
+    status: RESEARCH
+    goal: "1 proof covers N executions (constant size)"
+    libs: ["nova-snark", "halo2", "bellman"]
+    benefit: "O(1) verify cost per batch trong DAGE"
+```
+
+---
+
+## 4. PERFORMANCE MODES
+
+```yaml
+performance_modes:
+  FULL:
+    desc: "1 proof per execution"
+    use: "High-value RC transactions"
+  BATCH:
+    desc: "Aggregate N proofs (Phase 3)"
+    use: "Bulk WASM execution"
+  LAZY:
+    desc: "Execute now, prove async"
+    use: "Low-latency critical path"
+    risk: "Proof failure = no ALR ze_proof"
+    status: PLANNED
+```
+
+---
+
+## 5. ALR ZE FIELDS (VERSIONED)
+
+```yaml
+alr_ze_fields:
+  trace_hash:
+    type: bytes32
+    formula: "SHA256(instr_le64 || io_le32 || log_le32)"
+    always_present: true
+
+  ze_proof:
+    phase_1: "= trace_hash"
+    phase_2: "= receipt.inner.groth16().seal (Vec<u8>)"
+    phase_3: "= aggregated_root (bytes32)"
+
+  feh:       "bytes32 â€” Feature Execute Hash"
+  output_hash: "bytes32 â€” SHA256(execution_output)"
+  dage_root: "bytes32 â€” global state commitment"
+```
+
+---
+
+## 6. PROMOTE GATE
+
+```yaml
+promote_to_c:
+  requires:
+    - "Phase 1 test PASS: 2 runs same trace_hash"
+    - "Phase 2 RISC0_DEV_MODE test PASS"
+    - "ALR ze_proof field populated correctly"
+    - "CSA review + AR_SEAL"
+  from: "ha:/k/topics/aep/d/"
+  to:   "ha:/k/topics/aep/c/"
+```
+
+---
+*CSA | DRAFT v1.1 | 2026-03-31*
+*ref: ha:/e/me/aepe/ze-arch.ail*

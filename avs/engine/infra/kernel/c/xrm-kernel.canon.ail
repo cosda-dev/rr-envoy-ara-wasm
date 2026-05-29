@@ -1,0 +1,191 @@
+﻿# INFRA/AVS/KERNEL: XRM Execution Kernel (Rust-side)
+
+```yaml
+header:
+  id: OLYM://infra.avs.kernel.xrm.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: OLYM://infra.avs.v2.0.0
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (XRM Kernel spec)
+```
+
+## I. Narrative
+
+```
+XRM Kernel = "Lo phan ung thuc thi" chay ben duoi Dart surface.
+
+Dart (XRM layer) -> dieu phoi (orchestration)
+Rust (XRM kernel) -> thuc thi that (deterministic execution)
+
+Kernel chiu trach nhiem:
+  - scheduling async (HACETO/tokio-refine)
+  - routing shard (CODA mesh)
+  - teleport execution (RAX)
+  - authority verification (ASTC pipeline)
+  - wasm sandbox execution
+```
+
+## II. Space Layout (Multi-space)
+
+```yaml
+spaces:
+  HO: "Cloud authority kernel (cluster shard)"
+  HA: "Local device kernel (desktop/mobile)"
+  GO: "Governance / audit kernel"
+  CO: "Network routing kernel (CODA mesh)"
+  AS: "Authority secure enclave (TEE/HSM)"
+
+path_pattern: "<space>:/e/hace/avs/xrm/kernel/"
+```
+
+## III. Crate Structure
+
+```
+xrm-kernel/
+├── Cargo.toml
+├── src/
+│   ├── lib.rs
+│   ├── scheduler/           <- async execution (HACETO)
+│   │   ├── mod.rs
+│   │   └── graph_scheduler.rs
+│   ├── router/              <- shard + mesh routing (CODA)
+│   │   ├── mod.rs
+│   │   └── shard_router.rs
+│   ├── teleport/            <- RAX dispatch
+│   │   ├── mod.rs
+│   │   └── teleport_engine.rs
+│   ├── authority/           <- ASTC validator
+│   │   ├── mod.rs
+│   │   └── guard.rs
+│   ├── runtime/             <- AXE runtime binding
+│   │   ├── mod.rs
+│   │   ├── rust_exec.rs
+│   │   ├── wasm_exec.rs
+│   │   └── python_exec.rs
+│   ├── sandbox/             <- WASM isolation (wasmtime)
+│   │   ├── mod.rs
+│   │   └── wasm_sandbox.rs
+│   ├── state/               <- SDM binding
+│   │   ├── mod.rs
+│   │   └── state_store.rs
+│   └── ffi/                 <- Dart bridge (FRB / C ABI)
+│       ├── mod.rs
+│       └── bridge.rs
+```
+
+## IV. XRM Kernel Entry Point
+
+```rust
+// src/lib.rs
+pub mod scheduler;
+pub mod router;
+pub mod teleport;
+pub mod authority;
+pub mod runtime;
+pub mod sandbox;
+pub mod state;
+pub mod ffi;
+
+pub struct XrmKernel {
+    scheduler: GraphScheduler,
+    router:    ShardRouter,
+    teleport:  TeleportEngine,
+    guard:     AuthorityGuard,
+    executor:  RustExecutor,
+    state:     StateStore,
+}
+
+impl XrmKernel {
+    pub async fn execute(&self, node: GraphNode) -> Result<ExecResult, XrmError> {
+        // 1. Authority check (ASTC)
+        self.guard.validate(&node)?;
+
+        // 2. Shard decision
+        let shard = self.router.resolve(&node);
+
+        // 3. Teleport if remote
+        if shard.is_remote() {
+            return self.teleport.dispatch(node, shard).await;
+        }
+
+        // 4. Local execution (HACETO-scheduled)
+        let result = self.executor.execute(node.payload).await?;
+
+        // 5. SDM commit (mandatory)
+        self.state.commit(&node.id, &result);
+
+        Ok(result)
+    }
+
+    pub async fn safe_execute(&self, node: GraphNode) -> Result<ExecResult, XrmError> {
+        let mut attempts = 0u8;
+        loop {
+            match self.execute(node.clone()).await {
+                Ok(r) => return Ok(r),
+                Err(e) if attempts < 3 => {
+                    attempts += 1;
+                    tokio::time::sleep(Duration::from_millis(100 * attempts as u64)).await;
+                }
+                Err(e) => {
+                    self.alert_hi(&node);   // XRM-004: escalate
+                    return Err(e);
+                }
+            }
+        }
+    }
+}
+```
+
+## V. Space Responsibility
+
+```yaml
+space_roles:
+  HO:
+    role: "High compute shard + cluster runtime"
+    axe:  ["heavy_ml", "gpu_cv", "batch_process"]
+
+  HA:
+    role: "Device execution — low latency UI binding"
+    axe:  ["rust_core", "wasm_light", "local_sdm"]
+
+  GO:
+    role: "Audit / log / governance validation"
+    axe:  ["evidence_verify", "consent_check", "audit_emit"]
+
+  CO:
+    role: "Network routing + CODA mesh"
+    axe:  ["rax_route", "shard_coord", "teleport_relay"]
+
+  AS:
+    role: "Secure enclave — TEE authority validation"
+    axe:  ["key_sign", "alue_verify", "astc_tee"]
+```
+
+## VI. NKC Rules
+
+```yaml
+nkc_rules:
+  XKN-001: "Every GraphNode dispatch must pass AuthorityGuard first"
+  XKN-002: "Remote shard dispatch requires Alue-sealed envelope"
+  XKN-003: "SDM.commit mandatory on every successful execution"
+  XKN-004: "Retry max 3x with backoff, then alert HI"
+  XKN-005: "ASTC cannot be bypassed even in fallback path"
+  XKN-006: "WASM execution must run in sandbox — no direct IO"
+  XKN-007: "Kernel never reads plaintext authority keys — TEE only"
+```
+
+## VII. Integration Chain
+
+```
+XAEM Graph Node
+  -> XRM Kernel (Rust)
+    -> AuthorityGuard.validate()
+      -> ShardRouter.resolve()
+        -> [local] RustExecutor / WasmSandbox
+        -> [remote] TeleportEngine.dispatch()
+          -> StateStore.commit()
+            -> FFI bridge -> Dart surface update
+```

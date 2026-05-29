@@ -1,0 +1,443 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.rfn.c.are-evidence-model.v1_0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  canon_ref: ARE-EVIDENCE-MODEL-CANON
+  authority: CRD / RFN
+  seal_state: CANON
+  applies_to:
+    - infra/rfn/c/are-evidence-model
+  version: 1.0.0
+  canon_type: CANON_ARTIFACT
+
+---
+
+# 📋 ARE Evidence Model for RFN - Canon
+
+## 🎯 Canon Purpose
+
+**ARE Evidence Model for RFN** defines the canonical evidence generation, storage, and verification system for Root Feature Name features executing within Authority Runtime Environment containers.
+
+```yaml
+canon_purpose: "Canonical evidence model for ARE-RFN integration"
+status: "Constitutional - Non-Drift Layer"
+alignment: "ARE Canon v1.0 compatible"
+```
+
+---
+
+## 🔗 Evidence Chain Structure
+
+### Pre-Execution Evidence (Mandatory)
+
+```yaml
+pre_execution_evidence:
+  rfn_feature_validation:
+    - "RFN feature AIL specification validation"
+    - "Mother engine authorization verification"
+    - "Seal level inheritance validation"
+    - "DNA derivation completeness check"
+    - "Authority token binding verification"
+    
+  are_container_validation:
+    - "ARE instance identity verification"
+    - "Container seal validation against RFN requirements"
+    - "Manifest hash verification"
+    - "Authority boundary definition check"
+    - "Execution context preparation verification"
+    
+  integration_validation:
+    - "ARE-RFN compatibility matrix validation"
+    - "Execution context initialization proof"
+    - "Energy budget allocation verification"
+    - "Evidence chain initialization with genesis block"
+    - "Deterministic execution environment setup"
+```
+
+### Execution Evidence (Continuous)
+
+```yaml
+execution_evidence:
+  feature_execution_trace:
+    - "Feature entry timestamp with logical clock"
+    - "Input parameter validation and hashing"
+    - "Execution path tracking with instruction-level granularity"
+    - "Output result capture with integrity hash"
+    - "Feature exit timestamp and state commitment"
+    
+  authority_usage_log:
+    - "Authority token usage per hasi call with call stack"
+    - "hasi call authorization results with success/failure codes"
+    - "Capability check results with granted/denied flags"
+    - "Permission escalation attempt detection and logging"
+    - "Cross-authority boundary crossing events"
+    
+  energy_consumption_log:
+    - "Energy spent per instruction with nano-fuel precision"
+    - "Cumulative energy consumption with overflow protection"
+    - "Energy budget remaining tracking with threshold alerts"
+    - "Energy overflow detection with immediate termination"
+    - "Energy weight application per mother engine type"
+    
+  are_integration_events:
+    - "Container boundary crossing with direction and purpose"
+    - "Cross-feature communication with message content hashes"
+    - "Resource access patterns with read/write/execute flags"
+    - "Exception/panic handling with stack trace capture"
+    - "Memory allocation/deallocation with size and alignment"
+```
+
+### Post-Execution Evidence (Finalization)
+
+```yaml
+post_execution_evidence:
+  final_state_commitment:
+    - "Memory state hash with Merkle tree root"
+    - "Tube state snapshot with message queue integrity"
+    - "Authority token final state with revocation status"
+    - "Evidence chain finalization with Merkle root"
+    - "Cross-ARE state synchronization proof"
+    
+  result_verification:
+    - "Execution result determinism check with replay hash"
+    - "Output consistency verification against specification"
+    - "Side-effect validation with external state comparison"
+    - "Resource cleanup verification with leak detection"
+    - "Graceful termination proof with cleanup completion"
+    
+  signature_generation:
+    - "Evidence chain Merkle root computation"
+    - "ARE instance digital signature with private key"
+    - "hacetime verification signature with timestamp"
+    - "ALR (Authority Log Record) generation with metadata"
+    - "Evidence tamper-evidence with cryptographic proof"
+```
+
+---
+
+## 🧬 Evidence Format Specification
+
+### Evidence Structure (Immutable)
+
+```rust
+pub struct RFNEvidence {
+    pub evidence_id: EvidenceID,           // UUIDv7 with timestamp
+    pub rfn_feature_id: FeatureID,         // RFN feature canonical ID
+    pub are_instance_id: AREInstanceID,    // ARE container instance ID
+    pub timestamp: LogicalTime,              // Logical clock timestamp
+    pub evidence_type: EvidenceType,       // Categorized evidence type
+    pub content: EvidenceContent,          // Typed evidence content
+    pub previous_hash: Hash,               // Previous evidence hash
+    pub merkle_path: MerklePath,           // Merkle tree inclusion proof
+    pub signature: Signature,              // Ed25519 signature
+}
+
+pub enum EvidenceType {
+    PreExecution,
+    ExecutionTrace,
+    AuthorityUsage,
+    EnergyConsumption,
+    PostExecution,
+    Finalization,
+    Error,  // For failure cases
+}
+
+pub enum EvidenceContent {
+    Validation(ValidationProof),
+    Execution(ExecutionTrace),
+    Authority(AuthorityLog),
+    Energy(EnergyMeter),
+    State(StateCommitment),
+    Error(ErrorEvidence),
+}
+```
+
+### Evidence Chain Structure (Tamper-Proof)
+
+```rust
+pub struct EvidenceChain {
+    pub chain_id: ChainID,                    // Unique chain identifier
+    pub rfn_feature_id: FeatureID,             // Associated RFN feature
+    pub are_instance_id: AREInstanceID,        // Container instance
+    pub genesis_evidence: RFNEvidence,         // First evidence block
+    pub evidence: Vec<RFNEvidence>,          // Sequential evidence
+    pub merkle_root: Hash,                     // Merkle tree root
+    pub chain_signature: Signature,            // Chain-wide signature
+    pub finalization_proof: FinalizationProof, // Finalization evidence
+}
+
+impl EvidenceChain {
+    pub fn add_evidence(&mut self, evidence: RFNEvidence) -> Result<(), EvidenceError> {
+        // Verify evidence continuity
+        self.verify_continuity(&evidence)?;
+        
+        // Update Merkle tree
+        self.update_merkle_tree(&evidence)?;
+        
+        // Maintain chain integrity
+        self.maintain_integrity()?;
+        
+        Ok(())
+    }
+    
+    pub fn finalize(&mut self) -> Result<FinalizationProof, EvidenceError> {
+        // Generate Merkle root
+        let root = self.compute_merkle_root()?;
+        
+        // Sign entire chain
+        let signature = self.sign_chain()?;
+        
+        // Create finalization proof
+        let proof = FinalizationProof {
+            merkle_root: root,
+            signature,
+            timestamp: LogicalTime::now(),
+        };
+        
+        self.finalization_proof = proof.clone();
+        Ok(proof)
+    }
+}
+```
+
+---
+
+## ⚡ Evidence Generation Pipeline
+
+### Generation Flow (Deterministic)
+
+```yaml
+generation_flow:
+  1: "RFN feature execution request received by ARE"
+  2: "ARE initializes evidence context with genesis block"
+  3: "Pre-evidence generated and cryptographically linked"
+  4: "Execution evidence captured continuously during runtime"
+  5: "Evidence linked in strict chronological order"
+  6: "Post-evidence generated after execution completion"
+  7: "Evidence chain finalized with Merkle root and signature"
+  8: "ALR record created and stored in immutable storage"
+```
+
+### Evidence Validation (Continuous)
+
+```yaml
+validation_requirements:
+  - "Evidence ID uniqueness across all chains"
+  - "Timestamp monotonicity within chain"
+  - "Evidence type correctness per execution phase"
+  - "Chain linking integrity with hash verification"
+  - "Signature validation with public key verification"
+  - "Merkle root recomputation and comparison"
+  - "Cross-evidence consistency and coherence"
+```
+
+---
+
+## 🛡️ Evidence Integrity & Security
+
+### Tamper-Proof Mechanisms (Cryptographic)
+
+```yaml
+integrity_mechanisms:
+  - "SHA-256 cryptographic hashing of evidence content"
+  - "Ed25519 digital signatures from ARE instance"
+  - "Merkle tree structure for batch verification"
+  - "Chain linking with previous evidence hash"
+  - "Timestamp ordering with logical clock consistency"
+  - "Cross-evidence consistency validation"
+  - "Evidence tamper-evidence through signature verification"
+```
+
+### Replay Protection (Anti-Replay)
+
+```yaml
+replay_protection:
+  - "Evidence ID includes nonce and logical timestamp"
+  - "ARE instance epoch tracking with increment counter"
+  - "Feature execution sequence numbering per chain"
+  - "Authority token usage tracking with unique identifiers"
+  - "Energy consumption uniqueness with precision limits"
+  - "Cross-chain evidence correlation with correlation IDs"
+```
+
+---
+
+## 📊 Evidence Storage & Retrieval
+
+### Storage Requirements (Immutable)
+
+```yaml
+storage_requirements:
+  - "Immutable storage for finalized evidence chains"
+  - "Efficient indexing by feature ID and ARE instance ID"
+  - "Compression for large evidence chains with integrity preservation"
+  - "Replication for availability with consistency guarantees"
+  - "Access control for sensitive evidence with audit logging"
+  - "Retention policies with automatic cleanup and archival"
+```
+
+### Retrieval Interface (Efficient)
+
+```rust
+pub trait EvidenceStore {
+    // Store complete evidence chain
+    fn store_evidence_chain(&mut self, chain: EvidenceChain) -> Result<(), StoreError>;
+    
+    // Retrieve by chain ID
+    fn get_evidence_chain(&self, chain_id: ChainID) -> Result<EvidenceChain, StoreError>;
+    
+    // Retrieve by feature ID
+    fn get_evidence_by_feature(&self, feature_id: FeatureID) -> Result<Vec<EvidenceChain>, StoreError>;
+    
+    // Retrieve by ARE instance
+    fn get_evidence_by_are(&self, are_id: AREInstanceID) -> Result<Vec<EvidenceChain>, StoreError>;
+    
+    // Verify evidence integrity
+    fn verify_evidence_integrity(&self, chain_id: ChainID) -> Result<bool, StoreError>;
+    
+    // Batch verification
+    fn verify_batch(&self, chain_ids: Vec<ChainID>) -> Result<BatchVerificationResult, StoreError>;
+}
+```
+
+---
+
+## 🔍 Evidence Verification & Audit
+
+### Verification Pipeline (Comprehensive)
+
+```yaml
+verification_pipeline:
+  - "Evidence chain completeness and continuity check"
+  - "Individual evidence signature verification with public key"
+  - "Chain linking integrity validation with hash comparison"
+  - "Merkle root recomputation and cryptographic comparison"
+  - "Cross-reference with ALR records for consistency"
+  - "Deterministic execution replay verification with hash matching"
+  - "Authority usage audit trail validation"
+  - "Energy consumption pattern analysis for anomalies"
+```
+
+### Audit Trail (Complete)
+
+```yaml
+audit_trail:
+  - "Complete evidence chain for each RFN execution instance"
+  - "Authority decision points with rationale and evidence"
+  - "Energy consumption patterns with anomaly detection"
+  - "Security event logging with severity classification"
+  - "Compliance verification records with pass/fail status"
+  - "Cross-instance evidence correlation for pattern analysis"
+```
+
+---
+
+## 🚨 Error Handling & Evidence Failure
+
+### Evidence Generation Failures
+
+```yaml
+failure_categories:
+  generation_failure:
+    - "Cryptographic operation failure"
+    - "Memory allocation failure during evidence capture"
+    - "Storage write failure for evidence persistence"
+    - "Signature generation failure with key issues"
+    
+  validation_failure:
+    - "Evidence integrity check failure"
+    - "Signature verification failure"
+    - "Chain linking validation failure"
+    - "Merkle root verification failure"
+    
+  system_failure:
+    - "ARE container crash during evidence generation"
+    - "Power loss during evidence finalization"
+    - "Storage corruption affecting evidence integrity"
+```
+
+### Recovery Procedures (Graceful)
+
+```yaml
+recovery_procedures:
+  - "Immediate evidence generation of failure event"
+  - "Partial evidence preservation with best-effort capture"
+  - "ARE state transition to QUARANTINE with evidence"
+  - "RC-M decision request with failure evidence"
+  - "Evidence preservation for forensic analysis"
+  - "Graceful degradation with reduced evidence detail"
+```
+
+---
+
+## 📋 Evidence Compliance Checklist
+
+### Pre-Execution Evidence Requirements
+
+```yaml
+pre_requirements:
+  - "RFN feature AIL specification validation evidence"
+  - "ARE container identity and seal verification"
+  - "Authority token binding and validation proof"
+  - "Energy budget allocation verification"
+  - "Evidence chain initialization with genesis block"
+```
+
+### Runtime Evidence Requirements
+
+```yaml
+runtime_requirements:
+  - "Continuous execution trace capture"
+  - "Authority usage logging per hasi call"
+  - "Energy consumption metering with precision"
+  - "Container boundary crossing events"
+  - "Exception and error event capture"
+```
+
+### Post-Execution Evidence Requirements
+
+```yaml
+post_requirements:
+  - "Final state commitment with cryptographic hash"
+  - "Evidence chain finalization with Merkle root"
+  - "Digital signature from ARE instance"
+  - "ALR generation and storage proof"
+  - "Deterministic execution verification"
+```
+
+---
+
+## 🔗 Integration with ARE Canon v1.0
+
+### Constitutional Alignment
+
+```yaml
+alignment_requirements:
+  - "Evidence must follow ARE Evidence Constitution exactly"
+  - "Evidence chain must be compatible with ALR format"
+  - "Signature schemes must match ARE cryptographic requirements"
+  - "Merkle tree implementation must be deterministic and verifiable"
+  - "Evidence generation must integrate seamlessly with hacetime"
+  - "Evidence must support Sovereign Trace requirements"
+```
+
+### Compliance Validation
+
+```yaml
+compliance_validation:
+  - "Evidence follows ARE evidence structure and format"
+  - "Evidence chain maintains cryptographic integrity"
+  - "Digital signatures are valid and cryptographically verifiable"
+  - "Merkle roots are correctly computed and verifiable"
+  - "Evidence is tamper-evident with cryptographic proof"
+  - "Replay protection is implemented and effective"
+  - "Evidence supports deterministic execution replay"
+  - "Evidence meets Sovereignty and Constitutional requirements"
+```
+
+---
+
+**END OF ARE EVIDENCE MODEL CANON**
+*🔒 SEALED - ERA 5 CONSTITUTIONAL CANON*

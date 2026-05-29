@@ -1,0 +1,320 @@
+# CEP PACKAGING RULES — Crystallized Execute Particle Canon v1
+
+```yaml
+header:
+  id: ME://avse.cep.packaging.v1
+  intent: DECLARE_BUILD_RULES
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: ME://avse.canon.v1
+  cross_ref:
+    - CRD://hace.target.matrix.v2
+    - OLYM://infra.io.target.c.profile.v1.0.0
+    - AIL://ha.build.avs.aso.rules.v1
+  source: CRD://avs.avse.acm-poly.binding.v1
+```
+
+---
+
+## I. Narrative (VI)
+
+```
+CEP = Crystallized Execute Particle
+
+Code nguyen ban KHONG phai artifact.
+Chi khi trải qua: Compile -> Crystallize -> Seal -> Wrap
+thi tro thanh CEP — "vat chat thuc thi co thẩm quyen".
+
+Pipeline:
+  Code → cargo build --release [target] → CEP (.dll/.so/.wasm) → AMO (.ae/.aso)
+
+Target matrix quyet dinh:
+  - Format dau ra (.dll vs .so vs .wasm)
+  - Sandbox level (full / restricted / audit)
+  - Authority required (core / system / partner)
+  - ABI compatibility rules
+```
+
+---
+
+## II. CEP Type Classification
+
+```yaml
+cep_types:
+
+  core_engine:
+    formats:    [".rlib"]
+    layer:      "L0-L1"
+    sealed:     false
+    target_tier: [tier_1]
+    role:       "internal linking only — never distributed"
+    notes:      "debug builds only; production = cdylib"
+
+  dynamic_engine:
+    formats:    [".dll", ".so"]
+    layer:      "L1-L2"
+    sealed:     true
+    target_tier: [tier_1, tier_2]
+    targets:
+      windows: "x8664-are-windows-desktop -> .dll"
+      linux:   "x8664-are-linux-gnu       -> .so"
+    role:       "native FFI execution (AVSE, ARS, adapters)"
+
+  wasm_engine:
+    formats:    [".wasm"]
+    layer:      "L2-L3"
+    sealed:     true
+    target_tier: [tier_1, tier_3]
+    targets:
+      web:      "wasm32-are-web          -> .wasm (full std)"
+      worker:   "wasm32-are-web-worker   -> .wasm (no_std + bounded)"
+      audit:    "wasm32-are-audit        -> .wasm (replay-only, no RAC)"
+    role:       "sandbox execution — no host memory access"
+    sandbox:    "wasmtime (AVSE plugin runtime)"
+
+  amo_package:
+    formats:    [".ae", ".amo"]
+    layer:      "all"
+    sealed:     true
+    role:       "distribution unit — wraps CEP + manifest + seal"
+    contains:   ["CEP binary", "manifest.ail", "FEH hash", "Alue seal"]
+
+  surface_object:
+    formats:    [".aso"]
+    layer:      "L4"
+    sealed:     true
+    targets:    ["x8664-are-windows-desktop", "wasm32-are-web", "aarch64-are-android"]
+    role:       "AVS surface runtime unit — widget + layout + i18n"
+```
+
+---
+
+## III. Target → CEP Mapping (from target matrix)
+
+```yaml
+target_cep_map:
+
+  # ── Tier 1: Bootstrap (primary AVSE targets) ────────────────────────────
+  "x8664-are-windows-desktop":
+    output:    avse.dll
+    profile:   core
+    cep_type:  dynamic_engine
+    sealed:    true
+    flutter:   "windows/runner/avse.dll"
+    abi:       "cdylib / MSVC"
+
+  "x8664-are-linux-gnu":
+    output:    libavse.so
+    profile:   core
+    cep_type:  dynamic_engine
+    sealed:    true
+    flutter:   "linux/libavse.so"
+    abi:       "cdylib / GNU ELF"
+
+  "wasm32-are-web":
+    output:    avse_web.wasm
+    profile:   ui
+    cep_type:  wasm_engine
+    sealed:    true
+    sandbox:   wasmtime
+    note:      "surface widgets for ho:/ deployment"
+
+  "wasm32-are-web-worker":
+    output:    avse_worker.wasm
+    profile:   core
+    cep_type:  wasm_engine
+    sealed:    true
+    note:      "background execution; no DOM access"
+
+  "aarch64-are-android":
+    output:    libavse.so
+    profile:   core
+    cep_type:  dynamic_engine
+    sealed:    true
+    flutter:   "android/app/src/main/jniLibs/"
+
+  # ── Tier 3: Trust / Govern ───────────────────────────────────────────────
+  "x8664-are-linux-sgx":
+    output:    avse_sgx.so
+    profile:   gov
+    cep_type:  dynamic_engine
+    sealed:    true
+    tee:       required
+    authority: "L3+ (CSA/CRD)"
+    note:      "governance-hardened; SGX enclave"
+
+  "wasm32-are-audit":
+    output:    avse_audit.wasm
+    profile:   audit
+    cep_type:  wasm_engine
+    sealed:    true
+    rac:       disabled
+    replay:    mandatory
+    note:      "replay-only; no network egress; DAGE evidence mandatory"
+```
+
+---
+
+## IV. Seal Law (Packaging Invariants)
+
+```yaml
+seal_law:
+
+  required_for:   [".dll", ".so", ".wasm", ".ae", ".amo", ".aso"]
+  never_seal:     [".rlib"]   # internal linking only
+
+  seal_components:
+    feh_hash:           "SHA-256 of (binary + manifest.ail)"
+    asc_signature:      "Alue ed25519 sign (CSA key)"
+    build_metadata:     "{target, profile, version, rust_toolchain}"
+    dependency_snapshot: "Cargo.lock hash"
+
+  invariants:
+    - "sealed artifact cannot be modified — any change = new FEH required"
+    - "FEH mismatch at load time → reject (AVSE ARS-006)"
+    - "debug builds never seal (local dev only)"
+    - "release builds always seal before distribution"
+```
+
+---
+
+## V. Build → Package Pipeline
+
+```yaml
+pipeline:
+
+  step_1_compile:
+    cmd: "cargo build --release --target <target>"
+    output: "target/<target>/release/avse.{dll,so,wasm}"
+
+  step_2_feh_hash:
+    cmd: "sha256sum target/.../avse.dll > avse.feh"
+    output: "avse.feh"
+
+  step_3_manifest:
+    file: "manifest.ail"
+    required_fields: [id, version, target, cep_type, authority, rfn]
+
+  step_4_alue_seal:
+    cmd: "hace seal --artifact avse.dll --manifest manifest.ail"
+    output: "avse.seal.sig"
+
+  step_5_wrap_amo:
+    cmd: "hace pack --amo avse-{version}.ae"
+    structure:
+      - "manifest.ail"
+      - "payload/avse.{dll,so,wasm}"
+      - "payload/avse.feh"
+      - "seal.sig"
+
+  step_6_emit_registry:
+    target: "APMT (Artifact Package Management Table)"
+    cmd:    "hace publish --registry apmt"
+
+  sla:
+    total_pipeline: "< 120s (cargo release ~60s + packaging ~30s + seal ~30s)"
+```
+
+---
+
+## VI. Runtime Loading Rules
+
+```yaml
+runtime_loading:
+
+  on_mount:
+    1: "Verify seal.sig (Alue ed25519)"
+    2: "Verify FEH (SHA-256 match)"
+    3: "Verify ABI version (avse_version() == 'avse-v1')"
+    4: "Check authority (actor_weight >= cep.min_authority)"
+
+  reject_if:
+    - "seal missing or invalid"
+    - "FEH mismatch"
+    - "ABI version mismatch"
+    - "authority insufficient"
+
+  wasm_sandbox:
+    engine:  wasmtime
+    memory:  "bounded (max 64MB)"
+    syscall: "none (WASI disabled for audit profile)"
+    network: "none (wasm32-are-audit)"
+
+  ffi_memory:
+    rule:    "Rust allocates → Dart must free via avse_free()"
+    leak_risk: "critical — use avse_free() always"
+```
+
+---
+
+## VII. Memory Safety (FFI Critical)
+
+```yaml
+ffi_memory:
+
+  rust_side:
+    allocate:  "CString::new(output).unwrap().into_raw()"
+    free_fn:   "avse_free(ptr: *mut c_char)"
+    rule:      "always export avse_free — required by loading law"
+
+  dart_side:
+    call_sequence:
+      1: "ptr = avse_handle_intent(intent, actor)"
+      2: "result = ptr.toDartString()"
+      3: "avse_free(ptr)   ← MANDATORY"
+    violation: "memory leak → runtime degradation over time"
+
+  abi_version_check:
+    call: "avse_version() -> 'avse-v1'"
+    assert: "dart side checks version on DynamicLibrary.open()"
+```
+
+---
+
+## VIII. ACM + Poly Upgrade Path (Stub → Live)
+
+```yaml
+upgrade_path:
+
+  current:
+    acm:  "AcmPass  — always ALLOW (pass-through stamp)"
+    poly: "PolyPass — emit to dage.log (file sink)"
+
+  upgrade_to:
+    acm:
+      engine: "ACME (Authority Control Macro Engine)"
+      trigger: "when ha:/e/rr/me/acme/ is ready"
+      migration_cost: "ZERO — same AcmPass interface"
+
+    poly:
+      engine: "PolyLedger (ha:/e/rr/me/poly/)"
+      trigger: "when Poly consensus engine ready"
+      migration_cost: "ZERO — same PolyPass interface"
+
+    dage:
+      engine: "DAGE (ha:/e/rr/core/dage/)"
+      trigger: "replace dage_emitter file sink"
+      migration_cost: "MINIMAL — change emit() impl only"
+
+  interface_contract:
+    rule: "AcmPass/PolyPass/DageEmitter are trait-compatible stubs"
+    guarantee: "no Rust callers change — only impl swapped"
+```
+
+---
+
+## IX. NKC Rules (CEP Packaging)
+
+```yaml
+nkc_rules:
+  CEP-001: "debug builds NEVER deployed to runtime — release only"
+  CEP-002: "all .dll/.so/.wasm MUST be sealed before distribution"
+  CEP-003: "FEH must be generated from (binary + manifest.ail) SHA-256"
+  CEP-004: "avse_free() must be exported by every cdylib — no exceptions"
+  CEP-005: "wasm32-are-audit profile: RAC disabled, no network egress"
+  CEP-006: "x8664-are-linux-sgx requires L3+ authority to load"
+  CEP-007: "AMO package (.ae) must contain manifest.ail + seal.sig"
+  CEP-008: "ABI version avse-v1 locked — bump requires CRD + CSA approval"
+```

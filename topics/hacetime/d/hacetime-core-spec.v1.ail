@@ -1,0 +1,139 @@
+---
+id: "AIL://ha.know.topics.hacetime.d.hacetime-core-spec.v1"
+intent: DECLARE_SCHEMA
+type: core_spec
+status: DRAFT
+topic: "hacetime"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-26"
+author: "CTO"
+promote_to: c
+---
+
+# Hacetime — Core Specification (Draft v1.0)
+
+> **Hacetime** = Wasmtime Refine cho ARE. 
+> Mục tiêu: deterministic, authority-bound, bounded execution.
+
+---
+
+## 1. Vai trò & phạm vi
+
+```yaml
+role:
+  layer: refine/execution
+  purpose:
+    - deterministic wasm execution
+    - bounded fuel metering
+    - execution hash + evidence emission
+  constraints:
+    - no_authority_logic: true
+    - no_evidence_signing: true
+    - no_direct_io: true
+```
+
+---
+
+## 2. Execution Equation
+
+```
+Execution = f(AMO, DIM, Ruleset, ASC) → APA + ALR
+```
+
+Hacetime chỉ chịu trách nhiệm **EXECUTE** (compute). 
+Authority verdict và evidence signing thuộc core (ACM/NKC).
+
+---
+
+## 3. Determinism Invariants
+
+```yaml
+determinism:
+  threading: single_thread_only
+  clock: logical_tick_only  # from Haceto
+  randomness: seeded_by_dim_hash
+  io: hasi_only
+  memory: static_limit
+```
+
+---
+
+## 4. Authority Boundary
+
+```yaml
+authority_boundary:
+  cannot:
+    - validate_authority
+    - sign_evidence
+    - mutate_core_state
+    - access_filesystem
+    - open_network
+  must:
+    - consume_fuel
+    - emit_fuel_event
+    - emit_execution_hash
+```
+
+---
+
+## 5. Teleport Rules (Wasmtime → Hacetime)
+
+```yaml
+teleport:
+  keep:
+    - wasm_engine
+    - module_loader
+    - memory_model
+  strip:
+    - wasi_common
+    - async_runtime
+    - multithread_exec
+  inject:
+    - hasi_hostcalls
+    - asc_verdict_gate
+    - dim_context
+```
+
+---
+
+## 6. Execution Pipeline (IPO/PEG)
+
+```text
+Input:
+  rc_entry + amo + dim_snapshot + asc_weight
+
+Process:
+  pre_execute → bind_hasi → run_bounded → collect_evidence
+
+Output:
+  execution_hash + fuel_event + status
+```
+
+---
+
+## 7. Integration Contracts
+
+```yaml
+integration:
+  haceto:
+    provides: logical_tick
+    requires: deterministic_step
+  hasi:
+    provides: authority_scoped_hostcalls
+    requires: no_raw_wasi
+  acm_nkc:
+    provides: asc_verdict + evidence_sign
+    requires: fuel_event + execution_hash
+```
+
+---
+
+## 8. Non-Goals
+
+```yaml
+non_goals:
+  - "Run arbitrary OS syscalls"
+  - "Manage authority or governance"
+  - "Persist ledger entries"
+```

@@ -1,0 +1,81 @@
+---
+id: "AIL://ha.know.topics.rac.d.cvid-handshake.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+authority: "CTO"
+zone: d
+topic: "rac"
+promote_to: c
+source: "D:/alfa/dec/qph2/QPID - CVID (Context Vectors ID).md"
+---
+
+# RAC Handshake — CVID Scan & Authority Gate (Draft)
+
+> Draft v1.0 | CTO | 2026-03-17  
+> Scope: handshake steps for RAC A2A with RNA-CVID.
+
+---
+
+## 1. Handshake Stages
+
+```yaml
+rac_handshake:
+  S1_resolve:
+    name: "Identity Resolve"
+    action: "Resolve RNA → route candidates"
+  S2_scan:
+    name: "CVID Scan"
+    action: "Parse CVID segments, apply policy"
+  S3_reveal:
+    name: "Segment Reveal"
+    action: "Reveal Protected/Confidential per authority"
+  S4_bind:
+    name: "Intent Binding"
+    action: "Bind intent capsule + RC contract"
+  S5_execute:
+    name: "Execute & Anchor"
+    action: "Execute and anchor evidence (QTX/AABC)"
+```
+
+---
+
+## 2. Policy Gates
+
+```yaml
+policy_gates:
+  min_trust: 70
+  version_compat:
+    accept: ["RY:12", "RY:13"]
+  reveal_policy:
+    protected: "requires GovernanceRole + SegmentKey"
+    confidential: "requires OwnerRole + SegmentKey + AuditConsent"
+```
+
+**Rule:** If any gate fails → **circuit break** immediately.
+
+---
+
+## 3. Hook Points
+
+```yaml
+hooks:
+  onCVIDScan: "triggered at S2_scan"
+  onRevealSegment: "triggered at S3_reveal"
+  onValidateATP: "trust gate event"
+  onAuthorityReject: "emit denial evidence"
+```
+
+---
+
+## 4. Expected Outcomes
+
+```yaml
+outcomes:
+  allow: "S2+S3 pass → bind intent → execute"
+  deny_low_trust: "ATP below threshold → reject"
+  deny_version: "RY incompatible → reject"
+  deny_policy: "missing role or key → reject"
+```

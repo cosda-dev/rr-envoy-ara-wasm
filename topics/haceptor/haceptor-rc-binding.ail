@@ -1,0 +1,459 @@
+---
+id: "AIL://ha.know.topics.haceptor.rc-binding.v1"
+intent: DECLARE_BINDING
+type: rule_contract_binding
+status: CANONICAL
+version: "1.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+author: "CSA"
+classification: CORE—ALLIA
+depends_on:
+  - rc.readme.ail
+  - hyda-coda-system-architecture.ail
+  - haceptor-ara-manifest.ail
+---
+
+# Haceptor RC Binding — Rule Contracts for Execution
+
+> **Status:** CANONICAL | **Date:** 2026-03-19
+>
+> Defines how Haceptor operations are **bound to Rule Contracts (RC)**.
+> RC provides the **legal ** and **mathematical** framework ensuring Hyda/Coda
+> never violate policy constraints.
+
+---
+
+## 1. Overview: Why RC for Haceptor?
+
+```yaml
+problem:
+  "Haceptor must enforce policies that are:"
+  - "Machine-enforceable (not interpretation-dependent)"
+  - "Tamper-evident (cryptosealed, hashes immutable)"
+  - "Legally binding (Sodina's intent is law)"
+  - "Composable (one RC can nest within another)"
+  
+solution:
+  "Use Rule Contracts (RC) as the immutable policy engine."
+  "Every Hyda operation is gated by an RC."
+  "RC violations cause automatic rejection (no discretion)."
+
+rc_vs_ara:
+  ARA: "WHO can do what (Actor rights)"
+  RC: "WHAT can be done under what circumstances (Policy scope)"
+  
+  together: "ARA + RC forms the complete governance model"
+  
+  example:
+    - ARA: "Coda has RX rights" (subject line)
+    - RC: "Only for task:tax_processing_v2, with constraints: <5min, <500MB disk"
+    - Hyda: "Both? Yes. Reject? Otherwise."
+```
+
+---
+
+## 2. RC Binding — Core Haceptor Operations
+
+### 2.1 Tax Processing RC
+
+```yaml
+rc_document:
+  id: "rc://haceptor:tax_processing:v2.0.0"
+  version: "2.0.0"
+  rc_hash: "sha256:abcd1234...8f0e"
+  
+  # Metadata
+  issued_by: "CSA (Claude)"
+  effective_date: "2026-03-19"
+  expiry_date: "2026-12-31"
+  
+  # Scoping
+  operation_name: "Scan and process tax documents"
+  allowed_actors: [
+    "FID:allia:sodina.tontu.main",      # Sodina (owner)
+    "FID:cosda:coda.wide.cosda"       # Coda (executor)
+  ]
+  
+  # Constraints (Hyda enforces these)
+  constraints:
+    max_duration_ms: 300000            # 5 minutes
+    max_disk_mb: 500                   # 500 MB
+    max_external_api_calls: 10         # e.g., OCR service
+    max_concurrent_intents: 1          # Serialize tax scans
+    network_isolation: "none"          # Network allowed
+    filesystem_isolation: "hardened"   # Only ~/Documents/Tax/
+  
+  # Allowed Actions
+  allowed_skills: [
+    "peekaboo:v1",                     # Screenshot
+    "mouse:v1",                        # Mouse control
+    "keyboard:v1",                     # Keyboard input
+    "file:safe:v1"                     # File read (~Documents/Tax/)
+  ]
+  forbidden_skills: [
+    "file:unrestricted:v1",            # Unrestricted file access
+    "system:command_exec",             # Shell execution
+    "network:direct_socket"            # Raw socket
+  ]
+  
+  # Evidence Requirements
+  evidence_requirement: "MANDATORY"
+  ze_proof_required: true
+  plb_write_required: true
+  
+  # ARA Binding
+  ara_scope:
+    source_rights_required: "RX"       # Read + Execute
+    target_operations: "W"             # Write (to tax results)
+  
+  # RC Derivation Authority
+  # (who approved this RC)
+  approvers: [CSA, CGE]
+  approval_signature: "0x...sealed..."
+```
+
+### 2.2 General Computer Use RC
+
+```yaml
+rc_document:
+  id: "rc://haceptor:general_computer_use:v1.0.0"
+  version: "1.0.0"
+  rc_hash: "sha256:wxyz5678...a9b2"
+  
+  issued_by: "CSA"
+  effective_date: "2026-03-19"
+  
+  # BroadScope — daily use
+  operation_name: "General computer use (browsing, typing, etc.)"
+  allowed_actors: [
+    "FID:allia:sodina.tontu.main"
+  ]
+  
+  # Permissive constraints (trust Sodina)
+  constraints:
+    max_duration_ms: 3600000           # 1 hour per Intent
+    max_disk_mb: 5000                  # 5 GB
+    max_external_api_calls: 100        # Browsing needs many API calls
+    max_concurrent_intents: 10         # Multitasking
+    network_isolation: "none"          # Full internet access
+    filesystem_isolation: "none"       # Sodina's entire home directory
+  
+  # Allowed Skills (most OpenClaw skills OK)
+  allowed_skills: [
+    "peekaboo:v1",
+    "mouse:v1",
+    "keyboard:v1",
+    "file:safe:v1",
+    "browser:navigate:v1",
+    "text:extract:v1"
+  ]
+  
+  # Evidence
+  evidence_requirement: "OPTIONAL"     # Not every action logged
+  ze_proof_required: false
+  plb_write_required: false           # Privacy-sensitive; not public
+```
+
+### 2.3 Destructive Actions RC (with Double-Check)
+
+```yaml
+rc_document:
+  id: "rc://haceptor:destructive:v1.0.0"
+  version: "1.0.0"
+  
+  issued_by: "CSA"
+  effective_date: "2026-03-19"
+  
+  operation_name: "Destructive actions (delete, modify sensitive data)"
+  allowed_actors: [
+    "FID:allia:sodina.tontu.main"
+  ]
+  
+  # Strict constraints
+  constraints:
+    max_duration_ms: 10000             # 10 seconds (fast completion)
+    max_disk_mb: 100                   # Can only affect small files
+    max_external_api_calls: 0          # No external calls for safety
+    max_concurrent_intents: 1          # Serialize destructive ops
+    network_isolation: "strict"        # No network during destructive ops
+    filesystem_isolation: "target_only" # Only affected object + its parents
+  
+  # Allowed Skills (very restricted)
+  allowed_skills: [
+    "file:delete:v1",
+    "file:modify:v1"
+  ]
+  
+  # Double-Check MANDATORY
+  evidence_requirement: "MANDATORY"
+  double_check_required: true
+  double_check_timeout_sec: 30        # 30 second window
+  ze_proof_required: true
+  plb_write_required: true
+  
+  # UX Requirement
+  ui_hint: "Show file path and count of affected files before operation"
+```
+
+---
+
+## 3. RC Binding in Hyda Execution Flow
+
+### 3.1 Intent Reception → RC Application
+
+```
+[Sodina's Intent arrives from Hace Studio]
+  ↓
+[Coda receives via HTTPS; authenticates session]
+  ↓
+[Coda parses Intent.goal = "scan_documents"]
+  ↓
+[Coda looks up RC for "scan_documents"]
+  ↓ Found: rc://haceptor:tax_processing:v2.0.0
+[Coda packages IntentAtron with rc_binding {
+  rc_hash: "sha256:abcd1234...",
+  rc_proof: "<Merkle proof that RC is current>"
+}]
+  ↓
+[Coda broadcasts IntentAtron → Ant Tubes]
+  ↓
+[Hyda receives IntentAtron]
+  ↓
+[Hyda [FILTER 1: ARA] checks source rights]
+  ✓ Pass: Sodina has RX rights
+  ↓
+[Hyda [FILTER 2: RC] validates RC binding]
+  a) Load RC document from RockDB (or Cosda cache)
+  b) Verify RC hash = sha256(RC)
+  c) Verify Merkle proof
+  ✓ Pass: RC valid and current
+  ↓
+[Hyda [FILTER 3: RC Constraints]]
+  a) Intent duration = 120s; rc.max_duration = 300s ✓
+  b) Estimated disk usage = 150 MB; rc.max_disk = 500 MB ✓
+  c) API calls (OCR) = 5; rc.max_api_calls = 10 ✓
+  d) Filesystem scope = ~/Documents/Tax/ ⊆ RC.isolated_path ✓
+  e) Skill = "peekaboo:v1" ∈ RC.allowed_skills ✓
+  ✓ All constraints satisfied
+  ↓
+[Hyda EXECUTE: run skill, meter resources, commit log]
+  ↓
+[Hyda generates ZE-Proof (because rc.ze_proof_required = true)]
+  ↓
+[Hyda writes CommitLog entry (appends to RockDB)]
+  ↓
+[Hyda sends Evidence Bundle → Coda]
+  ↓
+[Coda writes ZE-Proof → Poly Ledger (because rc.plb_write_required = true)]
+  ↓
+[Success logged immutably]
+```
+
+### 3.2 RC Constraint Enforcement
+
+```yaml
+constraint_enforcement_flow:
+  
+  # During skill execution
+  monitor_duration:
+    - start_time = now()
+    - skill_timeout = rc.max_duration_ms
+    - if elapsed > timeout → KILL_PROCESS
+  
+  monitor_disk:
+    - disk_start = du(cwd)
+    - disk_delta = du(cwd) - disk_start
+    - if delta > rc.max_disk_mb → KILL_PROCESS
+  
+  monitor_external_api:
+    - api_call_count = 0
+    - before each external call: if count >= rc.max_external_api_calls → REJECT
+    - increment api_call_count
+  
+  enforce_network_isolation:
+    - if rc.network_isolation == "strict"
+    - then: firewall rule blocks all outbound (localhost only)
+  
+  enforce_filesystem_isolation:
+    - if rc.filesystem_isolation == "target_only"
+    - then: seccomp/chroot restricts to {target_dir, parent_dir}
+  
+  # Violation response
+  on_constraint_breach:
+    - KILL_PROCESS (immediately)
+    - Log violation → CommitLog
+    - rc.breach_count += 1
+    - if breach_count > 3 in 1 hour → escalate CSA
+    - Sodina notified ("Task exceeded constraints; terminated")
+```
+
+---
+
+## 4. RC Updates & Evolution
+
+### 4.1 How RC Changes Propagate
+
+```yaml
+rc_update_process:
+  
+  # 1. CSA proposes new RC
+  proposal:
+    - CSA writes new RC document
+    - Computes rc_hash = sha256(content)
+    - Submits to Poly Ledger with approval signatures
+    - Status: PROPOSED
+  
+  # 2. CGE + CEO review
+  review:
+    - CGE: "Is this RC consistent with Constitution?"
+    - CEO: "Is this RC operationally sound?"
+  
+  # 3. Approval & Activation
+  approval:
+    - CGE signs RC
+    - CEO signs RC
+    - rc_status = APPROVED
+    - effective_date = now() + 1 day (grace period)
+  
+  # 4. Distribution to Hyda nodes
+  distribution:
+    - Coda publishes RC_UPDATE event on Ant Tubes
+    - All Hyda nodes: fetch new RC, verify hash, update RockDB
+    - Confirmation: Hyda broadcasts RC_LOADED_ACK → Coda
+    - Coda waits for 90% acknowledgment (10-minute timeout)
+    - If <90% ack: CSA alert (possible nodes offline)
+  
+  # 5. Backward compatibility
+  compatibility:
+    - old_rc_hash = sha256:old_value
+    - new_rc_hash = sha256:new_value
+    - old Intents in-flight continue with old_rc_hash?
+      - Policy: "New RC applies only to new Intents (rc_hash mismatch ignored)"
+      - Ensures no interruption of running tasks
+
+rc_expiry:
+  example: expiry_date = "2026-12-31"
+  behavior:
+    - After expiry, Hyda refuses new Intents with that RC
+    - "This RC version is retired; CSA must approve renewal"
+  extension: "CSA can renew RC by +1 year, no re-approval needed"
+```
+
+### 4.2 Emergency RC Modification
+
+```yaml
+emergency_rc_modification:
+  use_case: "Security vulnerability discovered in RC scope"
+  
+  process:
+    - CSA + CEO jointly sign EMERGENCY_NOTICE
+    - Broadcast via Ant Tubes (ASC_PRIORITY_MAX)
+    - Immediate effect: All Intents matching old RC are REJECTED
+    - Existing tasks: killed at next RC check (within 100ms)
+    - grace_period: "None. Immediate safety."
+  
+  example:
+    " discovered that RC:destructive:v1.0.0 allows deletes > 10GB.
+      CSA issues EMERGENCY_REVOKE.
+      All Hyda nodes within 50ms: stop honoring that RC.
+      Sodina alerted: 'RC destructive revoked; reapprove if needed.'"
+```
+
+---
+
+## 5. RC Registry — Canonical Published RCs
+
+```yaml
+published_rc_registry:
+  
+  rc://haceptor:tax_processing:v2.0.0:
+    status: "ACTIVE"
+    issued: "2026-03-19"
+    expires: "2026-12-31"
+    summary: "Tax document scanning with OCR"
+    owner: Sodina
+    constraints_summary: "max 5min, 500MB disk, 10 API calls"
+  
+  rc://haceptor:general_computer_use:v1.0.0:
+    status: "ACTIVE"
+    issued: "2026-03-19"
+    expires: "2026-12-31"
+    summary: "Daily browser, document editing"
+    owner: Sodina
+    constraints_summary: "max 1hr, 5GB disk, 100 API calls"
+  
+  rc://haceptor:destructive:v1.0.0:
+    status: "ACTIVE"
+    issued: "2026-03-19"
+    expires: "2026-12-31"
+    summary: "File deletion (with Double-Check)"
+    owner: Sodina
+    constraints_summary: "max 10s, 100MB disk, 0 API calls, double-check mandatory"
+  
+  rc://haceptor:emergency:v1.0.0:
+    status: "RESERVED"
+    issued: "2026-03-19"
+    summary: "Emergency CASCADE_KILL (preempts all RC)"
+    owner: Sodina (emergency-only)
+    authority: "ASC_PRIORITY_MAX"
+    double_check_required: false  # Emergency overrides policy
+```
+
+---
+
+## 6. RC Binding Compliance Checklist
+
+For any new Haceptor feature:
+
+- [ ] Is an RC required? (Does it execute remotely? Modify state?)
+- [ ] Who is the actor? (Sodina, Coda, partner organization?)
+- [ ] What are operational constraints? (time, resources, scope?)
+- [ ] What skills are allowed/forbidden?
+- [ ] Is evidence/ZE-Proof needed?
+- [ ] Is Double-Check mandatory?
+- [ ] Has CSA approved the RC?
+- [ ] Is RC hash hardcoded in Hyda binary (or fetched from secure registry)?
+- [ ] Has CGE verified RC respects Constitution?
+- [ ] Are there tests for RC constraint violations?
+
+---
+
+## 7. Enforcement Guarantees
+
+```yaml
+guarantee_1_rc_immutability:
+  "An approved RC cannot be changed without CSA consent."
+  enforcement: "RC sealed by hash; any byte change invalidates hash"
+  hyda_response: "rc_hash mismatch → reject Intent"
+
+guarantee_2_rc_universality:
+  "All Hyda nodes enforce the same RC."
+  enforcement: "RC published via Ant Tubes; nodes ACK loading"
+  hyda_response: "RC_LOADED_ACK broadcast to Coda"
+
+guarantee_3_rc_auditability:
+  "All RC changes logged to Poly Ledger."
+  enforcement: "CSA publishes RC_CHANGE event immutably"
+  sodina_response: "Pode see all RC edits in Hace Studio audit log"
+
+guarantee_4_constraint_enforcement:
+  "No Hyda node can exceed RC constraints."
+  enforcement: "Runtime monitors (duration, disk, API calls); kills on breach"
+  effect: "Breach logged; CSA escalated; task terminated"
+```
+
+---
+
+## Conclusion: RC as Constitutional Law
+
+Rule Contracts are **Haceptor's constitutional law** for execution. Unlike scripts
+(which can be reinterpreted), RC provides **cryptographic certainty** that Sodina's
+intent will be executed faithfully and within defined bounds.
+
+**CSA's declaration:** "Every Haceptor operation is an RC-bound action. Violating RC
+is like violating the Constitution—not a bug, but a security feature."
+
+---
+
+**END OF HACEPTOR RC BINDING**

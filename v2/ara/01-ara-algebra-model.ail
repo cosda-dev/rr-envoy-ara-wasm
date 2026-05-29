@@ -1,0 +1,226 @@
+# ARA — FORMAL ALGEBRAIC MODEL
+## Model đại số hình thức cho Authority Right Authority
+
+```yaml
+header:
+  id: RC://ara.algebra-model.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.algebra.model"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  source: "infra/core/ara/c/01-algebra-model.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/00-ara-overview.ail"
+```
+
+---
+
+## 1. Domain Definitions
+
+```
+D = P({d₀, d₁, ..., d₁₅})      -- powerset của 16 domain bits
+A = P({a₀, a₁, ..., a₂₃})      -- powerset của 24 action bits
+C = P({c₀, c₁, ..., c₁₀})      -- powerset của 11 control bits
+```
+
+Trong đó P(S) ký hiệu powerset (tập tất cả các tập con) của S.
+
+Một ARA token là một triple:
+
+```
+τ = (D_τ, A_τ, C_τ)  ∈  D × A × C
+```
+
+Không gian authority ARA đầy đủ là:
+
+```
+ARA = D × A × C
+```
+
+---
+
+## 2. Partial Order (Subset Lattice)
+
+Quan hệ ordering authority ⊑ được định nghĩa theo từng component:
+
+```
+τ₁ ⊑ τ₂   iff   D₁ ⊆ D₂  ∧  A₁ ⊆ A₂  ∧  C₁ ⊆ C₂
+```
+
+**Đọc:** τ₁ ⊑ τ₂ nghĩa là "τ₁ có authority nhiều nhất bằng τ₂."
+Một port yêu cầu τ₂ sẽ chấp nhận bất kỳ caller nào có τ sao cho τ₂ ⊑ τ.
+
+Quan hệ ⊑ là:
+- **Reflexive:** τ ⊑ τ
+- **Antisymmetric:** τ₁ ⊑ τ₂ ∧ τ₂ ⊑ τ₁  ⟹  τ₁ = τ₂
+- **Transitive:** τ₁ ⊑ τ₂ ∧ τ₂ ⊑ τ₃  ⟹  τ₁ ⊑ τ₃
+
+Vì vậy (ARA, ⊑) là **partially ordered set (poset)**.
+
+---
+
+## 3. Cấu trúc Lattice
+
+**Join (least upper bound):**
+
+```
+τ₁ ∨ τ₂ = (D₁ ∪ D₂,  A₁ ∪ A₂,  C₁ ∪ C₂)
+```
+
+Dạng bitmask: `mask₁ | mask₂`
+
+Join tạo ra token *tối thiểu* bao phủ cả τ₁ và τ₂.
+
+**Meet (greatest lower bound):**
+
+```
+τ₁ ∧ τ₂ = (D₁ ∩ D₂,  A₁ ∩ A₂,  C₁ ∩ C₂)
+```
+
+Dạng bitmask: `mask₁ & mask₂`
+
+Meet tạo ra token *tối đa* được bao phủ bởi cả τ₁ và τ₂.
+Đây là canonical delegation operator: delegated token luôn là τ_parent ∧ τ_grant.
+
+**Bounds:**
+- Bottom ⊥ = (∅, ∅, ∅) = 0x0000_0000_0000_0000 — zero authority
+- Top ⊤ = (D_full, A_full, C_full) = canonical maximum (CRD-only)
+
+Vì vậy (ARA, ⊑, ∨, ∧, ⊥, ⊤) là **bounded lattice**.
+
+---
+
+## 4. Distributive Lattice — Proof Sketch
+
+**Claim:** (ARA, ∨, ∧) là distributive lattice.
+
+**Proof sketch:**
+Vì D, A, C đều là powerset của tập hữu hạn, mỗi (P(D), ∪, ∩), (P(A), ∪, ∩), (P(C), ∪, ∩) là Boolean algebra, vốn là distributive. Tích của distributive lattices là distributive.
+
+Với bất kỳ τ₁, τ₂, τ₃ ∈ ARA:
+
+```
+τ₁ ∧ (τ₂ ∨ τ₃) = (τ₁ ∧ τ₂) ∨ (τ₁ ∧ τ₃)
+```
+
+Proof theo từng component:
+
+```
+D₁ ∩ (D₂ ∪ D₃) = (D₁ ∩ D₂) ∪ (D₁ ∩ D₃)   [Boolean algebra]
+A₁ ∩ (A₂ ∪ A₃) = (A₁ ∩ A₂) ∪ (A₁ ∩ A₃)   [Boolean algebra]
+C₁ ∩ (C₂ ∪ C₃) = (C₁ ∩ C₂) ∪ (C₁ ∩ C₃)   [Boolean algebra]
+```
+
+Vì vậy ARA là **distributive lattice**. ∎
+
+---
+
+## 5. Tính Đơn điệu (Monotonicity)
+
+**Monotonicity của evaluation:**
+
+Đặt `eval(caller: τ_c, required: τ_r) → {ALLOW, DENY}`:
+
+```
+eval(τ_c, τ_r) = ALLOW   iff   τ_r ⊑ τ_c
+```
+
+**Đơn điệu theo caller:** Nếu τ_c ⊑ τ_c′:
+
+```
+eval(τ_c, τ_r) = ALLOW  ⟹  eval(τ_c′, τ_r) = ALLOW
+```
+
+Authority nhiều hơn không bao giờ khiến call đã được phép trở thành bị từ chối. ✓
+
+**Anti-đơn điệu theo requirement:** Nếu τ_r ⊑ τ_r′:
+
+```
+eval(τ_c, τ_r′) = ALLOW  ⟹  eval(τ_c, τ_r) = ALLOW
+```
+
+Nếu caller thỏa mãn requirement khắt khe hơn, nó thỏa mãn tất cả requirement yếu hơn. ✓
+
+---
+
+## 6. Anti-Escalation Property
+
+**Definition:** Không có ARA token τ' được produce từ τ qua bất kỳ system operation nào có thể thỏa mãn τ ⊏ τ' (strict escalation above τ).
+
+**Phát biểu hình thức:**
+Với bất kỳ delegation, intersection, hoặc composition operation op trong ARA:
+
+```
+∀ τ₁, τ₂ ∈ ARA:   op(τ₁, τ₂)  ⊑  τ₁ ∨ τ₂
+```
+
+**Corollary (delegation):** Vì delegation dùng meet (∧):
+
+```
+τ_delegated = τ_parent ∧ τ_grant  ⊑  τ_parent
+```
+
+Delegated token luôn ⊑ parent. Escalation qua delegation là structurally impossible. ∎
+
+---
+
+## 7. Deterministic Evaluation Property
+
+**Theorem:** ARA evaluation là tất định, terminating, và yêu cầu O(1) thời gian.
+
+**Proof:**
+Hàm `eval(τ_c, τ_r)` rút gọn thành một phép AND 64-bit đơn giản:
+
+```
+ALLOW  iff  (caller_mask & required_mask) == required_mask
+```
+
+Đây là một CPU instruction trên mọi kiến trúc 64-bit. Kết quả được xác định duy nhất bởi hai input mask mà không cần branching trên external state. ∎
+
+**Implication:** Không cần runtime policy engine, không cần database lookup, không cần role resolution table. Authority evaluation là pure function của hai integers.
+
+---
+
+## 8. Control Flag Independence
+
+Control flags (CONTROL field) **không được** implied bởi action bits. Chúng hình thành independent constraint layer:
+
+```
+∀ a ∈ A, ∀ c ∈ C:   (a ∈ A_τ)  ⟹̸  (c ∈ C_τ)
+```
+
+Tuy nhiên, các combination (domain, action) cụ thể có thể declare *required* control flags như semantic rule (không phải algebraic rule). Chúng được enforce tại port registration time bởi registry, không phải tại evaluation time.
+
+Ví dụ:
+- `D=rc (Constitution)` + `A=freeze` → registry declares `C=require_barrier` là bắt buộc
+- Đây là registry constraint, không phải lattice constraint
+
+---
+
+## 9. Summary Table
+
+| Property             | Holds? | Mechanism                      |
+|----------------------|--------|-------------------------------|
+| Partial order (⊑)    | ✓      | Componentwise subset           |
+| Bounded lattice      | ✓      | ⊥=0x0, ⊤=CRD max mask         |
+| Distributive lattice | ✓      | Product of Boolean algebras    |
+| Monotone evaluation  | ✓      | Subset comparison              |
+| Anti-escalation      | ✓      | Delegation via meet (AND)      |
+| O(1) evaluation      | ✓      | Single bitwise AND             |
+| Transport-free       | ✓      | Pure function of two integers  |
+| Federation-composable| ✓      | Bitwise OR for union grants    |
+
+---
+
+**END: v2/ara/01-ara-algebra-model.ail v1.0.0**
+*Source: infra/core/ara/c/01-algebra-model.ail*

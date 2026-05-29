@@ -1,0 +1,60 @@
+---
+header:
+  id: KNOW://atp.graph.v1
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+---
+
+# ATP — Graph (FAM Relationships)
+
+## Luồng ATP trong cây FAM
+
+```
+Sodina (Quốc gia)
+  └── Allio (Tổ chức)
+        ├── Alliha (Con người)
+        │     ├── Alliah (AI Agent)
+        │     └── Alliag (AI Reasoning)
+        ├── Allia (Generic)
+        │     └── Alliat (Tool)
+        └── Allix (Engine)
+              └── Alliar (Robot)
+```
+
+## ATP Flow Rules
+1. Benefit (B) → truyền UP: con tốt → cha được lợi
+2. Risk (R) → truyền UP + DOWN: vi phạm lan toả 2 chiều
+3. Reputation (Rt) → truyền UP với decay 0.5 mỗi tầng
+4. Responsibility (Rp) → chỉ truyền DOWN (cha chịu trách nhiệm về con)
+
+## Decay Model
+```
+ATP_impact_at_level_n = delta × (0.5 ^ n)
+
+Level 0 (nguồn):   delta × 1.0   = 100%
+Level 1 (cha):     delta × 0.5   = 50%
+Level 2 (ông):     delta × 0.25  = 25%
+Level 3 (cụ):      delta × 0.125 = 12.5%
+```
+
+## Ví dụ propagation
+```
+Alliar bị downtime → R = -20 ATP cho Alliar
+→ Allix chịu:     -20 × 0.5  = -10 ATP
+→ Allio chịu:     -20 × 0.25 =  -5 ATP
+→ Alliha chủ:     -20 × 0.125 = -2.5 ATP
+```
+
+entity:
+  name: ATP_Graph
+  fields:
+    root_entity:
+      type: string
+      label: "Gốc cây FAM"
+    decay_factor:
+      type: float
+      label: "Hệ số suy giảm"
+    max_depth:
+      type: integer
+      label: "Độ sâu tối đa"

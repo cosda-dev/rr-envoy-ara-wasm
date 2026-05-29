@@ -1,0 +1,333 @@
+# RACE — ACTOR MODEL O-A-E
+## Ownership / Authority / Execute — Universal Actor Structure
+
+```yaml
+header:
+  id: RC://race.actor-oae.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.actor.oae"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  knowledge:
+    - "ha:/k/engine/me/race/c/race-module-architecture.ail"
+    - "ha:/k/topics/rac/c/rac-overview.ail"
+  constitution:
+    - "go:/c/ros/authority-boundary-law.clo"
+    - "go:/c/ros/core-four-governance.clo"
+```
+
+---
+
+## 🎯 TRIẾT LÝ O-A-E
+
+> **"Mọi thực thể (Entity) là một Alliance Organization của các thực thể cấp thấp hơn"**
+> — FED (Fractal Execute/Engine Design) Principle
+
+O-A-E là universal structure cho tất cả Actor trong Cosda, được thiết kế
+align với **Rust Ownership/Memory Safety theory**:
+
+```yaml
+oae_philosophy:
+  O_ownership:
+    rust_parallel: "Rust Ownership (T owns data, single owner at runtime)"
+    cosda_meaning:
+      A1: "Owner — full authority, can mutate own state"
+      A2: "Operator — delegated rights, cannot mutate owner state without permission"
+      Custodian: "Guardian — manages on behalf, temporary stewardship"
+
+  A_authority_actions:
+    rust_parallel: "Rust Borrow Checker (& = read-only, &mut = mutable borrow)"
+    cosda_meaning:
+      ARA: "Actor Right Actions — what actions this actor is allowed"
+      ABC: "Authority Borrow Checker — compile-time proof"
+      ATS: "Authority Type System — type-safe action encoding"
+
+  E_execute_engine:
+    rust_parallel: "Rust Execution (fn, async fn, trait impl)"
+    cosda_meaning:
+      APE: "Actor Process Executor — runtime executor unit"
+      ARME: "Compile authority proof → AIR bytecode"
+      ARE: "Execute AIR at runtime"
+```
+
+---
+
+## 📐 O-A-E STRUCTURE
+
+```yaml
+oae_structure:
+  every_actor_has:
+    ownership_layer:
+      owner:
+        type: "ActorId (DID)"
+        description: "Ai sở hữu Actor này"
+        rust_analog: "owner: T — single owner, cannot be cloned"
+
+      operator:
+        type: "Option<DelegationChain>"
+        description: "Ai được ủy quyền vận hành"
+        rust_analog: "&mut T — mutable borrow, scoped"
+
+      custodian:
+        type: "Option<ActorId>"
+        description: "Ai bảo trợ tạm thời"
+        rust_analog: "&T — immutable borrow"
+
+    authority_actions_layer:
+      ara_bitmask:
+        type: "u64 bitmask"
+        description: "64 bit → 64 action rights"
+        rust_analog: "capability flags"
+
+      abc_proof:
+        type: "ProofRef"
+        description: "ABC sequent proof — compile-time authority check"
+
+      ats_type:
+        type: "ActorType"
+        description: "ATS type annotation — AH|AG|AT|AR|AO|AC|AN|AS|AX"
+
+    execute_engine_layer:
+      ape:
+        type: "APE instance"
+        description: "Executor unit — processes RAC calls"
+        rust_analog: "async fn execute()"
+
+      engine_binding:
+        type: "MacroEngineRef"
+        description: "Which Macro Engine handles this actor's domain"
+
+      realm_mask:
+        type: "vector_64"
+        description: "Execution boundary — what realms accessible"
+```
+
+---
+
+## 👥 ACTOR TAXONOMY — TOÀN BỘ
+
+```yaml
+actor_taxonomy:
+  overview:
+    principle: "Tất cả Actor đều có O-A-E structure — chỉ khác ở default bindings"
+    runtime_uniform: "RACE không phân biệt Actor type tại runtime protocol level"
+
+  AH:
+    full_name: "Alliah — Human Actor"
+    description: "Con người — người dùng, chủ sở hữu"
+    ownership_default: "A1 Owner"
+    authority_default: "Full ARA — có thể delegate sang AG"
+    execute_default: "APE + Human consent hooks"
+    rust_analog: |
+      struct HumanActor<T: HumanConsent + Send + Sync> {
+          owner: HumanDID,
+          consent_engine: T,
+      }
+    special_powers:
+      - "HI (Human Intelligence) override capability"
+      - "Can ratify/veto AI decisions"
+      - "Root authority — cannot be overridden by any AIA"
+
+  AG:
+    full_name: "Alliag — Agent Actor (AIA)"
+    description: "AI Agent — autonomous execution agent"
+    ownership_default: "A2 Operator — delegated from AH"
+    authority_default: "Scoped ARA from delegation chain"
+    execute_default: "APE + Aura Soul (TI AIA)"
+    rust_analog: |
+      struct AgentActor<T: Compute + Send + Sync + 'delegation_lifetime> {
+          delegated_by: HumanDID,
+          scope: DelegationScope,
+          engine: T,
+      }
+    special_powers:
+      - "Can execute autonomously within delegation scope"
+      - "Cannot exceed delegated ARA"
+      - "Must report to AH via audit trail"
+
+  AT:
+    full_name: "Alliat — Tech Artifact Actor"
+    description: "Software artifact — app, service, module"
+    ownership_default: "A1 Owner of own state, A2 for external"
+    authority_default: "Transaction-scoped ARA"
+    execute_default: "APE + CEP (Crystallized Execute Particle)"
+    rust_analog: |
+      struct TechActor {
+          owner: ActorDID,
+          sealed: bool,          // artifact sealed = immutable contract
+          capabilities: AraSet,
+      }
+    special_powers:
+      - "Can be sealed (.amo/.wasm/.so)"
+      - "Deterministic execution guarantee"
+      - "Version-locked behavior"
+
+  AR:
+    full_name: "Alliar — Robot/IoT Actor"
+    description: "Physical device, robot, sensor, IoT"
+    ownership_default: "A1 Owner of physical resource"
+    authority_default: "Resource-bound ARA"
+    execute_default: "APE + Hardware bridge"
+    rust_analog: |
+      struct RobotActor<Hw: HardwareInterface> {
+          owner: ActorDID,
+          hardware: Hw,
+          resource_bounds: ResourceLimit,
+      }
+    special_powers:
+      - "Physical world interaction"
+      - "Sensor/actuator direct access"
+      - "Location-aware (QPID integration)"
+
+  AO:
+    full_name: "Allio — Organization Actor (Org)"
+    description: "DAO, company, institution"
+    ownership_default: "Hierarchical — AO > AC > AN"
+    authority_default: "Org policy + member authority"
+    execute_default: "APE + Consensus engine"
+    rust_analog: |
+      struct OrgActor {
+          charter: OrgCharter,
+          members: Vec<ActorDID>,
+          consensus: ConsensusConfig,
+      }
+    special_powers:
+      - "Can issue organizational ARA to members"
+      - "Policy governance over member actors"
+      - "DAO 2.0 structure"
+
+  AC:
+    full_name: "Alliac — Actor Cluster"
+    description: "Cluster of actors sharing resources/execution"
+    ownership_default: "Federated — mutual consent"
+    authority_default: "Cluster consensus ARA"
+    execute_default: "Cluster APE + load balancer"
+    rust_analog: |
+      struct ClusterActor {
+          nodes: Vec<RosaNodeId>,
+          quorum: QuorumConfig,    // e.g., 2/3 majority
+      }
+
+  AN:
+    full_name: "Allian — Actor Network"
+    description: "Network of actors (social, professional, computational)"
+    ownership_default: "Network topology authority"
+    authority_default: "Network routing ARA"
+    execute_default: "Network APE + Comet RAX"
+
+  AS:
+    full_name: "Allias — Swarm Actor (Multi-Agent)"
+    description: "Emergent collective of agents"
+    ownership_default: "Emergent — no single owner"
+    authority_default: "Collective/emergent consensus"
+    execute_default: "Swarm APE + emergent coordination"
+    note: "AS ≠ Authority Surface (AS = Allias in Actor taxonomy)"
+
+  AX:
+    full_name: "Alliax — External Authority Actor"
+    description: "Big-Tech, Government, International Org"
+    examples: ["Anthropic", "Google", "Vietnam Gov", "WTO", "IMF", "FIFA"]
+    ownership_default: "External — verified via federation"
+    authority_default: "External policy ARA — limited Cosda scope"
+    execute_default: "Federation APE + ACM verification"
+    security:
+      verification: "Full federation contract required"
+      scope: "Cannot override internal Cosda constitution"
+      hi_oversight: "MANDATORY for AX interactions"
+```
+
+---
+
+## 🔄 O-A-E LIFECYCLE IN RACE
+
+```yaml
+oae_in_race:
+  compile_phase:
+    actor: "ARME"
+    process: |
+      1. Determine Actor type (AH/AG/AT/AR/AO/AC/AN/AS/AX)
+      2. Load O-A-E bindings for that type
+      3. ABC proof search: Γ ⊢ action : ARA_type
+      4. ATS type check: action ∈ allowed_ara_set
+      5. Emit AIR bytecode with O-A-E invariants embedded
+
+  execute_phase:
+    actor: "ARE"
+    enforces:
+      OWN_CHECK:      "Verify ownership claim (A1 or valid A2 delegation)"
+      BORROW_MUT:     "Acquire mutable borrow (A2 delegation scope)"
+      BORROW_READ:    "Acquire read-only borrow"
+      RELEASE:        "Release borrow on completion"
+      REALM_VERIFY:   "Verify actor's realm mask allows target"
+      TTL_VERIFY:     "Delegation TTL still valid"
+
+  rust_memory_safety_alignment:
+    single_ownership: |
+      At any point, only A1 or a valid A2 delegate can mutate A3 state.
+      This mirrors Rust's single-owner rule.
+    no_dangling: |
+      Delegation chains validated at ARME compile time.
+      No dangling references to expired delegations.
+    borrow_checker: |
+      BORROW_MUT = exclusive mutable access (like &mut T).
+      BORROW_READ = shared read access (like &T).
+      Multiple BORROW_READ allowed, but exclusive with BORROW_MUT.
+    lifetime: |
+      TTL on delegations = Rust lifetimes.
+      Delegation expires = reference becomes invalid.
+```
+
+---
+
+## 📊 O-A-E SUMMARY TABLE
+
+```yaml
+oae_summary:
+  table: |
+    | Actor | Type   | O Default  | A Default    | E Default              |
+    |-------|--------|------------|--------------|------------------------|
+    | AH    | Human  | A1 Owner   | Full ARA     | APE + HI consent       |
+    | AG    | Agent  | A2 Operator| Delegated    | APE + Aura Soul        |
+    | AT    | Tech   | A1 + A2    | Transaction  | APE + CEP sealed       |
+    | AR    | Robot  | A1 Physical| Resource     | APE + HW bridge        |
+    | AO    | Org    | Hierarchical| Org policy  | APE + Consensus        |
+    | AC    | Cluster| Federated  | Cluster quorum| Cluster APE           |
+    | AN    | Network| Topology   | Routing      | Network APE + RAX      |
+    | AS    | Swarm  | Emergent   | Collective   | Swarm APE              |
+    | AX    | External| Federation| External+ACM | Federation APE         |
+```
+
+---
+
+## 🔐 GOVERNANCE
+
+```yaml
+governance:
+  oae_invariants:
+    - "Không Actor nào có thể escalate ARA vượt quá owner chain"
+    - "Mọi A2 delegation phải có TTL"
+    - "AX actors bị giới hạn bởi Federation Contract"
+    - "AH (Human) luôn là root authority — không AI nào override được"
+
+  hi_override_rule: |
+    HI (Human Intelligence) = AH với explicit HRH-logged override.
+    Đây là cơ chế duy nhất có thể vượt qua automated governance.
+    Mọi HI override đều được ghi vào Poly Ledger vĩnh viễn.
+
+  principle: "Quân tử — không vượt quyền HI"
+```
+
+---
+
+**END: race/c/race-actor-oae.ail v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

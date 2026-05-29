@@ -1,0 +1,479 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.x.rust-crate-skeleton.v1"
+intent: EXECUTE_LOGIC
+type: crate_skeleton
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "x"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CTO (via CSA spec)"
+source: "T:/docs/rosa/hyda/gveb/GVEB v1.0 Assessment.html (Rust skeleton section)"
+seal_status: "UNSEALED"
+---
+
+# GVEB Runtime — Rust Crate Skeleton (cargo-ready)
+## Full pipeline: write → index → delta → cache
+
+---
+
+## Project Structure
+
+```
+gveb_runtime/
+├── Cargo.toml
+└── src/
+    ├── lib.rs
+    ├── main.rs          # demo runner
+    ├── config.rs
+    │
+    ├── index/
+    │   ├── mod.rs       # VectorIndex trait
+    │   ├── hnsw.rs      # SimpleIndex (→ HNSW-H5 sau)
+    │   └── types.rs     # SearchResult
+    │
+    ├── cache/
+    │   ├── mod.rs
+    │   └── l1.rs        # DashMap L1 cache
+    │
+    ├── delta/
+    │   ├── mod.rs
+    │   └── engine.rs    # DeltaEngine
+    │
+    ├── storage/
+    │   ├── mod.rs
+    │   └── flatbase_adapter.rs  # stub → real Flatbase
+    │
+    ├── runtime/
+    │   ├── mod.rs
+    │   └── engine.rs    # GvebRuntime (main façade)
+    │
+    ├── validator/
+    │   ├── mod.rs
+    │   └── core.rs      # Validator
+    │
+    ├── hooks/
+    │   ├── mod.rs
+    │   └── chain.rs     # HookChain
+    │
+    └── types/
+        ├── mod.rs
+        └── term.rs      # Term struct
+```
+
+---
+
+## Cargo.toml
+
+```toml
+[package]
+name = "gveb_runtime"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dashmap = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+parking_lot = "0.12"
+rand = "0.8"
+```
+
+---
+
+## src/lib.rs
+
+```rust
+pub mod config;
+pub mod index;
+pub mod cache;
+pub mod delta;
+pub mod storage;
+pub mod runtime;
+pub mod validator;
+pub mod hooks;
+pub mod types;
+```
+
+---
+
+## src/main.rs
+
+```rust
+use gveb_runtime::runtime::engine::GvebRuntime;
+use gveb_runtime::types::term::Term;
+
+fn main() {
+    let runtime = GvebRuntime::new();
+
+    let term = Term::new("RR", [0.8, 0.1, 0.1, 0.0, 0.0], "Reality Reactor");
+    runtime.put_term(term).unwrap();
+
+    let results = runtime.search([0.8, 0.1, 0.1, 0.0, 0.0], 3);
+    println!("Search results: {:?}", results);
+
+    let t = runtime.get_term("RR").unwrap();
+    println!("Term: {} {:?}", t.title, t.vector);
+}
+```
+
+---
+
+## src/types/term.rs
+
+```rust
+use serde::{Serialize, Deserialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Term {
+    pub tid: String,
+    pub vector: [f32; 5],
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,   // locale only
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default)]
+    pub refs: Vec<String>,
+}
+
+impl Term {
+    pub fn new(tid: &str, vector: [f32; 5], title: &str) -> Self {
+        Self {
+            tid: tid.to_string(),
+            vector,
+            title: title.to_string(),
+            description: None,
+            aliases: vec![],
+            refs: vec![],
+        }
+    }
+}
+```
+
+---
+
+## src/index/types.rs
+
+```rust
+#[derive(Debug, Clone)]
+pub struct SearchResult {
+    pub tid: String,
+    pub distance: f32,
+}
+```
+
+## src/index/mod.rs
+
+```rust
+pub mod hnsw;
+pub mod types;
+
+use types::SearchResult;
+
+pub trait VectorIndex: Send + Sync {
+    fn insert(&mut self, tid: &str, vector: [f32; 5]);
+    fn search(&self, query: [f32; 5], k: usize) -> Vec<SearchResult>;
+}
+```
+
+## src/index/hnsw.rs (baseline → replace với HNSW-H5)
+
+```rust
+use super::{VectorIndex, types::SearchResult};
+
+pub struct SimpleIndex {
+    data: Vec<(String, [f32; 5])>,
+}
+
+impl SimpleIndex {
+    pub fn new() -> Self {
+        Self { data: Vec::new() }
+    }
+}
+
+impl VectorIndex for SimpleIndex {
+    fn insert(&mut self, tid: &str, vector: [f32; 5]) {
+        self.data.push((tid.to_string(), vector));
+    }
+
+    fn search(&self, query: [f32; 5], k: usize) -> Vec<SearchResult> {
+        let mut results: Vec<_> = self.data.iter()
+            .map(|(tid, v)| {
+                let dist = l2_distance(&query, v);
+                SearchResult { tid: tid.clone(), distance: dist }
+            })
+            .collect();
+        results.sort_by(|a, b| a.distance.partial_cmp(&b.distance).unwrap());
+        results.truncate(k);
+        results
+    }
+}
+
+#[inline(always)]
+fn l2_distance(a: &[f32; 5], b: &[f32; 5]) -> f32 {
+    // Unrolled — GVEI-H5 optimized pattern
+    let d0 = a[0] - b[0];
+    let d1 = a[1] - b[1];
+    let d2 = a[2] - b[2];
+    let d3 = a[3] - b[3];
+    let d4 = a[4] - b[4];
+    d0*d0 + d1*d1 + d2*d2 + d3*d3 + d4*d4
+}
+```
+
+---
+
+## src/cache/l1.rs
+
+```rust
+use dashmap::DashMap;
+use std::sync::Arc;
+use crate::types::term::Term;
+
+pub struct L1Cache {
+    map: DashMap<String, Arc<Term>>,
+}
+
+impl L1Cache {
+    pub fn new() -> Self {
+        Self { map: DashMap::new() }
+    }
+
+    pub fn get(&self, tid: &str) -> Option<Arc<Term>> {
+        self.map.get(tid).map(|v| v.clone())
+    }
+
+    pub fn insert(&self, term: Arc<Term>) {
+        self.map.insert(term.tid.clone(), term);
+    }
+
+    pub fn invalidate(&self, tid: &str) {
+        self.map.remove(tid);
+    }
+}
+```
+
+---
+
+## src/storage/flatbase_adapter.rs (stub)
+
+```rust
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+pub struct FlatbaseAdapter {
+    store: Mutex<HashMap<String, Vec<u8>>>,
+}
+
+impl FlatbaseAdapter {
+    pub fn new() -> Self {
+        Self { store: Mutex::new(HashMap::new()) }
+    }
+
+    pub fn write(&self, key: &str, data: Vec<u8>) {
+        self.store.lock().unwrap().insert(key.to_string(), data);
+    }
+
+    pub fn read(&self, key: &str) -> Option<Vec<u8>> {
+        self.store.lock().unwrap().get(key).cloned()
+    }
+}
+// TODO: Replace with real Flatbase (file-based) or Sandbase (SQLite)
+```
+
+---
+
+## src/delta/engine.rs
+
+```rust
+use serde::{Serialize, Deserialize};
+use std::sync::Mutex;
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct DeltaRecord {
+    pub tid: String,
+    pub version: u64,
+    pub ts: u64,
+}
+
+pub struct DeltaEngine {
+    log: Mutex<Vec<DeltaRecord>>,
+}
+
+impl DeltaEngine {
+    pub fn new() -> Self {
+        Self { log: Mutex::new(Vec::new()) }
+    }
+
+    pub fn append(&self, record: DeltaRecord) {
+        self.log.lock().unwrap().push(record);
+    }
+
+    pub fn export_since(&self, since_ts: u64) -> Vec<DeltaRecord> {
+        self.log.lock().unwrap()
+            .iter()
+            .filter(|r| r.ts >= since_ts)
+            .cloned()
+            .collect()
+    }
+
+    pub fn export_all(&self) -> Vec<DeltaRecord> {
+        self.log.lock().unwrap().clone()
+    }
+}
+```
+
+---
+
+## src/validator/core.rs
+
+```rust
+use crate::types::term::Term;
+
+pub struct Validator;
+
+impl Validator {
+    pub fn validate(term: &Term) -> Result<(), String> {
+        // Bounds check
+        if term.vector.iter().any(|v| *v < 0.0 || *v > 1.0) {
+            return Err("Vector out of bounds [0,1]".into());
+        }
+        // TID not empty
+        if term.tid.is_empty() {
+            return Err("TID cannot be empty".into());
+        }
+        // TODO: domain lock, avaty gradient, ahron causality, conflict graph
+        Ok(())
+    }
+}
+```
+
+---
+
+## src/hooks/chain.rs
+
+```rust
+pub struct HookChain;
+
+impl HookChain {
+    pub fn pre_write() {
+        // pre: validate_vector, authority_check
+        // TODO: wire to Validator + ARA check
+    }
+
+    pub fn post_write() {
+        // post: index_update, delta_append, ledger_emit
+        // TODO: wire to GVEI, DeltaEngine, PLB
+    }
+}
+```
+
+---
+
+## src/runtime/engine.rs
+
+```rust
+use std::sync::Arc;
+
+use crate::{
+    cache::l1::L1Cache,
+    delta::engine::{DeltaEngine, DeltaRecord},
+    index::{VectorIndex, hnsw::SimpleIndex},
+    storage::flatbase_adapter::FlatbaseAdapter,
+    types::term::Term,
+    validator::core::Validator,
+};
+
+pub struct GvebRuntime {
+    cache: L1Cache,
+    storage: FlatbaseAdapter,
+    index: std::sync::Mutex<SimpleIndex>,
+    delta: DeltaEngine,
+}
+
+impl GvebRuntime {
+    pub fn new() -> Self {
+        Self {
+            cache: L1Cache::new(),
+            storage: FlatbaseAdapter::new(),
+            index: std::sync::Mutex::new(SimpleIndex::new()),
+            delta: DeltaEngine::new(),
+        }
+    }
+
+    pub fn put_term(&self, term: Term) -> Result<(), String> {
+        Validator::validate(&term)?;
+
+        let data = serde_json::to_vec(&term).unwrap();
+        self.storage.write(&term.tid, data);
+
+        self.index.lock().unwrap().insert(&term.tid, term.vector);
+
+        self.delta.append(DeltaRecord {
+            tid: term.tid.clone(),
+            version: 1,
+            ts: now_ts(),
+        });
+
+        self.cache.insert(Arc::new(term));
+        Ok(())
+    }
+
+    pub fn get_term(&self, tid: &str) -> Option<Arc<Term>> {
+        // L1 fast path
+        if let Some(t) = self.cache.get(tid) {
+            return Some(t);
+        }
+        // L2 storage
+        let data = self.storage.read(tid)?;
+        let term: Term = serde_json::from_slice(&data).ok()?;
+        let arc = Arc::new(term);
+        self.cache.insert(arc.clone());
+        Some(arc)
+    }
+
+    pub fn search(&self, query: [f32; 5], k: usize) -> Vec<String> {
+        let index = self.index.lock().unwrap();
+        index.search(query, k)
+            .into_iter()
+            .map(|r| r.tid)
+            .collect()
+    }
+
+    pub fn export_delta_since(&self, since_ts: u64) -> Vec<DeltaRecord> {
+        self.delta.export_since(since_ts)
+    }
+}
+
+fn now_ts() -> u64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+```
+
+---
+
+## Next Steps (CTO)
+
+```yaml
+CTO_TODO:
+  1: "Thay SimpleIndex → HnswH5 (dim=5 optimized)"
+  2: "Thay FlatbaseAdapter → real Flatbase (file-based)"
+  3: "Add SIMD distance fn (std::arch)"
+  4: "Add async IO (tokio)"
+  5: "Wire delta export_since (timestamp filter)"
+  6: "Build benchmark harness (criterion.rs)"
+  7: "Tune đến p95 < 5ms"
+  8: "Add Sandbase variant (SQLite adapter)"
+```
+
+---
+
+**END: gveb-hyda/x/rust-crate-skeleton.ail v1.0.0**
+*Era 5 | Author: CTO (CSA spec) | 2026-03-24*

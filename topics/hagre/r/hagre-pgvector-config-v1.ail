@@ -1,0 +1,415 @@
+---
+id: "AIL://ha.know.topics.hagre.r.pgvector_config.v1"
+intent: REFERENCE_CONFIG
+status: REFERENCE
+type: reference_implementation
+topic: "hagre"
+file_type: "SQL (pgvector)"
+version: "1.0.0"
+locale: vi-85
+---
+
+# pgvector Configuration & Optimization
+## Vector Indexing Strategy for Hagre
+
+---
+
+## 🔧 Installation & Enablement
+
+```sql
+-- Install pgvector extension
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- Verify installation
+SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';
+
+-- Check available operators & operators
+\dx vector
+```
+
+---
+
+## 📊 Index Strategy: IVFFLAT vs HNSW
+
+### IVFFLAT (Inverted File with Flat Quantization)
+
+**Characteristics:**
+- Fast build time
+- Moderate search speed
+- Moderate memory usage
+- Better for smaller datasets (< 1M vectors)
+
+**Use case:** Hagre's reality_shards (estimate 100K-500K shards)
+
+```sql
+-- Create IVFFLAT index
+CREATE INDEX idx_reality_shards_vector
+ON reality_shards
+USING ivfflat (vector_embedding vector_cosine_ops)
+WITH (lists = 100);
+
+-- lists parameter = number of buckets
+-- Default: sqrt(number_of_rows)
+-- For 100K rows: sqrt(100K) ≈ 316, but 100 is a good practical value
+```
+
+### HNSW (Hierarchical Navigable Small World)
+
+**Characteristics:**
+- Slower build time
+- Fastest search speed
+- Higher memory usage
+- Better for large datasets (> 1M vectors)
+
+```sql
+-- Create HNSW index (if using pgvector >= 0.5)
+CREATE INDEX idx_reality_shards_vector_hnsw
+ON reality_shards
+USING hnsw (vector_embedding vector_cosine_ops)
+WITH (m = 16, ef_construction = 64);
+
+-- m = number of connections (2-48, default 16)
+-- ef_construction = search expansion factor (1-256, default 64)
+```
+
+---
+
+## 🎯 Vector Dimension Strategies
+
+### Option 1: MiniLM (1536 dims) — RECOMMENDED
+**Model:** `all-MiniLM-L6-v2`
+- Lightweight (22MB)
+- Fast inference
+- Good quality for domain-specific search
+- Suitable for PI-Device resources
+
+```sql
+CREATE TABLE IF NOT EXISTS reality_shards (
+  vector_embedding vector(1536) NOT NULL
+);
+```
+
+### Option 2: BGE-Large (1024 dims) — MEMORY EFFICIENT
+**Model:** `BAAI/bge-large-en-v1.5`
+- Even smaller (small-medium quality)
+- Faster inference
+- Minimal memory footprint
+
+```sql
+CREATE TABLE IF NOT EXISTS reality_shards (
+  vector_embedding vector(1024) NOT NULL
+);
+```
+
+### Option 3: OpenAI (3072 dims) — MAX QUALITY
+**Model:** `text-embedding-3-large` (via API)
+- Maximum semantic quality
+- Requires external API calls
+- Higher latency + cost
+
+```sql
+CREATE TABLE IF NOT EXISTS reality_shards (
+  vector_embedding vector(3072) NOT NULL
+);
+```
+
+---
+
+## ⚙️ Recommended Configuration for 13GB Blobs
+
+### Scenario: 100K-500K Shards (13GB)
+
+```sql
+-- Table definition
+CREATE TABLE reality_shards (
+  shard_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vector_embedding vector(1536) NOT NULL,
+  domain_tag VARCHAR(128) NOT NULL,
+  file_path TEXT NOT NULL,
+  dim_ref UUID NOT NULL,
+  content_hash VARCHAR(64) NOT NULL UNIQUE,
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Index configuration
+CREATE INDEX idx_reality_shards_vector
+ON reality_shards
+USING ivfflat (vector_embedding vector_cosine_ops)
+WITH (lists = 200);
+
+-- Additional performance indexes
+CREATE INDEX idx_domain_tag ON reality_shards (domain_tag);
+CREATE INDEX idx_dim_ref ON reality_shards (dim_ref);
+CREATE INDEX idx_content_hash ON reality_shards (content_hash);
+CREATE INDEX idx_created_at ON reality_shards (created_at DESC);
+```
+
+### Memory Estimate
+
+| Component | Size per Row | Total (100K rows) | Total (500K rows) |
+|:---|:---|:---|:---|
+| shard_id (UUID) | 16 bytes | 1.6 MB | 8 MB |
+| vector(1536) | 6144 bytes | 614 MB | 3.07 GB |
+| other columns | ~200 bytes | 20 MB | 100 MB |
+| **Total (without indexes)** | ~6.4 KB | **640 MB** | **3.2 GB** |
+| IVFFLAT index | ~20% of vector data | ~123 MB | ~614 MB |
+| **Total (with indexes)** | - | **~763 MB** | **~3.8 GB** |
+
+**Recommendation:**
+- Min RAM for 100K shards: 4GB (shared_buffers + cache)
+- Min RAM for 500K shards: 8GB-12GB
+- PI-Device (8GB RAM) can handle ~150K shards comfortably
+
+---
+
+## 🔍 Vector Distance Operators
+
+### Cosine Distance (RECOMMENDED for text embeddings)
+
+```sql
+-- Cosine distance: [-1, 1], where 1 = identical
+-- pgvector operator: <->
+SELECT
+  shard_id,
+  domain_tag,
+  (vector_embedding <-> $1) as distance
+FROM reality_shards
+ORDER BY distance ASC
+LIMIT 10;
+
+-- Distance range: 0-2 (0 = identical, 2 = opposite)
+```
+
+### Euclidean Distance
+
+```sql
+-- L2 norm: larger values = more different
+-- pgvector operator: <->
+-- NOT suitable for high-dimensional embeddings (curse of dimensionality)
+```
+
+### Inner Product (Dot Product)
+
+```sql
+-- For normalized vectors: similarity = <query, vector>
+-- pgvector operator: <#>
+-- Note: Requires pre-normalized vectors
+SELECT
+  shard_id,
+  (vector_embedding <#> $1) as similarity
+FROM reality_shards
+ORDER BY similarity DESC
+LIMIT 10;
+```
+
+**VERDICT for Hagre:** Use **cosine distance (<->)** for text embeddings
+
+---
+
+## 🚀 Search Query Examples
+
+### Basic Vector Search
+
+```sql
+-- Search by vector with limit
+SELECT
+  shard_id,
+  domain_tag,
+  content_hash,
+  (vector_embedding <-> $1) as distance
+FROM reality_shards
+ORDER BY distance ASC
+LIMIT 10;
+
+-- Bind parameter: $1 = query_vector (Vec<f32> from Rust)
+```
+
+### Domain-Filtered Vector Search
+
+```sql
+-- Search within specific domain
+SELECT
+  shard_id,
+  domain_tag,
+  (vector_embedding <-> $1) as distance
+FROM reality_shards
+WHERE domain_tag = $2
+ORDER BY distance ASC
+LIMIT 10;
+```
+
+### Multi-Domain Aggregation
+
+```sql
+-- Search across domains with label
+SELECT
+  domain_tag,
+  COUNT(*) as domain_matches,
+  AVG(vector_embedding <-> $1) as avg_distance
+FROM reality_shards
+WHERE (vector_embedding <-> $1) < 0.3  -- Threshold
+GROUP BY domain_tag
+ORDER BY avg_distance ASC;
+```
+
+### Threshold-Based Search
+
+```sql
+-- Return matches above similarity threshold
+SELECT
+  shard_id,
+  domain_tag,
+  (vector_embedding <-> $1) as distance
+FROM reality_shards
+WHERE (vector_embedding <-> $1) < 0.25  -- Cosine distance threshold
+ORDER BY distance ASC
+LIMIT 20;
+
+-- Threshold interpretation:
+-- 0-0.1: Highly relevant
+-- 0.1-0.3: Relevant
+-- 0.3-0.5: Somewhat relevant
+-- 0.5+: Not relevant
+```
+
+---
+
+## 📈 Index Maintenance
+
+### Check Index Status
+
+```sql
+-- View all vector indexes
+SELECT
+  indexname,
+  indexdef,
+  pg_size_pretty(pg_relation_size(indexname::regclass)) as index_size
+FROM pg_indexes
+WHERE tablename = 'reality_shards';
+
+-- View index usage statistics
+SELECT
+  idx,
+  sum(idx_scan) as scans,
+  sum(idx_tup_read) as tuples_read,
+  sum(idx_tup_fetch) as tuples_fetched,
+  pg_size_pretty(pg_relation_size(idx)) as size
+FROM pg_stat_user_indexes
+WHERE relname = 'reality_shards'
+GROUP BY idx;
+```
+
+### Rebuild Index (if fragmented)
+
+```sql
+-- Rebuild IVFFLAT index
+DROP INDEX IF EXISTS idx_reality_shards_vector;
+CREATE INDEX idx_reality_shards_vector
+ON reality_shards
+USING ivfflat (vector_embedding vector_cosine_ops)
+WITH (lists = 200);
+
+-- REINDEX command (if supported)
+REINDEX INDEX CONCURRENTLY idx_reality_shards_vector;
+```
+
+### Monitor Index Build Time
+
+```sql
+-- Check build progress (during creation)
+SELECT
+  relname,
+  pg_size_pretty(pg_relation_size(relname::regclass)) as size,
+  CASE WHEN idx_scan = 0 THEN 'BUILDING' ELSE 'ACTIVE' END as status
+FROM pg_stat_user_indexes
+WHERE relname LIKE 'idx_reality_shards_vector%';
+```
+
+---
+
+## ⚠️ Common Pitfalls & Solutions
+
+### Pitfall 1: Wrong Vector Dimension
+
+```rust
+// ❌ WRONG: Creating vector with dimension mismatch
+let v: Vec<f32> = vec![0.1, 0.2, ...]; // 1024 dims
+sqlx::query("INSERT INTO reality_shards (vector_embedding) VALUES ($1)")
+  .bind(v) // Will fail if table expects 1536
+
+// ✅ CORRECT: Ensure embedding model output matches table
+// all-MiniLM-L6-v2 → 384 dims
+// all-MiniLM-L12-v2 → 384 dims
+// text-embedding-3-small → 1536 dims (default)
+```
+
+### Pitfall 2: No Index
+
+```sql
+-- ❌ SLOW without index (full table scan)
+SELECT * FROM reality_shards
+ORDER BY vector_embedding <-> $1
+LIMIT 10;  -- Will scan ALL rows
+
+-- ✅ FAST with IVFFLAT index (bucket search)
+CREATE INDEX idx_vec ON reality_shards USING ivfflat (vector_embedding);
+-- Now scans only relevant buckets
+```
+
+### Pitfall 3: Wrong Distance Metric
+
+```sql
+-- ❌ Using L2 for high-dimensional embeddings
+ORDER BY vector_embedding <-> $1  -- 1536 dims, L2 is unreliable
+
+-- ✅ Use cosine distance
+ORDER BY vector_embedding <-> $1  -- pgvector defaults to cosine for normalized
+```
+
+### Pitfall 4: Insufficient ef_construction
+
+```sql
+-- ❌ HNSW with too-small ef_construction
+CREATE INDEX idx_vec USING hnsw (vector_embedding)
+WITH (ef_construction = 10);  -- Too small, bad recall
+
+-- ✅ Use recommended values
+CREATE INDEX idx_vec USING hnsw (vector_embedding)
+WITH (ef_construction = 64);  -- Good balance
+```
+
+---
+
+## 📊 Performance Tuning Tips
+
+```sql
+-- 1. Use EXPLAIN to analyze query plans
+EXPLAIN ANALYZE
+SELECT * FROM reality_shards
+ORDER BY vector_embedding <-> $1
+LIMIT 10;
+
+-- 2. Monitor plannerand choose index
+SET enable_seqscan = OFF;  -- Force index usage
+
+-- 3. Tune shared_buffers for working set
+-- Set shared_buffers = 25% of RAM for OLAP workloads
+
+-- 4. Use clustering for related vectors
+CLUSTER reality_shards USING idx_reality_shards_vector;
+```
+
+---
+
+## 🎯 Embedding Model Selection Guide
+
+| Model | Dims | Quality | Speed | Use Case |
+|:---|:---|:---|:---|:---|
+| `all-MiniLM-L6-v2` | 384 | Medium | Fast | Hagre (recommended) |
+| `paraphrase-multilingual-MiniLM` | 384 | Medium | Fast | Multi-language |
+| `text-embedding-3-small` | 1536 | High | Medium | High-quality search |
+| `text-embedding-3-large` | 3072 | Very High | Slow | Max recall |
+| `bge-large-en-v1.5` | 1024 | Very High | Medium | Production search |
+
+**Recommendation for Hagre:** `all-MiniLM-L6-v2` (384 dims) or `text-embedding-3-small` (1536 dims)

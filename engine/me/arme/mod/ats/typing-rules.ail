@@ -1,0 +1,214 @@
+# ATS TYPING RULES
+## Bộ quy tắc kiểu đầy đủ cho Authority Type System
+
+```yaml
+header:
+  id: RC://arme.ats.typing-rules.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.ats.typing.rules"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/ats"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "me/arme/mod/ats/authority-type-system.ail"
+    - "me/arme/mod/abc/abc-sequent-calculus.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+Typing rules là bộ quy tắc cụ thể ARME áp dụng khi type-check một RAC program. Mỗi rule tương ứng với một ABC sequent rule, nhưng được biểu diễn trong ngôn ngữ kiểu tĩnh.
+
+---
+
+## 📐 CONTEXT TYPING RULES
+
+```yaml
+context_rules:
+  empty_context:
+    rule: "⊢ ∅ ctx"
+    meaning: "Context rỗng là well-formed"
+
+  extend_context:
+    rule: |
+      ⊢ Γ ctx    Γ ⊢ T type    x ∉ dom(Γ)
+      ————————————————————————————————————
+      ⊢ Γ, x:T ctx
+    meaning: "Extend context với binding mới"
+
+  actor_binding:
+    rule: |
+      A1 registered in system
+      ——————————————————————
+      ⊢ Γ, A1 : Owner<A3> ctx  (cho mỗi A3 A1 sở hữu)
+```
+
+---
+
+## 📐 EXPRESSION TYPING RULES
+
+```yaml
+expression_rules:
+  rac_call:
+    name: "T-RAC"
+    form: |
+      Γ ⊢ caller : Authority<T_target, 'lt, scope>
+      Γ ⊢ required_scope(action) ⊆ scope
+      Γ ⊢ 't_action ⊆ 'lt
+      Γ ⊢ sb3r_valid(action)
+      —————————————————————————————————————————
+      Γ ⊢ rac(caller, action, target) : Result<(), AuthError>
+
+  delegation_expr:
+    name: "T-DEL"
+    form: |
+      Γ ⊢ A1 : Owner<A3>
+      Γ ⊢ scope ⊆ ARA(A1)
+      Γ ⊢ ttl : valid_duration
+      —————————————————————————————
+      Γ ⊢ delegate(A1, A2, scope, ttl) : Delegation<A2, A3, 'del>
+
+  revoke_expr:
+    name: "T-REV"
+    form: |
+      Γ ⊢ revoker : Owner<A3> | HI
+      Γ ⊢ del_id : Delegation<_, A3, _>
+      ————————————————————————————————
+      Γ ⊢ revoke(revoker, del_id) : ()
+
+  connect_expr:
+    name: "T-CON"
+    form: |
+      Γ ⊢ actor : Connector<A3a, A3b, 'lt>
+      Γ ⊢ 't_conn ⊆ 'lt
+      ————————————————————————————————————
+      Γ ⊢ connect(actor, A3a, A3b) : Channel<A3a, A3b, 't_conn>
+
+  mut_borrow_expr:
+    name: "T-MUT"
+    form: |
+      Γ ⊢ actor : MutBorrow<A3, 'lt>
+      Γ ⊢ no_other_mut(A3, Γ)
+      ————————————————————————————
+      Γ ⊢ borrow_mut(actor, A3) : &mut A3 for 'lt
+
+  read_borrow_expr:
+    name: "T-READ"
+    form: |
+      Γ ⊢ actor : ReadBorrow<A3, 'lt>
+      Γ ⊢ no_active_mut(A3, Γ)
+      ————————————————————————————
+      Γ ⊢ borrow_read(actor, A3) : &A3 for 'lt
+
+  federation_expr:
+    name: "T-FED"
+    form: |
+      Γ ⊢ A1a : Owner<*>
+      Γ ⊢ A1b : Owner<*>
+      Γ ⊢ realm_compat(A1a, A1b)
+      Γ ⊢ sb3r_valid(federation)
+      —————————————————————————————
+      Γ ⊢ federate(A1a, A1b) : Federation<A1a, A1b>
+```
+
+---
+
+## 📐 SUBTYPING RULES
+
+```yaml
+subtyping_rules:
+  scope_subtype:
+    rule: |
+      S1 ⊆ S2
+      ——————————————————————————————————
+      Authority<T, 'lt, S1> <: Authority<T, 'lt, S2>
+    meaning: "Ít quyền hơn là subtype"
+    note: "Ngược với thông thường — authority subtyping là co-variant với scope narrowing"
+
+  lifetime_subtype:
+    rule: |
+      'lt1 ⊆ 'lt2
+      ——————————————————————————————————
+      Authority<T, 'lt1, S> <: Authority<T, 'lt2, S>
+    meaning: "Lifetime ngắn hơn là subtype"
+
+  owner_not_sub_operator:
+    rule: |
+      ——————————————————
+      Owner<A3> ⊄ Operator<A3, 'any>
+    meaning: "Owner không có thể cast thành Operator (mất thông tin)"
+
+  operator_not_sub_owner:
+    rule: |
+      ——————————————————————
+      Operator<A3, 'lt> ⊄ Owner<A3>
+    meaning: "Operator không thể promote thành Owner — compile error"
+    error: "OPERATOR_OWNER_SUBTYPE_VIOLATION"
+
+  read_sub_operator:
+    rule: |
+      ——————————————————————————————————————————
+      ReadBorrow<A3, 'lt> <: Operator<A3, 'lt>
+    meaning: "Read là subset của Operate — OK"
+```
+
+---
+
+## 📊 TYPE ERROR CATALOGUE
+
+```yaml
+type_errors:
+  OPERATOR_OWNER_CONFUSION:
+    trigger: "Attempting Operator<A3> <: Owner<A3>"
+    message: "Operator cannot be promoted to Owner"
+    fix: "Obtain proper delegation from A1"
+
+  LIFETIME_VIOLATION:
+    trigger: "Using authority beyond its lifetime"
+    message: "Authority expired at compile-time bound"
+    fix: "Renew delegation or restrict action to valid lifetime"
+
+  SCOPE_OVERFLOW:
+    trigger: "Required scope > available scope"
+    message: "Action requires scope not in authority"
+    fix: "Request delegation with appropriate scope"
+
+  DOUBLE_MUT_BORROW:
+    trigger: "Two MutBorrow<A3> active simultaneously"
+    message: "Cannot have two mutable borrows of same A3"
+    fix: "Release one MutBorrow before acquiring another"
+
+  MUT_READ_CONFLICT:
+    trigger: "ReadBorrow while MutBorrow active"
+    message: "Cannot read-borrow while mutably borrowed"
+    fix: "Wait for MutBorrow to be released"
+
+  REALM_TYPE_MISMATCH:
+    trigger: "Action realm not in actor's Authority type"
+    message: "Actor has no Authority for this realm"
+    fix: "Obtain cross-realm ARA segment"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  type_checker: "ARME ATS module"
+  integration: "Runs before ABC proof search (Stage 3)"
+  principle: "Type safety = authority safety — same thing in this system"
+```
+
+---
+
+**END: arme/mod/ats/typing-rules.ail v1.0.0**

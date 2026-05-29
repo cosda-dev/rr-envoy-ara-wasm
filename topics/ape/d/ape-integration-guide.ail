@@ -1,0 +1,192 @@
+---
+id: "AIL://ha.know.topics.ape.d.ape-integration-guide.v1"
+intent: RENDER_EXPERIENCE
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: d
+topic: ape
+promote_to: c
+---
+
+# APE Integration Guide — Hướng dẫn đăng ký APE vào Rosa Node
+
+## Narrative
+
+Tài liệu này hướng dẫn Actor (Alliab, Alliah, Alliag) cách:
+1. Đăng ký AFN (Artifact Feature Name) cho APE mới
+2. Kết nối APE vào Rosa Node
+3. Expose APE qua RAC (IPC / LAN / WAN)
+4. Đăng ký lên Marda marketplace
+
+Đây là "Hướng dẫn nhập học" cho mọi APE muốn trở thành công dân Cosda.
+
+---
+
+## Bước 1: Chuẩn bị APE Structure
+
+```bash
+# Tạo thư mục APE theo FES layout
+mkdir -p /ha/{agent}/ape/{ape_name}/{alliag,alliat,knowledge,skills}
+touch /ha/{agent}/ape/{ape_name}/manifest.ail
+```
+
+Ví dụ cho `py-know-extractor` của agent Claude:
+```
+/ha/claude/ape/py-know-extractor/
+├── alliag/
+│   └── rc-prompt.ail          # Rule Contract binding
+├── alliat/
+│   └── extractor.py           # Python tool code
+├── knowledge/
+│   └── schema-ref.ail         # Output schema reference
+├── skills/
+│   ├── embeddings.vec         # CVID vectors
+│   └── task-patterns.yaml     # Learned task patterns
+└── manifest.ail               # APE descriptor
+```
+
+---
+
+## Bước 2: Biên soạn manifest.ail
+
+```yaml
+# manifest.ail — APE descriptor (AIL format)
+header:
+  id: "SMF://ha.claude.ape.py-know-extractor.v1"
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+ape:
+  name: "py-know-extractor"
+  version: "1.0.0"
+  agent: "claude"
+
+  # AFN — Artifact Feature Name
+  afn: "u.know.extract.python"
+  efc: "APE-AI-KNOW-001"           # Engine Feature Code (HS-code styled)
+
+  composition:
+    alliag: "claude-sonnet-4-6"
+    alliat: "alliat/extractor.py"
+    knowledge: ["alliag/rc-prompt.ail", "knowledge/schema-ref.ail"]
+    skills: "skills/"
+
+  # FDL block — invariants anchor
+  fdl:
+    version: "1.0"
+    feh_baseline: "SHA256:{{compute_on_first_seal}}"
+    invariants:
+      - id: "APE_4ATOMS"
+        class: "§STRUCT"
+      - id: "RC_IMMUTABLE"
+        class: "§SEM"
+
+  # ARA — Actor Right Actions
+  ara:
+    read: ["ha:/knowledge/**", "ha:/shared/**"]
+    write: ["ha:/claude/ape/py-know-extractor/skills/**"]
+    rac_scope: "IPC"               # IPC only — không được tự gọi WAN
+
+  # RAC exposure
+  rac:
+    expose: true
+    endpoint: "/ha/claude/ape/py-know-extractor"
+    actions: ["extract", "summarize", "classify"]
+
+  # Marda registration
+  marda:
+    register: true
+    category: "knowledge-processing"
+    price_per_call: 0.001           # APA per execution
+    trust_required: 0.7             # min CVID-ATP của caller
+
+  # FAH — initial hash (computed at seal)
+  fah: "SHA256:{{to_be_sealed}}"
+```
+
+---
+
+## Bước 3: Đăng ký AFN vào Rosa
+
+```bash
+# Dùng Rosa CLI để register APE
+rosa ape register \
+  --manifest /ha/claude/ape/py-know-extractor/manifest.ail \
+  --node localhost:3618
+
+# Verify registration
+rosa ape status py-know-extractor
+
+# Compute FAH và seal
+rosa ape seal py-know-extractor --authority ${HI_TOKEN}
+```
+
+---
+
+## Bước 4: Test RAC call (IPC mode)
+
+```yaml
+# Test call từ cùng Rosa node
+rac.call:
+  target: "http://localhost:3618/ha/claude/ape/py-know-extractor"
+  intent:
+    action: "extract"
+    objective: "structured knowledge"
+    constraint: "Era5-RC"
+  input: "qpid://doc.test.001"
+  trust_gate:
+    min_atp: 0.7
+```
+
+---
+
+## Bước 5: Expose qua RAC WAN (cần HI approval)
+
+```bash
+# WAN exposure yêu cầu HI sign
+rosa ape expose-wan py-know-extractor \
+  --rna rna://vn.hcm.sodina/7f88-92bc \
+  --hi-sign ${HI_SIGNATURE}
+```
+
+---
+
+## Technical
+
+```yaml
+integration_checklist:
+  pre_registration:
+    - "✓ 4 nguyên tử đầy đủ (alliag, alliat, knowledge, skills)"
+    - "✓ manifest.ail hoàn chỉnh với FDL block"
+    - "✓ ARA scope xác định rõ"
+    - "✓ RC Prompt có hash anchor"
+
+  registration:
+    - "✓ rosa ape register thành công"
+    - "✓ FAH computed và sealed"
+    - "✓ FEH baseline set"
+
+  post_registration:
+    - "✓ IPC test call pass"
+    - "✓ ObservationReport emit đúng format"
+    - "✓ Marda listing active (nếu muốn)"
+
+  wan_exposure:
+    requires_hi_approval: true
+    requires_cvid_atp_min: 0.8
+    requires_poly_ledger_record: true
+
+afn_naming_convention:
+  format: "{scope}.{domain}.{function}.{tech}"
+  scope_values: ["u (universal)", "p (private)", "s (shared)"]
+  example: "u.know.extract.python"
+
+efc_naming_convention:
+  format: "APE-{DOMAIN}-{FUNCTION}-{NUMBER}"
+  example: "APE-AI-KNOW-001"
+  hs_code_style: true
+```

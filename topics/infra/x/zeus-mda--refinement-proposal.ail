@@ -1,0 +1,260 @@
+---
+id: "AIL://infra.zeus.mda-refinement.x1"
+intent: DECLARE_PROPOSAL
+type: experimental_architecture
+status: PROPOSED
+domain: "zeus-mda-refinement"
+authority: "CGE"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 🔬 Hace Zeus MDA Refinement Proposal (Experimental)
+
+**Document ID:** `AIL://infra.zeus.mda-refinement.x1`  
+**Status:** PROPOSED (30-day stability testing)  
+**Authority:** CGE (Chief Governance Entity)  
+**Topic:** topics/infra/x/zeus-mda--refinement-proposal.ail  
+**Scope:** Sovereign Service Architecture for PI Heavy Scale
+
+---
+
+## I. Overview: Zeus as RR Node
+
+Current State: Zeus = Inference plugin  
+Proposed State: Zeus = Reality Reactor Node (Sovereign MDA)
+
+Evolution:
+```
+Inference Service → Authority-Governed Reactor → RR Kernel Node
+```
+
+---
+
+## II. Zeus MDA Architecture
+
+### Components
+
+```
+Zeus MDA
+├─ ZeusBrain (Orchestrator)
+│  ├─ state_tx: watch::Sender<ZeusState>
+│  ├─ is_cancelled: Arc<AtomicBool>
+│  └─ reactor: Arc<RealityReactor>
+│
+├─ Haceto Layer (Tokio Refine)
+│  ├─ Async Nervous System
+│  ├─ State broadcast
+│  └─ Task lifecycle
+│
+├─ Hacetral Layer (Mistral Refine)
+│  ├─ Prompt (Authority-filtered)
+│  ├─ Tensor Reactor (Candle)
+│  └─ Token Stream
+│
+└─ Authority Gate
+   ├─ ASC Weight validation
+   ├─ Token stream gating
+   └─ Emergency interrupt
+```
+
+---
+
+## III. State Management (Tokio Watch)
+
+**Why `tokio::sync::watch`?**
+
+- Single-Producer (Inference Engine only)
+- Multi-Consumer (Studio, CLI, Experts)
+- State broadcasting
+- Zero-latency latency updates
+
+**States:**
+
+```rust
+pub enum ZeusState {
+    Idle,
+    Inference(String),        // Token streaming
+    Teleporting,              // Loading Hacetral AMO
+    Fault(String),            // Error state
+}
+```
+
+**Emergency Kill Switch:**
+
+```rust
+is_cancelled: Arc<AtomicBool>
+// HI can set this atomically
+// Candle inference respects it
+// Zero-latency interrupt
+```
+
+---
+
+## IV. Execution Pipeline (14 Steps)
+
+```
+1. Submit inference request
+   ↓
+2. Flow validation (DAGE)
+   ↓
+3. Constitutional filter
+   ↓
+4. Authority gate (RCOE) → AccessTicket
+   ↓
+5. DIM policy check
+   ↓
+6. Resource feasibility
+   ↓
+7. Priority arbitration
+   ↓
+8. ExecutionContext bind
+   ↓
+9. Candle.before_execute
+   ↓
+10. State access gate
+   ↓
+11. Candle.execute (inference)
+   ↓
+12. Reconcile (pre/post state)
+   ↓
+13. Ticket consume
+   ↓
+14. Resource release
+```
+
+---
+
+## V. UDS Communication Protocol
+
+**Socket:** `/var/run/zeus.sock`
+
+**Flow:**
+
+```
+Studio (AS) ←→ UDS ←→ Zeus MDA ←→ Haceto ←→ Inference
+```
+
+**Protocol:**
+- `INIT_SESSION` - Create execution context
+- `INFERENCE` - Submit prompt
+- `ABORT` - Emergency abort
+- `STATE_SUBSCRIBE` - Subscribe to state updates
+
+**Benefits:**
+- Zero TCP overhead
+- File-permission security
+- Fast IPC on same device
+- No network exposure
+
+---
+
+## VI. Authority Integration
+
+### Pre-Inference Checks
+```
+ASC Weight (Human authority scoring)
+   ↓
+Prompt filtering (authority context)
+   ↓
+Token gating (ASC-based filtering)
+   ↓
+Output emission (authenticated)
+```
+
+### Wasmhace Sidecar (Optional)
+- Validates ASC weight before token emission
+- Ensures no unauthorized inference leakage
+- Runs in parallel with inference
+
+### Python Monitoring
+- Monitor PI (CPU, NPU, RAM)
+- Plot resource graphs
+- Alert on pressure
+
+---
+
+## VII. Integration with ARE
+
+**Zeus sits in ARE as:**
+
+```
+Authority Surface (AS)
+   ↓ (HASI/UDS)
+Async Plane (Haceto)
+   ├─ Deterministic Plane (Wasmhace - optional)
+   └─ Probabilistic Plane (Hacetral)
+   ↓
+Core Layer (k.mother, RCOE, ACM)
+```
+
+---
+
+## VIII. Proposed Deployment Phases
+
+### Phase 1: Zeus → MDA Separation
+- [ ] Decouple from Studio
+- [ ] Implement UDS server
+- [ ] Deploy Haceto wrapper
+
+### Phase 2: Authority Hardening
+- [ ] HASI integration
+- [ ] Token gating (core.acm)
+- [ ] ASC weight checking
+
+### Phase 3: Full Refinement
+- [ ] Wasmhace sidecar
+- [ ] Hacetral (Mistral refine)
+- [ ] Hacedle (Candle optimization for ARM)
+
+### Phase 4: Production Deployment
+- [ ] Multi-device coordination
+- [ ] Teleport support
+- [ ] Monitoring & alerting
+
+---
+
+## IX. Open Questions
+
+1. **Wasmhace Sidecar Required?**
+   - Option A: Yes, for security hardening
+   - Option B: No, rely on core.acm gating alone
+   - **Recommendation:** Start with Option B (simpler), add A later if needed
+
+2. **Token Persistence?**
+   - Current: No persistence
+   - Proposed: Optional session cache?
+   - **Recommendation:** No persistence (stateless is cleaner)
+
+3. **Multi-Inference Sessions?**
+   - Current: Single session per Zeus
+   - Future: Multiple concurrent inference streams?
+   - **Recommendation:** Support multiplexed UDS in Phase 2
+
+---
+
+## X. Success Criteria (30-day Testing)
+
+- ✅ UDS communication stable (no data loss)
+- ✅ Authority gating works (ASC validated before emit)
+- ✅ Emergency abort works (HI enforcement instant)
+- ✅ State broadcast consistent (Studio sees live updates)
+- ✅ Performance acceptable (<100ms latency)
+- ✅ No bypass vectors discovered
+
+---
+
+## XI. Risk Assessment
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| State corruption | Critical | Tcopy tests, state invariants |
+| Authority bypass | Critical | Multiple gate layers, audit logging |
+| Performance regression | Medium | Benchmark suite, P95 latency tracking |
+| Socket exposure | Medium | File permissions, network isolation |
+
+---
+
+**Status:** 🟡 PROPOSED  
+**Promotion Timeline:** 30-day stability test → CRD seal → canon  
+**Authority:** CGE + CSA approval required for promotion

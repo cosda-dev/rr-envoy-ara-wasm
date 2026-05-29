@@ -1,0 +1,94 @@
+```yaml
+# rc.yaml — Hard Law cho rcme.l1.constitution
+# DETERMINISTIC — không randomness, không time.now()
+
+rfn_id: "RFN://rcme.l1.constitution.v1"
+version: "1.0.0"
+execution_class: deterministic
+energy_limit: 2000
+complexity_class: C1
+
+# ── PRECONDITION ─────────────────────────────────────────────────
+preconditions:
+
+  pre_composite_rc_id_present:
+    check: "input.composite_rc_id != null AND is_blake3_hex(input.composite_rc_id)"
+    on_fail: ABORT
+    abort_reason: INVARIANT_VIOLATED
+
+  pre_lineage_proofs_present:
+    check: "input.rc_lineage_proofs.length >= 1"
+    on_fail: ABORT
+    abort_reason: INVARIANT_VIOLATED
+
+  pre_l1_root_from_ate:
+    check: "input.l1_root_hash == ATE.HARD_CODED_L1_ROOT"
+    on_fail: ABORT
+    abort_reason: AUTHORITY_DENIED
+    note: "L1 root PHẢI match ATE hard-coded value — không chấp nhận từ runtime input"
+
+# ── CONSTITUTION VERIFICATION RULES ─────────────────────────────
+verification:
+
+  rule_verify_each_chain:
+    action: |
+      FOREACH proof IN input.rc_lineage_proofs:
+        chain = proof.lineage_chain
+        
+        # Bước 1: Verify seal tại mỗi node trong chain
+        FOREACH node_hash IN chain:
+          IF NOT VERIFY_SEAL(node_hash): MARK_INVALID(proof.rc_id, "BROKEN_SEAL")
+          
+        # Bước 2: Chain phải liên tục — không đứt đoạn
+        FOR i IN 0..(chain.length - 2):
+          IF NOT chain[i].parent_hash == chain[i+1]: MARK_INVALID(proof.rc_id, "CHAIN_BROKEN")
+          
+        # Bước 3: Đầu chain phải là RC-L1 root
+        IF chain.last != input.l1_root_hash: MARK_INVALID(proof.rc_id, "L1_ROOT_MISMATCH")
+        
+        # Bước 4: Không có node nào expired
+        FOREACH node_hash IN chain:
+          IF node.ttl == PERPETUAL AND node.domain != "GOV.L1": MARK_INVALID(proof.rc_id, "CHAIN_EXPIRED")
+    note: "FOREACH là bounded — max 64 RCs × max 16 chain depth = 1024 iterations max"
+
+  rule_classify_result:
+    logic: |
+      IF invalid_rc_ids.length == 0:
+        output.constitution_result = "ALL_VALID"
+      ELIF invalid_rc_ids.length == input.rc_lineage_proofs.length:
+        output.constitution_result = "ALL_INVALID"
+        ABORT
+        abort_reason: AUTHORITY_DENIED
+      ELSE:
+        output.constitution_result = "PARTIAL_INVALID"
+        # Chỉ verified_rc_ids mới được RCME allow execute tiếp
+
+  rule_compute_constitution_hash:
+    compute: "BLAKE3(CBOR_CANONICAL(SORT_LEX(verified_rc_ids)))"
+    output: constitution_hash
+
+# ── OUTPUT & EVIDENCE ────────────────────────────────────────────
+output:
+
+  rule_emit_evidence:
+    action: "EMIT_ALR(constitution_evidence)"
+    payload:
+      composite_rc_id: input.composite_rc_id
+      constitution_result: output.constitution_result
+      verified_count: output.verified_rc_ids.length
+      invalid_count: output.invalid_rc_ids.length
+      constitution_hash: output.constitution_hash
+      execution_epoch: input.execution_epoch
+    target: POLY_LEDGER
+    mandatory: true
+
+# ── FORBIDDEN ────────────────────────────────────────────────────
+forbidden:
+  - wall_clock_time
+  - randomness
+  - dynamic_l1_root_injection
+  - skip_seal_verification
+  - modify_rc_manifest
+  - floating_point
+  - recursion
+```

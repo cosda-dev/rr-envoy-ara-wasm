@@ -1,0 +1,514 @@
+# RC ↔ RCME ↔ RCVM — Integration Spec v1.0
+# Aligned với RC Framework v2.4.0
+
+```yaml
+header:
+  id: "SMF://era5.rc-integration.spec.v1.0"
+  intent: EXECUTE_LOGIC
+  status: CANONICAL
+  version: "1.0"
+  parent: "RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+  locale: vi-85
+  purpose: >
+    Chuẩn hóa ranh giới trách nhiệm, luồng thực thi,
+    và invariants giữa RC (constitutional law),
+    RCME (orchestration), và RCVM (compute kernel)
+```
+
+---
+
+## I. LAYER RESPONSIBILITY MODEL
+
+Ba lớp phân biệt tuyệt đối về trách nhiệm:
+
+```yaml
+layer_model:
+
+  rc_layer:
+    name: "Constitutional Layer"
+    role: "Khai báo luật — không thực thi logic"
+    responsibilities:
+      - "Khai báo Authority và AoP scope"
+      - "Xác định Boundary tuyệt đối"
+      - "Định nghĩa FI (Fundamental Intention)"
+      - "Quy định energy_limit và execution_class"
+      - "RCO binding và seal"
+    forbidden:
+      - "Thực thi bất kỳ logic nào"
+      - "Gọi RCME/RCVM trực tiếp"
+
+  rcme_layer:
+    name: "Orchestration Layer"
+    role: "Điều phối thực thi — không thay đổi RC logic"
+    responsibilities:
+      - "Load và validate RC"
+      - "Enforce Authority và Scope"
+      - "Invoke Static Complexity Analyzer (SCA)"
+      - "Allocate AEP (energy budget)"
+      - "Build execution frame"
+      - "Dispatch bytecode xuống RCVM"
+      - "Seal execution evidence"
+    forbidden:
+      - "Thay đổi RC logic hoặc manifest"
+      - "Bỏ qua bất kỳ validation step nào"
+      - "Tự tăng energy budget"
+
+  rcvm_layer:
+    name: "Deterministic Compute Layer"
+    role: "Thực thi thuần túy — không biết context pháp lý"
+    responsibilities:
+      - "Thực thi bytecode canonical"
+      - "Enforce gas/energy counter"
+      - "Quản lý stack và delta_buffer"
+    forbidden:
+      - "Biết / sử dụng Authority graph"
+      - "Biết Jurisdiction"
+      - "Biết Legal semantics"
+      - "Gọi trực tiếp I/O, network, system clock"
+```
+
+### Trust & Determinism Gradient
+
+```
+[ RC Constitutional ]     ← Trust cao nhất, Authority cao nhất
+         ↓
+[ RCME Governance ]       ← Trust trung bình, Coordination
+         ↓
+[ RCVM Deterministic ]    ← Trust thấp nhất, Determinism cao nhất
+```
+
+> Trust giảm dần → Determinism tăng dần → Authority giảm dần
+
+---
+
+## II. CANONICAL EXECUTION PIPELINE
+
+Đây là pipeline bất biến — **không bước nào được bỏ qua**:
+
+```
+RC Artifact
+   │
+   ▼
+RCME.Load()
+   │  Load RCO, verify seal sơ bộ
+   ▼
+AuthorityValidate()
+   │  Verify lineage → RC-L1
+   │  Verify AoP scope
+   │  Verify signature chain
+   ▼
+BoundaryCheck()
+   │  Validate schema.json (input/output boundary)
+   │  Check jurisdiction constraints
+   ▼
+StaticComplexityAnalyzer()
+   │  SCA(rc) ≤ complexity_class declared
+   │  Nếu fail → reject TRƯỚC khi allocate energy
+   ▼
+AllocateEnergy(AEP)
+   │  energy_budget = energy_limit từ RC manifest
+   │  Lock budget cho execution này
+   ▼
+BuildExecutionFrame()
+   │  Bind frame_context
+   │  Bind authority_context (immutable từ đây)
+   │  Bind tpo_input nếu có
+   ▼
+RCVM.Execute(bytecode)
+   │  Thực thi deterministic
+   │  Gas counter chạy song song
+   ▼
+EnergyFinalize()
+   │  Verify energy_used ≤ energy_budget
+   │  Verify deterministic trace nếu class = deterministic
+   ▼
+SealEvidence()
+   │  Seal(rc_id || bytecode_hash || energy_used || trace_hash || timestamp || execution_class)
+   │  Emit ALR → Poly Ledger
+   ▼
+Done
+```
+
+---
+
+## III. INTERFACE CONTRACTS
+
+### III.1 RC → RCME Contract
+
+RC phải cung cấp đầy đủ trong manifest:
+
+```yaml
+rc_to_rcme_contract:
+  rc_must_provide:
+    rc_id:                    "Deterministic identity tuple"
+    execution_class:          "deterministic | oracle_bound | physical_attested | emergency_fastpath"
+    energy_limit:             "N units AEP"
+    complexity_class:         "C1 | C2 | C3 | C4"
+    boundary:                 "Hash của boundary declaration"
+    aop_scope:                "produce | execute | endorse | revoke | federate"
+    authority_lineage_proof:  "Chain hash từ RC này → RC-L1"
+
+  rcme_must_verify:
+    seal_valid:               "seal.sig hợp lệ trên canonical byte stream"
+    lineage_valid:            "path(RC → RC-L1) không có broken seal"
+    scope_valid:              "action thuộc AoP scope đã khai báo"
+    boundary_valid:           "schema.json consistent với rc.yaml"
+  
+  failure_action: "Reject TRƯỚC khi bất kỳ VM nào được invoke"
+```
+
+### III.2 RCME → RCVM Contract
+
+```yaml
+rcme_to_rcvm_contract:
+  execution_frame:
+    bytecode_hash:          "Hash của bytecode sẽ execute"
+    energy_budget:          "Số AEP units cấp cho RCVM"
+    deterministic_flag:     "bool — có enforce strict determinism không"
+    input_payload_hash:     "Hash của input (không phải raw input)"
+    boundary_hash:          "Hash của boundary đã validate"
+
+  isolation_guarantee:
+    rcvm_cannot_access:
+      - "Authority graph"
+      - "RCO metadata"
+      - "Legal semantics"
+      - "Jurisdiction data"
+    rule: "Isolation tuyệt đối — RCVM chỉ thấy ExecutionFrame"
+```
+
+### III.3 RCVM → RCME Return Contract
+
+```yaml
+rcvm_to_rcme_contract:
+  execution_result:
+    exit_code:    "0x00=success | 0x01=halt | 0x02=gas_exhausted | 0x03=invalid_opcode | 0x04=boundary_violation"
+    energy_used:  "Thực tế consumed"
+    state_diff:   "delta_buffer contents"
+    trace_hash:   "Hash của toàn bộ execution trace"
+
+  rcme_post_processing:
+    - "Verify energy_used ≤ energy_budget"
+    - "Verify deterministic trace nếu required"
+    - "Commit delta_buffer nếu success"
+    - "Seal result"
+    - "Emit ALR → Poly Ledger"
+  
+  error_handling:
+    no_auto_retry: true
+    on_error: "Seal failure evidence → Escalate nếu RC-M rule yêu cầu"
+```
+
+---
+
+## IV. INTEGRATION INVARIANTS (BẤT KHẢ VI PHẠM)
+
+```yaml
+integration_invariants:
+
+  I1_authority_isolation:
+    statement: "RCVM ∩ Authority_graph = ∅"
+    meaning: "VM không thể tự nâng quyền. Không biết authority."
+    
+  I2_energy_dominance:
+    statement: "energy_counter controlled_by_RCVM; budget controlled_by_RCME"
+    meaning: "Không lớp nào tự tăng budget của mình"
+    
+  I3_deterministic_closure:
+    statement: "execution_class=deterministic → trace = f(bytecode, input)"
+    meaning: "Không phụ thuộc môi trường. Replayable tuyệt đối."
+    
+  I4_boundary_non_bypass:
+    statement: "RCVM không được gọi I/O, network, system clock trực tiếp"
+    meaning: "Mọi external interaction phải qua RCME mediation"
+    
+  I5_no_cross_layer_mutation:
+    forbidden:
+      - "RCVM modifying authority graph"
+      - "RCME mutating RC manifest"
+      - "RC bypassing RCO binding"
+      - "Direct device access từ VM"
+      - "Dynamic energy expansion"
+```
+
+---
+
+## V. EXECUTION CLASS HANDLING
+
+Mỗi execution class có handling flow riêng trong RCME:
+
+```yaml
+execution_class_handling:
+
+  deterministic:
+    constraint: "Không oracle, không randomness"
+    rcme_action: "Pass bytecode trực tiếp vào RCVM"
+    verification: "Trace equality enforced sau execution"
+    replay: "Phải produce identical trace"
+
+  oracle_bound:
+    constraint: "Phụ thuộc external data qua RC-K"
+    rcme_flow:
+      step_1: "Fetch data từ RC-K (Oracle layer)"
+      step_2: "RC-K validates oracle trust score"
+      step_3: "Normalize oracle data"
+      step_4: "Hash oracle data → seal TRƯỚC khi inject"
+      step_5: "Inject normalized data vào ExecutionFrame"
+      step_6: "Pass vào RCVM"
+    rule: "Oracle data phải sealed trước execution — không raw inject"
+
+  physical_attested:
+    constraint: "Gắn với trạng thái phần cứng thực"
+    rcme_flow:
+      step_1: "Fetch device attestation proof từ TEE"
+      step_2: "Verify attestation hợp lệ và chưa expired"
+      step_3: "Bind attestation hash vào ExecutionFrame"
+      step_4: "Execute"
+    rule: "Attestation hash phải nằm trong execution frame"
+    required_for: "RC-P2 — bắt buộc"
+
+  emergency_fastpath:
+    constraint: "Chỉ kích hoạt khi có approval chain đầy đủ"
+    activation_requires:
+      - "RC-M approval (suspended → emergency)"
+      - "Multi-sig threshold đạt"
+      - "Audit flag set"
+    rcme_action: "Gắn emergency flag vào seal layer"
+    rcvm_awareness: "RCVM không biết đây là emergency — chỉ thấy bytecode"
+    boundary: "Emergency path ⊂ Authorized path — không thể vượt boundary"
+```
+
+---
+
+## VI. FSM ALIGNMENT
+
+Hai FSM phải aligned:
+
+```yaml
+fsm_alignment:
+  rcme_states:
+    - Loaded
+    - AuthorityValidated
+    - BoundaryChecked
+    - SCA_Passed
+    - EnergyAllocated
+    - Executing
+    - Completed
+    - Sealed
+
+  rcvm_states:
+    - Initialized
+    - Running
+    - Halted
+
+  constraint: "RCVM.Running ⟺ RCME.Executing"
+  
+  meaning: >
+    RCVM chỉ có thể ở trạng thái Running khi RCME đang ở
+    trạng thái Executing. Mọi state khác → RCVM phải Halted.
+```
+
+---
+
+## VII. EVIDENCE & AUDIT MODEL
+
+### Evidence Structure
+
+```yaml
+evidence_structure:
+  seal_payload:
+    fields:
+      - rc_id
+      - bytecode_hash
+      - energy_used
+      - trace_hash
+      - timestamp        # block_time (authoritative)
+      - execution_class
+      - authority_lineage_hash
+  
+  properties:
+    replayable: true
+    non_repudiable: true
+    immutable: true
+    poly_ledger_bound: true
+
+  alr_emission:
+    when: "Sau mỗi execution (success hoặc fail)"
+    target: "Poly Ledger"
+    format: "ALR (Authority Ledger Record)"
+```
+
+### Replay Verification
+
+```yaml
+replay_verification:
+  steps:
+    1: "Recompute RC_ID từ identity tuple"
+    2: "Recompute canonical hash của folder"
+    3: "Replay execution với cùng input"
+    4: "Compare trace_hash"
+  
+  pass_condition: "Identical trace → Evidence valid"
+  fail_condition: "Divergent trace → Tamper detected → Escalate"
+```
+
+---
+
+## VIII. CROSS-DOMAIN INVOCATION
+
+Khi RC models gọi nhau (ví dụ RC-C → RC-E → RC-F):
+
+```yaml
+cross_domain_invocation:
+  rule: "Mọi invocation phải trong AoP scope đã khai báo"
+  
+  protocol:
+    step_1: "RC-C emits evidence và kết quả"
+    step_2: "RC-C không gọi RC-E trực tiếp"
+    step_3: "RCME nhận kết quả RC-C"
+    step_4: "RCME kiểm tra cross-model invocation permission"
+    step_5: "RCME invoke RC-E với input từ RC-C output"
+    step_6: "Mỗi RC execution có APA riêng, evidence riêng"
+  
+  isolation: "Mỗi RC execution là independent — không shared state"
+  
+  example:
+    flow: "RC-C(content_ready) → RC-E(payment_escrow) → RC-F(asset_release)"
+    note: "Ba executions độc lập, ba evidence riêng trên Poly Ledger"
+```
+
+---
+
+## IX. SECURITY BOUNDARY MODEL
+
+```yaml
+security_boundaries:
+  physical_boundary:
+    description: "TEE separates RCME+RCVM từ host environment"
+    types:
+      rte: "Reality Trusted Core — standard TEE"
+      ate: "Authority Trusted Execution — hardware isolated"
+
+  logical_boundary:
+    rc_to_rcme: "RC không thể inject code vào RCME"
+    rcme_to_rcvm: "RCME không thể inject authority vào RCVM"
+    rcvm_to_host: "RCVM không thể escape sandbox"
+  
+  isolation_properties:
+    memory: "Runtime memory isolated per execution"
+    authority: "Authority graph không accessible từ RCVM"
+    rule_graph: "Rule graph isolated trong RCME"
+    seal_context: "Seal context isolated — private key không exposed"
+```
+
+---
+
+## X. FORMAL INTEGRATION THEOREM
+
+### Soundness Theorem
+
+```
+System integration là sound nếu và chỉ nếu:
+
+∀ execution e:
+  RC_valid(e)                  ∧   # Seal intact, lineage valid, scope valid
+  RCME_validation_complete(e)  ∧   # Tất cả validation steps đã chạy
+  RCVM_energy_respected(e)     ∧   # energy_used ≤ energy_budget
+  Boundary_not_violated(e)     ∧   # Execution ⊆ declared boundary
+  Evidence_sealed(e)               # ALR đã emit lên Poly Ledger
+```
+
+### Corollaries
+
+```yaml
+corollaries:
+  C1: "Không unauthorized action có thể execute — RC_valid enforces này"
+  C2: "Không execution có thể không terminate — energy_bound enforces này"
+  C3: "Không execution có thể exceed boundary — BoundaryCheck enforces này"
+  C4: "Mọi execution có replayable evidence — SealEvidence enforces này"
+  C5: "Legal và runtime luôn tách biệt — Layer separation enforces này"
+```
+
+---
+
+## XI. DEPLOYMENT & COMPATIBILITY
+
+```yaml
+deployment:
+  runtime_environments:
+    rte:
+      description: "Reality Trusted Core"
+      suitable_for: ["APE phổ thông", "Content", "Social", "IoT"]
+      security: "Standard TEE + WASM Sandbox"
+      
+    ate:
+      description: "Authority Trusted Execution"
+      suitable_for: ["Finance", "Legal", "Core ID", "Physical Command"]
+      security: "Hardware Isolation, Air-gapped logic"
+      variants:
+        ate_cloud:  "AWS Nitro — giao dịch tài chính lớn"
+        ate_local:  "Intel SGX/TDX — server riêng"
+        ate_mobile: "Secure Enclave — khóa gốc, ID cá nhân"
+
+  wasm_target:
+    rcme_core: "rcme-core.wasm"
+    rcvm_core: "rcvm-core.wasm"
+    combined:  "Có thể bundle thành single .wasm artifact"
+
+  version_compatibility:
+    rc_framework: "v2.4.0"
+    rcme_spec:    "v1.0"
+    rcvm_isa:     "v1.0"
+    rule: "Semantic versioning — breaking changes = major bump"
+```
+
+---
+
+## XII. QUICK REFERENCE
+
+### Bảng trách nhiệm
+
+| Hành động | RC | RCME | RCVM |
+|---|---|---|---|
+| Khai báo luật | ✅ | ❌ | ❌ |
+| Validate authority | ❌ | ✅ | ❌ |
+| Allocate energy | ❌ | ✅ | ❌ |
+| Thực thi bytecode | ❌ | ❌ | ✅ |
+| Track gas | ❌ | ❌ | ✅ |
+| Seal evidence | ❌ | ✅ | ❌ |
+| Emit ALR | ❌ | ✅ | ❌ |
+| Biết Jurisdiction | ✅ | ✅ | ❌ |
+| Biết Authority | ✅ | ✅ | ❌ |
+
+### Forbidden Cross-Layer
+
+```
+❌ RCVM → modifying authority
+❌ RCME → mutating RC manifest
+❌ RC   → bypassing RCO
+❌ RCVM → direct device access
+❌ Any  → dynamic energy expansion
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  version: "1.0"
+  aligned_with: "RC Framework v2.4.0"
+  artifacts_in_set:
+    - "RC-FRAMEWORK-v2.4.0-GREENPAPER.ail    ← Tổng quan & canon"
+    - "RC-MODELS-v2.4.0.ail                  ← 12 RC Models"
+    - "RCME-RCVM-SPEC-v1.0.ail               ← Engine specs"
+    - "RC-INTEGRATION-SPEC-v1.0.ail          ← Tài liệu này"
+  
+  maturity:
+    v2_3_2: "Smart City"
+    v2_4_0: "Sovereign Digital Infrastructure"
+  
+  canon_statement: >
+    AI không viết luật — AI chỉ thi hành luật.
+    Code không tự chạy — Code chỉ chạy khi được ủy quyền.
+    Hành động không mơ hồ — Mọi action đều có evidence.
+```

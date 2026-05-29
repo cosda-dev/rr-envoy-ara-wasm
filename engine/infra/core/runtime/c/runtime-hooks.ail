@@ -1,0 +1,139 @@
+# Runtime: Hooks Canon — CAH + Core Hook Contracts
+
+```yaml
+header:
+  id: OLYM://infra.core.runtime.hooks.v1.0.0
+  type: canon_spec
+  intent: DECLARE_HOOKS_CANON
+  status: ACTIVE
+  source_ids:
+    cah:      AR://rr.infra.core.hooks.cah.v1
+    contracts: AR://rr.infra.core.core_hook_contracts.v1
+  source_path: ha:/engine/rr/infra/core/hooks/
+  source_date: 2026-03-14
+  synced: 2026-03-22
+  write_authority: [CSA, CRD, CTO]
+  cross_ref: ha:/k/engine/infra/hooks/
+```
+
+---
+
+## CAH — Classic Adapter Hooks
+
+```yaml
+source: rr/infra/core/hooks/cah.ail
+id: AR://rr.infra.core.hooks.cah.v1
+role: public extension points cho integration và observability
+
+use_cases:
+  external_observability:
+    purpose: metrics, tracing, monitoring
+    examples: [prometheus scraper, opentelemetry exporter]
+
+  toolchain_integration:
+    purpose: IDE live reload, build system hooks
+    examples: [vscode extension, cargo watch bridge]
+
+  debug_instrumentation:
+    purpose: breakpoints, state snapshots
+    examples: [WASM debugger hook, GDB stub]
+
+constraints:
+  must_not_modify_kernel_state: true
+  must_not_inject_authority: true
+  read_only_access: true         # chỉ observe, không mutate
+
+partner_access:
+  cogen_vendor: ALLOWED — attach to CAH hooks
+  partner_dina:  ALLOWED — attach to CAH hooks
+  restriction:   >
+    Cogen/Vendor không được định nghĩa hook points mới.
+    Chỉ rr (root partner) được tạo hook point mới.
+```
+
+---
+
+## Core Hook Contracts
+
+```yaml
+source: rr/infra/core/hooks/core_hook_contracts.ail
+id: AR://rr.infra.core.core_hook_contracts.v1
+role: binding contracts cho 8 lifecycle hooks
+
+hooks_spec:
+
+  pre_event_admission:
+    phase: BEFORE kernel queue entry
+    can_veto: true (với evidence)
+    typical_use: [rate limiting, schema pre-check, security filter]
+
+  post_event_admission:
+    phase: AFTER NKC accepts event
+    can_veto: false
+    typical_use: [admission metrics, debug log]
+
+  pre_authority_check:
+    phase: BEFORE trust/ layer
+    can_veto: true (with evidence)
+    typical_use: [context enrichment, pre-audit snapshot]
+
+  post_authority_check:
+    phase: AFTER trust/ layer (pass AND fail)
+    can_veto: false
+    typical_use: [verdict logging, security alerting]
+
+  pre_execution:
+    phase: BEFORE REACTOR_EXECUTION
+    can_veto: true (last-chance, evidence required)
+    typical_use: [resource final check, anomaly pre-scan]
+
+  post_execution:
+    phase: AFTER execution complete
+    can_veto: false
+    typical_use: [result logging, metrics, anomaly detection]
+
+  pre_commit:
+    phase: BEFORE BCA + PL commit
+    can_veto: true (integrity only, evidence required)
+    typical_use: [hash integrity check, final validation]
+
+  post_commit:
+    phase: AFTER FINALIZED state
+    can_veto: false
+    typical_use: [notification, cache invalidation, downstream trigger]
+
+hook_rules:
+  rule_1: hook_cannot_mutate_authority
+    meaning: Hook không thể thay đổi authority tokens hoặc verdicts
+    violation: compile-time error nếu hook impl tries to mutate
+
+  rule_2: hook_cannot_bypass_kernel
+    meaning: Hook không thể skip NKC → CKC → CKA triad
+    violation: runtime panic + QUARANTINE
+
+  rule_3: hook_must_produce_evidence_log
+    meaning: Mọi hook execution phải write ít nhất 1 evidence log entry
+    violation: hook lỗi nếu không emit log
+    note: "Silent hook" = forbidden. Evidence là điều kiện bắt buộc.
+```
+
+---
+
+## Hook × HRH Integration
+
+```yaml
+note: >
+  CAH + Core Hook Contracts ở tầng rr/infra là foundation.
+  HRH (Hook Resolution Hierarchy) tại ha:/k/engine/infra/core/hrh/
+  build on top để thêm priority ordering + conflict resolution.
+
+relationship:
+  core_hook_contracts → defines WHAT hooks exist và constraints
+  HRH                 → defines HOW hooks are prioritized và resolved
+  CAH                 → defines WHO can attach (vendor/partner)
+
+ref:
+  hrh_canon: ha:/k/engine/infra/core/hrh/c/hrh-logic-spec.ail
+  hook_sys:  ha:/k/engine/infra/hooks/c/hooks-system-canon.ail
+  hrh_reg:   ha:/k/engine/infra/core/hrh/r/registration-contract.ail
+```

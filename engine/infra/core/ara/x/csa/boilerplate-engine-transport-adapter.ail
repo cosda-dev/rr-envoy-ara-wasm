@@ -1,0 +1,456 @@
+# CSA Boilerplate — Engine Transport Adapter
+# Actor: csa (Chief System Architect)
+# Type: boilerplate | Intent: engine-transport-adapter
+# Ref: AR://authority.ara64.canon.v1
+#
+# Purpose: Every transport (HTTP, gRPC, FFI) MUST go through this adapter.
+#          Adapter converts transport-specific request → canonical RAC envelope.
+#          Authority enforcement is done ONCE at the gate, not in controllers.
+
+---
+
+## 1. Core RAC Envelope Builder
+
+```python
+# rac_envelope.py
+import os
+import json
+import hashlib
+from dataclasses import dataclass, asdict
+from typing import Optional
+
+@dataclass
+class RACEnvelope:
+    version:      str = "1"
+    source_raid:  str = ""
+    target_afc:   str = ""       # "raid:X#FEAT@endpoint"
+    hlc:          int = 0
+    nonce:        str = ""       # base64url 16-byte
+    token_json:   str = ""       # serialized ARA64Token
+    payload_hash: str = ""       # sha256 hex of payload bytes
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), separators=(",", ":"))
+
+
+def build_rac_envelope(
+    source_raid:   str,
+    target_afc:    str,
+    token:         "ARA64Token",
+    payload_bytes: bytes,
+    current_hlc:   Optional[int] = None
+) -> RACEnvelope:
+    """
+    Build canonical RAC envelope from any transport adapter.
+    This is the single conversion point — all transports call this.
+    """
+    return RACEnvelope(
+        version      = "1",
+        source_raid  = source_raid,
+        target_afc   = target_afc,
+        hlc          = current_hlc or hlc_now(),
+        nonce        = _b64u(os.urandom(16)),
+        token_json   = token.to_json(),
+        payload_hash = hashlib.sha256(payload_bytes).hexdigest(),
+    )
+```
+
+---
+
+## 2. HTTP Transport Adapter
+
+```python
+# http_transport_adapter.py
+# FastAPI / WSGI compatible middleware.
+# Intercepts all requests, builds RAC envelope, calls registry gate.
+
+from fastapi import Request, Response
+from fastapi.middleware.base import BaseHTTPMiddleware
+
+class ARAHTTPMiddleware(BaseHTTPMiddleware):
+    """
+    HTTP → RAC canonicalizer middleware.
+    Place before all route handlers.
+    Authority lives in 'X-ARA-Token' header (base64url JSON).
+    HTTP verb / path are routing only — NO authority semantics.
+    """
+
+    def __init__(self, app, engine_config: "EngineConfig"):
+        super().__init__(app)
+        self._config    = engine_config
+        self._gate      = GateEnforcer(engine_config.registry_client)
+        self._validator = TokenValidator(engine_config.trusted_keys)
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+
+        # ── Extract token from header ─────────────────────────────────────────
+        token_header = request.headers.get("X-ARA-Token")
+        if not token_header:
+            return _ara_error_response(401, "ARA_TOKEN_MISSING")
+
+        try:
+            token = ARA64Token(**json.loads(base64.urlsafe_b64decode(token_header + "==")))
+        except Exception:
+            return _ara_error_response(401, "ARA_TOKEN_PARSE_ERROR")
+
+        # ── Validate token (signature, expiry, structure) ─────────────────────
+        val_result = self._validator.validate(token)
+        if not val_result.ok:
+            return _ara_error_response(403, f"TOKEN_INVALID:{val_result.reason}")
+
+        # ── Resolve HTTP route → AFC ──────────────────────────────────────────
+        afc = self._config.route_to_afc(
+            method = request.method,
+            path   = request.url.path
+        )
+        if afc is None:
+            return _ara_error_response(404, "ROUTE_NOT_REGISTERED")
+
+        # ── Build canonical RAC envelope ──────────────────────────────────────
+        body = await request.body()
+        rac  = build_rac_envelope(
+            source_raid   = token.acting_as_raid,
+            target_afc    = afc,
+            token         = token,
+            payload_bytes = body,
+        )
+
+        # ── Gate enforcement ──────────────────────────────────────────────────
+        port   = self._config.registry_client.lookup_port(afc)
+        result = self._gate.enforce(rac, port)
+
+        if not result.allowed:
+            return _ara_error_response(403, result.reason)
+
+        # ── Attach RAC to request state; call handler ─────────────────────────
+        request.state.rac = rac
+        request.state.token = token
+        request.state.gate_result = result
+
+        response = await call_next(request)
+        response.headers["X-ARA-Audit-ID"] = result.audit_id
+        return response
+
+
+def _ara_error_response(status: int, reason: str) -> Response:
+    return Response(
+        content      = json.dumps({"error": reason}),
+        status_code  = status,
+        media_type   = "application/json",
+        headers      = {"X-ARA-Deny-Reason": reason}
+    )
+
+
+# ── Route registry ────────────────────────────────────────────────────────────
+class HttpRouteRegistry:
+    """
+    Maps (HTTP_METHOD, /path) → AFC string.
+    Populated at engine startup from port registration YAMLs.
+    """
+    def __init__(self):
+        self._routes: dict[tuple, str] = {}
+
+    def register(self, method: str, path: str, afc: str) -> None:
+        self._routes[(method.upper(), path)] = afc
+
+    def resolve(self, method: str, path: str) -> Optional[str]:
+        return self._routes.get((method.upper(), path))
+```
+
+---
+
+## 3. gRPC Transport Adapter
+
+```python
+# grpc_transport_adapter.py
+# gRPC server interceptor that canonicalizes to RAC before any handler runs.
+
+import grpc
+
+class ARAgRPCInterceptor(grpc.ServerInterceptor):
+    """
+    gRPC → RAC canonicalizer interceptor.
+    Token in metadata key: 'x-ara-token' (base64url JSON).
+    gRPC service/method name is routing only — NO authority semantics.
+    """
+
+    def __init__(self, engine_config: "EngineConfig"):
+        self._config    = engine_config
+        self._gate      = GateEnforcer(engine_config.registry_client)
+        self._validator = TokenValidator(engine_config.trusted_keys)
+
+    def intercept_service(self, continuation, handler_call_details):
+        return _ARAgRPCHandler(
+            continuation(handler_call_details),
+            handler_call_details.method,
+            self._config,
+            self._gate,
+            self._validator,
+        )
+
+
+class _ARAgRPCHandler(grpc.GenericRpcHandler):
+
+    def __init__(self, handler, grpc_method: str, config, gate, validator):
+        self._handler    = handler
+        self._grpc_method = grpc_method
+        self._config     = config
+        self._gate       = gate
+        self._validator  = validator
+
+    def service_name(self):
+        return self._handler.service_name()
+
+    def service(self, service_context):
+        return self._handler.service(service_context)
+
+    def __call__(self, request, context: grpc.ServicerContext):
+        # ── Extract token from metadata ───────────────────────────────────────
+        metadata = dict(context.invocation_metadata())
+        token_b64 = metadata.get("x-ara-token")
+        if not token_b64:
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "ARA_TOKEN_MISSING")
+            return
+
+        try:
+            token = ARA64Token(**json.loads(base64.urlsafe_b64decode(token_b64 + "==")))
+        except Exception:
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "ARA_TOKEN_PARSE_ERROR")
+            return
+
+        # ── Validate token ────────────────────────────────────────────────────
+        val_result = self._validator.validate(token)
+        if not val_result.ok:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, val_result.reason)
+            return
+
+        # ── Resolve gRPC method → AFC ─────────────────────────────────────────
+        afc = self._config.grpc_method_to_afc(self._grpc_method)
+        if afc is None:
+            context.abort(grpc.StatusCode.NOT_FOUND, "GRPC_METHOD_NOT_REGISTERED")
+            return
+
+        # ── Build RAC envelope ────────────────────────────────────────────────
+        payload_bytes = request.SerializeToString()
+        rac = build_rac_envelope(
+            source_raid   = token.acting_as_raid,
+            target_afc    = afc,
+            token         = token,
+            payload_bytes = payload_bytes,
+        )
+
+        # ── Gate enforcement ──────────────────────────────────────────────────
+        port   = self._config.registry_client.lookup_port(afc)
+        result = self._gate.enforce(rac, port)
+
+        if not result.allowed:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, result.reason)
+            return
+
+        # ── Attach to context and continue ────────────────────────────────────
+        context.ara_rac   = rac
+        context.ara_token = token
+        context.set_trailing_metadata([("x-ara-audit-id", result.audit_id)])
+
+        return self._handler(request, context)
+```
+
+---
+
+## 4. FFI Transport Adapter (C-compatible wrapper)
+
+```c
+/* ara_ffi_adapter.h
+ * C wrapper for FFI entry points.
+ * Symbol is callable from host but MUST go through ARA gate.
+ * Direct symbol invocation without token = FORBIDDEN.
+ *
+ * Usage:
+ *   Host calls: ara_invoke("raid:X#FEAT@request", token_json, payload, payload_len, &result)
+ *   NOT:        freeze_entry(payload, len)  ← FORBIDDEN direct invoke
+ */
+
+#ifndef ARA_FFI_ADAPTER_H
+#define ARA_FFI_ADAPTER_H
+
+#include <stdint.h>
+#include <stddef.h>
+
+typedef struct {
+    int     allowed;           /* 1 = allow, 0 = deny */
+    char    reason[256];       /* null-terminated reason string */
+    char    audit_id[64];      /* null-terminated audit correlation ID */
+} ARAGateResult;
+
+typedef struct {
+    uint8_t* data;
+    size_t   len;
+} ARABuffer;
+
+/**
+ * ara_invoke — canonical FFI entry point.
+ * All engine FFI surfaces MUST route through this function.
+ *
+ * @param target_afc    AFC string "raid:X#FEAT@endpoint"
+ * @param token_json    ARA-64 token as JSON string (null-terminated)
+ * @param payload       Raw payload bytes
+ * @param payload_len   Payload length
+ * @param result_out    Output: gate result (caller-allocated)
+ * @param response_out  Output: response buffer (caller frees via ara_free_buffer)
+ * @return 0 on success, negative on internal error
+ */
+int ara_invoke(
+    const char*    target_afc,
+    const char*    token_json,
+    const uint8_t* payload,
+    size_t         payload_len,
+    ARAGateResult* result_out,
+    ARABuffer*     response_out
+);
+
+/**
+ * ara_free_buffer — free response buffer returned by ara_invoke.
+ */
+void ara_free_buffer(ARABuffer* buf);
+
+#endif /* ARA_FFI_ADAPTER_H */
+```
+
+```python
+# ara_ffi_adapter_impl.py — Python implementation behind C interface (via ctypes/cffi)
+
+def ara_invoke_python(
+    target_afc: str,
+    token_json: str,
+    payload:    bytes,
+    engine_config: "EngineConfig"
+) -> tuple["GateResult", bytes]:
+    """
+    Python-side implementation of ara_invoke.
+    Called by C wrapper via cffi/ctypes bridge.
+    """
+    # ── Parse token ───────────────────────────────────────────────────────────
+    try:
+        token = ARA64Token(**json.loads(token_json))
+    except Exception:
+        return GateResult(False, "TOKEN_PARSE_ERROR"), b""
+
+    # ── Validate ──────────────────────────────────────────────────────────────
+    validator = TokenValidator(engine_config.trusted_keys)
+    val       = validator.validate(token)
+    if not val.ok:
+        return GateResult(False, val.reason), b""
+
+    # ── Build RAC ─────────────────────────────────────────────────────────────
+    rac = build_rac_envelope(
+        source_raid   = token.acting_as_raid,
+        target_afc    = target_afc,
+        token         = token,
+        payload_bytes = payload,
+    )
+
+    # ── Gate enforcement ──────────────────────────────────────────────────────
+    port   = engine_config.registry_client.lookup_port(target_afc)
+    result = GateEnforcer(engine_config.registry_client).enforce(rac, port)
+
+    if not result.allowed:
+        return result, b""
+
+    # ── Dispatch to handler ───────────────────────────────────────────────────
+    handler  = engine_config.handler_registry.get(target_afc)
+    response = handler(payload, rac)
+    return result, response
+```
+
+---
+
+## 5. Engine Config Boilerplate
+
+```python
+# engine_config.py
+# Shared configuration object passed to all adapters.
+
+@dataclass
+class EngineConfig:
+    engine_raid:     str
+    registry_client: PortRegistryClient
+    trusted_keys:    dict                  # {issuer_raid: Ed25519PublicKey}
+    token_factory:   TokenFactory
+    http_routes:     HttpRouteRegistry
+    grpc_methods:    dict                  # {"/Service/Method": "raid:X#FEAT@ep"}
+    handler_registry: dict                 # {afc: Callable}
+
+    def route_to_afc(self, method: str, path: str) -> Optional[str]:
+        return self.http_routes.resolve(method, path)
+
+    def grpc_method_to_afc(self, grpc_method: str) -> Optional[str]:
+        return self.grpc_methods.get(grpc_method)
+
+
+def build_engine_config(
+    engine_raid:      str,
+    registry_url:     str,
+    sign_key:         Ed25519PrivateKey,
+    issuer_pub_keys:  dict,
+    max_mask:         int,
+    port_yaml_paths:  List[str],
+) -> EngineConfig:
+    """
+    Assemble EngineConfig from YAML port specs at startup.
+    Call once during engine initialization.
+    """
+    identity_token = _bootstrap_identity_token(engine_raid, sign_key, max_mask)
+    reg_client     = PortRegistryClient(registry_url, engine_raid, identity_token)
+
+    http_routes = HttpRouteRegistry()
+    grpc_methods = {}
+
+    for yaml_path in port_yaml_paths:
+        spec = load_yaml(yaml_path)
+        reg_client.register_port(spec)
+
+        afc = f"{spec['raid']}#{spec['feature_code']}@{spec['endpoint']}"
+
+        for binding in spec.get("transport_bindings", []):
+            if binding["type"] == "http":
+                http_routes.register(binding["method"], binding["path"], afc)
+            elif binding["type"] == "rpc":
+                method_key = f"/{binding['service']}/{binding['method']}"
+                grpc_methods[method_key] = afc
+
+    return EngineConfig(
+        engine_raid      = engine_raid,
+        registry_client  = reg_client,
+        trusted_keys     = issuer_pub_keys,
+        token_factory    = TokenFactory(engine_raid, sign_key, max_mask),
+        http_routes      = http_routes,
+        grpc_methods     = grpc_methods,
+        handler_registry = {},  # populate separately with engine.register_handler(afc, fn)
+    )
+```
+
+---
+
+## 6. Handler Registration Pattern
+
+```python
+# Usage pattern for engine developers:
+
+engine_config = build_engine_config(
+    engine_raid      = "raid:ECONOMY-ENGINE-01:9KL4",
+    registry_url     = "https://registry.cluster-alpha.internal",
+    sign_key         = load_ed25519_key("/secrets/engine.key"),
+    issuer_pub_keys  = load_trusted_keys("/config/trusted_issuers.json"),
+    max_mask         = build_mask(["e"], ["view","read","transfer","lock","settle"],
+                                  ["require_hsm","require_barrier","audit_mandatory"]),
+    port_yaml_paths  = glob("ports/economy/*.yaml"),
+)
+
+# Register handlers — no authority logic here, just business logic
+engine_config.handler_registry["raid:ECONOMY-ENGINE-01:9KL4#TRF@request"] = handle_transfer
+engine_config.handler_registry["raid:ECONOMY-ENGINE-01:9KL4#BAL@query"]   = handle_balance
+
+# Mount adapters
+app.add_middleware(ARAHTTPMiddleware, engine_config=engine_config)
+server.add_interceptor(ARAgRPCInterceptor(engine_config))
+```

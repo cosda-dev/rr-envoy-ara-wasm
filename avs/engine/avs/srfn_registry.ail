@@ -1,0 +1,37 @@
+---
+header:
+  id: AVS://engine.srfn_registry.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-24
+  author: CTO
+---
+
+# Engine Spec — SRFN Registry (RR Core)
+
+## Purpose
+- Canon registry + collision rules cho mount.
+- Resolve SRFN → SurfaceNode with authority checks.
+
+## Core Rules
+- All SRFN must be resolved via QIDE
+- Region access must pass ACM
+- Overlay is Royal-only
+- Partner cannot override system region
+ - Resolution is invoked via AVSE entrypoint (no direct UI calls)
+
+## Data
+- `SurfaceNode { srfn, region, component, authority, namespace, priority, constraints, seal }`
+- `Region { id, owner, allowed_namespaces, authority_level }`
+
+## Rust Core
+- Path: `engine/rr/avs/srfn_registry/src/lib.rs`
+- Public API:
+  - `SrfnRegistry::resolve()`
+  - `SrfnRegistry::validate()`
+  - `SrfnRegistry::collide()`
+
+## Integration
+- Used by `surface_mount_engine` and `avse` bridge.

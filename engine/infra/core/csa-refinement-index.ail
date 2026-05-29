@@ -1,0 +1,210 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.csa.refinement_index.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_type: INDEX
+  is_canonical: false
+  created_by: CSA
+  requires_review_by: [CRD]
+  rac_directive: "CRD RAC — Scan t:/docs/infra/** → extract → normalize → cross-link"
+  created_at: "2026-03-02"
+
+---
+
+# CSA Refinement Index — Infra Core
+
+## Mục đích
+
+File này track toàn bộ CSA refinement artifacts được tạo ra từ CRD RAC Directive (2026-03-02).
+Tất cả files trong index này là **NON-CANONICAL** — phải qua CRD review trước khi merge.
+
+## Nguồn Trích xuất
+
+```yaml
+extraction_sources:
+  pager_files:
+    - "t:/docs/pager/feh-practical-applications.txt"
+    - "t:/docs/pager/greenpaper-part3-rc-integration.txt"
+    - "t:/docs/pager/greenpaper-part5-feh-existence-theory.txt"
+    - "t:/docs/pager/efc-efa-registry-v1-0.txt"
+  rda_files:
+    - "t:/docs/rda/kdxe - know-dist/kdxe-1c/kdxe-overview.ail"
+  infra_docs:
+    - "t:/docs/infra/infra - RFN, FEH, HRH.html (primary — large file)"
+    - "t:/docs/infra/SRM Canon Architecture.html"
+    - "t:/docs/infra/ARE toolchain architecture.html"
+    - "t:/docs/infra/Thống nhất Core ARE.html"
+    - "t:/docs/infra/Infra Determinism Checklist.html"
+```
+
+---
+
+## Danh mục Refinement Artifacts
+
+### NKC (No-Knowledge Computation)
+
+```yaml
+nkc_refinements:
+  - file: "t:/hace/.know/infra/core/nkc/x/csa/refine_execution_graph.ail"
+    id: RC://infra.core.nkc.x.csa.refine_execution_graph.v1_0
+    action: refine
+    subject: execution_graph
+    priority: P2
+    status: DRAFT
+    summary: |
+      Bổ sung 6 explicit nodes vào NKC execution graph:
+      NODE 1 (RFN Resolution) → NODE 2 (FEH Binding) →
+      NODE 3 (HRH Pre-Execute) → NODE 4 (NKC Computation) →
+      NODE 5 (HRH Post-Execute) → NODE 6 (Evidence Commit)
+    review_by: [CRD, CGE]
+    merge_target: "t:/gopia/olym/spec/nkc-execution-spec.clo"
+
+  - file: "t:/hace/.know/infra/core/nkc/x/csa/suggest_kernel_probe_boundary.ail"
+    id: RC://infra.core.nkc.x.csa.suggest_kernel_probe_boundary.v1_0
+    action: suggest
+    subject: kernel_probe_boundary
+    priority: P2
+    status: DRAFT
+    summary: |
+      Đề xuất explicit kernel probe boundary trong NKC context.
+      NKC computation phải không có kernel probe access —
+      cần explicit boundary definition.
+    review_by: [CRD, CGE]
+```
+
+### ACM (Authority Composite Machine)
+
+```yaml
+acm_refinements:
+  - file: "t:/hace/.know/infra/core/acm/x/csa/suggest_consensus_shard.ail"
+    id: RC://infra.core.acm.x.csa.suggest_consensus_shard.v1_0
+    action: suggest
+    subject: consensus_shard
+    priority: P2
+    status: DRAFT
+    blocked_by: "t:/gopia/olym/constitution/override-precedence-law.clo (MISSING — P0)"
+    summary: |
+      Clarify ACM role trong SRM BFT: ACM là pre-vote validator (không phải BFT voter).
+      ACME Authority controls 'có được phép' (constitutional);
+      ACM controls 'đúng cách' (compositional).
+      Khi conflict: ACME always wins (override-precedence-law).
+    review_by: [CRD, CGE, ACME_AUTHORITY]
+    merge_target: "t:/gopia/olym/spec/acm-governance-spec.clo"
+```
+
+### ARA (Authority Right Action)
+
+```yaml
+ara_refinements:
+  - file: "t:/hace/.know/infra/core/ara/x/csa/refine_bitmask_reserved_allocation.ail"
+    id: RC://infra.core.ara.x.csa.refine_bitmask_reserved_allocation.v1_0
+    action: refine
+    subject: bitmask_reserved_allocation
+    priority: P2
+    status: DRAFT
+    summary: |
+      Đề xuất phân bổ bits 32-47 trong ARA_FEH_Grant 64-bit permission bitmask:
+        Bits 32-38: Hook type permissions (map to 7 HRH hook types)
+        Bits 39-41: ARE tier encoding (hi/sw/hw+os)
+        Bits 42-43: Evidence read/export permissions
+        Bits 44-47: SRM interaction bits (PROPOSE/VOTE/READ/ANCHOR)
+        Bits 48-63: Strictly RESERVED (16 bits remaining for Era 6+)
+    backward_compatible: true
+    review_by: [CRD, CGE, ACME_AUTHORITY]
+    merge_target:
+      - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+      - "t:/gopia/olym/spec/ara-permission-spec.clo (MISSING)"
+
+  - file: "t:/hace/.know/infra/core/ara/x/csa/suggest_grant_revocation_flow.ail"
+    id: RC://infra.core.ara.x.csa.suggest_grant_revocation_flow.v1_0
+    action: suggest
+    subject: grant_revocation_flow
+    priority: P2
+    status: DRAFT
+    summary: |
+      Model hóa ARA grant revocation — hiện tại grant_state: REVOKED tồn tại
+      nhưng không có protocol cho revocation authority, propagation, và audit trail.
+      Đề xuất: AraRevocationRecord schema, revocation authority hierarchy
+      (ACME > HI > Original Grantor), propagation qua HRH ANCHOR_SYNC hook,
+      và mid-execution revocation handling trong NKC execution graph.
+    decision_points_needed: [D1, D2, D3, D4]
+    review_by: [CRD, CGE]
+    depends_on:
+      - "ara/x/csa/refine_bitmask_reserved_allocation.ail (bit 37 ALLOW_HOOK_ANCHOR_SYNC)"
+    merge_target:
+      - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+      - "t:/gopia/olym/protocol/amo-loader-protocol.clo (MISSING — P1)"
+```
+
+---
+
+## Cross-link Map
+
+```
+NKC Execution Graph
+  └── Uses: RFN (NODE 1) → FEH (NODE 2) → HRH (NODE 3+5) → Poly Ledger (NODE 6)
+  └── Impacted by: ARA Grant Revocation Flow (mid-execution scenario)
+
+ACM Consensus Shard
+  └── Depends on: override-precedence-law.clo (MISSING P0)
+  └── Interacts with: SRM BFT protocol (srm/02-update-protocol-bft.ail)
+
+ARA Bitmask Extension
+  └── Aligns: HRH hook types (bits 32-38) ↔ hrh/overview.ail hook_type enum
+  └── Aligns: ARE tier bits (39-41) ↔ ros-infra-core-catalog.ail authority_tiers
+  └── Aligns: SRM bits (44-47) ↔ srm/02-update-protocol-bft.ail roles
+
+ARA Grant Revocation
+  └── Uses: bitmask bit 37 (ALLOW_HOOK_ANCHOR_SYNC) for propagation
+  └── Impacts: NKC execution graph NODE 4 (mid-execution scenario)
+  └── Governed by: ACME Authority (from ACM consensus shard analysis)
+```
+
+---
+
+## Dependency Map (missing canonical files)
+
+```yaml
+blocking_missing_files:
+  P0:
+    - file: "t:/gopia/olym/constitution/override-precedence-law.clo"
+      blocks: ["acm/x/csa/suggest_consensus_shard.ail"]
+      reason: "ACM/ACME conflict resolution requires Law of Laws"
+
+  P1:
+    - file: "t:/gopia/olym/protocol/amo-loader-protocol.clo"
+      blocks: ["ara/x/csa/suggest_grant_revocation_flow.ail (partial)"]
+      reason: "Revocation propagation protocol overlaps with AMO loader"
+    - file: "t:/gopia/olym/spec/ara-permission-spec.clo"
+      blocks: ["ara/x/csa/refine_bitmask_reserved_allocation.ail"]
+      reason: "No formal ARA spec exists; refinement needs a merge target"
+```
+
+---
+
+## Review Status
+
+```yaml
+review_status:
+  total_refinements: 4
+  pending_review: 4
+  approved: 0
+  merged: 0
+
+  next_action:
+    owner: CRD
+    action: "Review 4 CSA refinement artifacts"
+    priority_order:
+      1: "ara/x/csa/refine_bitmask_reserved_allocation.ail (structural, P2)"
+      2: "nkc/x/csa/refine_execution_graph.ail (structural, P2)"
+      3: "ara/x/csa/suggest_grant_revocation_flow.ail (needs D1-D4 decisions)"
+      4: "acm/x/csa/suggest_consensus_shard.ail (BLOCKED on P0 missing file)"
+
+  session_note: |
+    Tất cả refinements tạo trong session 2026-03-02.
+    Source: CRD RAC Directive — scan t:/docs/infra/** → extract → normalize.
+    Primary infra HTML files (>1MB) không read được trực tiếp;
+    knowledge extracted từ pager files và cross-analysis với existing canon files.
+```

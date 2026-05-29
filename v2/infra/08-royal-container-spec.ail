@@ -1,0 +1,301 @@
+---
+# 👑 Royal Container Spec v1.0 — Đặc tả Chuẩn Cross-module
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-royal-container-spec"
+  version: "1.0.0"
+  status: "CANONICAL — CRD SEALED"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-ROYAL-SPEC-2026-0220"
+  scope: "Cross-module — Loader + Target + Core"
+  rc_id: "RC://royal.container.v1.0"
+
+---
+
+## I. Triết lý Royal Container
+
+Royal Container không phải file đóng gói thông thường.
+
+Royal Container phải:
+- Có **Identity root (AID)**
+- Có **Schema Canon (SRM)**
+- Có **Evidence trace (DAGE)**
+- Có **Signature binding**
+- Có thể verify độc lập (offline-capable)
+
+**Royal không phụ thuộc network.**
+**Royal tự chứng minh chính nó.**
+
+---
+
+## II. Container Philosophy
+
+```
+Royal Artifact = [ Magic Header ] + [ Royal Header ] + [ Payload ] + [ Evidence ] + [ Signature ]
+```
+
+**Nguyên tắc tự chứng:**
+Verification không dựa vào metadata bên ngoài.
+Mọi thứ cần thiết phải nằm BÊN TRONG container.
+
+---
+
+## III. Binary Layout — Canonical Format
+
+### 1. File Header (Fixed 64 bytes)
+
+```rust
+struct RoyalMagic {
+    magic: [u8; 8],        // b"HACE-RYL"
+    version: u16,          // 0x0001
+    flags: u16,            // dành cho tương lai
+    header_len: u32,       // offset tới payload
+    reserved: [u8; 44],
+}
+```
+
+```yaml
+magic_constant:
+  bytes: "48 41 43 45 2D 52 59 4C"
+  string: "HACE-RYL"
+  rationale: "Human-AI Co-Execute - Royal"
+```
+
+---
+
+### 2. Royal Header (Authority Binding)
+
+```rust
+struct RoyalHeader {
+    schema_id: [u8; 32],       // SRM Canon schema identifier
+    artifact_type: u16,        // Xem ArtifactType enum
+    realm_id: u16,             // Execution realm
+    actor_aid_hash: [u8; 32],  // Hash(AID) — không lưu full AID
+    evidence_root: [u8; 32],   // Merkle root từ DAGE evidence events
+    payload_hash: [u8; 32],    // SHA256(payload bytes)
+}
+```
+
+**Quan trọng:** Không lưu full AID trong header.
+Chỉ lưu `Hash(AID)`. Loader sẽ đối chiếu với AID registry.
+
+---
+
+### 3. Payload Section
+
+```yaml
+payload_section:
+  type: "Raw bytes"
+  supported_content:
+    AMO: "Authority Management Object"
+    WASM: "WebAssembly module"
+    MODEL: "ML model weights"
+    DESIGN: "Design artifact (JSON/YAML schema)"
+    LOGIC: "Business logic (compiled)"
+    NEP: "Nano Engine Package bundle"
+    CFP: "Certified Fractal Part bundle"
+  
+  encryption: "Tùy chọn — xử lý bởi target/crypto trước khi đóng gói"
+  max_size: "Không giới hạn ở spec level — giới hạn ở deployment"
+```
+
+---
+
+### 4. Evidence Section
+
+```rust
+struct EvidenceBundle {
+    event_count: u32,
+    events_merkle_proof: Vec<u8>,  // Merkle proof phải match evidence_root
+}
+```
+
+**Yêu cầu:** `Merkle(events) == header.evidence_root`
+Nếu không khớp → HARD DROP (step 4 của Loader).
+
+---
+
+### 5. Signature Section
+
+```rust
+struct RoyalSignature {
+    algo: u16,             // 0x01 = Ed25519 (duy nhất hỗ trợ ở v1.0)
+    signature_len: u16,    // Độ dài signature bytes
+    signature: Vec<u8>,    // Signature bytes
+}
+```
+
+**Input của hàm ký:**
+```
+hash( RoyalHeader || Payload || EvidenceBundle )
+```
+
+---
+
+## IV. ArtifactType Enum
+
+```rust
+pub enum ArtifactType {
+    AMO    = 0x0001,  // Authority Management Object
+    Design = 0x0002,  // Design artifact
+    Model  = 0x0003,  // ML model
+    Logic  = 0x0004,  // Business/WASM logic
+    Nep    = 0x0005,  // Nano Engine Package
+    Cfp    = 0x0006,  // Certified Fractal Part
+}
+```
+
+---
+
+## V. Royal Trust Equation
+
+```yaml
+royal_trust_equation:
+  formula: |
+    RoyalValid ⟺
+      SignatureValid(Ed25519, AID_pubkey)
+      ∧ SchemaValid(schema_id ∈ SRM)
+      ∧ EvidenceValid(Merkle(events) == evidence_root)
+      ∧ ActorAuthorized(actor_aid_hash ∈ DNA_registry)
+  
+  strict_AND: true  # Tất cả 4 điều kiện phải đúng
+  partial_valid: false  # Không có "gần hợp lệ"
+```
+
+---
+
+## VI. Verification Pipeline (Canonical — 8 bước)
+
+```yaml
+verification_pipeline_v1:
+  rule: "Thứ tự TUYỆT ĐỐI — không được đảo lộn"
+  
+  step_1: {name: "Check magic", op: "bytes[0..8] == 'HACE-RYL'"}
+  step_2: {name: "Check version", op: "version == 0x0001"}
+  step_3: {name: "Validate payload_hash", op: "SHA256(payload) == header.payload_hash"}
+  step_4: {name: "Validate evidence_root", op: "Merkle(events) == header.evidence_root"}
+  step_5: {name: "Verify signature", op: "Ed25519.verify(sig, hash(H||P||E), pubkey)"}
+  step_6: {name: "Cross-check DNA registry", op: "actor_aid_hash ∈ DNA_registry"}
+  step_7: {name: "Validate schema via SRM", op: "schema_id ∈ SRM_registry"}
+  step_8: {name: "Emit DAGE event", op: "DAGE.emit(RoyalVerifiedEvent || RoyalRejectedEvent)"}
+  
+  on_any_fail:
+    action: "HARD DROP"
+    no_fallback: true
+    no_warning_mode: true
+    no_silent_ignore: true
+  
+  step_8_note: >
+    Bước 8 luôn xảy ra dù pass hay fail.
+    Evidence về việc có người cố load Royal không hợp lệ cũng là thông tin quan trọng.
+```
+
+---
+
+## VII. Offline Verification Capability
+
+```yaml
+offline_verification:
+  required_locally:
+    - "AID public key (cached từ DNA registry)"
+    - "SRM schema cache"
+    - "DAGE local buffer"
+  
+  not_required:
+    - "Network connection"
+    - "Cloud authentication"
+    - "Real-time registry lookup (cached là đủ)"
+  
+  cache_freshness:
+    dna_registry: "Tối đa 24h"
+    srm_cache: "Theo schema version"
+    note: "Khi online → sync và update cache"
+```
+
+---
+
+## VIII. Versioning Strategy
+
+```yaml
+version_strategy:
+  v1_0:
+    signature_algo: "Ed25519 only"
+    hash_algo: "SHA256 + optional Blake2s"
+    evidence_format: "Merkle proof"
+    status: "CURRENT"
+  
+  v1_1_planned:
+    additions:
+      - "BLS multisig support (cho union scale)"
+      - "Post-quantum signature option"
+    backward_compatible: true
+  
+  v2_0_future:
+    changes: "TBD — cần CRD review"
+    breaking_change: false  # Target
+```
+
+---
+
+## IX. Security Analysis
+
+```yaml
+security_analysis:
+  no_raw_pointer: true
+  no_mutable_external_state: true
+  no_network_dependency: true
+  signature_covers_all: "Header + Payload + Evidence"
+  evidence_merkle: "Proof of evidence completeness"
+  aid_hash_only: "Full AID không rò rỉ vào container"
+  
+  threat_model:
+    forgery: "Bảo vệ bởi Ed25519 signature"
+    tampering: "Bảo vệ bởi payload_hash + evidence_root"
+    replay: "Bảo vệ bởi timestamp trong evidence + DAGE event"
+    impersonation: "Bảo vệ bởi DNA registry cross-check"
+```
+
+---
+
+## X. Implementation Checklist
+
+```yaml
+implementation_checklist:
+  loader_royal:
+    - "✅ Magic check"
+    - "✅ Version check"
+    - "✅ Payload hash verify"
+    - "✅ Evidence root verify"
+    - "✅ Ed25519 signature verify"
+    - "✅ DNA registry cross-check"
+    - "✅ SRM schema validate"
+    - "✅ DAGE event emit"
+  
+  target_seal:
+    - "✅ Import Loader format spec (RoyalHeader, etc.)"
+    - "✅ Compute payload_hash"
+    - "✅ Compute evidence_root"
+    - "✅ Sign với AID"
+    - "✅ Emit DAGE production event"
+  
+  target_package:
+    - "✅ Write magic bytes"
+    - "✅ Serialize RoyalHeader"
+    - "✅ Write payload"
+    - "✅ Write EvidenceBundle"
+    - "✅ Write RoyalSignature"
+    - "✅ Output .royal file"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/royal-container-spec`
+**RC:** `RC://royal.container.v1.0`
+**Scope:** Cross-module (Loader + Target + Core)
+**Status:** CANONICAL — CRD SEALED
+

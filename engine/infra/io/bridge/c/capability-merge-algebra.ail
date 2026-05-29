@@ -1,0 +1,168 @@
+# CAPABILITY MERGE ALGEBRA: Intersection Lattice v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.bridge.c.capability-merge.v1.0.0
+  intent: DEFINE_MERGE_ALGEBRA
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.bridge.c.v1.0.0
+```
+
+---
+
+## I. Core Principle
+
+Bridge uses **capability intersection lattice**, not union.
+
+```yaml
+merge_rule:
+  principle: MIN_SECURITY
+  formula: Federated_Capability = MIN_SECURITY(member_capabilities)
+  reason: Federation must never exceed weakest boundary
+```
+
+---
+
+## II. Security Floor Computation
+
+### 2.1 Security Ranking
+
+```yaml
+security_ranking:
+  order:
+    - hardware_rooted
+    - attested
+    - isolated
+    - none
+  comparison: higher_index = weaker
+```
+
+### 2.2 Algorithm
+
+```yaml
+security_floor:
+  algorithm: min(member.secure_level)
+  result: weakest_security_among_members
+```
+
+---
+
+## III. Memory Model Merge
+
+### 3.1 Memory Ranking
+
+```yaml
+memory_ranking:
+  order:
+    - enclave
+    - bounded
+    - flat
+  comparison: higher_index = weaker
+```
+
+### 3.2 Merge Rule
+
+```yaml
+memory_merge:
+  algorithm: min(member.memory_model)
+  example:
+    input:
+      - linux-gov-sgx: enclave
+      - wasm32-web-core: bounded
+    output: bounded
+```
+
+---
+
+## IV. Scheduler Merge
+
+### 4.1 Scheduler Ranking
+
+```yaml
+scheduler_ranking:
+  order:
+    - multi_thread
+    - single_thread
+    - none
+  comparison: higher_index = weaker
+```
+
+### 4.2 Merge Rule
+
+```yaml
+scheduler_merge:
+  algorithm: min(member.scheduler)
+  result: weakest_scheduler_model
+```
+
+---
+
+## V. Verification Mode Merge
+
+### 5.1 Verification Ranking
+
+```yaml
+verification_ranking:
+  order:
+    - enhanced
+    - standard
+    - none
+  comparison: higher_index = weaker
+```
+
+### 5.2 Merge Rule
+
+```yaml
+verification_merge:
+  algorithm: min(member.verification_mode)
+  result: weakest_verification
+```
+
+---
+
+## VI. Lattice Properties
+
+```yaml
+lattice_properties:
+  idempotent: true
+  commutative: true
+  associative: true
+  deterministic: true
+```
+
+### Proof
+
+```yaml
+idempotent:
+  merge(x, x) = x
+commutative:
+  merge(x, y) = merge(y, x)
+associative:
+  merge(merge(x, y), z) = merge(x, merge(y, z))
+deterministic:
+  same_inputs → same_output
+```
+
+---
+
+## VII. Capability Escalation Check
+
+```yaml
+escalation_check:
+  rule: merged_capabilities <= weakest_member
+  enforcement: runtime_assertion
+  failure: ERR_CAPABILITY_ESCALATION
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.bridge.c.v1.0.0
+  enforced_by: Capability Merge Engine
+  canon_status: CONFIRMED
+```

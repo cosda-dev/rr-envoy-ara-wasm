@@ -1,0 +1,238 @@
+# S-RFN (Surface Reality Feature Name) — Canon v1
+
+```yaml
+header:
+  id: AVS://srfn.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.surface.v1
+  source:
+    - CRD audit (RSN → SRFN reframe)
+    - T:/docs/rosa/rosa/uni-surface-clean.txt
+```
+
+---
+
+## I. Narrative — RSN có nên dùng không?
+
+```
+Ket luan ngan gon:
+  RSN y tuong DUNG, nhung neu giu o muc "UI routing string" thi SAI LOP.
+  Phai nang cap thanh SRFN (Surface RFN) — Authority-bound Surface Address.
+
+Reframe:
+  RSN (Route Surface Name) = naming convention UI
+  SRFN (Surface RFN)       = Authority-bound Identity cho moi diem cham Surface
+
+So sanh:
+  RSN thuong:  avs://trae/forge/main_editor/sidebar/weld_tool
+               -> chi la string, khong co authority, khong co FEH, khong trace
+
+  SRFN (dung): avs.trae.forge.editor.reg.side.p.weld
+               -> co RFN binding, co FEH, co ACM gate, emit DAGE evidence
+
+Neu dung RSN nguyen ban:
+  - UI co the mount bat ky thu gi
+  - Partner co the "chiem vung" system namespace
+  - Khong co evidence (DAGE) cho render event
+  - Vi pham Fractal Invariance
+
+Neu dung SRFN:
+  - Moi diem cham = 1 Reality Artifact co chinh danh
+  - Mount phai qua QIDE -> ACM -> SIE -> DAGE
+  - Partner bi nham phong trong namespace cua ho
+  - AVS tro thanh Reality-addressable surface system
+```
+
+---
+
+## II. SRFN Format
+
+```yaml
+format: "avs.<partner>.<module>.<node>.<region>.<action>"
+
+examples:
+  system:  "avs.hace.surface.navbar.reg.nav.authority_display"
+  partner: "avs.trae.forge.editor.reg.side.p.weld_tool"
+  overlay: "avs.core.authority.overlay.reg.overlay.enforce"
+  voice:   "avs.hace.cli.voice.reg.dock.intent_input"
+
+rules:
+  - "Lowercase dot-separated"
+  - "Partner prefix must match namespace (trae.* only for partner:trae)"
+  - "L0 royal namespace: avs.core.* — no partner override"
+  - "Max 6 segments"
+```
+
+---
+
+## III. SurfaceNode Entity
+
+```yaml
+entity:
+  name: SurfaceNode
+
+  fields:
+    srfn:
+      type: string
+      label: "Surface Reality Feature Name (dot-separated)"
+      example: "avs.trae.forge.editor.reg.side.p.weld"
+
+    feh:
+      type: string
+      label: "Feature Entity Hash — SHA-256 of (srfn + component + version)"
+
+    region:
+      type: string
+      label: "Physical region ID (reg.nav | reg.side.p | ...)"
+
+    component:
+      type: string
+      label: "Dart widget class name"
+      example: "TraeForgeWeldTool"
+
+    authority:
+      type: string
+      label: "Owner: system://hace | partner://trae"
+
+    namespace:
+      type: string
+      label: "Namespace prefix (avs.trae.*)"
+
+    priority:
+      type: int
+      label: "Display priority within region (used only after authority_weight)"
+
+    constraints:
+      type: array
+      label: "Additional rules: [required_locale, min_authority, ...]"
+
+    seal:
+      type: string
+      label: "Alue signature — tamper-evident"
+
+    version:
+      type: string
+    
+    status:
+      type: enum
+      values: [DRAFT, ACTIVE, DEPRECATED, LOCKED]
+```
+
+---
+
+## IV. Region Authority Matrix
+
+```yaml
+regions:
+
+  reg.nav:
+    id: reg.nav
+    desc: "Top Bar — Global identity, breadcrumbs"
+    owner: "system://hace"
+    allowed_namespaces: ["avs.hace.*", "avs.core.*"]
+    authority_level: 80
+    partner_override: false
+
+  reg.side.p:
+    id: reg.side.p
+    desc: "Left Sidebar — Primary partner tools"
+    owner: partner
+    allowed_namespaces: ["avs.<partner>.*"]
+    authority_level: 50
+    partner_override: true
+    max_items: 5
+
+  reg.side.s:
+    id: reg.side.s
+    desc: "Right Sidebar — Contextual/inspector"
+    owner: module
+    allowed_namespaces: ["avs.<module>.*"]
+    authority_level: 40
+
+  reg.main:
+    id: reg.main
+    desc: "Center Stage — Main workspace"
+    owner: atom
+    allowed_namespaces: ["avs.*"]
+    authority_level: 30
+
+  reg.dock:
+    id: reg.dock
+    desc: "Bottom — Terminal, logs, voice intent"
+    owner: "system://hace"
+    allowed_namespaces: ["avs.hace.*", "avs.<partner>.*"]
+    authority_level: 70
+
+  reg.overlay:
+    id: reg.overlay
+    desc: "Floating — Critical alerts, Enforce, ASTC Gate"
+    owner: "royal"
+    allowed_namespaces: ["avs.core.*"]
+    authority_level: 100
+    partner_override: false
+    note: "ONLY Royal authority — no partner access ever"
+```
+
+---
+
+## V. Collision Resolution
+
+```yaml
+collision_resolution:
+  strategy: authority_weighted
+
+  weight_table:
+    royal:   100   # avs.core.*
+    system:  80    # avs.hace.*
+    partner: 50    # avs.<partner>.*
+    user:    10    # display-only overrides
+
+  resolution_order:
+    1: authority_weight     # highest authority wins
+    2: namespace_match      # more specific namespace wins
+    3: priority             # declared priority (tiebreaker)
+    4: timestamp            # earliest registration wins
+
+  rules:
+    - "Partner CANNOT override system namespace (authority_weight 50 < 80)"
+    - "reg.overlay is exclusive to Royal (100) — partner mount rejected always"
+    - "Duplicate SRFN: higher authority_weight replaces lower"
+    - "Same authority: higher priority wins; same priority: first-registered wins"
+```
+
+---
+
+## VI. Mount Pipeline
+
+```yaml
+mount_pipeline:
+  flow:
+    1: "User intent / navigation triggers SRFN"
+    2: "QIDE.resolve_srfn(srfn) -> Vec<SurfaceNode>"
+    3: "ACM.validate(node.authority, node.region)"
+    4: "SIE.validate_labels(node.srfn)"
+    5: "Collision resolution (select best)"
+    6: "Mount component"
+    7: "DAGE.emit('surface.mount', srfn+region)"
+    8: "i18n_engine.resolve(rfn) for labels"
+```
+
+---
+
+## VII. NKC Rules
+
+```yaml
+nkc_rules:
+  SRFN-001: "All SRFN must be resolved via QIDE — no direct string routing"
+  SRFN-002: "Region access must pass ACM (authority_level check)"
+  SRFN-003: "reg.overlay is Royal-only — partner mount always rejected"
+  SRFN-004: "Partner namespace scoped: avs.<partner_id>.* only"
+  SRFN-005: "Every mount emits DAGE event surface.mount (mandatory evidence)"
+  SRFN-006: "FEH must match on mount — tampered nodes rejected"
+  SRFN-007: "Partner cannot exceed authority_weight 50 in any region"
+  SRFN-008: "SRFN dot-format max 6 segments — no arbitrary depth"
+```

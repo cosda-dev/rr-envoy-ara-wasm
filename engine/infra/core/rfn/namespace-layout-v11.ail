@@ -1,0 +1,415 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.rfn.namespace_layout.v1_1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: RFN-CANON-04-NAMESPACE-V11
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  patch_type: NAMESPACE_REFINEMENT
+  patch_version: "1.1"
+  base_version: "1.0"
+  breaking_change: false
+  requires_rehash: false
+  requires_rebind: false
+  trust_root_change: false
+  source_directive: "CEO RFN Layout Refinement — knowledge ↔ engine separation"
+
+---
+
+# RFN — Namespace Layout v1.1
+
+## Mục đích Patch
+
+Patch v1.1 **không thay đổi** cú pháp RFN, resolver pipeline, hay FEH/HRH binding. Patch chuẩn hóa hai điều:
+
+1. **Knowledge tree** tách khỏi runtime — `ha:/know/*` ≠ `<space>:/e/*`
+2. **Royal Root (RR)** làm sovereign root duy nhất cho engine runtime — `<space>:/e/rr/*`
+
+Backward-compatible hoàn toàn với v1.0. FEH hash, SRM registry ID, và Merkle path không cần recompute — chỉ Merkle path tới shard mới cần update nếu path prefix thay đổi.
+
+---
+
+## I. Knowledge Layout (v1.1)
+
+Knowledge tree là **specification**, không phải execution. Không có node nào trong knowledge tree có runtime privilege.
+
+### 1. Core RFN Knowledge
+
+```yaml
+knowledge:
+  core_rfn:
+    root: "ha:/know/infra/core/rfn/*"
+    role: "Canonical specification — syntax, resolver, composite, namespace"
+    authority: "royal"
+    files:
+      - "overview.ail"         # RFN-CANON-00
+      - "syntax.ail"           # RFN-CANON-01
+      - "resolver-model.ail"   # RFN-CANON-02
+      - "composite-stack.ail"  # RFN-CANON-03
+      - "namespace-layout-v11.ail"  # RFN-CANON-04 (this file)
+```
+
+### 2. Engine Knowledge Tree
+
+```yaml
+knowledge:
+  engine_tree:
+    root: "ha:/know/e/"
+    domains:
+      mother:
+        path: "ha:/know/e/mother/{k,s,u,a,m,d,...}"
+        description: "25 Mother Engine canonical specs"
+        per_mother_files:
+          - "overview.ail"
+          - "architecture.ail"
+          - "execution.ail"
+          - "rfn-binding.ail"
+      me:
+        path: "ha:/know/e/me/*"
+        description: "Macro Engine specs"
+      ape:
+        path: "ha:/know/e/ape/*"
+        description: "Actor Processing Execute specs"
+      avs:
+        path: "ha:/know/e/avs/*"
+        description: "Surface layer specs"
+      infra:
+        path: "ha:/know/e/infra/*"
+        description: "RR / load / target / refine infrastructure"
+    constraint:
+      - "Knowledge ≠ execution — zero runtime privilege"
+      - "No implicit authority inheritance from knowledge path"
+      - "Knowledge tree có thể đọc bởi bất kỳ authorized Engine"
+```
+
+### 3. Knowledge Tree Map (tổng quan)
+
+```
+ha:/know/
+  infra/
+    core/
+      rfn/*            ← Core RFN Knowledge (this spec)
+      feh/*            ← FEH specs
+      hrh/*            ← HRH specs
+      srm/*            ← SRM specs
+      ara/*            ← ARA specs
+      acm/*            ← ACM specs
+      nkc/*            ← NKC specs
+  e/
+    mother/
+      k/*              ← Kernel mother knowledge
+      s/*              ← Storage mother knowledge
+      u/*              ← Utility mother knowledge
+      a/*              ← Authority mother knowledge
+      m/*              ← Manifest mother knowledge
+      d/*              ← Data mother knowledge
+      [...]            ← 19 remaining mothers
+    me/*               ← Macro Engine knowledge
+    ape/*              ← APE knowledge
+    avs/*              ← AVS surface knowledge
+    infra/*            ← Infra engine knowledge
+```
+
+---
+
+## II. Runtime Namespace (v1.1)
+
+Runtime là **execution space**. Authority rules và FEH binding áp dụng tại đây.
+
+### 1. Royal Root — Sovereign Canon
+
+```yaml
+runtime:
+  royal_root:
+    path: "<space>:/e/rr/"
+    description: "Sovereign Canon — immutable, FEH-bound, SRM-registered"
+    properties:
+      deterministic: true
+      single_global_trust_root: true
+      feh_required: true
+      srm_registered: true
+      overrideable: false
+    subdomains:
+      rfn:
+        path: "<space>:/e/rr/rfn/{k,s,a,u,b,d,e,rc,...}"
+        description: "25 Mother Engine canonical RFN roots — immutable binding"
+      infra:
+        path: "<space>:/e/rr/infra/<mod>/<engine>/*"
+        description: "Royal deterministic infra — Global trust root owner"
+        examples:
+          - "co:/e/rr/rfn/core/resolver/*"
+          - "co:/e/rr/infra/load/runtime/*"
+```
+
+### 2. Partner Macro Engine
+
+```yaml
+runtime:
+  partner_me:
+    path: "<space>:/e/<partner>/me/<engine>/<mod>"
+    description: "Partner Macro Engine — FEH-bound, HRH-governed"
+    examples:
+      - "ha:/e/hace/me/refine/splitter"
+      - "co:/e/t3c/me/indexer/core"
+    constraints:
+      - "no_access_rr: true — không được đọc hay gọi /e/rr/*"
+      - "feh_required: true"
+      - "hrh_governed: true"
+      - "inject_only_via: HRH"
+```
+
+### 3. Partner APE
+
+```yaml
+runtime:
+  partner_ape:
+    path: "<space>:/e/<partner>/ape/*"
+    description: "Actor Processing Execute — customization layer"
+    role:
+      - "Actor execution customization"
+      - "Plug / Hook / ADT extensions"
+    constraints:
+      - "no_authority_escalation: true"
+      - "feh_required: true"
+      - "hrh_hookpoints_only: true"
+```
+
+### 4. Partner AVS (Surface)
+
+```yaml
+runtime:
+  partner_avs:
+    path: "<space>:/e/<partner>/avs/*"
+    description: "Surface presentation layer"
+    role:
+      - "Theme / layout / widget"
+      - "Bound by FEH contract"
+    constraints:
+      - "authority: none"
+      - "feh_bound: true"
+      - "no_direct_engine_call: true"
+```
+
+### 5. Runtime Namespace Map (tổng quan)
+
+```
+<space>:/e/
+  rr/                          ← Royal Root (Sovereign)
+    rfn/
+      k/*, s/*, u/*, a/*, ...  ← 25 Mother canonical roots
+    infra/
+      <mod>/<engine>/*         ← Royal infra engines
+  <partner>/                   ← Extension Zones
+    me/<engine>/<mod>          ← Macro Engines
+    ape/*                      ← APE layer
+    avs/*                      ← Surface layer
+```
+
+---
+
+## III. Deterministic Boundary Rules
+
+```yaml
+boundary_rules:
+  rule_1:
+    id: "BR-01"
+    name: "Royal RR Sovereignty"
+    statement: "/e/rr/* is sovereign — cannot be overridden by partner"
+    enforcement: RESOLVER_GATE
+
+  rule_2:
+    id: "BR-02"
+    name: "Partner FEH Bind Required"
+    statement: "Partner engines MUST bind via FEH before execute"
+    enforcement: FEH_BINDING_LAYER
+
+  rule_3:
+    id: "BR-03"
+    name: "HRH Hookpoint Restriction"
+    statement: "HRH only injects at declared hookpoints — no arbitrary injection"
+    enforcement: HRH_REGISTRATION_GATE
+
+  rule_4:
+    id: "BR-04"
+    name: "Knowledge Tree Privilege Zero"
+    statement: "Knowledge tree has zero execution privilege — read-only spec"
+    enforcement: RUNTIME_LOADER
+
+  rule_5:
+    id: "BR-05"
+    name: "Partner Cannot Shadow RR"
+    statement: "∀ r ∈ /e/<partner>/*, r ⊄ /e/rr/*"
+    enforcement: NAMESPACE_VALIDATOR
+    formal: "MUST hold at all epochs"
+```
+
+---
+
+## IV. Resolver Classification Order (v1.1 Update)
+
+Resolver ưu tiên resolve theo thứ tự cố định:
+
+```yaml
+resolver_classification_order:
+  1:
+    class: royal_rr
+    path: "<space>:/e/rr/*"
+    priority: HIGHEST
+    overrideable: false
+  2:
+    class: partner_me
+    path: "<space>:/e/<partner>/me/*"
+    priority: HIGH
+    constraints: [feh_required, hrh_governed, no_rr_access]
+  3:
+    class: partner_ape
+    path: "<space>:/e/<partner>/ape/*"
+    priority: MEDIUM
+    constraints: [feh_required, no_authority_escalation]
+  4:
+    class: partner_avs
+    path: "<space>:/e/<partner>/avs/*"
+    priority: LOW
+    constraints: [authority_none, feh_bound]
+
+binding_rules:
+  rr_overrideable: false
+  partner_cannot_override_rr: true
+  partner_inject_only_via: "HRH hookpoints"
+```
+
+---
+
+## V. Migration Rules (v1.0 → v1.1)
+
+```yaml
+migration:
+  version_from: "1.0"
+  version_to: "1.1"
+  scope: "Namespace prefix alignment"
+
+  path_mapping:
+    - old: "/infra/core/rfn/*"
+      new: "<space>:/e/rr/rfn/*"
+      type: RUNTIME_PATH
+    - old: "/infra/core/*"
+      new: "<space>:/e/rr/infra/*"
+      type: RUNTIME_PATH
+    - old: "/me/<partner>/*"
+      new: "<space>:/e/<partner>/me/*"
+      type: PARTNER_EXTENSION
+    - old: "/ape/<partner>/*"
+      new: "<space>:/e/<partner>/ape/*"
+      type: PARTNER_EXTENSION
+
+  preservation_rules:
+    - "FEH hash: PRESERVED — formula unchanged"
+    - "SRM registry_id: PRESERVED — record unchanged"
+    - "HRH hook_id: PRESERVED — namespace unchanged"
+    - "Merkle path: RECOMPUTE only if path prefix changes"
+    - "AMO content hash: PRESERVED — content unchanged"
+
+  migration_constraint:
+    requires_rehash: false
+    requires_rebind: false
+    trust_root_change: false
+    breaking_change: false
+```
+
+---
+
+## VI. Mental Model (Final)
+
+```yaml
+mental_model:
+  knowledge:
+    root: "ha:/know/e/*"
+    nature: "Specification — read only"
+    privilege: "ZERO runtime"
+
+  runtime:
+    canon: "<space>:/e/rr/*"
+    canon_nature: "Sovereign — immutable"
+    extensions: "<space>:/e/<partner>/*"
+    extension_nature: "Bounded — FEH-required, HRH-governed"
+
+  invariant:
+    knowledge_ne_runtime: true
+    rr_is_sovereign: true
+    partner_bound_by_feh_hrh: true
+```
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: RfnNamespaceLayout
+  fields:
+    namespace_class:
+      type: string
+      label: "Loại namespace"
+      values: [KNOWLEDGE_CORE, KNOWLEDGE_ENGINE, RUNTIME_RR, RUNTIME_PARTNER_ME, RUNTIME_PARTNER_APE, RUNTIME_PARTNER_AVS]
+    path_template:
+      type: string
+      label: "Path template (với placeholders)"
+      examples:
+        - "ha:/know/infra/core/rfn/*"
+        - "<space>:/e/rr/rfn/{mother}/*"
+        - "<space>:/e/<partner>/me/<engine>/<mod>"
+    authority_level:
+      type: string
+      label: "Mức thẩm quyền"
+      values: [ROYAL_SOVEREIGN, PARTNER_BOUNDED, SURFACE_NONE, KNOWLEDGE_ZERO]
+    feh_required:
+      type: boolean
+      label: "Bắt buộc FEH binding trước execute"
+    hrh_governed:
+      type: boolean
+      label: "Chịu sự quản lý của HRH"
+    overrideable:
+      type: boolean
+      label: "Có thể bị override bởi partner"
+      note: "MUST be false for royal_rr"
+
+cross_links:
+  syntax:
+    doc: "t:/hace/.know/infra/core/rfn/syntax.ail"
+    relationship: "Syntax rules apply uniformly across all namespace classes"
+  resolver:
+    doc: "t:/hace/.know/infra/core/rfn/resolver-model.ail"
+    relationship: "Resolver classification order derived from namespace hierarchy"
+  feh:
+    doc: "t:/hace/.know/infra/core/feh/overview.ail"
+    relationship: "FEH binding required for all RUNTIME_PARTNER_* namespaces"
+  hrh:
+    doc: "t:/hace/.know/infra/core/hrh/overview.ail"
+    relationship: "HRH governs all PARTNER hooks — no arbitrary injection allowed"
+
+validation:
+  royal_rr_overrideable:
+    rule: "namespace_class == RUNTIME_RR → overrideable MUST be false"
+    failure: RR_SOVEREIGNTY_VIOLATION
+  partner_feh:
+    rule: "RUNTIME_PARTNER_* → feh_required MUST be true"
+    failure: PARTNER_ENGINE_UNBOUND
+  knowledge_privilege:
+    rule: "KNOWLEDGE_* → authority_level MUST be KNOWLEDGE_ZERO"
+    failure: KNOWLEDGE_PRIVILEGE_ESCALATION
+  partner_no_shadow_rr:
+    rule: "∀ partner_path: NOT startswith('/e/rr/')"
+    failure: PARTNER_SHADOWS_RR
+
+rfn_patch_metadata:
+  version: "1.1"
+  type: "namespace-refinement"
+  sealed: false
+  applied_to:
+    - "t:/hace/.know/infra/core/rfn/overview.ail (header + cross_links updated)"
+    - "t:/hace/.know/infra/core/rfn/resolver-model.ail (classification order added)"
+    - "t:/hace/.know/infra/core/rfn/namespace-layout-v11.ail (this file — new)"
+```

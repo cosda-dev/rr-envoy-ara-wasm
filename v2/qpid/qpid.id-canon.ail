@@ -1,0 +1,562 @@
+# ROS ID Canon Spec v1.0
+<!-- AIL Document | SMF://hk.qpid.id-canon.v1 | vi-85 -->
+
+---
+
+```yaml
+header:
+  id: SMF://hk.qpid.id-canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  domain: identity.canon
+  created: "2025-11-01"
+  seal_required: true
+  tags: [qpid, canon, ros-id, specification, migration]
+```
+
+---
+
+## 1. Tuyên bố Canon
+
+**ROS ID Canon Spec v1.0** là văn bản quy chuẩn bắt buộc cho toàn bộ ROS Ecosystem.
+
+> UUID/ULID/random-string-id bị **DEPRECATED** kể từ thời điểm này.  
+> Mọi module ROS phải tuân thủ QPID framework theo lộ trình migration 3 phase.
+
+```yaml
+canon_declaration:
+  document_id: "AA-ROS-ID-CANON-V1.0"
+  type: CANON_SPEC
+  status: PROPOSED       # → ACTIVE sau khi CRD seal
+  seal_required: true
+  authority: CRD
+  compatibility:
+    replaces: [UUIDv4, ULID, random_string_id]
+    migration_mode: [dual, qpid_primary, qpid_native]
+```
+
+---
+
+## 2. Nguyên tắc cốt lõi
+
+Bảy nguyên tắc không thể vi phạm:
+
+```yaml
+core_principles:
+  deterministic_structure:
+    rule: "ID phải có cấu trúc xác định, có thể predict từ schema"
+    forbidden: "ID ngẫu nhiên thuần túy"
+
+  self_describing_identity:
+    rule: "Đọc ID phải hiểu được entity, không cần lookup DB"
+    forbidden: "Opaque random string"
+
+  authority_embedding_optional:
+    rule: "Trust score và authority flag có thể nhúng trong ID"
+    note: "Optional nhưng recommended cho actor ID"
+
+  routing_pattern_matchable:
+    rule: "Relay phải route được chỉ từ ID pattern, không inspect payload"
+    pattern_syntax: "wildcard-dot-notation"
+
+  forward_compatible_versioning:
+    rule: "Mọi ID đều có version field, không bao giờ breaking change mà không bump version"
+
+  no_raw_random_id_allowed:
+    rule: "Cấm tuyệt đối raw UUID/ULID/random trong production code"
+    enforcement: compile_time_via_trait
+
+  schema_registry_as_source_of_truth:
+    rule: "SchemaCB là nguồn sự thật duy nhất. ID không có schema = không hợp lệ"
+```
+
+---
+
+## 3. Encoding & kỹ thuật
+
+```yaml
+encoding_spec:
+  default_encoding: base58
+  binary_mode: true
+  checksum_algorithm: blake3_truncated_8bytes
+  entropy:
+    minimum_bytes: 8
+    recommended_bytes: 12
+    source: os_secure_rng
+    note: "Entropy KHÔNG được sinh trong engine — caller inject vào"
+
+  timestamp:
+    format: unix_ms
+    drift_window_max: 300000   # 5 phút
+    note: "Timestamp tương lai > 5 phút bị reject"
+
+  admt_compression:
+    enabled: true
+    examples:
+      VIETNAM_HO_CHI_MINH: VNHCM
+      ECOMMERCE_USER_123: EU123
+      SHOPPING: SH
+      IN_TRANSIT: TR
+      TRUST_SCORE_92: T92
+    compression_ratio: "70-83%"
+```
+
+---
+
+## 4. Canon field specs — từng biến thể
+
+### 4.1 QPID
+
+```yaml
+QPID_spec:
+  format: "QPID:{version}.{namespace}.{entity_type}.{region}.{entropy}.{timestamp}"
+  max_length_bytes: 96
+  fields:
+    version:
+      type: u8
+      required: true
+      example: "v4"
+    namespace:
+      type: string
+      required: true
+    entity_type:
+      type: string
+      required: true
+    region:
+      type: string
+      required: false
+    entropy:
+      type: base58
+      min_bytes: 8
+    timestamp:
+      type: unix_ms
+      required: true
+```
+
+### 4.2 AID
+
+```yaml
+AID_spec:
+  format: "AID:{version}.{actor_class}.{region}.{trust}.{entropy}"
+  fields:
+    version:
+      type: u8
+    actor_class:
+      type: enum
+      values: [HI, BIZ, AIA, CIE, TIA, SW, HW]
+      label:
+        HI: "Human Individual"
+        BIZ: "Business / Organization"
+        AIA: "AI Agent"
+        CIE: "Chain Integration Entity"
+        TIA: "Trust Infrastructure Actor"
+        SW: "Software Component"
+        HW: "Hardware / Device"
+    region:
+      type: string
+      encoding: admt_compact
+    trust:
+      type: u8
+      range: "0-100"
+    entropy:
+      type: base58
+      min_bytes: 10
+  # ALPE note: label field có thể mở rộng ar/zh/pt/vi bởi ALPE engine
+  alpe_ready:
+    label_locales: [en, vi, ar, zh, pt]
+    expansion_key: actor_class
+```
+
+### 4.3 QTX
+
+```yaml
+QTX_spec:
+  format: "QTX:{version}.{rc_type}.{caller}.{callee}.{timestamp}.{entropy}"
+  fields:
+    version:
+      type: u8
+    rc_type:
+      type: string
+      note: "Rule Contract type governing this transaction"
+    caller:
+      type: AID
+    callee:
+      type: AID
+    timestamp:
+      type: unix_ms
+    entropy:
+      type: base58
+      min_bytes: 12
+```
+
+### 4.4 QCA
+
+```yaml
+QCA_spec:
+  format: "QCA:{version}.{domain}.{hash}"
+  fields:
+    version:
+      type: u8
+    domain:
+      type: string
+      note: "Content domain namespace"
+    hash:
+      type: blake3_256
+      encoding: base58
+```
+
+### 4.5 QIA
+
+```yaml
+QIA_spec:
+  variants: [QIA-S, QIA-M]
+  QIA_S:
+    format: "QIA-S:{version}.{node}.{session}.{entropy}"
+  QIA_M:
+    format: "QIA-M:{version}.{timeline}.{timestamp}.{entropy}"
+```
+
+### 4.6 QA & QQ & CVID
+
+```yaml
+QA_spec:
+  format: "QA:{version}.{service}.{caller}.{timestamp}"
+
+QQ_spec:
+  format: "QQ:{version}.{query_hash}.{timestamp}"
+
+CVID_spec:
+  format: "CVID:{version}.{device_class}.{region}.{entropy}"
+```
+
+---
+
+## 5. Binary Compact Mode
+
+Chế độ nhị phân 32-48 bytes cho network và storage tối ưu:
+
+```yaml
+binary_compact_layout:
+  total_max_bytes: 48
+  fields:
+    version:
+      offset: 0
+      size_bytes: 1
+      type: u8
+    family:
+      offset: 1
+      size_bytes: 1
+      type: u8
+      encoding: "QPID=0x01, AID=0x02, QTX=0x03, QCA=0x04, QIA=0x05, QA=0x06, QQ=0x07, CVID=0x08, QED=0x09"
+    namespace_hash:
+      offset: 2
+      size_bytes: 4
+      algorithm: blake3_truncated
+    region_hash:
+      offset: 6
+      size_bytes: 4
+      algorithm: admt_packed
+    timestamp:
+      offset: 10
+      size_bytes: 8
+      type: u64_ms
+    entropy:
+      offset: 18
+      size_bytes: variable
+      note: "Điền đến byte 40"
+    checksum:
+      offset: 40
+      size_bytes: 8
+      algorithm: blake3_truncated
+
+  feature_map:
+    no_std: [generate, validate, binary_codec]
+    alloc:  [generate, validate, binary_codec, base58_text]
+    std:    [generate, validate, binary_codec, base58_text, os_rng]
+```
+
+---
+
+## 6. Validation Rules
+
+```yaml
+validation_rules:
+  structural:
+    - must_start_with_family_prefix
+    - version_must_be_in_supported_set
+    - entropy_must_meet_minimum_bytes
+    - timestamp_not_future_exceeding_5min
+    - checksum_must_match_if_present
+
+  business_logic:
+    trust_score: "range 0-100, reject ngoài range"
+    timestamp:   "reject nếu sai format hoặc drift > 5min"
+    entropy:     "reject nếu < 8 bytes sau decode"
+
+  security:
+    checksum_verification: "nếu có checksum → phải verify"
+    entropy_sufficiency:   "min 8 bytes, recommend 12 bytes"
+    replay_protection:     "timestamp_window + entropy_uniqueness"
+
+  trust:
+    threshold_default: 30
+    historical_weight: 0.5
+    current_weight:    0.5
+```
+
+---
+
+## 7. Routing Rules
+
+```yaml
+routing_rules:
+  pattern_syntax: "wildcard-dot-notation"
+  mechanism: "prefix match — zero inspect payload"
+
+  routing_table:
+    - pattern: "QTX:*.AABC→AAFC.*"
+      scope: intra_alliance
+      trust_required: T5
+      relay_path: "DAGE → RAC → AIRX"
+      description: "Giao dịch nội liên minh"
+
+    - pattern: "QTX:*.AAFC→AAUC.*"
+      scope: union_aggregation
+      trust_required: T7
+      relay_path: "RAC → APBX → StableChain"
+      description: "Tổng hợp bằng chứng"
+
+    - pattern: "QTX:*.AABC→AAOC.*"
+      scope: cross_alliance
+      trust_required: T8
+      relay_path: "DAGE → APBX → ALINK"
+      description: "Liên minh ngoài"
+
+    - pattern: "QCA:*.PROOF.*"
+      scope: proof_content
+      trust_required: T7
+      relay_path: "APBX → RAC → AABC"
+
+    - pattern: "QCA:*.IMG|VID.*"
+      scope: media_content
+      trust_required: T5
+      relay_path: "DAGE → FUGA → Orbit"
+
+    - pattern: "QIA-S:*@TR&*"
+      scope: transit_state
+      trust_required: T4
+      relay_path: "DAGE → RAC → AIRX"
+
+    - pattern: "QIA-H:*#on_*"
+      scope: hook_driven
+      trust_required: T6
+      relay_path: "DAGE → HookEngine"
+
+    - pattern: "QQ://*"
+      scope: distributed_query
+      trust_required: T3
+      relay_path: "QueryRouter → Nodes"
+```
+
+---
+
+## 8. Security Model
+
+```yaml
+security_model:
+  entropy_source: os_secure_rng
+  replay_protection:
+    mechanism: "timestamp_window + entropy_uniqueness"
+    window_ms: 300000
+
+  collision_strategy:
+    detection: "hash-index-scan"
+    resolution: entropy_regeneration
+
+  security_levels:
+    public:
+      code: 0
+      readable_by: anyone
+      examples: [location, timestamp]
+    protected:
+      code: 1
+      readable_by: "authenticated actors"
+      examples: [trust_score, device_type]
+    confidential:
+      code: 2
+      readable_by: "authorized actors only"
+      examples: [identity, behavioral_profile]
+    secret:
+      code: 3
+      readable_by: "multi-sig required"
+      examples: [master_seed, governance_keys]
+
+  zk_ready:
+    prove_trust_threshold: true
+    prove_ownership: true
+    prove_membership: true
+    note: "QPID hỗ trợ Zero-Knowledge Proof mà không tiết lộ giá trị thực"
+```
+
+---
+
+## 9. Storage Profile
+
+```yaml
+storage_profile:
+  index_strategy: "prefix-index + entropy-suffix"
+  recommended_databases: [rocksdb, sled, redis]
+  binary_storage: preferred
+
+  size_reference:
+    use_case            : [bytes, example]
+    IoT_sensor          : [12, "SENSOR:TEMP:23.5"]
+    mobile_app          : [16, "USER:VN:HCM:92"]
+    e_commerce          : [24, "EU123VNHCM20251101SH"]
+    financial_tx        : [32, "TXN:AID001:50000:92"]
+    blockchain_address  : [64, "0x8aB4cD..."]
+    encrypted_payload   : [128, "ENC:AES256:..."]
+    enterprise_document : [256, "DOC:CONTRACT:2025..."]
+```
+
+---
+
+## 10. Migration Policy
+
+Lộ trình 3 phase — không thể skip phase:
+
+```yaml
+migration_policy:
+
+  phase_1_dual_mode:
+    name: "Dual ID Mode"
+    description: "Song song UUID legacy và QPID mới"
+    allow_legacy_uuid: true
+    require_qpid: true
+    rust_struct: |
+      pub struct RosId {
+          pub legacy_uuid: Option<String>,
+          pub qpid: String,
+      }
+
+  phase_2_qpid_primary:
+    name: "QPID Primary"
+    description: "QPID là ID chính, UUID chỉ cho backward compatibility"
+    allow_legacy_uuid: optional
+    require_qpid: true
+    note: "Legacy UUID không được sinh mới, chỉ read-only"
+
+  phase_3_qpid_native:
+    name: "Full QPID Native"
+    description: "Xóa hoàn toàn UUID dependency"
+    allow_legacy_uuid: false
+    require_qpid: true
+    removal_target_version: "2.0.0"
+
+  forbidden_in_all_phases:
+    - uuid::Uuid::new_v4()
+    - ulid::Ulid::new()
+    - "rand::random::<String>()"
+    - "any raw random string as ID"
+```
+
+---
+
+## 11. HK Integration
+
+```yaml
+hk_integration:
+  note: "Helio Know (HKTE) dùng QPID làm identity layer"
+  mapping:
+    hk_object_id:      QCA
+    hk_transaction_id: QTX
+    hk_actor_id:       AID
+    hk_stream_id:      QIA
+    hk_node_id:        AID
+    hk_policy_id:      QCA
+    hk_chronicle:      QTX
+    hk_federation:     QIA
+
+  topology:
+    HKT_Cloud:   "Helio Cloud node — AID identity"
+    HKT_MDA:     "Macro Decentralized Actor trên Comet — AID + QIA"
+    MTK_RDA:     "Reality Device Application trên Hace — CVID + QIA-S"
+```
+
+---
+
+## 12. ALPE Extension Points
+
+Thiết kế sẵn cho **ALPE (Alliance Language Processing Engine)** mở rộng đa ngôn ngữ:
+
+```yaml
+alpe_extension_points:
+  principle: "Tất cả field names và enum values dùng English chuẩn"
+  locale_expansion:
+    current: [en, vi]
+    planned: [ar, zh, pt, fr, es, ja, ko]
+    mechanism: "label field với locale key"
+
+  field_design_rule:
+    field_id:    "snake_case English — immutable, machine key"
+    label:       "display text — localizable by ALPE"
+    description: "human-readable — localizable by ALPE"
+
+  example:
+    actor_class_field:
+      field_id: actor_class
+      type: enum
+      values: [HI, BIZ, AIA, CIE, TIA, SW, HW]
+      labels:
+        en:
+          HI: "Human Individual"
+          AIA: "AI Agent"
+        vi:
+          HI: "Cá nhân"
+          AIA: "AI Đại diện"
+        # ar, zh, pt: ALPE sẽ bổ sung
+```
+
+---
+
+## 13. Rust Trait Contract
+
+Module ROS bắt buộc implement trait sau:
+
+```yaml
+rust_trait_contract:
+  trait: IdentityProvider
+  methods:
+    generate_aid:
+      input: AidData
+      output: "String (AID format)"
+    generate_qpid:
+      input: QpidData
+      output: "String (QPID format)"
+    generate_qtx:
+      input: QtxData
+      output: "String (QTX format)"
+    validate:
+      input: "&str"
+      output: bool
+  enforcement: "mọi module ROS phải inject trait này — compile-time enforcement"
+  no_std_compatible: true
+```
+
+---
+
+```yaml
+# --- References ---
+related_docs:
+  - SMF://hk.qpid.overview.v1
+  - SMF://hk.qpid.variants.v1
+  - SMF://hk.qpid.qide.v1
+
+changelog:
+  - version: "1.0.0"
+    date: "2025-11-01"
+    note: "Initial canon — ROS ID Canon Spec v1.0 | CRD seal pending"
+```

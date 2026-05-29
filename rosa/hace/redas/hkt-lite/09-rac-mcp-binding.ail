@@ -1,0 +1,290 @@
+---
+header:
+  id: SMF://rda.hkt-lite.rac-mcp-binding.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA→CRD
+  domain: knowledge.integration.rac-mcp
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design-v1.2.html"
+  location: "ha:/.know/rda/hkt-lite/09-rac-mcp-binding.ail"
+  created: "2026-02-27"
+  sealed: false
+  tags: [hkt-lite, rac-mcp, binding, contract, policy, runtime, rust-trait]
+---
+
+# HKT Lite ↔ RAC-MCP Binding Contract v1.0
+
+**RAC-MCP** (Runtime Access Control — Model Control Plane) là tầng kiểm soát
+quyền truy cập và điều phối model trong ROS Era 5. **HKT lite** cung cấp
+canon knowledge cho RAC-MCP để resolve policy tại runtime. Đây là đặc tả
+binding contract giữa hai thành phần.
+
+## I. Quan hệ Architecture
+
+```
+                  ┌─────────────────┐
+    Query policy  │                 │  Check AFC
+  ──────────────► │   RAC-MCP       │◄─────────────
+                  │  (Runtime       │
+  ◄────────────── │   Control)      │─────────────►
+    Policy result │                 │  Domain canon
+                  └────────┬────────┘
+                           │ HktLiteProvider trait
+                           ▼
+                  ┌─────────────────┐
+                  │   HKT lite      │
+                  │  (Local store)  │
+                  │  index.db       │
+                  └─────────────────┘
+```
+
+**Vai trò:**
+- **HKT lite** = knowledge provider (read-only từ RAC-MCP perspective)
+- **RAC-MCP** = consumer — query canon để validate context + policy
+- **Không bao giờ** RAC-MCP ghi ngược vào HKT lite
+
+## II. HktLiteProvider Trait (Rust)
+
+```rust
+/// Binding contract — HKT lite implements, RAC-MCP consumes
+pub trait HktLiteProvider: Send + Sync {
+    /// Lấy KnowObject theo exact hash
+    fn get_by_hash(
+        &self,
+        hash: [u8; 32],
+    ) -> Result<Option<KnowObject>, HktError>;
+
+    /// Query tất cả objects trong một domain
+    fn query_domain(
+        &self,
+        domain: &str,
+    ) -> Result<Vec<KnowObject>, HktError>;
+
+    /// Query theo AFC (Authority Flow Code)
+    fn query_afc(
+        &self,
+        afc: u32,
+    ) -> Result<Vec<KnowObject>, HktError>;
+
+    /// Validate header của một KnowObject (version + hash)
+    fn verify_header(
+        &self,
+        obj: &KnowObject,
+    ) -> Result<HeaderValidity, HktError>;
+
+    /// Lookup AID (Actor Intent Designator) canonical record
+    fn get_aid_canonical(
+        &self,
+        aid: &str,
+    ) -> Result<Option<KnowObject>, HktError>;
+
+    /// Check existence của AFC trong index
+    fn afc_exists(
+        &self,
+        afc: u32,
+    ) -> Result<bool, HktError>;
+}
+```
+
+## III. Policy Resolve Flow
+
+Sequence khi RAC-MCP cần resolve policy:
+
+```
+RAC-MCP                          HKT lite
+   │                                │
+   │─── query_domain("ros.policy") ─►│
+   │◄── Vec<KnowObject> ────────────│
+   │                                │
+   │─── query_afc(1042) ────────────►│
+   │◄── Vec<KnowObject> ────────────│
+   │                                │
+   │─── verify_header(obj) ─────────►│
+   │◄── HeaderValidity::Valid ───────│
+   │                                │
+   │  [Apply policy logic]          │
+   │                                │
+   │─── afc_exists(1042) ───────────►│
+   │◄── true ───────────────────────│
+```
+
+**Version monotonic check:** RAC-MCP phải từ chối policy nếu version trong
+KnowObject thấp hơn version đang active trong runtime context.
+
+```rust
+fn resolve_policy(
+    provider: &dyn HktLiteProvider,
+    domain: &str,
+    afc: u32,
+) -> PolicyDecision {
+    let objects = provider.query_afc(afc)
+        .expect("HKT lite unavailable");
+
+    let valid_objects: Vec<_> = objects.iter()
+        .filter(|o| {
+            matches!(
+                provider.verify_header(o),
+                Ok(HeaderValidity::Valid)
+            )
+        })
+        .collect();
+
+    if valid_objects.is_empty() {
+        return PolicyDecision::Reject(RejectReason::NoCanonFound);
+    }
+
+    // Chọn object version cao nhất
+    let latest = valid_objects.iter()
+        .max_by(|a, b| compare_semver(&a.version, &b.version))
+        .unwrap();
+
+    PolicyDecision::Approve {
+        canon_hash: latest.object_hash,
+        version:    latest.version.clone(),
+    }
+}
+```
+
+## IV. Interface Transport Options
+
+Ba phương thức kết nối theo deployment mode:
+
+```yaml
+entity:
+  name: HktTransport
+  fields:
+    mode_embedded:
+      type: string
+      label: "Direct Rust trait (same process)"
+      use_case: "Embedded ARE-lite (Phase-0, Windows single binary)"
+      latency: "~0μs (function call)"
+    mode_ipc:
+      type: string
+      label: "Windows Named Pipe"
+      use_case: "ARE service mode (Phase-1+)"
+      latency: "~100μs"
+      pipe_name: "\\\\.\\pipe\\hkt_lite_rac"
+    mode_grpc:
+      type: string
+      label: "gRPC loopback (optional)"
+      use_case: "Multi-device / network scenarios"
+      latency: "~1ms"
+      endpoint: "127.0.0.1:50051"
+```
+
+**Phase-0 (Windows):** dùng `mode_embedded` — RAC-MCP và HKT lite cùng process,
+binding qua Rust trait object (`Arc<dyn HktLiteProvider>`).
+
+## V. Error Types
+
+```rust
+#[derive(Debug)]
+pub enum HktError {
+    /// Index DB không accessible
+    StorageUnavailable(String),
+    /// Hash không hợp lệ
+    InvalidHash,
+    /// Object không tìm thấy (không phải lỗi — trả None)
+    NotFound,
+    /// Version conflict — object stale
+    VersionConflict { current: String, found: String },
+    /// Seal bị break — integrity violation
+    SealBroken,
+}
+
+#[derive(Debug)]
+pub enum HeaderValidity {
+    Valid,
+    InvalidHash,
+    VersionNotMonotonic,
+    DomainMismatch,
+    Expired,
+}
+
+#[derive(Debug)]
+pub enum PolicyDecision {
+    Approve { canon_hash: [u8;32], version: String },
+    Reject(RejectReason),
+}
+
+#[derive(Debug)]
+pub enum RejectReason {
+    NoCanonFound,
+    VersionTooOld,
+    IntegrityFailed,
+}
+```
+
+## VI. RIPE Snapshot Binding
+
+HKT lite cung cấp thêm cho RAC-MCP khả năng verify namespace:
+
+```rust
+/// Binding với RIPE snapshot — offline mode
+pub trait RipeBinding {
+    /// Verify rằng header_id thuộc RIPE namespace hợp lệ
+    fn verify_ripe_namespace(
+        &self,
+        header_id: &str,
+    ) -> Result<RipeNamespaceStatus, HktError>;
+
+    /// Lấy RIPE binding hash (deterministic)
+    fn get_ripe_binding_hash(
+        &self,
+        canon_doc_hash: [u8; 32],
+    ) -> Result<[u8; 32], HktError>;
+}
+
+/// RIPEBindingHash = SHA3-256(0xR1 || ripe_snapshot_hash || canon_doc_hash)
+fn compute_ripe_binding_hash(
+    ripe_snapshot_hash: [u8; 32],
+    canon_doc_hash: [u8; 32],
+) -> [u8; 32] {
+    let mut hasher = Sha3_256::new();
+    hasher.update(&[0xR1]);
+    hasher.update(&ripe_snapshot_hash);
+    hasher.update(&canon_doc_hash);
+    hasher.finalize().into()
+}
+```
+
+## VII. Read-Only Contract Enforcement
+
+RAC-MCP **không được** và **không thể** ghi vào HKT lite:
+
+```yaml
+entity:
+  name: ReadOnlyContract
+  fields:
+    allowed_ops:
+      type: array<string>
+      value: [get_by_hash, query_domain, query_afc, verify_header, get_aid_canonical, afc_exists]
+    forbidden_ops:
+      type: array<string>
+      value: [insert, update, delete, promote, seal, write_index]
+    enforcement:
+      type: string
+      value: "HktLiteProvider trait không expose mutation methods"
+```
+
+Production mode: HKT lite chạy **read-only** khi được access bởi RAC-MCP.
+Mọi write phải đi qua GovernanceGuard (file 08).
+
+## VIII. MTO Table
+
+| VI | EN | Context |
+|---|---|---|
+| Ràng buộc | Binding / Contract | Integration |
+| Phân giải chính sách | Policy resolve | Runtime |
+| Chỉ đọc | Read-only | Access control |
+| Vận chuyển | Transport | IPC |
+| Phiên bản đơn điệu | Monotonic version | Integrity |
+
+## IX. Summary
+
+RAC-MCP ↔ HKT lite binding = **read-only Rust trait** (Phase-0 embedded),
+có thể upgrade lên Named Pipe / gRPC khi chuyển sang ARE service mode.
+Version monotonic check + seal integrity là điều kiện bắt buộc trước
+khi policy được approve.

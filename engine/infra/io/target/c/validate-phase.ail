@@ -1,0 +1,220 @@
+# VALIDATE PHASE: Target Validation v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.io.target.c.validate.v1.0.0
+  intent: DEFINE_VALIDATION_RULES
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.io.target.c.resolver.v1.0.0
+```
+
+---
+
+## I. Phase Contract
+
+```yaml
+validate:
+  phase: 3
+  input: canonical_target
+  output: validated_target
+  deterministic: true
+  failure_mode: hard_stop
+```
+
+---
+
+## II. Validation Order
+
+Validation occurs in strict order:
+
+```yaml
+validation_order:
+  - enum_validation
+  - variant_constraint_check
+  - profile_rules
+  - cross_layer_invariant
+```
+
+---
+
+## III. Enum Validation
+
+```yaml
+enum_validation:
+  checks:
+    - arch in ARCH_ENUM
+    - host in HOST_ENUM
+    - profile in PROFILE_ENUM
+    - variant in VARIANT_ENUM (if not null)
+```
+
+### 3.1 ARCH_ENUM
+
+```yaml
+ARCH_ENUM:
+  - x86_64
+  - arm64
+  - riscv64
+  - wasm32
+  - wasm64
+```
+
+### 3.2 HOST_ENUM
+
+```yaml
+HOST_ENUM:
+  - linux
+  - windows
+  - macos
+  - web
+  - bare
+```
+
+### 3.3 PROFILE_ENUM
+
+```yaml
+PROFILE_ENUM:
+  - core
+  - gov
+  - edge
+  - audit
+```
+
+### 3.4 VARIANT_ENUM
+
+```yaml
+VARIANT_ENUM:
+  - sgx
+  - musl
+  - gnu
+  - static
+  - dynamic
+```
+
+---
+
+## IV. Variant Constraint Check
+
+```yaml
+variant_constraints:
+  sgx:
+    requires:
+      host: linux
+      profile: gov
+  musl:
+    requires:
+      profile: core
+  gnu:
+    requires:
+      profile: core
+```
+
+### Algorithm
+
+```pseudo
+function validate_variant(triple):
+    rules = VARIANT_CONSTRAINTS[triple.variant]
+    
+    if rules.requires.host:
+        assert triple.host == rules.requires.host
+    
+    if rules.requires.profile:
+        assert triple.profile == rules.requires.profile
+    
+    if rules.requires.arch:
+        assert triple.arch == rules.requires.arch
+```
+
+### Example
+
+```yaml
+sgx_variant:
+  requires:
+    host: linux
+    profile: gov
+  failure: ERR_VARIANT_MISMATCH
+```
+
+---
+
+## V. Profile Rules
+
+### 5.1 Audit Profile
+
+```pseudo
+if triple.profile == "audit":
+    assert triple.variant == "none" OR triple.variant in SAFE_VARIANTS
+```
+
+### 5.2 Bare Host
+
+```pseudo
+if triple.host == "bare":
+    assert triple.profile in ["edge", "core"]
+```
+
+### 5.3 Governed Profile
+
+```pseudo
+if triple.profile == "gov":
+    assert triple.host in GOVERNED_HOSTS
+```
+
+---
+
+## VI. Cross-Layer Invariant
+
+```yaml
+cross_layer_invariant:
+  checks:
+    - token[1] == "are"
+    - deterministic_required == true
+    - arch_host_supported_pair
+    - no_conflicting_capability_vector
+```
+
+### Supported Pairs
+
+```yaml
+supported_pairs:
+  - arch: x86_64
+    hosts: [linux, windows, macos]
+  - arch: arm64
+    hosts: [linux, macos]
+  - arch: riscv64
+    hosts: [linux, bare]
+  - arch: wasm32
+    hosts: [web]
+  - arch: wasm64
+    hosts: [web]
+```
+
+---
+
+## VII. Failure Conditions
+
+| Error | Condition |
+|-------|-----------|
+| ERR_UNKNOWN_ARCH | arch not in ARCH_ENUM |
+| ERR_UNKNOWN_HOST | host not in HOST_ENUM |
+| ERR_UNKNOWN_PROFILE | profile not in PROFILE_ENUM |
+| ERR_UNKNOWN_VARIANT | variant not in VARIANT_ENUM |
+| ERR_VARIANT_MISMATCH | variant constraints violated |
+| ERR_PROFILE_HOST_CONFLICT | incompatible profile/host |
+| ERR_UNSUPPORTED_PAIR | arch/host not supported |
+| ERR_INVARIANT_VIOLATION | cross-layer invariant failed |
+
+All fatal. No partial validation.
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.io.target.c.resolver.v1.0.0
+  enforced_by: Validation Engine
+  canon_status: CONFIRMED
+```

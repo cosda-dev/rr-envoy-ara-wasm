@@ -1,0 +1,171 @@
+---
+id: "AIL://ha.know.topics.ape.c.rac-a2a-protocol.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+source_ref:
+  - "https://chatgpt.com/share/69bf4841-80f8-800a-9cee-189263a8ad20"
+  - "ha:/.know/rac/"
+---
+
+# RAC A2A Protocol — Canon
+
+## Narrative
+
+RAC (Remote Actor Call) không phải RPC/API truyền thống.
+
+RAC là **Authority Communication Layer** giữa các APE trong Cosda Runtime.
+Thay vì "Runtime A yêu cầu Runtime B thực thi hàm X với tham số Y",
+RAC cho phép APE giao tiếp bằng **Intent (Ý đồ)** + **Authority (Thẩm quyền)**.
+
+Khi APE A (Claude + Rust) gọi APE B (Gemini + Python), đây là cuộc
+**Giao tiếp Thẩm quyền** giữa các thực thể số — không phụ thuộc ngôn ngữ lập trình,
+không phụ thuộc runtime, chỉ cần chung giao thức Intent + CVID.
+
+### RAC hỗ trợ 3 chế độ network
+
+| Mode | Scope           | Transport                        | Latency   |
+|------|----------------|----------------------------------|-----------|
+| IPC  | Inside Rosa node| unix_socket, shared_memory       | ~1ms      |
+| LAN  | Intranet        | HTTP, RPC, WebSocket             | ~5–20ms   |
+| WAN  | Cosda Wide      | RAC protocol, Cosda relay, QIDE  | ~20–200ms |
+
+---
+
+## Technical
+
+```yaml
+rac_a2a_protocol:
+  version: "1.0"
+  alias: "RAC-A2A"
+  full_name: "Remote Actor Call — Agent to Agent"
+
+  core_principles:
+    intent_driven:
+      value: true
+      meaning: "Giao tiếp bằng Ý đồ, không truyền instruction thô"
+    authority_first:
+      value: true
+      meaning: "Mọi call phải kiểm tra CVID trước khi execute"
+    agent_mediated:
+      value: true
+      meaning: "Alliag (agent) là người phán xét ý đồ, không phải code"
+    language_agnostic:
+      value: true
+      meaning: "Không phụ thuộc ngôn ngữ lập trình hai bên"
+
+  # --- Call Model ---
+  rac_call:
+    fields:
+      target:
+        type: string
+        label: "Địa chỉ APE đích (RNA + RRP path)"
+        example: "rna://vn.hcm.sodina/7f88-92bc/ha/claude/ape/py-know-extractor"
+      intent:
+        type: object
+        label: "Intent Capsule — mô tả mục tiêu"
+      context:
+        type: object
+        label: "Optional knowledge / resource đính kèm"
+        required: false
+      trust_gate:
+        type: object
+        label: "CVID constraint — điều kiện tin cậy"
+
+  # --- Intent Capsule ---
+  intent_capsule:
+    fields:
+      action:
+        type: string
+        label: "Hành động ngữ nghĩa"
+        example: "extract_knowledge"
+      objective:
+        type: string
+        label: "Mục tiêu cuối cùng"
+        example: "structured AIL schema"
+      constraint:
+        type: string
+        label: "Rule / RC binding áp dụng"
+        example: "Era5-RC"
+
+    example_call:
+      target: "rna://vn.hcm.sodina/7f88-92bc/ha/claude/ape/py-know-extractor"
+      intent:
+        action: "extract"
+        objective: "structured knowledge from AIL"
+        constraint: "Era5-RC"
+      input: "qpid://doc.invoice.001"
+
+  # --- Trust Gate (CVID) ---
+  trust_gate:
+    fields:
+      min_atp:
+        type: float
+        label: "Điểm tin cậy tối thiểu (0.0–1.0)"
+        default: 0.8
+        block_if_below: true
+      required_segments:
+        type: list
+        label: "Phân đoạn CVID bắt buộc tiết lộ"
+        values: ["ATP", "GOV", "RY"]
+
+    rule: "Nếu ATP < min_atp → hủy call, bảo vệ HI"
+
+  # --- RAC Lifecycle ---
+  lifecycle:
+    stages:
+      resolve:
+        description: "QIDE resolve RNA address → physical node"
+        output: "node endpoint"
+      handshake:
+        description: "Hai APE trao đổi CVID segment"
+        output: "trust confirmed / rejected"
+      authorize:
+        description: "Kiểm tra ARA (Actor Right Actions) + RC binding"
+        output: "permission granted / denied"
+      negotiate:
+        description: "Alliag của Provider phân tích Intent Capsule"
+        output: "execution plan"
+      execute:
+        description: "APE Provider thực thi với Alliat của mình"
+        output: "raw result"
+      respond:
+        description: "Trả kết quả cho APE Requester"
+        output: "ExecutionResult"
+      seal:
+        description: "Ghi FAH audit log, cập nhật Poly Ledger"
+        output: "audit record"
+
+  runtime_pipeline: "resolve → handshake → authorize → negotiate → execute → respond → seal"
+
+  # --- Network Mode ---
+  network_modes:
+    ipc:
+      scope: "APE ↔ APE cùng Rosa node"
+      transport: ["unix_socket", "shared_memory"]
+      latency_ms: 1
+
+    lan:
+      scope: "Rosa node ↔ Rosa node (cùng mạng nội bộ)"
+      transport: ["http", "rpc", "websocket"]
+      latency_ms: 20
+
+    wan:
+      scope: "Sodina ↔ Sodina (Cosda Wide Network)"
+      transport: ["rac_protocol", "cosda_relay", "qide_routing"]
+      latency_ms: 200
+
+  # --- Canon Assertion ---
+  canon:
+    statement: "RAC là Authority Communication Layer — không phải RPC"
+    rule: "Mọi APE-to-APE call phải qua Intent Capsule + CVID gate"
+    forbidden:
+      - "Truyền raw instruction (kiểu RPC truyền thống)"
+      - "Bypass trust gate"
+      - "Call trực tiếp Alliat mà không qua Alliag"
+```

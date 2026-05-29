@@ -1,0 +1,59 @@
+[package]
+name = "rac-engine-infra-io"
+version = "0.9.0"
+edition = "2021"
+authors = ["HACE Studio"]
+description = "RAC (Remote Actor Call) Engine Infrastructure - I/O and Transport Layer"
+license = "MIT"
+
+[lib]
+name = "rac_engine_infra_io"
+path = "lib.rs"
+
+[[bin]]
+name = "rac-gateway"
+path = "bin/gateway.rs"
+required-features = ["bin"]
+
+[dependencies]
+# Core async/concurrency
+tokio = { version = "1.35", features = ["full"] }
+async-trait = "0.1"
+parking_lot = "0.12"
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+bincode = "1.3"
+base64 = "0.21"
+uuid = { version = "1.10", features = ["v4", "serde"] }
+
+# Cryptography
+sha2 = "0.10"
+ed25519-dalek = { version = "2.1", features = ["rand"] }
+rand = "0.8"
+
+# Error handling
+thiserror = "1.0"
+
+# Logging
+log = "0.4"
+env_logger = "0.11"
+
+# HTTP transport (optional)
+hyper = { version = "1.0", optional = true }
+tower = { version = "0.4", optional = true }
+
+[dev-dependencies]
+tokio-test = "0.4"
+mockall = "0.12"
+
+[features]
+default = []
+http = ["hyper", "tower"]
+bin = []
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

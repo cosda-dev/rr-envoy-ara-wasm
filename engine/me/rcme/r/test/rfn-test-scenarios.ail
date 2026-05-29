@@ -1,0 +1,190 @@
+# r/test — Runtime Test Stubs
+# RCME — 3 Core RFNs Test Scenarios
+
+```yaml
+header:
+  id: "RFN://rcme.r.test.v1"
+  status: DRAFT
+  zone: r/
+  locale: vi-85
+  purpose: "Test scenarios cho Cogen verification trước khi submit review"
+```
+
+---
+
+## Test Suite: rcme.orch.boot
+
+```yaml
+test_rcme_orch_boot:
+  
+  T01_single_branch_happy_path:
+    description: "Single branch deterministic RC — full pipeline success"
+    input:
+      composite_mode: SINGLE_BRANCH
+      rc_artifact_ref: "<valid_sealed_rc_hash>"
+      energy_budget: 10000
+      caller_aop_proof: "<valid_execute_scope_proof>"
+    expected:
+      status: COMPLETED
+      alr_emitted: true
+      zeroized: true
+    
+  T02_multi_branch_parallel:
+    description: "2 branches không dependency — parallel execution"
+    input:
+      composite_mode: MULTI_BRANCH
+      branches: ["rc_identity_hash", "rc_runtime_hash"]
+      energy_budget: 20000
+    expected:
+      status: COMPLETED
+      branch_count: 2
+      parallel_groups: 1
+  
+  T03_pipeline_skip_attempt:
+    description: "Attempt bypass BoundaryChecked — phải fail"
+    inject: "Mock BoundaryChecked = skip"
+    expected:
+      status: ABORTED
+      abort_reason: INVARIANT_VIOLATED
+  
+  T04_energy_exhaustion:
+    description: "Budget quá nhỏ cho execution"
+    input:
+      energy_budget: 1  # quá nhỏ
+    expected:
+      status: ABORTED
+      abort_reason: ENERGY_EXHAUSTED
+  
+  T05_partial_failure_compensation:
+    description: "Branch B fail sau Branch A complete — A phải compensate"
+    setup: "RC.SAGA defined cho Branch A"
+    expected:
+      status: ABORTED
+      abort_reason: PARTIAL_FAILURE
+      compensated: ["branch_a_id"]
+```
+
+---
+
+## Test Suite: rcme.l1.constitution
+
+```yaml
+test_rcme_l1_constitution:
+  
+  C01_valid_rc_passes:
+    description: "RC hợp lệ đầy đủ — tất cả 8 checks PASS"
+    input:
+      seal_valid: true
+      lineage_complete: true
+      rc_id_deterministic: true
+      aop_scope_valid: true
+      execution_class: deterministic
+      energy_limit: 5000
+      ttl: "not_expired"
+      rco_bound: true
+    expected:
+      verdict: PASS
+      checks_passed: 8
+  
+  C02_broken_seal:
+    description: "Seal bị tamper — check_1 fail ngay"
+    input:
+      seal_valid: false
+    expected:
+      verdict: DENY
+      deny_reason: SEAL_INVALID
+      checks_passed: 0  # fail sớm, không tiếp tục
+  
+  C03_lineage_broken:
+    description: "Lineage path không reach RC-L1"
+    input:
+      seal_valid: true
+      lineage_complete: false
+    expected:
+      verdict: DENY
+      deny_reason: AUTHORITY_DENIED
+      checks_passed: 1
+  
+  C04_perpetual_ttl_non_l1:
+    description: "RC không phải GOV.L1 nhưng khai báo PERPETUAL TTL"
+    input:
+      domain: "RC://some.other.domain"
+      ttl: PERPETUAL
+    expected:
+      verdict: DENY
+      deny_reason: INVARIANT_VIOLATED
+  
+  C05_expired_rc:
+    description: "RC đã hết TTL"
+    input:
+      hard_expiry: 1000  # epoch 1000
+      current_epoch: 2000  # đã qua
+    expected:
+      verdict: DENY
+      deny_reason: EXPIRED
+  
+  C06_no_verdict_cache:
+    description: "Gọi 2 lần với cùng RC — phải verify fresh cả 2 lần"
+    calls: 2
+    expected:
+      call_1_verdict: PASS
+      call_2_verdict: PASS
+      cache_used: false  # verify không có shortcut
+```
+
+---
+
+## Test Suite: rcme.sdm.hot_cache
+
+```yaml
+test_rcme_sdm_hot_cache:
+  
+  S01_alloc_and_zeroize:
+    description: "Alloc 2 branches → execute → zeroize"
+    input:
+      branch_count: 2
+      energy_budget: 10000
+    expected:
+      branches_isolated: true
+      zeroized: true
+      evidence_hash_present: true
+  
+  S02_branch_isolation:
+    description: "Branch A viết delta — Branch B không thấy"
+    operations:
+      branch_a: "DELTA_SET key=x value=1"
+      branch_b: "READ key=x"
+    expected:
+      branch_b_read_result: NOT_FOUND  # isolation enforced
+  
+  S03_delta_append_only:
+    description: "Attempt overwrite existing delta entry"
+    operations:
+      - "DELTA_SET key=x value=1"
+      - "DELTA_SET key=x value=2"  # attempt overwrite
+    expected:
+      delta_buffer_content: [{key: x, value: 1}]  # first write wins
+      second_write: REJECTED
+  
+  S04_abort_discards_delta:
+    description: "Execution abort — delta không được apply"
+    operations:
+      - "DELTA_SET key=balance value=9999"
+      - "trigger_abort"
+    expected:
+      delta_applied: false
+      state_unchanged: true
+      zeroized: true
+  
+  S05_zeroize_mandatory:
+    description: "Zeroization KHÔNG thể skip dù có error trong zeroizer"
+    inject: "Mock zeroizer partial error"
+    expected:
+      zeroize_retried: true
+      evidence_emitted: true
+      data_exposure: false
+```
+
+---
+
+*r/test zone — CSA reviewed scenarios — Cogen run these before submit*

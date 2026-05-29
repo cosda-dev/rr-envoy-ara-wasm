@@ -1,0 +1,56 @@
+---
+header:
+  id: KNOW://atp.engine.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+---
+
+# ATP — Engine (Rust Core)
+
+## Crate: atpe
+## Path: go:/e/royda/me/atpe/core/atp_engine.rs
+
+```rust
+use crate::types::{Entity, EntityType};
+
+pub fn compute_atp(entity: &Entity) -> f64 {
+    let (we, wc, wa, ws) = get_weights(&entity.entity_type);
+    entity.e_score * we
+        + entity.c_score * wc
+        + entity.a_score * wa
+        + entity.sb3r_score * ws
+}
+
+pub fn get_weights(entity_type: &EntityType) -> (f64, f64, f64, f64) {
+    match entity_type {
+        EntityType::Alliha => (0.20, 0.35, 0.25, 0.20),
+        EntityType::Allia  => (0.25, 0.25, 0.25, 0.25),
+        EntityType::Allio  => (0.20, 0.30, 0.20, 0.30),
+        EntityType::Allix  => (0.35, 0.15, 0.20, 0.30),
+        _                  => (0.25, 0.25, 0.25, 0.25),
+    }
+}
+```
+
+## SLA
+- Latency: < 5ms per computation
+- Throughput: 100k events/sec target
+- Runtime: haceto (tokio-based)
+
+## Integration point
+- Input: ActionEvent từ RAC stream
+- Output: ATP delta → Poly Ledger
+
+entity:
+  name: ATP_Engine
+  fields:
+    crate_name:
+      type: string
+      label: "Tên crate"
+    entry_fn:
+      type: string
+      label: "Hàm chính"
+    latency_ms:
+      type: float
+      label: "Độ trễ tối đa (ms)"

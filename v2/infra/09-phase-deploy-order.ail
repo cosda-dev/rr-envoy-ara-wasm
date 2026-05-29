@@ -1,0 +1,372 @@
+---
+# 🗺️ Thứ tự Triển khai An toàn — Phase Deploy Order
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-phase-deploy-order"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-DEPLOY-2026-0220"
+  principle: "Authority leak risk THẤP NHẤT → triển khai TRƯỚC"
+
+---
+
+## I. Nguyên tắc Sắp xếp Thứ tự Triển khai
+
+Thứ tự triển khai **không dựa trên:**
+- Tính năng nào cần UI
+- Tính năng nào cần scale lớn
+- Tính năng nào developer muốn sớm nhất
+
+Thứ tự triển khai **dựa trên:**
+- **Cái nào ít nguy cơ Authority leak nhất → làm trước**
+- **Cổng phải có trước Xưởng**
+- **Verification defines legitimacy**
+
+---
+
+## II. Vertical Trust Spine — Thứ tự Tuyệt đối
+
+```
+Tầng 1: AID (Identity Root)
+    ↓ [phải có trước ACM]
+Tầng 2: ACM (Authority Control)
+    ↓ [phải có trước SRM]
+Tầng 3: SRM (Schema Registry)
+    ↓ [phải có trước DAGE)
+Tầng 4: DAGE (Evidence Graph)
+    ↓ [phải có trước Loader]
+Tầng 5: LOADER VERIFY (Verification Gate)
+    ↓ [phải có trước Seal]
+Tầng 6: SEAL PRODUCE (Royal Production)
+```
+
+**Vi phạm thứ tự này = Authority illusion.**
+
+---
+
+## III. Kế hoạch Triển khai Đầy đủ
+
+### Phase 1 — Authority Backbone (Trụ cột Thẩm quyền)
+
+```yaml
+phase_1:
+  name: "Authority Backbone"
+  goal: "Thiết lập Vertical Trust Spine cơ bản"
+  modules:
+    core_aid:
+      path: "infra/core/ae (AID Engine)"
+      priority: 1
+      blocks: "Tất cả mọi thứ"
+    
+    core_acm:
+      path: "infra/core/rc-core (ACM)"
+      priority: 2
+      blocks: "SRM, DAGE, Bridge, Loader, Target"
+    
+    core_srm:
+      path: "infra/core/rc-core (SRM)"
+      priority: 3
+      blocks: "DAGE, Loader, Target"
+    
+    core_dage:
+      path: "infra/core/dage"
+      priority: 4
+      note: "DAGE v0.2.0 — production-ready, no_std"
+      blocks: "Loader, Target, Evidence chain"
+    
+    core_sdm_fb:
+      path: "infra/core/sdme (fb backend)"
+      priority: 5
+      note: "File-based backend đầu tiên"
+      blocks: "Evidence persistence"
+  
+  status: "ĐANG HOÀN THIỆN"
+```
+
+---
+
+### Phase 2 — Royal Verification Layer
+
+```yaml
+phase_2:
+  name: "Royal Verification Layer"
+  goal: "Thiết lập Cổng xác thực Royal — Canon of Format"
+  prerequisite: "Phase 1 stable"
+  
+  modules:
+    loader_royal:
+      path: "infra/loader/royal"
+      priority: 1
+      deliverables:
+        - "Define .royal container spec (đã có trong spec)"
+        - "Implement signature verification (Ed25519)"
+        - "DNA registry cross-check"
+        - "SRM schema validation"
+        - "Hard Drop Matrix"
+        - "Gắn Loader vào NKC boot sequence"
+    
+    core_hrh:
+      path: "infra/core/rc-core (HRH module)"
+      priority: 2
+      deliverables:
+        - "HookPoint enum"
+        - "Hook trait + HookContext"
+        - "HRH struct + registration"
+        - "Execution flow với panic isolation"
+    
+    nkc_1_5:
+      path: "infra/core/nkc"
+      priority: 3
+      note: "Hoàn thiện NKC 1.5.0 — Phase/Task DAG (A→E)"
+      deliverables:
+        - "AAGA module (aaga.rs)"
+        - "Align RBC → RbcCore trait"
+        - "NKC-ACME Bridge Spec"
+  
+  status: "SẮP BẮT ĐẦU"
+```
+
+---
+
+### Phase 3 — Royal Mint (Xưởng Đúc)
+
+```yaml
+phase_3:
+  name: "Royal Mint"
+  goal: "Triển khai Xưởng đúc Royal Artifact"
+  prerequisite: "Phase 2 stable + Loader verified"
+  
+  modules:
+    target_seal:
+      path: "infra/target/seal"
+      priority: 1
+      must_import:
+        - "Loader format spec (RoyalHeader etc.)"
+        - "AID signing trait"
+        - "SRM schema id"
+        - "DAGE evidence hash"
+    
+    target_package:
+      path: "infra/target/package"
+      priority: 2
+    
+    target_crypto:
+      path: "infra/target/crypto"
+      priority: 3
+      note: "Optional encryption layer"
+  
+  status: "FUTURE"
+```
+
+---
+
+### Phase 4 — Bridge Diplomacy
+
+```yaml
+phase_4:
+  name: "Bridge Diplomacy"
+  goal: "Kết nối đa-runtime với Safety Visibility"
+  prerequisite: "Phase 2 stable"
+  
+  modules:
+    bridge_rust_dart:
+      path: "infra/bridge/rust_dart"
+      priority: 1
+      goal: "Safe Visibility — Phase 1 Bridge"
+      deliverables:
+        - "ZeusFacade ABI Spec"
+        - "Bridge Error Mapping Table"
+        - "FFI Safe Object Lifecycle"
+        - "Copy-based string streaming"
+    
+    bridge_rust_python:
+      path: "infra/bridge/rust_python"
+      priority: 2
+      prerequisite: "Token Gate + SDM sealing + NKC stable"
+      status: "PENDING"
+    
+    bridge_rust_go:
+      path: "infra/bridge/rust_go"
+      priority: 3
+      prerequisite: "Shared ABI freeze + Phase 2 stable"
+      status: "FUTURE"
+  
+  status: "ACTIVE — rust_dart bắt đầu"
+```
+
+---
+
+### Phase 5 — DNA Evolution Gate
+
+```yaml
+phase_5:
+  name: "DNA Evolution Gate"
+  goal: "Hoàn thiện cổng tiến hóa có kiểm soát"
+  prerequisite: "Phase 3 stable"
+  
+  modules:
+    dna_registry:
+      path: "infra/dna/ros-dna-reg"
+      priority: 1
+    
+    dna_evolution:
+      path: "infra/dna/dna-evolution"
+      priority: 2
+    
+    sdm_sb_rb:
+      path: "infra/core/sdme (sb + rb backends)"
+      priority: 3
+      note: "Stream-based + Remote-based backends"
+  
+  status: "FUTURE"
+```
+
+---
+
+## IV. Bản đồ Phụ thuộc (Dependency Map)
+
+```yaml
+dependency_map:
+  AID:
+    depends_on: []
+    required_by: [ACM, SRM, DAGE, Loader, Seal, Bridge, HRH]
+  
+  ACM:
+    depends_on: [AID]
+    required_by: [SRM, DAGE, NKC, Loader, Bridge, HRH]
+  
+  SRM:
+    depends_on: [AID, ACM]
+    required_by: [DAGE, Loader, Seal]
+  
+  DAGE:
+    depends_on: [AID, ACM, SRM]
+    required_by: [NKC, Loader, Seal, HRH]
+  
+  NKC:
+    depends_on: [AID, ACM, DAGE]
+    required_by: [Bridge, Loader]
+  
+  Loader_Royal:
+    depends_on: [AID, ACM, SRM, DAGE, NKC]
+    required_by: [Seal, Bridge (indirect)]
+  
+  HRH:
+    depends_on: [AID, ACM, DAGE]
+    required_by: [NKC integration]
+  
+  Target_Seal:
+    depends_on: [Loader_Royal, AID, SRM, DAGE]
+    required_by: [Target_Package]
+  
+  Bridge_rust_dart:
+    depends_on: [NKC, ACM, AID]
+    required_by: []
+  
+  Bridge_rust_python:
+    depends_on: [NKC, ACM, AID, Token_Gate]
+    required_by: []
+```
+
+---
+
+## V. Risk Matrix theo Module
+
+```yaml
+risk_matrix:
+  AID:
+    authority_leak_risk: "CRITICAL — nếu sai thì tất cả sai"
+    mitigation: "Implement và test trước tất cả"
+  
+  ACM:
+    authority_leak_risk: "CRITICAL"
+    mitigation: "Pair với AID"
+  
+  bridge_rust_dart:
+    authority_leak_risk: "LOW — Dart sandbox"
+    rationale: "Không có raw pointer, không syscall"
+  
+  bridge_rust_python:
+    authority_leak_risk: "HIGH"
+    rationale: "GIL + C-API, Python mutation"
+  
+  bridge_rust_go:
+    authority_leak_risk: "VERY HIGH"
+    rationale: "CGO UB, GC không biết Rust ownership"
+  
+  target_seal_before_loader:
+    authority_leak_risk: "CRITICAL"
+    rationale: "Authority illusion — hàng giả không bị phát hiện"
+  
+  zero_copy_phase_1:
+    authority_leak_risk: "HIGH"
+    rationale: "Double free + corruption risk"
+    mitigation: "Chỉ unlock ở Phase 3"
+```
+
+---
+
+## VI. Go/No-Go Gates
+
+```yaml
+go_nogo_gates:
+  gate_1_phase1_complete:
+    condition: "AID + ACM + SRM + DAGE + SDM(fb) all passing unit tests"
+    proceed_to: "Phase 2"
+  
+  gate_2_phase2_complete:
+    condition: "loader/royal verify pipeline passes 8/8 steps"
+    proceed_to: "Phase 3 (Seal) + Phase 4 (Bridge)"
+  
+  gate_3_loader_stable:
+    condition: "loader/royal stable trong production 2 tuần"
+    proceed_to: "target/seal implementation"
+  
+  gate_4_bridge_phase1:
+    condition: "rust_dart ZeusFacade + Stream working"
+    proceed_to: "rust_python (nếu Token Gate ready)"
+  
+  gate_5_nkc_stable:
+    condition: "NKC 1.5.0 Phase A→E đầy đủ, AAGA module có"
+    proceed_to: "Full system integration test"
+```
+
+---
+
+## VII. Tóm tắt Thứ tự Triển khai
+
+```
+[1] AID → [2] ACM → [3] SRM → [4] DAGE → [5] SDM(fb)
+         ↓
+[6] NKC 1.5.0 + DAGE integration
+         ↓
+[7] loader/royal (CỔNG — xây trước)
+         ↓
+[8] HRH module + hook registration
+         ↓
+[9] bridge/rust_dart (SAFE VISIBILITY)
+         ↓
+[10] target/seal + target/package (XƯỞNG ĐÚC)
+         ↓
+[11] bridge/rust_python (HEAVY TASKS)
+         ↓
+[12] bridge/rust_go + zero-copy tensor (NETWORK TELEPORT)
+         ↓
+[13] SDM(sb) + SDM(rb) backends
+         ↓
+[14] DNA Evolution Gate + full system
+```
+
+---
+
+**FAP:** `ros:/infra/v2/phase-deploy-order`
+**Relates-to:** `ros:/infra/v2/index`
+**Authority:** CRD Verdict — MANDATORY ORDER
+**Status:** CANONICAL DRAFT
+

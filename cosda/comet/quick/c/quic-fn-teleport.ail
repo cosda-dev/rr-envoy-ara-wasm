@@ -1,0 +1,73 @@
+---
+header:
+  id: RC://cosda.comet.quic.fn-teleport.v1.0.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  sealed: false
+  location: ha:/.know/cosda/comet/quick/c/quic-fn-teleport.ail
+  source_ref:
+    - "user://chat/2026-03-17"
+    - "artifact://are-distributed-rax-runtime.v1.0.0.ail"
+  updated_at: "2026-03-17"
+---
+
+# Comet QUIC Function Teleport (Summary)
+
+## Narrative
+
+Comet/QUIC la fn-teleport transport cho RAX: khong chi gui data,
+ma gui execution intent. Teleport packet mang payload + authority context,
+cho phep remote execute tren node dich.
+
+## Technical
+
+```yaml
+comet_quic:
+  role:
+    - fn_teleport_transport
+    - rax_stream_bridge
+  transport: quic
+  execution_intent: true
+```
+
+```rust
+use quinn::{Endpoint, ServerConfig};
+
+pub async fn start_quic_node(bind_addr: &str) -> Endpoint {
+    let mut server_config = ServerConfig::with_single_cert(
+        generate_cert(),
+        generate_key(),
+    ).unwrap();
+
+    Endpoint::server(server_config, bind_addr.parse().unwrap()).unwrap()
+}
+```
+
+```rust
+#[derive(Serialize, Deserialize)]
+pub struct TeleportPacket {
+    pub fn_id: String,
+    pub payload: serde_json::Value,
+    pub aconx: Option<AconxContext>,
+}
+
+pub async fn handle_teleport(
+    packet: TeleportPacket,
+    executor: Arc<dyn RaxExecutor>,
+) {
+    let rax_packet = convert_to_rax(packet);
+    let _ = executor.execute(&rax_packet);
+}
+```
+
+## Authority
+
+```yaml
+authority:
+  - validate_aconx
+  - verify_alue
+```

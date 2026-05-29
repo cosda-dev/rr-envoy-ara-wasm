@@ -1,0 +1,261 @@
+﻿# HACETO: Deterministic Execution Runtime — Canon v2
+
+```yaml
+header:
+  id: OLYM://infra.refine.haceto.deterministic.v2
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: OLYM://infra.refine.haceto.v1.0.0
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (HACETO spec)
+```
+
+## Narrative
+
+```
+haceto != tokio wrapper
+haceto  = Deterministic Execution Runtime for DAGE
+
+Core difference:
+  tokio  -> event-driven (non-deterministic scheduling)
+  haceto -> graph-driven + tick-scheduled (deterministic)
+
+Goal: same input -> same execution order -> reproducible audit
+```
+
+## Architecture Delta (v1 -> v2)
+
+```yaml
+v1_base:    "Authority-aware fiber scheduler (from readme.ail)"
+v2_adds:
+  - tick_scheduler:  "Logical clock drives execution"
+  - graph_executor:  "DAGE-compatible dependency resolver"
+  - priority_queue:  "Ordered execution queue"
+  - shard_sync:      "Cross-shard tick alignment"
+  - haceto_runtime:  "Full runtime core (replaces raw tokio loop)"
+```
+
+## Logical Clock (Ahron-aligned)
+
+```rust
+// clock/logical_clock.rs
+#[derive(Clone, Debug)]
+pub struct LogicalClock { pub tick: u64 }
+
+impl LogicalClock {
+    pub fn new() -> Self { Self { tick: 0 } }
+    pub fn next(&mut self) -> u64 { self.tick += 1; self.tick }
+    pub fn sync(&mut self, remote: u64) { self.tick = self.tick.max(remote); }
+}
+```
+
+## HacetoTask Model
+
+```rust
+// task/task.rs
+pub struct HacetoTask {
+    pub id:           String,
+    pub priority:     u8,          // 0-255, higher = earlier
+    pub dependencies: Vec<String>, // must complete before this runs
+    pub aid:          String,      // Actor Identity (authority binding)
+    pub energy:       u64,         // energy budget (ASC-weighted)
+    pub execute:      Box<dyn Fn() -> Result<(), String> + Send + Sync>,
+}
+```
+
+## Priority Queue (Order Guarantee)
+
+```rust
+// queue/priority_queue.rs
+use std::collections::BinaryHeap;
+use std::cmp::Ordering;
+
+pub struct QueueItem {
+    pub priority: u8,
+    pub tick:     u64,
+    pub task_id:  String,
+}
+
+impl Ord for QueueItem {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // Higher priority first; same priority -> earlier tick first
+        self.priority.cmp(&other.priority)
+            .then(other.tick.cmp(&self.tick))
+    }
+}
+
+pub struct TaskQueue { heap: BinaryHeap<QueueItem> }
+
+impl TaskQueue {
+    pub fn push(&mut self, item: QueueItem) { self.heap.push(item); }
+    pub fn pop_ready(&mut self) -> Option<QueueItem> { self.heap.pop() }
+    pub fn is_empty(&self) -> bool { self.heap.is_empty() }
+}
+```
+
+## Tick Scheduler (Deterministic Core)
+
+```rust
+// scheduler/tick_scheduler.rs
+pub struct TickScheduler {
+    clock: LogicalClock,
+    queue: TaskQueue,
+    tasks: HashMap<String, HacetoTask>,
+}
+
+impl TickScheduler {
+    /// Run one tick — deterministic, ordered
+    pub fn run_tick(&mut self) {
+        let tick = self.clock.next();
+
+        while let Some(item) = self.queue.pop_ready() {
+            if let Some(task) = self.tasks.get(&item.task_id) {
+                match (task.execute)() {
+                    Ok(_) => tracing::trace!("tick={tick} task={} OK", task.id),
+                    Err(e) => tracing::error!("tick={tick} task={} FAIL: {e}", task.id),
+                }
+            }
+        }
+    }
+
+    /// Schedule a task for execution at current_tick + delay
+    pub fn schedule(&mut self, task_id: String, delay: u64) {
+        let target_tick = self.clock.tick + delay;
+        self.queue.push(QueueItem {
+            priority: self.tasks.get(&task_id).map(|t| t.priority).unwrap_or(128),
+            tick:     target_tick,
+            task_id,
+        });
+    }
+}
+```
+
+## Graph Executor (DAGE-compatible)
+
+```rust
+// scheduler/graph_executor.rs
+use std::collections::{HashMap, HashSet};
+
+pub struct GraphExecutor {
+    pub tasks:     HashMap<String, HacetoTask>,
+    pub completed: HashSet<String>,
+}
+
+impl GraphExecutor {
+    /// Get tasks whose dependencies are all complete
+    pub fn resolve_ready(&self) -> Vec<&HacetoTask> {
+        self.tasks.values()
+            .filter(|t| !self.completed.contains(&t.id))
+            .filter(|t| t.dependencies.iter().all(|d| self.completed.contains(d)))
+            .collect()
+    }
+
+    pub fn mark_complete(&mut self, id: &str) {
+        self.completed.insert(id.to_string());
+    }
+
+    /// Execute all ready tasks (one tick)
+    pub fn tick(&mut self) -> usize {
+        let ready: Vec<_> = self.resolve_ready().iter().map(|t| t.id.clone()).collect();
+        let count = ready.len();
+        for id in ready {
+            if let Some(task) = self.tasks.get(&id) {
+                let _ = (task.execute)();
+                self.mark_complete(&id);
+            }
+        }
+        count
+    }
+}
+```
+
+## Shard Sync
+
+```rust
+// shard/shard_sync.rs
+pub struct ShardSync;
+
+impl ShardSync {
+    /// Align local tick with remote (take max for consistency)
+    pub fn align(local: u64, remote: u64) -> u64 {
+        local.max(remote)
+    }
+
+    /// Check if two shards are within acceptable drift
+    pub fn within_tolerance(a: u64, b: u64, max_drift: u64) -> bool {
+        a.abs_diff(b) <= max_drift
+    }
+}
+```
+
+## HACETO Runtime Core
+
+```rust
+// runtime/runtime.rs
+pub struct HacetoRuntime {
+    scheduler: TickScheduler,
+    graph:     GraphExecutor,
+}
+
+impl HacetoRuntime {
+    pub fn run_until_done(&mut self) {
+        loop {
+            // Tick all scheduled tasks
+            self.scheduler.run_tick();
+            // Execute DAGE graph nodes
+            let executed = self.graph.tick();
+            // Stop when nothing left
+            if executed == 0 && self.scheduler.is_idle() { break; }
+        }
+    }
+
+    pub fn run_tick(&mut self) {
+        self.scheduler.run_tick();
+        self.graph.tick();
+    }
+}
+```
+
+## tokio -> HACETO Transformation
+
+```yaml
+tokio:
+  scheduling:  "non-deterministic event loop"
+  tasks:       "anonymous Futures"
+  issue:       "race conditions, order drift, non-reproducible"
+
+haceto:
+  scheduling:  "deterministic tick + priority queue"
+  tasks:       "authority-bound fibers with energy budget"
+  benefit:
+    - "same inputs -> same execution order"
+    - "shard consistency via tick alignment"
+    - "authority-safe: no anonymous tasks"
+    - "auditable: every tick logged"
+```
+
+## Performance Target
+
+```yaml
+targets:
+  local_tick_latency: "< 5ms"
+  shard_sync_drift:   "< 20ms"
+  determinism:        "100% (same graph + inputs = same result)"
+  memory_overhead:    "< 512KB per runtime instance"
+  task_throughput:    "> 10,000 tasks/sec (local)"
+```
+
+## NKC Rules (HACETO)
+
+```yaml
+nkc_rules:
+  HCT-001: "No anonymous task spawn — all tasks registered via RB with AID"
+  HCT-002: "Task execution order is determined by priority queue + tick, not OS scheduler"
+  HCT-003: "Energy budget must be declared — no unbounded execution"
+  HCT-004: "Shard sync must use max(local, remote) tick — never min"
+  HCT-005: "Priority inversion is forbidden — ceiling protocol enforced"
+  HCT-006: "Failed task does not block queue — logged and skipped"
+  HCT-007: "Graph executor follows DAGE DAG — no circular dependencies"
+```

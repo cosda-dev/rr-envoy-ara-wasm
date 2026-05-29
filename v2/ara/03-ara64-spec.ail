@@ -1,0 +1,210 @@
+# ARA-64 MULTI-DOMAIN SPECIFICATION
+## Đặc tả canonical 64-bit multi-domain authority bitmask
+
+```yaml
+header:
+  id: RC://ara.ara64-spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.ara64.spec"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  source: "infra/core/ara/c/03-ara64-spec.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "v2/ara/02-ara32-spec.ail"
+```
+
+---
+
+## 1. Canonical Identity
+
+```
+AR://authority.ara64.canon.v1
+```
+
+Document này là normative specification cho ARA-64. Mọi conforming implementation PHẢI derive bitmask layouts từ document này.
+
+---
+
+## 2. Layout (Canonical 64-bit)
+
+```
+bit 63                                                      bit 0
+┌─────────────────┬────────────────────────────────┬────────────────┐
+│  DOMAIN (16)    │        ACTION (32)              │  CONTROL (16)  │
+│  bits 63–48     │        bits 47–16               │  bits 15–0     │
+└─────────────────┴────────────────────────────────┴────────────────┘
+```
+
+Representation: **big-endian**. Hex uppercase với `0x` prefix.
+
+```yaml
+ara64_layout:
+  total_bits: 64
+  endianness: big-endian
+  fields:
+    domain:
+      bits: "63-48"
+      width: 16
+      description: "Mother Engine domain bitset"
+    action:
+      bits: "47-16"
+      width: 32
+      description: "Action class bitset"
+    control:
+      bits: "15-0"
+      width: 16
+      description: "Execution constraint flags"
+```
+
+---
+
+## 3. DOMAIN Field (bits 63–48)
+
+Ánh xạ đến canonical Mother Engines Era 5. Mỗi bit là độc lập — token có thể span nhiều domain đồng thời.
+
+| Bit | Hex Bit  | Codename | Engine Role                  |
+|-----|----------|----------|------------------------------|
+| D0  | 0x0001   | as       | Sovereign Gate               |
+| D1  | 0x0002   | i        | Identity                     |
+| D2  | 0x0004   | a        | Auth                         |
+| D3  | 0x0008   | e        | Economy                      |
+| D4  | 0x0010   | k        | Kernel                       |
+| D5  | 0x0020   | rc       | Constitution                 |
+| D6  | 0x0040   | c        | Connectivity                 |
+| D7  | 0x0080   | b        | Bridge                       |
+| D8  | 0x0100   | u        | Utility                      |
+| D9  | 0x0200   | m        | Manifest                     |
+| D10 | 0x0400   | g        | Governance                   |
+| D11 | 0x0800   | r        | Resource                     |
+| D12 | 0x1000   | p        | Particle                     |
+| D13 | 0x2000   | v        | Virtualization               |
+| D14 | 0x4000   | s        | Storage / Poly Ledger        |
+| D15 | 0x8000   | f        | Fixer                        |
+
+**Rules:**
+- Single-domain tokens: đúng một bit set.
+- Cross-domain tokens: nhiều bits set; yêu cầu CRD-issued token.
+- Không có implicit domain inheritance.
+- D5 (rc, Constitution): mọi mutation yêu cầu thêm CONTROL flags.
+
+---
+
+## 4. ACTION Field (bits 47–16)
+
+Expanded 32-bit action bitset. Mỗi bit đại diện một distinct capability class. Bits **không** được ranked — khác với ARA-32.
+
+| Bit | Bit Value  | Action     | State Mutation | Structural |
+|-----|------------|------------|----------------|------------|
+| A0  | 0x00000001 | view       | false          | false      |
+| A1  | 0x00000002 | read       | false          | false      |
+| A2  | 0x00000004 | create     | true           | false      |
+| A3  | 0x00000008 | update     | true           | false      |
+| A4  | 0x00000010 | delete     | true           | false      |
+| A5  | 0x00000020 | execute    | optional       | false      |
+| A6  | 0x00000040 | transfer   | true           | false      |
+| A7  | 0x00000080 | lock       | true           | false      |
+| A8  | 0x00000100 | unlock     | true           | false      |
+| A9  | 0x00000200 | approve    | true           | false      |
+| A10 | 0x00000400 | revoke     | true           | false      |
+| A11 | 0x00000800 | delegate   | true           | false      |
+| A12 | 0x00001000 | bind       | true           | true       |
+| A13 | 0x00002000 | unbind     | true           | true       |
+| A14 | 0x00004000 | sign       | false          | false      |
+| A15 | 0x00008000 | mint       | true           | true       |
+| A16 | 0x00010000 | burn       | true           | true       |
+| A17 | 0x00020000 | freeze     | true           | true       |
+| A18 | 0x00040000 | unfreeze   | true           | true       |
+| A19 | 0x00080000 | audit      | false          | false      |
+| A20 | 0x00100000 | configure  | true           | false      |
+| A21 | 0x00200000 | register   | true           | false      |
+| A22 | 0x00400000 | emit       | false          | false      |
+| A23 | 0x00800000 | settle     | true           | true       |
+| A24–A31 | 0x01000000–0x80000000 | RESERVED | — | — |
+
+---
+
+## 5. CONTROL Field (bits 15–0)
+
+Independent boolean constraint modifiers. Control flags không imply action bits.
+
+| Bit | Hex Bit | Flag                      | Mô tả                                      |
+|-----|---------|---------------------------|--------------------------------------------|
+| C0  | 0x0001  | require_tee               | Execution trong Trusted Exec Env           |
+| C1  | 0x0002  | require_hsm               | Key ops phải HSM-backed                    |
+| C2  | 0x0004  | require_poly_ledger       | Mọi mutation log vào Poly Ledger           |
+| C3  | 0x0008  | require_barrier           | Cross-barrier authority gate               |
+| C4  | 0x0010  | offline_allowed           | Token valid khi network partition          |
+| C5  | 0x0020  | deterministic_only        | Không cho phép non-deterministic ops       |
+| C6  | 0x0040  | high_value_only           | Reserved cho high-value transaction paths  |
+| C7  | 0x0080  | human_validation_required | Yêu cầu human approval trước execution     |
+| C8  | 0x0100  | lease_bound               | Authority bound với active lease           |
+| C9  | 0x0200  | temporal_limit            | Token validity window qua HLC              |
+| C10 | 0x0400  | audit_mandatory           | Audit log entry bắt buộc mọi call          |
+| C11–C15 | 0x0800–0x8000 | RESERVED         | Reserved cho ARA-128 extension             |
+
+---
+
+## 6. Ví dụ Masks
+
+### Finance Transfer (Economy domain)
+```
+mask = (0x0008 << 48) | (0x008000C0 << 16) | 0x000A
+     = 0x0008_8000_00C0_000A
+```
+
+### Governance Vote
+```
+mask = (0x0400 << 48) | (0x00000221 << 16) | 0x0480
+     = 0x0400_0000_0221_0480
+```
+
+### Constitutional Freeze (CRD-only)
+```
+mask = (0x0020 << 48) | (0x00020000 << 16) | 0x040C
+     = 0x0020_0002_0000_040C
+```
+
+---
+
+## 7. Evaluation Algorithm
+
+```python
+def allow_ara64(caller_mask: int, required_mask: int) -> bool:
+    """ARA-64 subset comparison. O(1). No external state."""
+    return (caller_mask & required_mask) == required_mask
+```
+
+---
+
+## 8. Validation Rules
+
+```yaml
+ara64_validation:
+  domain_field:
+    min_bits_set: 1
+    max_bits_set: 16
+  action_field:
+    bits_24_to_31: MUST be 0x00 (reserved)
+    min_bits_set: 1
+    wildcard_forbidden: true
+  control_field:
+    bits_11_to_15: MUST be 0x00 (reserved for ARA-128)
+  general:
+    zero_mask_forbidden: true
+    canonical_id: "AR://authority.ara64.canon.v1"
+```
+
+---
+
+**END: v2/ara/03-ara64-spec.ail v1.0.0**
+*Source: infra/core/ara/c/03-ara64-spec.ail*

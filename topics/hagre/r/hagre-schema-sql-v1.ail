@@ -1,0 +1,235 @@
+---
+id: "AIL://ha.know.topics.hagre.r.schema_sql.v1"
+intent: REFERENCE_SCHEMA
+status: REFERENCE
+type: reference_implementation
+topic: "hagre"
+file_type: "SQL"
+version: "1.0.0"
+locale: vi-85
+---
+
+# Hagre Schema SQL
+## Complete PostgreSQL initialization script
+
+```sql
+-- ========================================
+-- HAGRE DATABASE SCHEMA INITIALIZATION
+-- ========================================
+
+-- Extension: vector (pgvector)
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- ========================================
+-- TABLE: reality_shards
+-- ========================================
+
+CREATE TABLE IF NOT EXISTS reality_shards (
+  -- Primary identifier
+  shard_id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  
+  -- Domain classification
+  domain_tag VARCHAR(128) NOT NULL,
+  
+  -- Vector embedding (semantic representation)
+  vector_embedding vector(1536) NOT NULL,
+  
+  -- Reference to original content
+  file_path TEXT NOT NULL,
+  
+  -- DIM snapshot context reference
+  dim_ref UUID NOT NULL,
+  
+  -- Deduplication hash (SHA256)
+  content_hash VARCHAR(64) NOT NULL UNIQUE,
+  
+  -- Audit trail
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ========================================
+-- INDEXES (Performance Critical)
+-- ========================================
+
+-- Vector similarity index (pgvector IVFFLAT)
+CREATE INDEX IF NOT EXISTS idx_reality_shards_vector
+ON reality_shards
+USING ivfflat (vector_embedding vector_cosine_ops)
+WITH (lists = 100);
+
+-- Domain filtering
+CREATE INDEX IF NOT EXISTS idx_reality_shards_domain
+ON reality_shards (domain_tag);
+
+-- DIM context linkage
+CREATE INDEX IF NOT EXISTS idx_reality_shards_dim_ref
+ON reality_shards (dim_ref);
+
+-- Content deduplication
+CREATE INDEX IF NOT EXISTS idx_reality_shards_hash
+ON reality_shards (content_hash);
+
+-- Created timestamp (audit queries)
+CREATE INDEX IF NOT EXISTS idx_reality_shards_created
+ON reality_shards (created_at DESC);
+
+-- ========================================
+-- TABLE: shard_metadata
+-- ========================================
+
+CREATE TABLE IF NOT EXISTS shard_metadata (
+  shard_id UUID NOT NULL PRIMARY KEY REFERENCES reality_shards(shard_id) ON DELETE CASCADE,
+  
+  -- Metadata about the shard
+  language VARCHAR(10) DEFAULT 'en',
+  token_count INT DEFAULT 0,
+  source_file_size BIGINT,
+  processing_time_ms INT,
+  embedding_model VARCHAR(256) DEFAULT 'all-MiniLM-L6-v2',
+  
+  -- Tracking
+  ingested_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  processed_by VARCHAR(128)
+);
+
+-- ========================================
+-- TABLE: vector_search_log (Audit Trail)
+-- ========================================
+
+CREATE TABLE IF NOT EXISTS vector_search_log (
+  search_id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  
+  -- Query parameters
+  query_vector vector(1536) NOT NULL,
+  domain_filter VARCHAR(128),
+  result_limit INT DEFAULT 10,
+  
+  -- Results
+  matched_shard_ids UUID[] DEFAULT ARRAY[]::uuid[],
+  top_similarity_score FLOAT8,
+  
+  -- Audit
+  actor_id VARCHAR(128),
+  timestamp TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  execution_time_ms INT
+);
+
+CREATE INDEX IF NOT EXISTS idx_search_log_timestamp
+ON vector_search_log (timestamp DESC);
+
+-- ========================================
+-- TABLE: dim_snapshot
+-- ========================================
+
+CREATE TABLE IF NOT EXISTS dim_snapshot (
+  dim_id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  
+  -- DIM metadata
+  snapshot_tag VARCHAR(256) NOT NULL,
+  schema_version VARCHAR(20),
+  
+  -- Context
+  context_data JSONB,
+  
+  -- Audit
+  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  validated_at TIMESTAMP WITH TIME ZONE,
+  status VARCHAR(50) DEFAULT 'ACTIVE'
+);
+
+CREATE INDEX IF NOT EXISTS idx_dim_snapshot_tag
+ON dim_snapshot (snapshot_tag);
+
+-- ========================================
+-- FOREIGN KEY VALIDATION
+-- ========================================
+
+ALTER TABLE reality_shards
+ADD CONSTRAINT fk_reality_shards_dim
+FOREIGN KEY (dim_ref) REFERENCES dim_snapshot(dim_id)
+ON DELETE RESTRICT;
+
+-- ========================================
+-- MATERIALIZED VIEW: shard_stats
+-- ========================================
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS shard_stats AS
+SELECT
+  domain_tag,
+  COUNT(*) as shard_count,
+  AVG(sm.token_count) as avg_tokens,
+  MAX(rs.created_at) as latest_shard,
+  MIN(rs.created_at) as oldest_shard
+FROM reality_shards rs
+LEFT JOIN shard_metadata sm ON rs.shard_id = sm.shard_id
+GROUP BY domain_tag;
+
+CREATE INDEX IF NOT EXISTS idx_shard_stats_domain
+ON shard_stats (domain_tag);
+
+-- ========================================
+-- DEFAULT ROLES & PERMISSIONS
+-- ========================================
+
+-- Create application role (if not exists)
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'user_hagre') THEN
+    CREATE ROLE user_hagre WITH LOGIN PASSWORD 'secure_pass';
+  END IF;
+END
+$$;
+
+-- Grant permissions
+GRANT CONNECT ON DATABASE hagre_db TO user_hagre;
+GRANT USAGE ON SCHEMA public TO user_hagre;
+GRANT SELECT, INSERT, UPDATE ON reality_shards TO user_hagre;
+GRANT SELECT, INSERT ON shard_metadata TO user_hagre;
+GRANT SELECT, INSERT ON vector_search_log TO user_hagre;
+GRANT SELECT ON dim_snapshot TO user_hagre;
+GRANT SELECT ON shard_stats TO user_hagre;
+
+-- Deny DROP, TRUNCATE, SCHEMA ALTER
+ALTER DEFAULT PRIVILEGES FOR USER postgres IN SCHEMA public
+REVOKE DROP ON TABLES FROM user_hagre;
+
+-- ========================================
+-- UTILITY: Performance Monitoring
+-- ========================================
+
+CREATE FUNCTION get_shard_stats()
+RETURNS TABLE(
+  total_shards BIGINT,
+  total_domains INT,
+  avg_shards_per_domain FLOAT8,
+  database_size TEXT
+) AS $$
+SELECT
+  COUNT(DISTINCT rs.shard_id),
+  COUNT(DISTINCT rs.domain_tag),
+  COUNT(DISTINCT rs.shard_id)::FLOAT8 / NULLIF(COUNT(DISTINCT rs.domain_tag), 0),
+  pg_size_pretty(pg_database_size(current_database()))
+FROM reality_shards rs;
+$$ LANGUAGE SQL;
+
+-- ========================================
+-- INITIAL DIM SNAPSHOT (Bootstrap)
+-- ========================================
+
+INSERT INTO dim_snapshot (snapshot_tag, status)
+VALUES ('era5_default_context', 'ACTIVE')
+ON CONFLICT DO NOTHING;
+
+-- ========================================
+-- DONE
+-- ========================================
+
+-- Verify installation
+SELECT
+  'reality_shards' as table_name,
+  COUNT(*) as row_count,
+  pg_size_pretty(pg_total_relation_size('reality_shards')) as size
+FROM reality_shards;
+```

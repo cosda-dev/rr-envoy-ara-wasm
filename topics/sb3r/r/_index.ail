@@ -1,0 +1,65 @@
+---
+header:
+  id: KNOW://sb3r.rules.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+---
+
+# S-B3R — Rules (AALS Constraints)
+
+## RC-SB3R-001: Propagation Direction
+- B (Benefit):        UP only  — con tạo lợi ích → cha hưởng
+- R (Risk):           UP + DOWN — vi phạm lan 2 chiều
+- Rp (Responsibility): DOWN only — cha chịu TN về con
+- Rt (Reputation):    2 chiều với decay — cân bằng hệ thống
+
+## RC-SB3R-002: Decay Model
+```
+impact_at_depth_n = base_delta × (decay_factor ^ n)
+decay_factor      = 0.5  (default)
+max_depth         = 7    (theo RC-FAM-003)
+```
+Tại depth 7: impact = base × 0.5^7 = base × 0.0078 (~0.8%) — negligible
+
+## RC-SB3R-003: Risk Amplifier
+- R lan truyền với hệ số khuếch đại: `risk_amplifier = 1.5`
+- Lý do: rủi ro phải được cảm nhận mạnh hơn để khuyến khích phòng ngừa
+- Áp dụng: R_propagated = R_base × 1.5 × (0.5 ^ depth)
+
+## RC-SB3R-004: Cap (Giới hạn biên)
+- B tối đa trong 1 tháng: +200 ATP từ S-B3R
+- R tối thiểu trong 1 tháng: -300 ATP từ S-B3R (không thể âm quá)
+- Rt: không có cap (tích lũy lịch sử)
+
+## RC-SB3R-005: Batch vs Real-time
+- R: xử lý REAL-TIME (vi phạm cần phản ứng ngay)
+- B: xử lý BATCH (hourly aggregation)
+- Rp: xử lý sau khi R settled (delay 5 phút)
+- Rt: xử lý DAILY weighted average
+
+## RC-SB3R-006: Immunity (Bất khả xâm phạm)
+- Alliha có thể khai báo "Immunity Window" 24h sau mỗi 90 ngày
+- Trong Immunity Window: R propagation bị tạm dừng (nhưng vẫn ghi log)
+- Tối đa 4 lần/năm
+
+## RC-SB3R-007: Dispute Resolution
+- Nếu S-B3R delta bị contested: đưa lên AALS arbitration
+- Thời hạn dispute: 48h từ khi event xảy ra
+- Kết quả arbitration là bất biến sau khi sealed
+
+entity:
+  name: SB3R_Rules
+  fields:
+    rule_id:
+      type: string
+      label: "Mã rule"
+    decay_factor:
+      type: float
+      label: "Hệ số decay"
+    risk_amplifier:
+      type: float
+      label: "Hệ số khuếch đại R"
+    immunity_max_per_year:
+      type: integer
+      label: "Số lần immunity/năm"

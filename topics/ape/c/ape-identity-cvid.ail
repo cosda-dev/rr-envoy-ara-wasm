@@ -1,0 +1,243 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-identity-cvid.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/qpid/c/qpid-cvid-cved-canon-v1.ail"
+  - "ha:/.know/topics/qpid/c/qpid-id-families-canon-v1.ail"
+  - "ha:/.know/topics/ara/d/ara-core-spec.ail"
+  - "ha:/.know/topics/ape/c/fdl-semantics-v1.ail"
+---
+
+# APE Identity & CVID — DNA Canon
+
+## Narrative
+
+**APE Identity** là hệ thống định danh xuyên-evolution của APE —
+đảm bảo APE "không mất gốc" dù đã refine Alliat, update Skills,
+hay chạy trên nhiều Rosa node khác nhau.
+
+### Vấn đề: Identity Fragmentation
+
+Khi APE tiến hóa, nhiều hash thay đổi:
+- FAH mới sau mỗi refine
+- node_hash RNA thay đổi khi Skills update
+- Alliat version bump
+
+→ **Không có APE Identity chuẩn**, các actor khác sẽ không biết
+"py-know-extractor v1.3" có phải cùng APE với "py-know-extractor v1.0" không.
+
+### Giải pháp: AMID + CVID binding
+
+```
+AMID (APE Master ID)     = identity bất biến — không đổi suốt lifetime
+AFN  (APE Feature Name)  = tên chức năng (human readable)
+CVID (Context Vectors ID)= context + trust + evolution state
+RNA  (Rosa Node Address)  = vị trí runtime hiện tại
+FEH  (Feature Engine Hash)= DNA fingerprint (từ FDL)
+```
+
+**APE Identity = AMID + CVID binding + RNA current + FEH baseline**
+
+### Evolution Lineage
+
+```
+py-know-extractor AMID:APE-001
+  └─ v1.0  FAH:aaa  node:7f88-92bc  (genesis)
+  └─ v1.1  FAH:bbb  node:7f88-d4a1  (skill update)
+  └─ v2.0  FAH:ccc  node:7f88-e8f3  (major refine — HI approved)
+```
+AMID không đổi → lineage được bảo toàn xuyên evolution.
+
+---
+
+## Technical
+
+```yaml
+ape_identity_cvid:
+  version: "1.0"
+  alias: "AIC"
+  full_name: "APE Identity & CVID Binding"
+
+  # === AMID — APE Master ID ===
+  amid:
+    full_name: "APE Master ID"
+    desc: "Định danh bất biến của APE — không đổi suốt lifetime"
+    format: "qid://ape/{domain}.{name}.v{genesis_version}"
+    example: "qid://ape/cosda.py-know-extractor.v1"
+    invariants:
+      - "AMID được tạo DUY NHẤT một lần tại genesis"
+      - "AMID không thay đổi dù APE evolve bất kỳ bao nhiêu lần"
+      - "AMID là anchor cho toàn bộ evolution lineage"
+    genesis_fields:
+      domain: "Cosda domain của APE (cosda, ha, marda...)"
+      name: "snake_case tên APE"
+      genesis_version: "Version tại lúc tạo (thường là 1)"
+      creator_rna: "RNA của HI/Allio tạo APE"
+      creation_timestamp: "ISO8601 UTC"
+      authority_class: "ARA class (public/protected/confidential)"
+
+  # === AFN — APE Feature Name ===
+  afn:
+    full_name: "APE Feature Name"
+    desc: "Tên chức năng human-readable của APE"
+    format: "{verb}-{domain}-{qualifier}"
+    example: "py-know-extractor"
+    rules:
+      - "kebab-case"
+      - "Phản ánh chức năng chính (verb-first)"
+      - "Unique trong cùng namespace"
+    mapping: "AFN → AMID qua registry Marda"
+
+  # === CVID BINDING ===
+  cvid_binding:
+    full_name: "Context Vectors ID — APE binding"
+    desc: "CVID của APE encode context + trust + evolution state"
+    base_format: "cvid://v1-V-APE-A:{astc}-E:{evo}-G:{gov}-S:{skill}"
+    segments:
+      A_astc:
+        label: "ASTC vector (Authority, Skill, Trust, Capability)"
+        security: Public
+        fields:
+          authority_class: "AS/TI/PI/HI"
+          skill_level: "float 0.0-1.0"
+          atp_score: "float 0.0-1.0"
+          capability_flags: "bitmask"
+      E_evo:
+        label: "Evolution state"
+        security: Protected
+        fields:
+          current_fah: "SHA256 của FAH hiện tại"
+          evolution_count: "Số lần đã evolve"
+          last_seal_ts: "Timestamp lần seal gần nhất"
+          parent_amid: "AMID của APE cha (nếu forked)"
+      G_gov:
+        label: "Governance vector"
+        security: Confidential
+        fields:
+          hi_rna: "RNA của HI owner"
+          allio_ref: "Allio đăng ký APE"
+          ara_scope: "ARA permission scope"
+          rc_ref: "RC hash đang binding"
+      S_skill:
+        label: "Skill snapshot"
+        security: Protected
+        fields:
+          skill_count: "Số skill vector hiện có"
+          top_domains: "Top 3 skill domains"
+          feh_baseline: "FEH baseline từ FDL"
+
+    reveal_rules:
+      public_any_actor: [A_astc]
+      protected_atp_08: [A_astc, E_evo, S_skill]
+      confidential_hi_only: [A_astc, E_evo, G_gov, S_skill]
+
+  # === RNA BINDING ===
+  rna_binding:
+    desc: "Bind AMID với RNA (vị trí runtime hiện tại)"
+    format: "rna://{region}.{sodina}/{node_hash}/ha/{agent}/ape/{afn}"
+    node_hash_rule:
+      static_part: "Hardware ID (HID) — không đổi"
+      dynamic_part: "FAH hash (thay đổi khi evolve)"
+      example:
+        hid: "7f88"
+        fah_short: "92bc"
+        full: "7f88-92bc"
+    migration:
+      desc: "APE di chuyển sang node khác"
+      old_rna: "rna://vn.hcm.sodina/7f88-92bc/ha/claude/ape/py-know-extractor"
+      new_rna: "rna://vn.hcm.sodina/8a11-f3d2/ha/claude/ape/py-know-extractor"
+      amid_unchanged: true
+      registry_update: "Marda registry cập nhật AMID → RNA mapping"
+
+  # === EVOLUTION LINEAGE ===
+  evolution_lineage:
+    desc: "Lịch sử tiến hóa của APE — anchored bởi AMID"
+    storage: "Poly Ledger (immutable append-only)"
+    record_fields:
+      amid: "APE Master ID (bất biến)"
+      version: "Semantic version (major.minor.patch)"
+      fah: "Feature Artifact Hash của version này"
+      feh: "Feature Engine Hash (FDL baseline)"
+      delta:
+        alliat_changed: boolean
+        skills_changed: boolean
+        rc_changed: boolean
+        hi_approved: boolean
+      timestamp_utc: string
+      sealed_by_rna: string
+
+    fork_rule:
+      desc: "APE fork = tạo AMID mới với parent_amid ref"
+      trigger: "Major capability split hoặc authority boundary thay đổi"
+      new_amid: true
+      parent_ref: "E_evo.parent_amid"
+
+  # === IDENTITY RESOLUTION ===
+  identity_resolution:
+    desc: "Resolve AMID → RNA hiện tại (via QIDE)"
+    flow:
+      step_1: "Actor có AMID: qid://ape/cosda.py-know-extractor.v1"
+      step_2: "QIDE lookup AMID → current RNA"
+      step_3: "QIDE trả về: rna://vn.hcm.sodina/7f88-92bc/ha/claude/ape/py-know-extractor"
+      step_4: "RAC call đến RNA"
+    offline_mode:
+      rule: "QIDE phải có cached AMID→RNA trong SDM L1"
+      ttl: "300s (refresh từ Poly Ledger)"
+
+  # === IDENTITY VERIFICATION ===
+  identity_verification:
+    steps:
+      V1:
+        check: "AMID format valid (qid:// scheme)"
+        engine: "QIPE"
+      V2:
+        check: "FAH match FEH baseline (không bị tamper)"
+        engine: "SAE hook pre_execute"
+      V3:
+        check: "CVID-ATP >= required (trust gate)"
+        engine: "RAC trust_gate"
+      V4:
+        check: "ARA scope valid cho action yêu cầu"
+        engine: "ARA runtime"
+      V5:
+        check: "RC hash không thay đổi từ genesis"
+        engine: "SAE hook pre_execute"
+    action_on_fail:
+      V1: "REJECT — malformed ID"
+      V2: "REJECT + ALERT HI — possible tamper"
+      V3: "REJECT — insufficient trust"
+      V4: "REJECT — authority violation"
+      V5: "FREEZE + ALERT HI — RC drift detected"
+
+  # === MANIFEST INTEGRATION ===
+  manifest_integration:
+    desc: "Cách APE Identity được khai báo trong manifest.ail"
+    example: |
+      identity:
+        amid: "qid://ape/cosda.py-know-extractor.v1"
+        afn: "py-know-extractor"
+        current_version: "1.1.0"
+        current_fah: "SHA256:bbb..."
+        cvid_ref: "cvid://v1-V-APE-A:237607-E:ja5s-G:902h-S:4k2p"
+        current_rna: "rna://vn.hcm.sodina/7f88-d4a1/ha/claude/ape/py-know-extractor"
+        hi_owner: "rna://vn.hcm.sodina/7f88-92bc"
+        fdl:
+          feh_baseline: "SHA256:xyz789..."
+          last_verified: "2026-03-22T00:00:00Z"
+
+  canon:
+    statement: "APE Identity = AMID (bất biến) + CVID (context) + RNA (vị trí) + FEH (DNA)"
+    rule: "AMID không bao giờ thay đổi — đây là linh hồn xuyên evolution của APE"
+    rule2: "Mọi APE phải register AMID tại Marda trước khi nhận task"
+    forbidden:
+      - "Tái sử dụng AMID của APE khác"
+      - "Thay đổi AMID khi evolve (chỉ FAH/RNA thay đổi)"
+      - "Bypass CVID verification để nhận task"
+```

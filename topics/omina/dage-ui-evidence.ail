@@ -1,0 +1,70 @@
+---
+header:
+  id: RC://hace.dage.ui.evidence.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  author: CRD
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-28
+  scope:
+    - refine-core
+    - evidence
+    - ros-infra-v2
+---
+
+# DAGE UI Evidence (CRD Canon)
+
+## Narrative
+
+Moi interaction UI phai sinh **REP (Reality Evidence Particle)**.
+Khong co evidence -> khong ton tai trong he.
+
+## Technical
+
+```yaml
+entity:
+  name: DAGEvidenceEmitter
+  layer: refine -> core
+  fields:
+    aid:
+      type: string
+      label: "Authority ID"
+
+    context_hash:
+      type: string
+      label: "Hash context"
+
+    feh:
+      type: string
+      label: "Feature Entity Hash"
+
+contracts:
+  emit:
+    input:
+      - execution_result: bytes
+      - aid: string
+      - context_hash: string
+
+    process:
+      - build_rep
+      - attach_feh
+      - push_to_dage
+      - link_verdict
+
+    output:
+      - evidence_ref
+      - verdict_trace
+
+    constraints:
+      - REQUIRED_FOR_ALL_EXECUTION
+      - IMMUTABLE_ONCE_EMITTED
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - evidence must be produced for every execution
+  - evidence is append-only, immutable
+```

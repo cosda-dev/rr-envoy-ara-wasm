@@ -1,0 +1,57 @@
+---
+header:
+  id: RC://hace.omina.explorer.resource.bridge.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  author: CRD
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-28
+  scope:
+    - omina-explorer
+    - resource-engine
+    - ros-infra-v2
+---
+
+# Explorer Resource Bridge (CRD Canon)
+
+## Narrative
+
+Explorer khong chi la file tree.
+No la **Resource Engine entry point (PI layer)**.
+
+## Technical
+
+```yaml
+entity:
+  name: ExplorerResourceBridge
+  intent: RESOURCE_SYNC
+  fields:
+    root_path:
+      type: string
+      label: "Root path"
+
+contracts:
+  sync:
+    input:
+      - file_graph
+
+    process:
+      - convert_to_resource_graph
+      - attach_feh
+      - persist_poly_ledger
+
+    output:
+      - resource_graph
+
+    constraints:
+      - MUST_GENERATE_FEH
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - resource graph must be derived from file graph deterministically
+  - FEH is mandatory for every resource node
+```

@@ -1,0 +1,273 @@
+---
+id: "AIL://infra.actors.refine-components.a1"
+intent: DECLARE_ACTORS
+type: actor_specification
+status: REFERENCE
+domain: "refine-layer-actors"
+authority: "CSA"
+version: "1.0"
+updated: "2026-03-19"
+---
+
+# 🎭 Refine Layer Components (As Actors)
+
+**Document ID:** `AIL://infra.actors.refine-components.a1`  
+**Status:** REFERENCE  
+**Authority:** CSA  
+**Topic:** topics/infra/a/refine-layer--actors-spec.ail  
+**Scope:** Component actors within ARE Refine layer
+
+---
+
+## I. Five-Component Architecture
+
+### 1. **Haceto** (Tokio Refine Actor)
+
+**Role:** Async Orchestrator / Nervous System
+
+**Capabilities:**
+- Task scheduling
+- State broadcasting
+- Cancellation signals
+- Event emission
+
+**Permissions:**
+- Read: ZeusState
+- Write: Task queue
+- Call: core.ExecutionAdapter.schedule_async()
+
+**Constraints:**
+- Cannot compute authority
+- Cannot validate credentials
+- Cannot persist state beyond session
+
+**Interface:**
+
+```rust
+pub struct HacetoActor {
+    runtime: tokio::runtime::Runtime,
+    state_watch: watch::Sender<ExecutionState>,
+    cancel_flag: Arc<AtomicBool>,
+}
+
+impl HacetoActor {
+    pub async fn schedule_task(&self, task: KernelTask);
+    pub fn broadcast_state(&self, state: ExecutionState);
+    pub fn emit_event(&self, event: ExecutionEvent);
+    pub fn trigger_cancel(&self);
+}
+```
+
+**Authority Level:** L0 (No authority - pure orchestration)
+
+---
+
+### 2. **Wasmhace** (Wasmtime Actor)
+
+**Role:** Deterministic Execution Capsule
+
+**Capabilities:**
+- Execute WebAssembly
+- Consume fuel (resource tracking)
+- Trap on limits
+- Emit execution events
+
+**Permissions:**
+- Read: Wasm module
+- Read: Fuel budget
+- Call: core.CoreAuthorityBridge.report_execution_event()
+
+**Constraints:**
+- Cannot inspect authority state
+- Cannot validate signatures
+- Cannot persist between executions
+
+**Fuel Mapping:**
+```
+Fuel consumed (Wasmhace)
+  → FuelEvent emitted
+  → core.acm.map_fuel_to_aop()
+  → AoP deducted from ticket
+```
+
+**Authority Level:** L0 (No authority - executor only)
+
+---
+
+### 3. **HASI** (WASI Refine Actor)
+
+**Role:** Authority Syscall Bridge
+
+**Capabilities:**
+- Request execution permit
+- Emit syscall event
+- Route to core authority
+- Respond to syscalls
+
+**Permissions:**
+- Read: Execute request
+- Call: core.CoreAuthorityBridge.request_execution_permit()
+- Call: core.CoreAuthorityBridge.request_authority_ticket()
+- Call: core.CoreAuthorityBridge.report_execution_event()
+
+**Allowed Syscalls:**
+- `stdout_write` (controlled output)
+- `env_read` (config access)
+- `clock_get` (timing)
+
+**Forbidden Syscalls:**
+- Network raw sockets
+- File system access
+- Process spawn
+- Memory allocation (beyond init)
+
+**Authority Level:** L0 (Gateway to core authority, not authority itself)
+
+---
+
+### 4. **Hacedle** (Candle Actor)
+
+**Role:** Tensor Computation Engine
+
+**Capabilities:**
+- Token generation
+- Streaming inference
+- Interrupt handling
+- Metric reporting
+
+**Permissions:**
+- Read: Model weights (Hacetral.amo)
+- Read: Tensor job spec
+- Call: Haceto.broadcast_state()
+- Call: core.report_execution_event()
+
+**Constraints:**
+- No authority validation
+- No token filtering (gates at core)
+- No persistence (ephemeral)
+- No external emission
+
+**Authority Level:** L0 (Probabilistic computation, no authority)
+
+---
+
+### 5. **Hacetral** (Mistral Actor)
+
+**Role:** Probabilistic Knowledge Model
+
+**Capabilities:**
+- Language understanding
+- Governance semantic awareness
+- Token probability distribution
+- Context encoding
+
+**Permissions:**
+- Read: Fine-tuned weights
+- Call: Hacedle.generate_token()
+- Call: Haceto.broadcast_inference_state()
+
+**Constraints:**
+- Cannot apply authority policy
+- Cannot decide token emission
+- Cannot override core gates
+- Cannot understand implementation details (model-agnostic semantics)
+
+**Authority Level:** L0 (Inference, not authority)
+
+---
+
+## II. Actor Interaction Matrix
+
+| From | To | Allowed | Method |
+|---|---|---|---|
+| Haceto | Wasmhace | ✔ | Call execute_capsule() |
+| Haceto | Hacedle | ✔ | Call run_tensor() |
+| Haceto | HASI | ✔ | Direct syscall handling |
+| Wasmhace | Haceto | ✔ | emit_execution_event() |
+| Hacedle | Haceto | ✔ | broadcast_state() |
+| Hacedle | Hacetral | ✔ | query weights |
+| HASI | core | ✔ | request_permit() |
+| Any | core | ✔ | Bridged calls only |
+| Any | Unknown | ✖ | Forbidden |
+
+---
+
+## III. Communication Flows
+
+### Inference Request Flow
+
+```
+Studio (AS)
+  │ HASI request
+  ↓
+HASI (bridge)
+  │ request_permit()
+  ↓
+core.auth (approval)
+  │ ExecutionContext bind
+  ↓
+Haceto (scheduler)
+  │ schedule_async()
+  ↓
+Hacedle (inference)
+  │ generate_token()
+  ↓
+Haceto (broadcast)
+  │ ZeusState::Inference(token)
+  ↓
+Studio (display)
+```
+
+### Authority Gating
+
+```
+Hacedle: generate_token()
+  │
+  ↓
+Haceto: emit TokenEvent
+  │
+  ↓
+core.acm: token_gate()
+  │
+  ├─ Permit → Output
+  └─ Deny → Silent drop
+```
+
+---
+
+## IV. Failure Modes & Recovery
+
+### Haceto Crash
+- **Impact:** Task scheduling fails
+- **Recovery:** Restart Haceto (stateless)
+- **Data:** No loss (core retains authority)
+
+### Wasmhace Overflow
+- **Impact:** Fuel limit hit
+- **Recovery:** Trap, report event, cleanup
+- **Data:** Partial execution logged
+
+### Hacedle Timeout
+- **Impact:** Inference slow
+- **Recovery:** Cancel via atomic flag
+- **Data:** State dropped (ephemeral)
+
+### HASI Connection Lost
+- **Impact:** Studio disconnected
+- **Recovery:** Graceful close, resources freed
+- **Data:** No persistence to lose
+
+---
+
+## V. Reference Documentation
+
+**See Also:**
+- Canvas: `c/refine-core--boundary-contract.ail`
+- Technical: `d/are-kernel--refinement-stack.ail`
+- Runtime: `r/are-execution--runtime-spec.ail`
+
+---
+
+**Status:** 📋 REFERENCE  
+**Maintenance:** CSA  
+**Review Date:** Quarterly

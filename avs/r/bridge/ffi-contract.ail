@@ -1,0 +1,311 @@
+# ARS BRIDGE — Flutter ↔ Rust FFI Contract
+
+```yaml
+header:
+  id: AVS://ars.bridge.ffi-contract.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.system.ars.v1
+  abi_version: "1"
+```
+
+---
+
+## I. ABI Contract Spec
+
+```yaml
+abi_contract:
+  version: "1"
+  transport: bincode       # Rust-native, low latency, type-safe
+  call_pattern: "sync FFI + async Dart Future"
+  memory_ownership: "Rust allocates response; Dart borrows + frees via avs_free()"
+  error_model: "i32 error code at FFI boundary; ArsError enum in Dart"
+  thread_safety: "Rust functions are Send+Sync; Dart calls from main isolate"
+  max_payload: "64KB per call (ARS-level limit)"
+```
+
+---
+
+## II. Rust FFI Layer (ffi_contract.rs)
+
+```rust
+// avs/runtime/bridge/ffi_contract.rs
+// ABI_VERSION = "1" — must match dart_binding.dart
+
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int};
+
+pub const ABI_VERSION: &str = "1";
+
+/// Main AVS call: intent/SRFN -> mount result
+/// Returns JSON-encoded ArsResponse or null on fatal error
+#[no_mangle]
+pub extern "C" fn avs_call(
+    request_ptr: *const c_char,
+    request_len: usize,
+    out_ptr:     *mut *mut c_char,
+    out_len:     *mut usize,
+) -> c_int {
+    let bytes = unsafe { std::slice::from_raw_parts(request_ptr as *const u8, request_len) };
+
+    let request: ArsRequest = match bincode::deserialize(bytes) {
+        Ok(r) => r,
+        Err(_) => return ArsErrorCode::InvalidPayload as i32,
+    };
+
+    let rt = tokio::runtime::Handle::current();
+    let result = rt.block_on(ARS_KERNEL.handle(request));
+
+    match result {
+        Ok(response) => {
+            let encoded = bincode::serialize(&response).unwrap();
+            unsafe {
+                *out_len = encoded.len();
+                *out_ptr = libc::malloc(encoded.len()) as *mut c_char;
+                std::ptr::copy(encoded.as_ptr(), *out_ptr as *mut u8, encoded.len());
+            }
+            ArsErrorCode::Ok as i32
+        }
+        Err(e) => e as i32,
+    }
+}
+
+/// Free memory allocated by Rust for ArsResponse
+#[no_mangle]
+pub extern "C" fn avs_free(ptr: *mut c_char) {
+    if ptr.is_null() { return; }
+    unsafe { libc::free(ptr as *mut libc::c_void); }
+}
+
+/// Healthcheck: returns ABI version string
+#[no_mangle]
+pub extern "C" fn avs_version() -> *const c_char {
+    static VERSION: &[u8] = b"avs-ars-v1\0";
+    VERSION.as_ptr() as *const c_char
+}
+
+/// Stream subscription: register Dart callback for DAGE events
+#[no_mangle]
+pub extern "C" fn avs_subscribe_events(
+    callback: extern "C" fn(*const c_char, usize),
+) {
+    DAGE_EMITTER.register_callback(callback);
+}
+
+#[repr(i32)]
+pub enum ArsErrorCode {
+    Ok              = 0,
+    InvalidPayload  = 1,
+    InvalidSrfn     = 2,
+    AuthorityDenied = 3,
+    FehMismatch     = 4,
+    AdapterTimeout  = 5,
+    StateConstraint = 6,
+    RuntimePanic    = 99,
+}
+```
+
+---
+
+## III. Rust Types (abi_types.rs)
+
+```rust
+// avs/runtime/bridge/abi_types.rs
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ArsRequest {
+    pub intent:       String,
+    pub actor:        String,         // QID: "ha://vn.hcm.cosda.node-1"
+    pub locale:       String,         // "vi-85" | "en-US"
+    pub modality:     ArsModality,
+    pub context_srfn: Option<String>, // active panel for grounding
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub enum ArsModality {
+    Text,
+    Voice,
+    HaceCli,
+    DirectSrfn,  // explicit avs.*.* address — skip ISTC
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ArsResponse {
+    pub component:   String,                  // Dart widget class name
+    pub state:       HashMap<String, String>, // widget state k-v
+    pub i18n_keys:   Vec<String>,             // RFN keys for i18n_engine
+    pub evidence_id: String,                  // DAGE event ID
+    pub srfn:        String,                  // resolved SRFN
+    pub error:       Option<ArsError>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ArsError {
+    pub code:    String,  // "AUTHORITY_DENIED" etc.
+    pub message: String,
+    pub srfn:    Option<String>,
+}
+```
+
+---
+
+## IV. Dart Binding (dart_binding.dart)
+
+```dart
+// avs/lib/shared/ars/dart_binding.dart
+import 'dart:ffi';
+import 'dart:typed_data';
+import 'package:ffi/ffi.dart';
+import 'abi_types.dart';
+
+const String _abiVersion = "1"; // must match Rust ABI_VERSION
+
+// FFI typedefs
+typedef _NativeAvsCall = Int32 Function(
+    Pointer<Uint8> reqPtr, IntPtr reqLen,
+    Pointer<Pointer<Uint8>> outPtr, Pointer<IntPtr> outLen);
+typedef _DartAvsCall = int Function(
+    Pointer<Uint8> reqPtr, int reqLen,
+    Pointer<Pointer<Uint8>> outPtr, Pointer<IntPtr> outLen);
+
+typedef _NativeAvsFree = Void Function(Pointer<Uint8>);
+typedef _DartAvsFree   = void Function(Pointer<Uint8>);
+
+typedef _NativeAvsVersion  = Pointer<Utf8> Function();
+typedef _DartAvsVersion    = Pointer<Utf8> Function();
+
+typedef _NativeAvsSubscribe = Void Function(Pointer<NativeFunction<Void Function(Pointer<Uint8>, IntPtr)>>);
+typedef _DartAvsSubscribe   = void Function(Pointer<NativeFunction<Void Function(Pointer<Uint8>, IntPtr)>>);
+
+class ArsRuntime {
+  late final DynamicLibrary _lib;
+  late final _DartAvsCall    _avsCall;
+  late final _DartAvsFree    _avsFree;
+  late final _DartAvsVersion _avsVersion;
+
+  ArsRuntime._();
+  static ArsRuntime? _instance;
+  static ArsRuntime get instance => _instance ??= ArsRuntime._init();
+
+  factory ArsRuntime._init() {
+    final runtime = ArsRuntime._();
+    runtime._lib     = DynamicLibrary.open(_libPath());
+    runtime._avsCall = runtime._lib
+        .lookupFunction<_NativeAvsCall, _DartAvsCall>('avs_call');
+    runtime._avsFree = runtime._lib
+        .lookupFunction<_NativeAvsFree, _DartAvsFree>('avs_free');
+    runtime._avsVersion = runtime._lib
+        .lookupFunction<_NativeAvsVersion, _DartAvsVersion>('avs_version');
+
+    // Verify ABI version
+    final version = runtime._avsVersion().toDartString();
+    assert(version == 'avs-ars-v1',
+        'ABI mismatch: Dart expects avs-ars-v1, Rust reports $version');
+
+    return runtime;
+  }
+
+  /// Main call: intent/SRFN -> ArsResponse
+  Future<ArsResponse> call(ArsRequest request) async {
+    // Serialize request (bincode via Dart bincode package or JSON fallback)
+    final reqBytes = request.toBytes();   // see abi_types.dart
+    final reqPtr   = malloc.allocate<Uint8>(reqBytes.length);
+    reqPtr.asTypedList(reqBytes.length).setAll(0, reqBytes);
+
+    final outPtr = malloc.allocate<Pointer<Uint8>>(8);
+    final outLen = malloc.allocate<IntPtr>(8);
+
+    try {
+      final code = _avsCall(reqPtr, reqBytes.length, outPtr, outLen);
+
+      if (code != 0) {
+        throw ArsException(ArsErrorCode.fromInt(code));
+      }
+
+      final responseBytes = outPtr.value.asTypedList(outLen.value);
+      final response = ArsResponse.fromBytes(Uint8List.fromList(responseBytes));
+
+      // Free Rust-allocated memory
+      _avsFree(outPtr.value);
+
+      return response;
+    } finally {
+      malloc.free(reqPtr);
+      malloc.free(outPtr);
+      malloc.free(outLen);
+    }
+  }
+
+  static String _libPath() {
+    if (Platform.isWindows) return 'avs_runtime.dll';
+    if (Platform.isLinux)   return 'libavs_runtime.so';
+    if (Platform.isMacOS)   return 'libavs_runtime.dylib';
+    throw UnsupportedError('Platform not supported');
+  }
+}
+
+// Riverpod integration
+class ArsProvider {
+  static Future<ArsResponse> call(ArsRequest req) =>
+      ArsRuntime.instance.call(req);
+}
+```
+
+---
+
+## V. RAC Client (Dart → Rust via message bus)
+
+```dart
+// avs/lib/shared/ars/rac_client.dart
+// Alternative to direct FFI: use RAC message bus for remote calls
+
+class RacArsClient {
+  /// Call AVS runtime via RAC (for web/remote surface)
+  static Future<ArsResponse> call(ArsRequest request) async {
+    final payload = request.toJson();
+    final result  = await RacBridge.send(
+      method:  'avs.call',
+      payload: payload,
+      timeout: const Duration(seconds: 5),
+    );
+    return ArsResponse.fromJson(result);
+  }
+
+  /// Subscribe to DAGE surface events via RAC stream
+  static Stream<DageEvent> events() {
+    return RacBridge.subscribe('avs.dage.events')
+        .map((e) => DageEvent.fromJson(e));
+  }
+}
+```
+
+---
+
+## VI. Cargo.toml (ARS Bridge)
+
+```toml
+[package]
+name    = "avs_runtime"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]  # produces .dll/.so/.dylib
+
+[dependencies]
+bincode  = "1"
+serde    = { version = "1", features = ["derive"] }
+tokio    = { version = "1", features = ["full"] }
+tracing  = "0.1"
+libc     = "0.2"
+sha2     = "0.10"
+
+[profile.release]
+opt-level = 3
+lto       = true
+```

@@ -1,0 +1,480 @@
+# AID Schema — Machine-Readable Canonical Definition
+# Artifact: infra/core/ara/g/csa/08-aid-schema.yaml
+# Author: CSA | Version: v1.0 | Status: CANONICAL_DRAFT
+
+---
+
+meta:
+  description: >
+    Schema chuẩn hóa cho AID (Authority Identity) của A1 wrappers trong MNA.
+    Bao gồm LA1, RA1, GA1 và Jurisdiction Vector.
+  locale: vi-85 / EN core
+  version: "1.0"
+  ag_spec_ref: "02-actor-ag-schema.yaml"
+
+---
+
+# ============================================================
+# AID FORMAT GRAMMAR
+# ============================================================
+aid_grammar:
+  format:   "A1:<Layer>:<JurisdictionCode>:<EntityCode>:<RiskClass>:<Version>"
+  regex:    "^A1:(LA1|RA1|GA1):[A-Z0-9_-]+:[A-Z0-9-]+:(Low|Regulated|Critical|Systemic):v[0-9]+$"
+  hash:     "BLAKE3(full_aid_string)"
+  registry: "distributed_ledger (PLB-compatible)"
+  immutable_after: "registration"
+
+  layers:
+    LA1: { code: LA1, description: "Local Authority Wrapper — single jurisdiction" }
+    RA1: { code: RA1, description: "Regional Aggregation — multi-country same bloc" }
+    GA1: { code: GA1, description: "Global Meta — strategic coordination" }
+
+  risk_classes:
+    Low:       { code: Low,       description: "Minimal regulatory exposure" }
+    Regulated: { code: Regulated, description: "Standard regulatory compliance required" }
+    Critical:  { code: Critical,  description: "High AG enforcement exposure" }
+    Systemic:  { code: Systemic,  description: "Systemic risk — failure affects global system" }
+
+---
+
+# ============================================================
+# LA1 SCHEMA
+# ============================================================
+LA1:
+  aid_format: "A1:LA1:<ISO3166>:<LegalEntityID>:<RegClass>:vX"
+  aid_examples:
+    - "A1:LA1:DE:HRB123456:Regulated:v2"
+    - "A1:LA1:US:DE-789445:Systemic:v3"
+    - "A1:LA1:VN:0101234567:Regulated:v1"
+    - "A1:LA1:IE:IE9999999:Regulated:v2"
+    - "A1:LA1:CN:91XXXXXXXXXX:Critical:v2"
+
+  required_fields:
+    aid:
+      type: String
+      description: "AID string — globally unique, immutable"
+      derivation: "BLAKE3(full_aid_string)"
+
+    legal_name:
+      type: String
+      description: "Tên pháp lý đăng ký tại jurisdiction"
+
+    registered_jurisdiction:
+      type: ISO3166_Alpha2
+      description: "Quốc gia/bang đăng ký pháp nhân"
+
+    primary_ag:
+      type: AID_AG
+      description: "AG có thẩm quyền cao nhất với LA1 này"
+      example: "ag:union.EU"
+
+    binding_ag_list:
+      type: [AID_AG]
+      description: "Tất cả AG có tác động — từ JV của MNA lọc theo jurisdiction"
+
+    reg_class:
+      type: RiskClass
+      values: [Low, Regulated, Critical, Systemic]
+
+    capital_buffer:
+      type: Decimal
+      unit: "% of total liability"
+      description: "Tỷ lệ vốn đệm tối thiểu theo yêu cầu AG"
+
+    enforcement_exposure:
+      type: Float
+      range: [0.0, 10.0]
+      description: "Score đánh giá mức độ exposure với AR_ENFORCE"
+
+    liability_scope:
+      type: Enum
+      value: LOCAL_ONLY
+      invariant: "ALWAYS LOCAL_ONLY — non-negotiable"
+
+    cross_liability:
+      type: Boolean
+      value: false
+      invariant: "ALWAYS false — cross-liability prohibited"
+
+    residual_to:
+      type: AID_RA1 | AID_GA1
+      description: "Escalation target khi collision unsatisfiable"
+
+    compliance_engine_id:
+      type: String
+      description: "ID của local compliance rule engine"
+
+    created_at:
+      type: Timestamp
+      format: ISO8601
+      immutable: true
+
+    version:
+      type: Integer
+      description: "Schema version — increments on rule change"
+
+  optional_fields:
+    treaty_bindings:
+      type: [TreatyRecord]
+      fields:
+        - treaty_name: String
+        - parties: [AID_AG]
+        - effect_on_la1: String
+
+    enforcement_history:
+      type: [EnforcementEvent]
+      description: "MLB-linked history of AG enforcement actions"
+
+  invariants:
+    I1_jurisdiction_match:
+      rule: "LA1.registered_jurisdiction ∈ LA1.primary_ag.jurisdiction.geographic"
+      enforcement: REGISTRY_VALIDATION
+
+    I2_no_cross_liability:
+      rule: "LA1.cross_liability == false ALWAYS"
+      enforcement: SYSTEM_LEVEL
+
+    I3_ag_binding_completeness:
+      rule: "LA1.binding_ag_list ⊆ {AG | LA1.jurisdiction ∈ AG.jurisdiction_scope}"
+      enforcement: REGISTRY_VALIDATION
+
+    I4_capital_adequacy:
+      rule: "LA1.capital_buffer ≥ min_required_by(LA1.primary_ag)"
+      enforcement: COMPLIANCE_ENGINE
+
+---
+
+# ============================================================
+# RA1 SCHEMA
+# ============================================================
+RA1:
+  aid_format: "A1:RA1:<RegionCode>:<AggregationID>:<Scope>:vX"
+  aid_examples:
+    - "A1:RA1:EU:APPLE-EU-01:Trade+Data+Competition:v2"
+    - "A1:RA1:ASEAN:TOYOTA-ASEAN-01:Manufacturing+Trade:v1"
+    - "A1:RA1:NAFTA:SIEMENS-NA-01:Industrial+Defense:v3"
+
+  region_codes:
+    EU:    { description: "European Union 27", primary_ag: "ag:union.EU" }
+    ASEAN: { description: "ASEAN 10", primary_ag: null }  # No supranational
+    NAFTA: { description: "US+CA+MX (USMCA)", primary_ag: null }
+    GCC:   { description: "Gulf Cooperation Council", primary_ag: "ag:intl.GCC" }
+
+  required_fields:
+    aid:
+      type: String
+      description: "AID string — globally unique"
+
+    region_code:
+      type: RegionCode
+      description: "ISO or defined region code"
+
+    member_la1:
+      type: [AID_LA1]
+      description: "Danh sách LA1 thành viên trong region"
+      minimum: 2
+
+    harmonized_rule_set:
+      type: RuleSetID
+      description: "ID của harmonized compliance rules cho region"
+
+    conflict_precedence_matrix:
+      type: ConflictMatrix
+      description: "Ma trận ưu tiên giải xung đột intra-region"
+      schema:
+        entry:
+          ag_i: AID_AG
+          ag_j: AID_AG
+          domain: Domain
+          resolution_rule: String
+          mechanism: String
+          fallback: String
+
+    regional_compliance_engine:
+      type: EngineID
+      description: "Engine ID chạy harmonized rules"
+
+    scope_domains:
+      type: [Domain]
+      description: "Domains được harmonize trong RA1 này"
+
+    escalation_target:
+      type: AID_GA1
+      description: "GA1 để escalate cross-region collision"
+
+    member_quorum_threshold:
+      type: Float
+      range: [0.51, 1.0]
+      default: 0.67
+      description: "% LA1 phải approve global decisions"
+
+  invariants:
+    I1_no_new_liability:
+      rule: "RA1.liability_net_new = 0"
+      enforcement: ACCOUNTING_VALIDATION
+      description: "RA1 harmonizes, does not create liability"
+
+    I2_coverage_completeness:
+      rule: "RA1.coverage = ∪ {LA1_k | k ∈ RA1.member_la1}"
+      enforcement: SCHEMA_VALIDATION
+
+    I3_escalation_defined:
+      rule: "RA1.escalation_target != null"
+      enforcement: REGISTRY_VALIDATION
+
+---
+
+# ============================================================
+# GA1 SCHEMA
+# ============================================================
+GA1:
+  aid_format: "A1:GA1:GLOBAL:<MNA-ID>:<SystemicTier>:vX"
+  aid_examples:
+    - "A1:GA1:GLOBAL:MNA-APPLE:Systemic:v4"
+    - "A1:GA1:GLOBAL:MNA-TOYOTA:Important:v3"
+    - "A1:GA1:GLOBAL:CONSORTIUM-SWIFT:Systemic:v5"
+
+  systemic_tiers:
+    Standard:  { threshold: "Centrality < 40",  description: "Normal MNA" }
+    Important: { threshold: "40 ≤ Centrality < 70", description: "Important MNA" }
+    Systemic:  { threshold: "Centrality ≥ 70",  description: "Systemic — special monitoring" }
+
+  required_fields:
+    aid:
+      type: String
+
+    mna_id:
+      type: String
+      description: "MNA identifier — same as in Collision Graph"
+
+    systemic_tier:
+      type: Enum
+      values: [Standard, Important, Systemic]
+
+    jurisdiction_vector:
+      type: JurisdictionVector
+      description: "Full JV — all AG affecting this MNA"
+      schema:
+        political:    [AID_AG]
+        trade:        [AID_AG]
+        data:         [AID_AG]
+        telecom:      [AID_AG]
+        technical:    [AID_AG]
+        web:          [AID_AG]
+        financial:    [AID_AG]
+        military:     [AID_AG]
+        professional: [AID_AG]
+        faith:        [AID_AG]
+
+    residual_liability_buffer:
+      type: Decimal
+      unit: "absolute currency amount"
+      invariant: "MUST >= Σ ResidualRisk(all LA1/RA1)"
+
+    arbitration_protocol:
+      type: ProtocolSpec
+      fields:
+        protocol_id: String
+        steps: [ArbitrationStep]
+        hi_escalation_trigger: String
+        resolution_timeout: Duration
+
+    capital_firewall_mapping:
+      type: FirewallMap
+      description: "Mapping LA1_k → capital allocation from GA1"
+
+    sovereign_conflict_registry:
+      type: CollisionGraph
+      description: "Full CG — updated as AG rules change"
+
+    member_ra1:
+      type: [AID_RA1]
+
+    member_la1_direct:
+      type: [AID_LA1]
+      description: "LA1 không thuộc bất kỳ RA1 nào"
+
+  invariants:
+    I1_not_in_jurisdiction:
+      rule: "GA1 ∉ Jurisdiction(AG_k) for any single AG_k"
+      enforcement: DESIGN_PRINCIPLE
+      description: "GA1 coordinates, does not operate directly"
+
+    I2_capital_adequacy:
+      rule: "GA1.residual_liability_buffer ≥ Σ ResidualRisk(LA1_k) + Σ ResidualRisk(RA1_r)"
+      enforcement: FINANCIAL_VALIDATION
+
+    I3_collision_graph_maintained:
+      rule: "GA1.sovereign_conflict_registry is updated on AG rule change"
+      enforcement: AG_CHANGE_MONITOR
+
+    I4_arbitration_complete:
+      rule: "∀ collision type: arbitration_protocol has defined handler"
+      enforcement: PROTOCOL_VALIDATION
+
+---
+
+# ============================================================
+# JURISDICTION VECTOR SCHEMA
+# ============================================================
+JurisdictionVector:
+  description: "Khai báo đầy đủ AG domains ảnh hưởng lên một Actor"
+
+  fields:
+    political:
+      type: [AID_AG]
+      description: "Sovereign governments with jurisdiction"
+      examples: ["ag:gov.VN", "ag:union.EU", "ag:gov.US"]
+
+    trade:
+      type: [AID_AG]
+      examples: ["ag:intl.WTO", "ag:intl.FATF"]
+
+    data:
+      type: [AID_AG]
+      note: "EU GDPR has extraterritorial reach — most actors must include ag:union.EU here"
+
+    telecom:
+      type: [AID_AG]
+      examples: ["ag:std.ITU"]
+
+    technical_standards:
+      type: [AID_AG]
+      examples: ["ag:std.ISO", "ag:std.IEC", "ag:std.IEEE"]
+
+    web:
+      type: [AID_AG]
+      examples: ["ag:std.W3C"]
+
+    financial:
+      type: [AID_AG]
+      examples: ["ag:intl.IMF", "ag:intl.FATF"]
+
+    military:
+      type: [AID_AG]
+      note: "Only if MNA has defense sector operations"
+
+    professional:
+      type: [AID_AG]
+      examples: ["ag:pro.FIFA", "ag:intl.WHO"]
+
+    faith:
+      type: [AID_AG]
+      note: "Relevant for MNA with employees/markets in faith-dominant jurisdictions"
+
+  derived_metrics:
+    jv_size:
+      formula: "count(all AG in all domains)"
+      interpretation: "Larger = more collision potential"
+
+    collision_potential:
+      formula: "count(pairs (AG_i, AG_j) with known rule conflicts)"
+      threshold:
+        low:  "<5 pairs"
+        med:  "5-15 pairs"
+        high: ">15 pairs"
+
+    exposure_index:
+      formula: "Σ w(AG_k → MNA) over all k"
+      interpretation: "Collision Centrality — overall pressure score"
+
+---
+
+# ============================================================
+# LIABILITY RING-FENCING SCHEMA
+# ============================================================
+LiabilityScope:
+  description: "Ring-fencing definition for each A1 wrapper"
+  required_for: [LA1]
+
+  fields:
+    cross_border:
+      type: Boolean
+      value: false
+      invariant: "ALWAYS false — no cross-jurisdiction liability leakage"
+
+    capital_isolated:
+      type: Boolean
+      value: true
+      invariant: "ALWAYS true — capital cannot freely move between LA1"
+
+    residual_to:
+      type: AID_RA1 | AID_GA1
+      description: "Where residual liability flows on escalation"
+
+    max_liability:
+      type: MoneyAmount
+      description: "Cap per regulatory requirement"
+      nullable: true
+
+    firewall_proof:
+      type: String
+      description: "Reference to legal document proving capital isolation"
+
+  invariant_check:
+    formula: "Σ Liability(LA1_k in same jurisdiction) = Liability declared to AG_k"
+    enforcement: ACCOUNTING_VALIDATION
+    note: "Balance must hold locally, not globally"
+
+---
+
+# ============================================================
+# CANONICAL AID EXAMPLES — Full Records
+# ============================================================
+canonical_examples:
+
+  apple_la1_eu:
+    aid: "A1:LA1:IE:IE9999999:Regulated:v3"
+    legal_name: "Apple Distribution International DAC"
+    registered_jurisdiction: "IE"
+    primary_ag: "ag:union.EU"
+    binding_ag_list: ["ag:union.EU", "ag:intl.WTO", "ag:intl.FATF"]
+    reg_class: Regulated
+    capital_buffer: 0.15
+    enforcement_exposure: 7.5
+    liability_scope: LOCAL_ONLY
+    cross_liability: false
+    residual_to: "A1:RA1:EU:APPLE-EU-01:Trade+Data+Competition:v2"
+    compliance_engine_id: "engine:eu-gdpr-dma-dsa-v3"
+
+  apple_ra1_eu:
+    aid: "A1:RA1:EU:APPLE-EU-01:Trade+Data+Competition:v2"
+    region_code: EU
+    member_la1:
+      - "A1:LA1:IE:IE9999999:Regulated:v3"
+      - "A1:LA1:DE:HRB123456:Regulated:v2"
+      - "A1:LA1:FR:RCS-PARIS-123:Regulated:v2"
+    harmonized_rule_set: "ruleset:eu-gdpr-dma-competition-v2"
+    conflict_precedence_matrix:
+      - ag_i: "ag:gov.US"
+        ag_j: "ag:union.EU"
+        domain: data_privacy
+        resolution_rule: "EU_GDPR_PREVAILS"
+        mechanism: "data_localization_eu_servers"
+        fallback: "SCCs_or_adequacy_decision"
+    scope_domains: [trade, data_privacy, competition, AI]
+    escalation_target: "A1:GA1:GLOBAL:MNA-APPLE:Systemic:v4"
+    member_quorum_threshold: 0.67
+
+  apple_ga1:
+    aid: "A1:GA1:GLOBAL:MNA-APPLE:Systemic:v4"
+    mna_id: "MNA-APPLE"
+    systemic_tier: Systemic
+    jurisdiction_vector:
+      political:  ["ag:gov.US", "ag:union.EU", "ag:gov.CN", "ag:gov.IN", "ag:gov.VN"]
+      trade:      ["ag:intl.WTO", "ag:intl.FATF"]
+      data:       ["ag:union.EU"]
+      telecom:    ["ag:std.ITU"]
+      technical:  ["ag:std.ISO", "ag:std.IEC"]
+      web:        ["ag:std.W3C"]
+      financial:  ["ag:intl.FATF"]
+      military:   []
+      professional: []
+      faith:      []
+    residual_liability_buffer: "USD 10,000,000,000"
+    member_ra1:
+      - "A1:RA1:EU:APPLE-EU-01:Trade+Data+Competition:v2"
+      - "A1:RA1:ASEAN:APPLE-ASEAN-01:Trade:v1"
+    member_la1_direct:
+      - "A1:LA1:US:DE-789445:Systemic:v3"
+      - "A1:LA1:CN:91XXXXXXXXXX:Critical:v2"

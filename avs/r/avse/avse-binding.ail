@@ -1,0 +1,148 @@
+# AVS Runtime — AVSE Binding Layer
+
+```yaml
+header:
+  id: AVS://ars.avse-binding.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.system.ars.v1
+  cross_ref: ME://avse.canon.v1
+```
+
+## Narrative
+
+```
+Truoc AVSE binding:
+  Flutter -> ARS (direct) -> execute
+
+Sau AVSE binding:
+  Flutter -> AVSE (authority gate + orchestration) -> ARS -> execute
+
+AVSE ngoi giua Flutter va ARS:
+  - Kiem tra quyen (ACM gate)
+  - Emit evidence (DAGE)
+  - Route intent den dung handler
+  - Ho tro batch + plugin hot-load
+```
+
+## Updated Invariant (INV-001)
+
+```
+OLD: Surface = Pure View (no logic execution)
+NEW: Surface = Authority-aware Execution Interface
+     - No direct runtime calls
+     - All execution MUST go through AVSE
+```
+
+## SRS Pipeline (After AVSE)
+
+```
+1. Intent (SurfaceSignal)
+2. AVSE Execution (entrypoint)
+3. Context resolution
+4. ASO selection
+5. Hook execution
+6. Layout decision
+7. Render
+```
+
+## Updated FFI Entry (Dart binding upgrade)
+
+```dart
+// avs/lib/shared/ars/dart_binding.dart — AVSE-aware version
+
+// FFI typedefs (AVSE replaces ARS at entry point)
+typedef _NativeAvseHandleIntent = Pointer<Utf8> Function(
+    Pointer<Utf8> intent, Pointer<Utf8> actor);
+typedef _DartAvseHandleIntent = Pointer<Utf8> Function(
+    Pointer<Utf8> intent, Pointer<Utf8> actor);
+
+class AvseSurface {
+  late final DynamicLibrary   _lib;
+  late final _DartAvseHandleIntent _handle;
+
+  AvseSurface._();
+  static AvseSurface? _instance;
+  static AvseSurface get instance => _instance ??= AvseSurface._init();
+
+  factory AvseSurface._init() {
+    final s = AvseSurface._();
+    s._lib    = DynamicLibrary.open(_libPath());
+    s._handle = s._lib
+        .lookupFunction<_NativeAvseHandleIntent, _DartAvseHandleIntent>(
+            'avse_handle_intent');
+
+    // Verify AVSE version
+    final verFn  = s._lib.lookupFunction<
+        Pointer<Utf8> Function(), Pointer<Utf8> Function()>('avse_version');
+    final version = verFn().toDartString();
+    assert(version == 'avse-v1',
+        'AVSE ABI mismatch: expected avse-v1, got $version');
+    return s;
+  }
+
+  /// Call AVSE with intent + actor
+  Future<String> call(String intent, String actor) async {
+    final intentPtr = intent.toNativeUtf8();
+    final actorPtr  = actor.toNativeUtf8();
+    try {
+      final resultPtr = _handle(intentPtr, actorPtr);
+      final result    = resultPtr.toDartString();
+      // Note: AVSE Rust side owns memory — freed automatically
+      return result;
+    } finally {
+      malloc.free(intentPtr);
+      malloc.free(actorPtr);
+    }
+  }
+
+  static String _libPath() {
+    if (Platform.isWindows) return 'avse.dll';
+    if (Platform.isLinux)   return 'libavse.so';
+    return 'libavse.dylib';
+  }
+}
+
+// Riverpod provider
+final avseSurfaceProvider = Provider<AvseSurface>((ref) => AvseSurface.instance);
+
+// Usage:
+// final result = await ref.read(avseSurfaceProvider).call(
+//   'avs.hace.surface.editor.reg.main.dual_mode',
+//   'system://hace'
+// );
+```
+
+## Dart ↔ AVSE ↔ ARS Call Chain
+
+```
+Flutter Widget
+  -> ref.read(avseSurfaceProvider).call(intent, actor)
+    -> AVSE FFI: avse_handle_intent(intent_ptr, actor_ptr)
+      -> AVSEEngine.handle(SurfaceIntent, ctx)
+        -> AcmGate.validate()    [AVSE-003]
+        -> AVSEBridge.execute_surface_intent()
+          -> ARS: SurfaceRuntime.handle(ArsRequest)
+            -> srfn_resolver -> state_graph -> mount_pipeline
+        -> DageEmitter.emit_execution()    [AVSE-004]
+      -> return AVSEOutput::Success { data, evidence_id }
+    -> return data string
+  -> Flutter: rebuild widget from data
+```
+
+## AvseSurface vs ArsRuntime (migration guide)
+
+```dart
+// OLD (ARS direct — deprecated after AVSE binding):
+final result = await ArsRuntime.instance.call(ArsRequest(
+  intent: srfn, actor: actor, locale: locale,
+  modality: ArsModality.DirectSrfn,
+));
+
+// NEW (AVSE — use this):
+final result = await AvseSurface.instance.call(srfn, actor);
+// AVSE handles: ACM gate + ARS execution + DAGE emit internally
+```

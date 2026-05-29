@@ -1,0 +1,128 @@
+﻿---
+id: "AIL://ha.know.topics.me-arch.r.me-runtime-binding.v1"
+intent: EXECUTE_LOGIC
+status: DRAFT
+topic: "me-arch"
+locale: vi-85
+created: "2026-03-31"
+authority: "CSA"
+source: "CSA thuc dia audit rr/* 2026-03-31"
+---
+
+# ME Runtime Binding — NKC + Hacetime + CESI
+
+Lop runtime binding dam bao ME execute dung authority chain.
+Thuc dia: rr/wasm/runtime + rr/infra/core/hacetime + rr/cesi
+
+---
+
+## I. EXECUTION AUTHORITY CHAIN
+
+```yaml
+execution_chain:
+  step_1_input:
+    source: "CLI/RAC/Surface (FEM bytes)"
+    enters: "rr-infra-core::runtime.rs"
+
+  step_2_authority:
+    component: "hacetime::HacetimeEngine"
+    checks:
+      - "PreExecutionValidator: verify module fingerprint"
+      - "SealVerifier: verify seal signature"
+      - "Metering: check EnergyBudget"
+      - "FuelReporter: track fuel consumption"
+    output: "StepResult (approve/reject)"
+
+  step_3_pool:
+    component: "rr-wasm-runtime::WasmRuntime"
+    bridge: "hacetime/src/wasm_pool_bridge.rs (WasmPoolExecutor)"
+    actions:
+      - "pool.take_or_instantiate(module)"
+      - "cache.get_or_compile(bytes)"
+      - "instance.call_execute(input)"
+      - "pool.recycle(instance)"
+
+  step_4_enforcement:
+    component: "rr-cesi-core + rr-cesi-macro"
+    hookpoints:
+      HP_IO_GATE: "Truoc khi FAN doc/ghi IO"
+      HP_EXEC_BOUNDARY: "Truoc khi goi FEM execute (CESI check)"
+      HP_POST_EXEC: "Sau execute (telemetry + tolerance check)"
+    canon_defaults:
+      fuel_unit: "1e = 10_000 fuel"
+      jitter: "< 10ns"
+      drift: "== 0"
+      memory_leak: "== 0"
+
+  step_5_proof:
+    component: "rr-fem-ze-evidence::ZELiteEngine"
+    input: "ExecutionResult"
+    output: "ZELiteEvidence"
+    commit: "rr-infra-core::alr (ALR builder)"
+
+  step_6_ledger:
+    component: "Poly Ledger (PLB)"
+    anchor: "ZE proof + ALR hash -> immutable record"
+```
+
+---
+
+## II. KEY INTEGRATION GAPS (thuc dia 2026-03-31)
+
+```yaml
+integration_gaps:
+  P0_version_drift:
+    issue: "hacetime wasmtime=18, rr-wasm-runtime wasmtime=27"
+    fix: "Abstract qua EngineAdapter trait, remove direct wasmtime dep tu hacetime"
+
+  P0_bridge_missing:
+    issue: "hacetime::HacetimeExecutor chua co impl dung WasmRuntime pool"
+    fix: "Tao hacetime/src/wasm_pool_bridge.rs"
+
+  P1_stub_active:
+    issue: "rr/infra/refine/wasm::WasmExecutor (stub) van duoc dung"
+    fix: "Deprecate + redirect sang WasmPoolExecutor"
+
+  P1_cesi_not_injected:
+    issue: "HP_EXEC_BOUNDARY chua duoc inject vao wasm execution path"
+    fix: "#[cesi] annotation vao WasmPoolExecutor::pool_call()"
+
+  P2_ze_not_linked:
+    issue: "StepResult chua feed vao ZELiteEngine"
+    fix: "Wire ZELiteEngine sau hacetime::execute()"
+```
+
+---
+
+## III. CARGO DEPENDENCY GRAPH
+
+```yaml
+cargo_deps_proposed:
+  rr_wasm_runtime:
+    crate: "rr-wasm-runtime"
+    path: "rr/wasm/runtime"
+    deps: ["wasmtime=27 (optional feature)", "sha2"]
+    feature_flags:
+      default: "stub-engine"
+      production: "wasmtime-engine"
+      native: "dynamic-amo"
+
+  hacetime:
+    crate: "hacetime"
+    path: "rr/infra/core/hacetime"
+    current_deps: ["hasi", "sha3", "wasmtime=18 (to remove)"]
+    new_deps:
+      - "rr-wasm-runtime (feature: wasm_pool)"
+      - "rr-cesi-core (feature: runtime_guard)"
+    new_feature: "wasm_pool = [dep:rr-wasm-runtime, std]"
+
+  rr_cesi_core:
+    crate: "rr-cesi-core"
+    path: "rr/cesi/core"
+    note: "Lean, no engine dep (GOOD)"
+
+  rr_fem_ze_evidence:
+    crate: "rr-fem-ze-evidence"
+    path: "rr/fem/ze-evidence"
+    note: "Standalone output layer (GOOD)"
+```

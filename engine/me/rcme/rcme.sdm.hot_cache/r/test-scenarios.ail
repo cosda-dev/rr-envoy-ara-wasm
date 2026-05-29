@@ -1,0 +1,104 @@
+# rcme.sdm.hot_cache — Runtime Resources
+
+```yaml
+header:
+  rfn: "rcme.sdm.hot_cache"
+  layer: "Runtime"
+```
+
+---
+
+## Test Scenarios
+
+```yaml
+test_scenarios:
+
+  scenario_01_l1_cache_hit:
+    name: "RC Artifact Cache HIT — warm cache"
+    setup:
+      cache_entry: "rc_id=HASH_001, verified_at=epoch_100, ttl=1"
+      current_epoch: 100
+    action: "GET rc_id=HASH_001"
+    expected:
+      status: "HIT"
+      layer: "L1"
+      latency_us: "<1000"
+
+  scenario_02_l1_cache_miss_ttl:
+    name: "Cache MISS — TTL expired"
+    setup:
+      cache_entry: "rc_id=HASH_001, verified_at=epoch_99, ttl=1"
+      current_epoch: 101
+    action: "GET rc_id=HASH_001"
+    expected:
+      status: "MISS"
+      evicted: true
+
+  scenario_03_l1_invalidate_cascade:
+    name: "Invalidate L1 → cascade L2"
+    setup:
+      l1_entry: "rc_id=HASH_001"
+      l2_entry: "frame_key=HASH(HASH_001||...)"
+    action: "INVALIDATE rc_id=HASH_001"
+    expected:
+      l1_invalidated: true
+      l2_cascaded: true
+
+  scenario_04_delta_isolation:
+    name: "Delta buffer isolated per instance"
+    setup:
+      instance_a: "exec_id=A"
+      instance_b: "exec_id=B"
+    action:
+      - "stage mutation M1 to instance A"
+      - "stage mutation M2 to instance B"
+    expected:
+      instance_a_deltas: "[M1]"
+      instance_b_deltas: "[M2]"
+      cross_contamination: false
+
+  scenario_05_delta_purge_on_abort:
+    name: "Delta buffer purged on abort"
+    setup:
+      instance: "exec_id=C, mutations=[M1, M2, M3]"
+    action: "abort_and_purge(C)"
+    expected:
+      mutations_committed: 0
+      buffer_cleared: true
+
+  scenario_06_capacity_eviction:
+    name: "LRU eviction khi đầy"
+    setup:
+      max_entries: 3
+      existing: "[A (lru), B, C (mru)]"
+    action: "SET D"
+    expected:
+      evicted: "A"
+      cache_contents: "[B, C, D]"
+
+  scenario_07_seal_revoked:
+    name: "Cache INVALID khi seal bị revoke"
+    setup:
+      cache_entry: "rc_id=HASH_001, seal=VALID"
+      event: "SealRevoked(HASH_001)"
+    action: "GET rc_id=HASH_001"
+    expected:
+      status: "INVALID"
+      note: "Force re-validate"
+```
+
+---
+
+## Memory Budget Fixture
+
+```yaml
+memory_budget_test:
+  l1_max: "64MB"
+  l2_max: "32MB"
+  l3_max_per_instance: "16MB"
+  
+  overflow_behavior:
+    l1: "LRU evict oldest"
+    l2: "LRU evict oldest"
+    l3: "Reject mutation — RCME abort execution"
+```

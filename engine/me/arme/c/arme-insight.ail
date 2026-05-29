@@ -1,0 +1,161 @@
+# ARME — Architecture Insights & AR Logic
+# Copied from: t:/hace/.know/me/arme/arme-insight.ail · CSA · Era 5
+
+```yaml
+header:
+  id: ROS://arme.insight.v1
+  intent: RENDER_EXPERIENCE
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: infra/core/ara/e/arme-insight.ail
+  promoted_at: "2026-03-03"
+
+insight:
+  topics: [AR_logic_design, rust_memory_analogy, authority_right_model, engine_integration, evolution_path]
+```
+
+---
+
+## 1. Authority Right (AR) — Triết lý cốt lõi
+
+```
+AR = f(Who, What_state, What_context, When)
+```
+
+| Dimension  | ARME field             | Rust analogy       |
+|------------|------------------------|--------------------|
+| Who        | actor.id + roles       | ownership          |
+| What_state | aso.fields + lifecycle | borrowed value     |
+| What_context | environment          | lifetime scope     |
+| When       | (no clock — by design) | compile-time check |
+
+> **AR không phải static permission** — dynamic capability theo ngữ cảnh, giống Rust lifetime.
+
+---
+
+## 2. Rust Memory Safety → ARME Authority Safety
+
+```
+Ownership (one owner)  →  ARA: một action có một authority scope
+Borrow (&T)            →  ReadRight: đọc không mutate
+Mutable borrow (&mut T)→  WriteIntent: cần explicit allow
+No dangling references →  No orphan authority
+Lifetime bounds        →  ASO lifecycle gating
+Drop                   →  Authority released khi ASO CLOSED
+unsafe block           →  Deny override (explicit bypass)
+Borrow checker         →  ARME evaluator
+no_std                 →  ARME WASM: no hidden stdlib dependency
+```
+
+---
+
+## 3. AR Logic Patterns
+
+### Pattern 1: Owner-Only Mutation
+
+```yaml
+rules:
+  - id: owner_rule
+    when:
+      all:
+        - field_equals: { path: "aso.fields.owner_id", value: "$actor.id" }
+    allow:
+      read: ["*"]
+      write_intents: ["update"]
+```
+
+### Pattern 2: Lifecycle-Gated Write
+
+```yaml
+rules:
+  - id: approve_gate
+    when:
+      all:
+        - role: "approver"
+        - field_in: { path: "aso.fields.lifecycle", values: ["READY"] }
+    allow:
+      write_intents: ["approve"]
+```
+
+### Pattern 3: Deny Override (Explicit Unsafe)
+
+```yaml
+rules:
+  - id: pii_block
+    when:
+      actor_attr_equals: { key: "region", value: "EU" }
+    deny:
+      read: ["ssn", "passport_number"]  # GDPR compliance
+```
+
+### Pattern 4: AIA Double Gate
+
+```yaml
+pre_think_policy:
+  rules:
+    - id: topic_gate
+      when:
+        field_in: { path: "aso.fields.topic_class", values: ["PUBLIC", "INTERNAL"] }
+      allow:
+        write_intents: ["think"]
+
+post_reply_policy:
+  rules:
+    - id: output_gate
+      when:
+        not:
+          field_equals: { path: "aso.fields.output_class", value: "RESTRICTED" }
+      allow:
+        write_intents: ["reply", "surface_publish"]
+```
+
+---
+
+## 4. ARA Risk Matrix
+
+| ARA Risk | ACME Quorum   | ASTC Required |
+|----------|---------------|---------------|
+| LOW      | 50%+          | No            |
+| MEDIUM   | 66%+, ≥3 class| No            |
+| HIGH     | 75%+          | No            |
+| LEGAL    | 75%+          | **Mandatory** |
+| PHYSICAL | PIE member    | Recommended   |
+
+---
+
+## 5. Common Anti-patterns
+
+```
+❌ AVSE gọi ARME trực tiếp và bypass AVS pipeline
+❌ AIA tự cấp authority (write mà không qua post-check)
+❌ Policy với dynamic code: custom_function: "js:eval(...)"
+❌ ViewEnvelope không có policy_hash (không auditable)
+```
+
+---
+
+## 6. Evolution Path
+
+```yaml
+arme_evolution:
+  v1_features: [DSL evaluator, WASM sandbox, Bytecode VM, Compiler skeleton]
+  v1_5_planned: [Static Policy Validator, Policy Bytecode Verifier, Determinism Analyzer]
+  v2_planned: [Multi-policy merge engine, ZK-policy verification, Policy versioning]
+```
+
+---
+
+## 7. Key Insights Summary
+
+1. **AR không phải static permission** — dynamic capability theo ngữ cảnh
+2. **Deny > Allow luôn luôn** — giống `unsafe`: phải explicit về exception
+3. **ARME là pure function** — predictable, testable, auditable, composable
+4. **Double-gate cho AIA** — pre + post check bao bọc hoàn toàn cognitive compute
+5. **WASM sandbox = authority isolation**
+6. **Bytecode VM = compile-time safety**
+
+---
+
+*Source: infra/core/ara/e/arme-insight.ail · CSA · Era 5*

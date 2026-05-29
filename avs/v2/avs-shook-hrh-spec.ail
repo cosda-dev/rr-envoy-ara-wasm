@@ -1,0 +1,1208 @@
+# AVS & SHOOK TRONG HRH — ROS SURFACE SPECIFICATION
+## Authority Visual Surface · Surface Hook · Hook Register Hook
+
+```yaml
+# HEADER
+header:
+  id: RC://ros.avs-shook-hrh.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.surface.avs-shook-hrh"
+  lazy_type: "surface_specification"
+  version: "1.0.0"
+  era: "5-CAFE"
+  seal_date: "{{to_be_sealed}}"
+  hash_anchor: "{{to_be_computed}}"
+  author: "CSA (via TRAE adapter)"
+
+dependencies:
+  constitution:
+    - "ros-charter.clo"
+    - "override-precedence-law.clo"
+    - "authority-boundary-law.clo"
+  rule:
+    - "append-only-registry-rule.clo"
+  protocol:
+    - "alue-seal-protocol.clo"
+    - "amo-loader-protocol.clo"
+  spec:
+    - "alliance-intent-language-rules.ail v3.1.8"
+
+mto:
+  vi_to_en:
+    "Bề mặt thẩm quyền":        "Authority Surface"
+    "Tiêm thành phần":           "Component Injection"
+    "Điểm neo hook":             "Hook Anchor"
+    "Đăng ký hook":              "Hook Registration"
+    "Phân quyền":                "Trust-Tier Filtering"
+    "Bản meta-registry":         "Meta-Registry"
+    "Lớp hiển thị":              "Display Layer"
+    "Xác thực sinh học":         "Bio Verification"
+    "Mức tin cậy":               "Trust Grade"
+    "Quyền phủ quyết":           "Veto Authority"
+    "Lệnh hủy truyền lan":       "Abort Propagation"
+    "Lớp đặc quyền":             "Privileged Layer"
+```
+
+---
+
+## 🎯 DẪN NHẬP — TẠI SAO CẦN AVS & SHOOK?
+
+Trong kiến trúc ROS, thẩm quyền (authority) không tự biểu hiện ra màn hình —
+nó cần một **bề mặt được kiểm soát chặt** để ý chí của HI chạm vào execution fabric
+mà không bỏ qua bất kỳ gate nào.
+
+```yaml
+bai_toan:
+  van_de: >
+    Làm thế nào để HI (Human Identity) tương tác với hệ thống thực thi
+    mà không mở lỗ hổng authority bypass?
+  giai_phap: "AVS = Privileged Surface + SHook = Injection Mechanism"
+  nguyen_tac: >
+    AVS không phải UI trang trí.
+    AVS là lớp trung gian thẩm quyền giữa HI và toàn bộ execution fabric.
+```
+
+---
+
+## PHẦN I — AVS: AUTHORITY VISUAL SURFACE
+
+### 1.1 Định Nghĩa
+
+```yaml
+avs:
+  full_name: "Authority Visual Surface"
+  alias: "Privileged Governance Surface"
+  
+  dinh_nghia: >
+    AVS là lớp tương tác thẩm quyền đặc quyền, nằm tại giao điểm giữa
+    ARE (OS), Atrust (MDA), Reactor (NKC) và HI (Human Identity).
+    Không phải app. Không phải widget thông thường.
+    Là privileged surface — chỉ có Atrust mới được kích hoạt.
+
+  khong_phai:
+    - "UI trang trí"
+    - "Dashboard thông thường"
+    - "App độc lập"
+    - "Nơi lưu trữ authority"
+
+  la_gi:
+    - "Secure authority mediation layer"
+    - "Human intent escalation gate"
+    - "Privileged overlay với Z-index cao nhất"
+    - "Điểm duy nhất HI ký xác nhận ý chí vào execution"
+```
+
+---
+
+### 1.2 Vị Trí Trong Layered Trust Graph
+
+```
+                  Cloud AIA
+                      ▲
+                      │  (final arbitration)
+                Reactor (NKC)
+                      ▲
+                      │  (execution dispatch)
+         ┌────────────┴────────────┐
+         │       AVS LAYER         │   ← PRIVILEGED OVERLAY
+         │   Authority Surface     │
+         └────────────▲────────────┘
+                      │  (authority assertion)
+                  Atrust MDA
+                      ▲
+                      │  (identity + trust grading)
+                    ARE OS
+                      ▲
+                      │  (substrate)
+                       HI
+```
+
+```yaml
+layered_trust_graph:
+  rule_1: "AVS chỉ được kích hoạt bởi Atrust, không phải bởi RDA tùy tiện"
+  rule_2: "AVS không commit — chỉ phát hành Human Authority Assertion"
+  rule_3: "Commitment thực sự nằm ở Reactor → Cloud AIA → Poly Ledger"
+  rule_4: "AVS Z-index luôn cao nhất — không RDA nào được che lấp"
+```
+
+---
+
+### 1.3 Bốn Chức Năng Nền Tảng
+
+```yaml
+avs_functions:
+
+  F1_authority_mediation:
+    ten: "Authority Mediation"
+    mo_ta: >
+      Nhận yêu cầu có mức nhạy cảm cao từ RDA/Studio.
+      Thực hiện: identity re-validation, device binding confirmation,
+      trust-grade check. Chỉ sau đó mới forward sang execution layer.
+    trigger_conditions:
+      - "artifact.publish"
+      - "system.config.change"
+      - "capability.grant"
+      - "cross_domain.binding"
+      - "a2a.settlement"
+
+  F2_human_binding:
+    ten: "Human Binding Interface"
+    mo_ta: >
+      Nơi HI thực hiện bio verification, consent escalation,
+      capability confirmation. Không phải xác thực login —
+      mà là xác thực intent cấp cao.
+    modes:
+      nkc_l:
+        bio_confirm: "soft binding (signal, not proof-of-root)"
+        final_signature: "server-side Cloud AIA"
+      nkc_m:
+        bio_confirm: "hardware assisted"
+        final_signature: "local + server"
+      tee:
+        bio_confirm: "enclave sealed"
+        final_signature: "local sealed"
+
+  F3_governance_surface:
+    ten: "System Governance Surface"
+    mo_ta: >
+      Cung cấp UI giám sát cho: trust status, seal status,
+      session authority scope, runtime tier (NKC-L / NKC-M / TEE).
+    displays:
+      - "Trust Grade hiện tại của session"
+      - "Danh sách MDA đang active"
+      - "Hook Registry snapshot"
+      - "Poly Ledger recent entries"
+      - "Energy (ALX) consumption"
+
+  F4_override_escalation:
+    ten: "Authority Override / Escalation"
+    mo_ta: >
+      Tầng xử lý các hành động yêu cầu escalation đặc biệt.
+      HI có thể confirm/reject/escalate từ AVS.
+    actions_requiring_avs:
+      - "artifact.publish"
+      - "system.config.change"
+      - "capability.grant"
+      - "cross_domain.binding"
+      - "a2a.settlement"
+      - "hace.force.*"
+```
+
+---
+
+### 1.4 Module Architecture (Drupal-Inspired)
+
+```yaml
+avs_modules:
+
+  avs_auth_core:
+    id: "avs-auth-core"
+    vai_tro: "Session validation + AuthorityToken introspection + Trust grade display"
+    depends_on: ["Atrust MDA", "ARE OS"]
+    nep_type: "mod-dar-avs-auth-core"
+
+  avs_bio_gate:
+    id: "avs-bio-gate"
+    vai_tro: >
+      FaceID / Fingerprint wrapper.
+      Secure enclave bridge (nếu TEE có).
+      Consent capture từ HI.
+    security_levels:
+      nkc_l: "soft binding"
+      nkc_m: "hardware assisted"
+      tee: "enclave sealed"
+    nep_type: "mod-dar-avs-bio-gate"
+
+  avs_scope_visualizer:
+    id: "avs-scope-visualizer"
+    vai_tro: >
+      Hiển thị capability scope của session hiện tại.
+      Hiển thị binding graph (ai có quyền gì, đến đâu).
+    output: "ScopeGraph component (Dart widget)"
+    nep_type: "mod-dar-avs-scope-viz"
+
+  avs_enforce_panel:
+    id: "avs-enforce-panel"
+    vai_tro: >
+      Confirm / Reject / Escalate privilege.
+      Timed confirmation (auto-reject sau timeout).
+    components:
+      - "ConsentSlider"
+      - "RiskLevelIndicator"
+      - "TimedConfirmButton"
+      - "EscalateButton"
+    nep_type: "mod-dar-avs-enforce"
+
+  avs_status_board:
+    id: "avs-status-board"
+    vai_tro: >
+      A-tax stream display.
+      Reputation score.
+      Seal integrity indicator.
+      Device state (NKC tier).
+    components:
+      - "AuthorityCard"
+      - "TrustBadge"
+      - "ALX_EnergyMeter"
+      - "BindingTimeline"
+      - "AuditTracePanel"
+    nep_type: "mod-dar-avs-status"
+```
+
+---
+
+### 1.5 Shared Component Registry
+
+```yaml
+avs_components:
+  dai_cuong: >
+    Tất cả AVS components đều là NEP tái sử dụng được.
+    Chúng không bị gắn chết vào Studio — có thể embed vào bất kỳ
+    RDA nào cần authority surface.
+
+  component_list:
+    - name: "AuthorityCard"
+      mo_ta: "Hiển thị authority context của actor hiện tại"
+      type: "display"
+
+    - name: "TrustBadge"
+      mo_ta: "Badge hiển thị trust grade (L1→L4)"
+      type: "indicator"
+
+    - name: "ScopeGraph"
+      mo_ta: "Đồ thị liên kết quyền năng hiện hành"
+      type: "visualization"
+
+    - name: "ConsentSlider"
+      mo_ta: "HI xác nhận phạm vi đồng ý (drag to confirm)"
+      type: "interaction"
+
+    - name: "RiskLevelIndicator"
+      mo_ta: "Hiển thị mức độ rủi ro của action đang pending"
+      type: "indicator"
+
+    - name: "AuditTracePanel"
+      mo_ta: "Hiển thị chain of actions trong session"
+      type: "audit"
+
+    - name: "ALX_EnergyMeter"
+      mo_ta: "Mức tiêu thụ ALX energy theo thời gian thực"
+      type: "telemetry"
+
+    - name: "BindingTimeline"
+      mo_ta: "Timeline của các authority binding events"
+      type: "history"
+
+  reuse_targets:
+    - "Hace Studio RDA"
+    - "System Dashboard"
+    - "Mobile Surface"
+    - "Admin Console RDA"
+    - "Atrust MDA overlay"
+```
+
+---
+
+### 1.6 Logical Flow — Enforce Event
+
+```yaml
+enforce_flow:
+  ten_vi_du: "Studio yêu cầu Publish Artifact"
+  
+  steps:
+    step_1:
+      actor: "Hace Studio (RDA)"
+      action: "Gửi yêu cầu artifact.publish lên Reactor"
+      
+    step_2:
+      actor: "Reactor"
+      action: "Forward sang Atrust để kiểm tra định danh"
+      ket_qua: "Atrust xác định đây là High-risk action"
+      
+    step_3:
+      actor: "Atrust"
+      action: "Kích hoạt AVS Escalation"
+      trigger: "avs-bio-gate overlay hiện lên (Privileged Overlay)"
+      
+    step_4:
+      actor: "AVS / HI"
+      action: "HI thực hiện FaceID / Fingerprint"
+      ket_qua: "avs-enforce-panel hiển thị artifact + risk impact"
+      
+    step_5:
+      actor: "AVS"
+      action: "Phát hành Human Authority Assertion"
+      luu_y: "AVS không commit — chỉ phát hành assertion"
+      
+    step_6:
+      actor: "Reactor"
+      action: "Nhận Assertion → gửi sang Cloud AIA để ký (NKC-L)"
+      
+    step_7:
+      actor: "Cloud AIA"
+      action: "Final commitment → Ghi vào Poly Ledger"
+
+  invariant: "AVS không commit. AVS chỉ phát hành Human Authority Assertion."
+```
+
+---
+
+## PHẦN II — SHOOK: SURFACE HOOK
+
+### 2.1 Định Nghĩa
+
+```yaml
+shook:
+  full_name: "Surface Hook"
+  alias: "Interface Hook"
+  layer: "Tầng Hiển thị (Display Layer)"
+  
+  dinh_nghia: >
+    SHook là cơ chế "tiêm" (inject) các Authority Components
+    vào các điểm neo (anchor points) của surface hiện hành —
+    mà không cần RDA host phải tự vẽ hay tự quản lý authority UI.
+
+  moi_truong:
+    runtime: "Dart / Flutter"
+    platform: "Desktop / Mobile / Web"
+    host: "AVS → Hace Studio → RDA bất kỳ"
+
+  vi_du: >
+    Atrust tiêm AuthorityBadge vào thanh trạng thái của Hace Studio
+    thông qua SHook, báo hiệu trust grade của session hiện tại —
+    Studio không cần biết logic đằng sau.
+```
+
+---
+
+### 2.2 SHook trong Bức Tranh Multi-Layer Hook
+
+```
+LHOOK  ─── Tầng Nhận thức    (Whisper AIA / AIL / Natural Language)
+EHOOK  ─── Tầng Vật chất     (Rust no_std / WASM / hacetral)
+SHOOK  ─── Tầng Hiển thị     (Dart / Flutter / AVS)  ← FOCUS
+RHOOK  ─── Tầng Thẩm quyền   (8 Spaces boundary)
+CHOOK  ─── Tầng Chuỗi        (Cross-space chain, T4 seal required)
+```
+
+```yaml
+shook_vi_tri:
+  input_truoc: "EHOOK đã xử lý xong, cần phản chiếu lên surface"
+  output_sau: "RHOOK nhận signal để kiểm soát space boundary"
+  
+  nguyen_tac: >
+    SHook là lớp mỏng nhất về logic nhưng quan trọng nhất về
+    trải nghiệm HI. Nó không chứa authority logic —
+    chỉ hiển thị trạng thái authority và capture ý chí HI.
+```
+
+---
+
+### 2.3 SHook Type Taxonomy
+
+```yaml
+shook_types:
+
+  shook_inject:
+    id: "SHOOK_INJECT"
+    mo_ta: "Tiêm component vào surface host mà không cần host biết"
+    vi_du: "AuthorityBadge inject vào Studio header bar"
+    min_trust: "T2"
+    is_abortable: false
+    components_allowed:
+      - "AuthorityCard"
+      - "TrustBadge"
+      - "ALX_EnergyMeter"
+
+  shook_overlay:
+    id: "SHOOK_OVERLAY"
+    mo_ta: "Phủ lên toàn màn hình (full-screen privileged overlay)"
+    vi_du: "avs-bio-gate overlay khi publish artifact"
+    min_trust: "T3"
+    is_abortable: true
+    z_index: "MAXIMUM — không RDA nào được override"
+    components_allowed:
+      - "avs-bio-gate"
+      - "avs-enforce-panel"
+      - "ConsentSlider"
+      - "RiskLevelIndicator"
+
+  shook_panel:
+    id: "SHOOK_PANEL"
+    mo_ta: "Mở side panel authority trong surface host"
+    vi_du: "avs-status-board mở khi HI click trust badge"
+    min_trust: "T2"
+    is_abortable: true
+    components_allowed:
+      - "avs-status-board"
+      - "avs-scope-visualizer"
+      - "AuditTracePanel"
+      - "BindingTimeline"
+
+  shook_toast:
+    id: "SHOOK_TOAST"
+    mo_ta: "Thông báo nhẹ không chặn luồng — chỉ informational"
+    vi_du: "Seal integrity warning toast"
+    min_trust: "T1"
+    is_abortable: false
+    components_allowed:
+      - "TrustBadge"
+      - "SealStatusNotice"
+```
+
+---
+
+### 2.4 SHook Technical Spec (Dart)
+
+```yaml
+shook_dart_spec:
+  anchor_system:
+    mo_ta: >
+      Giống Shopify UI Hooks — AVS không vẽ toàn màn hình,
+      nó "tiêm" vào các Surface Anchor Points được khai báo trước.
+    
+    anchor_declaration: |
+      // Trong Hace Studio Flutter surface
+      SurfaceAnchor(
+        id: 'studio.header.trailing',
+        allowedHookTypes: [ShookType.inject],
+        minTrustGrade: TrustGrade.T2,
+      )
+      
+      SurfaceAnchor(
+        id: 'studio.global.overlay',
+        allowedHookTypes: [ShookType.overlay],
+        minTrustGrade: TrustGrade.T3,
+        zIndexPolicy: ZIndexPolicy.privileged,
+      )
+
+  hook_injection: |
+    // Atrust kích hoạt SHook injection
+    final hookToken = await HrhClient.registerShook(
+      ShookRegistration(
+        id: 'atrust.trust-badge.studio-header',
+        type: ShookType.inject,
+        anchorId: 'studio.header.trailing',
+        component: AvsComponent.trustBadge,
+        ownerMda: 'atrust',
+        priority: 80,
+      ),
+    );
+    
+    // Studio render hook tại anchor point
+    SurfaceAnchorRenderer(
+      anchorId: 'studio.header.trailing',
+      hookRegistry: HrhClient.registry,
+    )
+
+  overlay_trigger: |
+    // Khi cần full-screen overlay (bio-gate)
+    await HrhClient.triggerShook(
+      ShookTrigger(
+        hookId: 'avs.bio-gate.overlay',
+        payload: EnforcePayload(
+          action: 'artifact.publish',
+          riskLevel: RiskLevel.high,
+          artifactRef: artifactId,
+        ),
+      ),
+    );
+    
+    // Dart KHÔNG xử lý authority logic
+    // Dart chỉ render component và capture HI gesture
+    // Authority assertion được tạo bởi Rust/Atrust core
+
+  security_note: >
+    Dart side chỉ là byte client. Mọi authority logic
+    (verify, sign, assert) đều do Rust/Atrust core xử lý.
+    SHook chỉ bridge UI gesture → Rust FFI boundary.
+```
+
+---
+
+### 2.5 SHook ↔ FFI Bridge
+
+```yaml
+shook_ffi_bridge:
+  mo_ta: >
+    SHook capture gesture/confirmation của HI trong Dart,
+    sau đó forward xuống Rust core qua RAC FFI boundary.
+    Không có authority computation nào xảy ra trên Dart side.
+
+  flow: |
+    HI gesture (Dart) 
+      → SHook capture
+      → RacBuffer encode (Uint8List only, no UTF mutation)
+      → rac_execute(intent_bytes, actor_id, scope, nonce)  ← C ABI
+      → Rust Atrust core verify + sign
+      → Human Authority Assertion (RacBuffer)
+      → Dart render confirmation
+      → SHook dismiss overlay
+
+  abi_contract:
+    input_type: "Uint8List (raw bytes, không phải String)"
+    output_type: "Uint8List (assertion bytes)"
+    no_json_auto_encoding: true
+    no_utf16_conversion: true
+    must_call_rac_free_buffer: true
+```
+
+---
+
+## PHẦN III — HRH: HOOK REGISTER HOOK
+
+### 3.1 Định Nghĩa
+
+```yaml
+hrh:
+  full_name: "Hook Register Hook"
+  alias: "Meta-Registry Authority Gate"
+  
+  dinh_nghia: >
+    HRH là meta-registry nằm trong Atrust MDA.
+    Nó không thực thi hook — nó quy định hook nào được tồn tại,
+    ai được đăng ký, và với mức tin cậy nào.
+    
+    Giống như DNA của cơ thể: không trực tiếp làm việc,
+    nhưng quy định mọi "dây thần kinh" được hình thành thế nào.
+
+  vi_tri: "Atrust MDA (bên trong, gated)"
+  
+  tach_biet:
+    authority_plane: "HRH — định nghĩa, registry, trust-tier control"
+    runtime_plane: "ARE Hook Dispatcher — thực thi hook đã đăng ký"
+    
+  khong_phai:
+    - "Event bus thông thường"
+    - "Pub/Sub system"
+    - "Middleware pipeline"
+    
+  la_gi:
+    - "Authority-Gated Hook Type Registry"
+    - "Trust Matrix enforcer"
+    - "Hook lifecycle gatekeeper"
+```
+
+---
+
+### 3.2 HRH trong Kiến Trúc Tổng Thể
+
+```
+                    HRH (Meta-Registry)
+                    trong Atrust MDA
+                         │
+           ┌─────────────┼──────────────┐
+           ▼             ▼              ▼
+      Hook Type      Hook Trust     Hook Registry
+      Definitions    Matrix         (Active entries)
+           │             │              │
+           └─────────────┼──────────────┘
+                         ▼
+                  ARE Hook Dispatcher
+                         │
+           ┌─────────────┼──────────────┐
+           ▼             ▼              ▼
+         LHOOK         EHOOK          SHOOK / RHOOK / CHOOK
+```
+
+```yaml
+hrh_architecture:
+  nguyen_tac_phan_tach: >
+    "Định nghĩa" và "Thực thi" phải tách biệt hoàn toàn.
+    HRH = Constitution cho hooks.
+    ARE Dispatcher = Executor cho hooks.
+    Không bao giờ merge hai tầng này.
+```
+
+---
+
+### 3.3 Hook Type Definition Schema
+
+```yaml
+hook_type_definition_schema:
+  mo_ta: >
+    Mỗi loại hook phải được khai báo đầy đủ trong HRH
+    trước khi bất kỳ MDA nào được phép đăng ký instance.
+
+  fields:
+    id:
+      type: "string"
+      format: "SHOOK_INJECT | SHOOK_OVERLAY | EHOOK_PRE | RHOOK_EXIT | ..."
+      required: true
+
+    governance:
+      allowed_spaces:
+        type: "array<string>"
+        values: ["HA://", "HO://", "GO://", "CO://", "TI://", "AO://", "PI://", "HC://"]
+        mo_ta: "Hook này có hiệu lực trong space nào"
+
+      min_trust_grade:
+        type: "enum"
+        values: ["T1", "T2", "T3", "T4"]
+        mo_ta: |
+          T1 - Basic (toast, informational)
+          T2 - Standard (inject, panel)
+          T3 - Elevated (overlay, engine hooks)
+          T4 - Constitutional (CHOOK, cross-chain)
+
+      required_capabilities:
+        type: "array<string>"
+        examples: ["CAP_AUTH_SIGN", "CAP_LEDGER_WRITE", "CAP_BIO_GATE", "CAP_OVERLAY"]
+        mo_ta: "Capabilities MDA phải có để đăng ký hook type này"
+
+      is_abortable:
+        type: "boolean"
+        mo_ta: >
+          Nếu true: hook có thể trả về Abort,
+          propagate ngược lên chain để rollback thực tại.
+
+      is_immutable:
+        type: "boolean"
+        mo_ta: "Nếu true: hook instance không thể bị override sau khi đăng ký"
+
+      namespace_scope:
+        type: "string"
+        examples: ["whisper.intent.*", "atrust.surface.*", "studio.lifecycle.*"]
+        mo_ta: "Namespace MDA nào được phép sở hữu hook type này"
+
+  vi_du: |
+    Hook_Type_Definition:
+      id: "SHOOK_OVERLAY"
+      governance:
+        allowed_spaces: ["HA://", "HO://"]
+        min_trust_grade: "T3"
+        required_capabilities:
+          - "CAP_AUTH_SIGN"
+          - "CAP_BIO_GATE"
+          - "CAP_OVERLAY"
+        is_abortable: true
+        is_immutable: false
+        namespace_scope: "atrust.surface.*"
+```
+
+---
+
+### 3.4 Hook Registration Entry Schema
+
+```yaml
+hook_registration_entry_schema:
+  mo_ta: >
+    Mỗi MDA muốn đăng ký một hook instance phải gửi entry này
+    qua Atrust, được HRH validate trước khi accept.
+
+  fields:
+    id:
+      type: "string (uuid v4)"
+      mo_ta: "Unique instance ID của hook"
+
+    type_ref:
+      type: "string"
+      mo_ta: "Tham chiếu đến Hook_Type_Definition.id"
+      example: "SHOOK_OVERLAY"
+
+    namespace:
+      type: "string"
+      format: "org.alliance.module"
+      example: "org.alliance.atrust.bio-gate"
+
+    owner_mda:
+      type: "string"
+      mo_ta: "MDA ID sở hữu hook này. Chịu trách nhiệm lifecycle."
+
+    handler_uri:
+      type: "string"
+      format: "mda://handler_function"
+      example: "mda://atrust/bio-gate/handle"
+
+    priority:
+      type: "integer [0–100]"
+      mo_ta: "Thứ tự ưu tiên khi nhiều hook cùng anchor. 100 = cao nhất."
+
+    anchor_target:
+      type: "string (chỉ cho SHOOK)"
+      example: "studio.global.overlay"
+
+    metadata_seal:
+      type: "string"
+      format: "BLAKE3 hash của toàn bộ entry sau khi điền đầy đủ"
+      mo_ta: "Dùng để verify integrity khi load từ Cloud Shadow"
+
+  vi_du: |
+    Hook_Registration_Entry:
+      id: "7f3a2c8e-bio-gate-overlay"
+      type_ref: "SHOOK_OVERLAY"
+      namespace: "org.alliance.atrust.bio-gate"
+      owner_mda: "atrust"
+      handler_uri: "mda://atrust/bio-gate/handle"
+      priority: 95
+      anchor_target: "studio.global.overlay"
+      metadata_seal: "{{BLAKE3:to_be_computed}}"
+```
+
+---
+
+### 3.5 Hook Trust Matrix (CSA Canonical)
+
+```yaml
+hook_trust_matrix:
+  mo_ta: >
+    Ma trận phân quyền chính thức giữa Hook Types và Trust Tiers.
+    Đây là "bộ luật" của HRH — không thể bypass.
+
+  matrix:
+    #  Hook Type     | T1 | T2 | T3 | T4 | Required Capabilities
+    # ─────────────────────────────────────────────────────────────
+    SHOOK_TOAST:
+      t1: "✅ ALLOWED"
+      t2: "✅ ALLOWED"
+      t3: "✅ ALLOWED"
+      t4: "✅ ALLOWED"
+      capabilities: []
+
+    SHOOK_INJECT:
+      t1: "❌ DENIED"
+      t2: "✅ ALLOWED"
+      t3: "✅ ALLOWED"
+      t4: "✅ ALLOWED"
+      capabilities: ["CAP_SURFACE_INJECT"]
+
+    SHOOK_PANEL:
+      t1: "❌ DENIED"
+      t2: "✅ ALLOWED"
+      t3: "✅ ALLOWED"
+      t4: "✅ ALLOWED"
+      capabilities: ["CAP_SURFACE_INJECT", "CAP_AUTH_SIGN"]
+
+    SHOOK_OVERLAY:
+      t1: "❌ DENIED"
+      t2: "❌ DENIED"
+      t3: "✅ ALLOWED"
+      t4: "✅ ALLOWED"
+      capabilities: ["CAP_AUTH_SIGN", "CAP_BIO_GATE", "CAP_OVERLAY"]
+
+    EHOOK_PRE_FORGE:
+      t1: "❌ DENIED"
+      t2: "❌ DENIED"
+      t3: "✅ ALLOWED"
+      t4: "✅ ALLOWED"
+      capabilities: ["CAP_ENGINE_HOOK", "CAP_AUTH_SIGN"]
+
+    EHOOK_POST_SEAL:
+      t1: "❌ DENIED"
+      t2: "❌ DENIED"
+      t3: "✅ ALLOWED"
+      t4: "✅ ALLOWED"
+      capabilities: ["CAP_ENGINE_HOOK", "CAP_LEDGER_WRITE"]
+
+    RHOOK_SPACE_EXIT:
+      t1: "❌ DENIED"
+      t2: "❌ DENIED"
+      t3: "❌ DENIED"
+      t4: "✅ ALLOWED"
+      capabilities: ["CAP_AUTH_SIGN", "CAP_SPACE_CROSS", "CAP_LEDGER_WRITE"]
+
+    CHOOK_CHAIN:
+      t1: "❌ DENIED"
+      t2: "❌ DENIED"
+      t3: "❌ DENIED"
+      t4: "✅ ALLOWED — T4 Seal + Cloud Confirmation"
+      capabilities: ["CAP_AUTH_SIGN", "CAP_LEDGER_WRITE", "CAP_CHAIN_SEAL", "CAP_CLOUD_CONFIRM"]
+
+  rule_override:
+    description: "Chỉ có HI/CEO có thể override Trust Matrix — không phải MDA"
+    mechanism: "Emergency Governance Decree qua Poly Ledger"
+```
+
+---
+
+### 3.6 HRH Registration Flow
+
+```yaml
+hrh_registration_flow:
+  ten: "Quy trình MDA đăng ký Hook qua HRH"
+  
+  steps:
+    step_1:
+      actor: "MDA (ví dụ: Atrust)"
+      action: "Gửi Hook_Registration_Entry tới HRH gateway"
+      data: "Đầy đủ fields + metadata_seal chưa ký"
+
+    step_2:
+      actor: "HRH"
+      action: "Verify Trust Tier của MDA"
+      check: "owner_mda.trust_grade >= Hook_Type.min_trust_grade?"
+      result_fail: "DENIED — Hook_Access_Token không được cấp"
+
+    step_3:
+      actor: "HRH"
+      action: "Kiểm tra Hook Trust Matrix"
+      check: "MDA có đủ required_capabilities?"
+      result_fail: "DENIED — capability thiếu"
+
+    step_4:
+      actor: "HRH"
+      action: "Kiểm tra namespace ownership"
+      check: "MDA có quyền sở hữu namespace này không?"
+      result_fail: "DENIED — namespace violation"
+
+    step_5:
+      actor: "HRH"
+      action: "Nếu PASS tất cả: cấp Hook_Access_Token"
+      result: "Token + signed Registration Entry"
+
+    step_6:
+      actor: "HRH → ARE Hook Dispatcher"
+      action: "Đẩy registered hook vào ARE dispatch table"
+      invariant: "ARE chỉ nhận entry đã được HRH ký"
+
+    step_7:
+      actor: "HRH → AVS Hook Visualizer"
+      action: "Broadcast trạng thái hook mới để HI giám sát"
+      display: "avs-status-board cập nhật Hook Registry snapshot"
+
+    step_8:
+      actor: "HRH → Cloud Shadow"
+      action: "Sync metadata lên Cloud AIA (NKC-L requirement)"
+      invariant: >
+        Sai lệch giữa Local Registry và Cloud Shadow
+        → kích hoạt Emergency_Freeze toàn hệ thống
+```
+
+---
+
+### 3.7 Abort Propagation Semantics (CRD spec)
+
+```yaml
+abort_propagation:
+  mo_ta: >
+    Khi một hook is_abortable=true trả về Abort signal,
+    hệ thống phải rollback thực tại để đảm bảo tính toàn vẹn.
+    Đây là cơ chế quan trọng nhất của HRH.
+
+  co_che:
+    abort_signal:
+      source: "Hook handler trả về AbortReason"
+      propagation: "Ngược lên execution chain"
+      
+    rollback_levels:
+      L1_no_side_effect:
+        dieu_kien: "Hook chưa tạo side effects nào"
+        action: "Silent discard, log only"
+        
+      L2_partial_state:
+        dieu_kien: "Hook đã mutate local state nhưng chưa commit ledger"
+        action: "Revert local state → Log AbortEvent → Notify HI"
+        
+      L3_ledger_committed:
+        dieu_kien: "Hook đã commit một phần vào Poly Ledger"
+        action: "Không thể rollback ledger (append-only)"
+        ket_qua: "Tạo CompensatingEntry trong ledger + Alert HI + Freeze hook"
+
+    rules:
+      rule_1: "Abort không được im lặng — luôn có audit entry"
+      rule_2: "L3 abort không rollback ledger — compensation only"
+      rule_3: "Abort trong CHOOK kích hoạt Emergency_Freeze tự động"
+      rule_4: "HI phải được notify với đầy đủ context của abort event"
+
+  vi_du_abort: |
+    // Hook SHOOK_OVERLAY (bio-gate) bị abort vì HI từ chối bio confirm
+    
+    AbortEvent {
+      hook_id: "7f3a2c8e-bio-gate-overlay",
+      reason: AbortReason::HumanRejected,
+      action_attempted: "artifact.publish",
+      rollback_level: L1,  // Chưa có side effects
+      timestamp: "...",
+      ledger_entry: "ABORT:7f3a2c8e:HumanRejected"  // Luôn log
+    }
+```
+
+---
+
+### 3.8 Cloud Shadow & Emergency Freeze
+
+```yaml
+cloud_shadow:
+  mo_ta: >
+    Trong chế độ NKC-L, Local HRH Registry phải được
+    shadow liên tục lên Cloud AIA. Đây là yêu cầu bắt buộc.
+
+  sync_policy:
+    frequency: "On every registration/deregistration event"
+    method: "Incremental diff + BLAKE3 hash verification"
+    
+  divergence_detection:
+    check: "local_registry_hash != cloud_shadow_hash?"
+    action: "Emergency_Freeze toàn bộ Hook Dispatcher"
+    unfreeze: "Chỉ HI/CEO có thể unfreeze sau khi điều tra"
+    
+  nkc_l_limitation: >
+    Trong NKC-L, Cloud AIA là authority cuối cùng.
+    Local HRH chỉ là cache — không phải source of truth.
+    Source of truth = Cloud Shadow.
+    
+  nkc_m_upgrade: >
+    Khi nâng lên NKC-M (TEE), Local HRH có thể trở thành
+    partial source of truth với hardware attestation.
+```
+
+---
+
+## PHẦN IV — TÍCH HỢP AVS + SHOOK + HRH
+
+### 4.1 Integration Map
+
+```yaml
+integration_map:
+  full_flow: |
+    MDA (Atrust) muốn inject AuthorityBadge vào Studio
+    
+    1. Atrust → HRH: Register(SHOOK_INJECT, studio.header.trailing)
+    2. HRH: Verify Trust Matrix (Atrust T3 ≥ SHOOK_INJECT T2) → PASS
+    3. HRH: Cấp Hook_Access_Token
+    4. HRH → ARE Dispatcher: Add SHOOK_INJECT entry
+    5. HRH → Cloud Shadow: Sync
+    6. HRH → AVS Status Board: Notify new hook registered
+    
+    --- Runtime ---
+    
+    7. Studio surface renders SurfaceAnchor('studio.header.trailing')
+    8. ARE Dispatcher: Lookup registered SHOOKs for this anchor
+    9. ARE → Dart SHook: Inject AuthorityBadge component
+    10. Dart: Render badge với trust grade từ Atrust
+    
+    --- HI triggers High-risk action ---
+    
+    11. Studio: Trigger 'artifact.publish' → Reactor
+    12. Reactor → Atrust: High-risk flag
+    13. Atrust → HRH: Trigger SHOOK_OVERLAY(studio.global.overlay)
+    14. HRH: Verify (T3 ≥ T3) → PASS
+    15. ARE Dispatcher: Activate overlay hook
+    16. Dart AVS: Render avs-bio-gate overlay (Z-index MAX)
+    17. HI: Confirm via bio
+    18. Dart: Forward gesture → rac_execute (FFI)
+    19. Rust/Atrust: Verify + generate Human Authority Assertion
+    20. Reactor: Nhận Assertion → Cloud AIA → Poly Ledger commit
+
+  invariants:
+    - "Studio không tự vẽ authority UI — hoàn toàn qua SHook injection"
+    - "Dart không tính toán authority — chỉ capture gesture và render"
+    - "HRH kiểm soát toàn bộ lifecycle hook — không bypass được"
+    - "Z-index của SHOOK_OVERLAY luôn tối đa — không che được"
+```
+
+---
+
+### 4.2 SHook Registry (AIL Format)
+
+```yaml
+shook_registry_example:
+  mo_ta: "Ví dụ HRH Registry sau khi Atrust đăng ký đủ SHooks"
+
+  entries:
+    - id: "9a1b2c3d-trust-badge-inject"
+      type_ref: "SHOOK_INJECT"
+      namespace: "org.alliance.atrust.trust-badge"
+      owner_mda: "atrust"
+      handler_uri: "mda://atrust/trust-badge/render"
+      priority: 80
+      anchor_target: "studio.header.trailing"
+      metadata_seal: "{{BLAKE3:computed}}"
+
+    - id: "7f3a2c8e-bio-gate-overlay"
+      type_ref: "SHOOK_OVERLAY"
+      namespace: "org.alliance.atrust.bio-gate"
+      owner_mda: "atrust"
+      handler_uri: "mda://atrust/bio-gate/handle"
+      priority: 95
+      anchor_target: "studio.global.overlay"
+      metadata_seal: "{{BLAKE3:computed}}"
+
+    - id: "4d5e6f7a-scope-panel"
+      type_ref: "SHOOK_PANEL"
+      namespace: "org.alliance.atrust.scope-viz"
+      owner_mda: "atrust"
+      handler_uri: "mda://atrust/scope-visualizer/render"
+      priority: 70
+      anchor_target: "studio.sidebar.authority"
+      metadata_seal: "{{BLAKE3:computed}}"
+
+    - id: "2b3c4d5e-status-toast"
+      type_ref: "SHOOK_TOAST"
+      namespace: "org.alliance.atrust.alerts"
+      owner_mda: "atrust"
+      handler_uri: "mda://atrust/alerts/toast"
+      priority: 60
+      anchor_target: "studio.notifications"
+      metadata_seal: "{{BLAKE3:computed}}"
+```
+
+---
+
+## PHẦN V — FOLDER STRUCTURE ĐỀ XUẤT
+
+```yaml
+folder_structure:
+
+  avs_dart:
+    root: "ha:/surface/flutter/lib/avs/"
+    structure: |
+      avs/
+      ├── avs.dart                    # Public exports
+      ├── core/
+      │   ├── avs_auth_core.dart      # Session validation
+      │   └── authority_token.dart    # Token introspection
+      ├── bio/
+      │   ├── avs_bio_gate.dart       # Bio gate widget
+      │   └── consent_capture.dart    # Consent flow
+      ├── components/
+      │   ├── authority_card.dart
+      │   ├── trust_badge.dart
+      │   ├── scope_graph.dart
+      │   ├── consent_slider.dart
+      │   ├── risk_level_indicator.dart
+      │   ├── audit_trace_panel.dart
+      │   ├── alx_energy_meter.dart
+      │   └── binding_timeline.dart
+      ├── enforce/
+      │   └── avs_enforce_panel.dart  # Confirm/Reject panel
+      ├── status/
+      │   └── avs_status_board.dart   # Status dashboard
+      └── ffi/
+          └── rac_ffi.dart            # RAC FFI bridge (Uint8List only)
+
+  shook_engine:
+    root: "ha:/surface/flutter/lib/shook/"
+    structure: |
+      shook/
+      ├── shook.dart                  # Public exports
+      ├── anchor/
+      │   ├── surface_anchor.dart     # Anchor point definition
+      │   └── anchor_renderer.dart    # Runtime rendering
+      ├── types/
+      │   ├── shook_inject.dart
+      │   ├── shook_overlay.dart
+      │   ├── shook_panel.dart
+      │   └── shook_toast.dart
+      └── dispatcher/
+          └── shook_dispatcher.dart   # Runtime dispatch bridge
+
+  hrh_rust:
+    root: "co:/e/ru/rac/server/src/hrh/"
+    structure: |
+      hrh/
+      ├── mod.rs                      # HRH module root
+      ├── registry.rs                 # Hook Type Registry
+      ├── trust_matrix.rs             # Trust Matrix enforcement
+      ├── registration.rs             # Registration flow
+      ├── abort.rs                    # Abort Propagation Semantics
+      ├── cloud_shadow.rs             # Cloud sync + Emergency Freeze
+      └── types.rs                    # HookTypeDef + HookEntry types
+
+  hrh_ail_canon:
+    root: "ha:/.olym/s/protocol/hrh/"
+    structure: |
+      hrh/
+      ├── hook-type-registry.clo      # Canonical Hook Type Definitions
+      ├── trust-matrix.clo            # Trust Matrix (sealed)
+      └── shook-spec.clo              # SHook specification (sealed)
+```
+
+---
+
+## PHẦN VI — CANON GUARANTEES
+
+```yaml
+canon_guarantees:
+  avs:
+    - "AVS không commit — chỉ phát hành Human Authority Assertion"
+    - "AVS Z-index luôn tối đa — không RDA nào override được"
+    - "AVS chỉ Atrust mới kích hoạt — không phải RDA tự ý"
+    - "AVS không chứa authority logic — Rust/Atrust core xử lý"
+    - "AVS tương thích NKC-L / NKC-M / TEE theo security mode"
+
+  shook:
+    - "SHook không chứa authority logic — chỉ render + capture gesture"
+    - "Dart side = byte client only (Uint8List, no UTF mutation)"
+    - "SHook OVERLAY là privileged — Z-index không bị override"
+    - "Mọi SHook instance phải được HRH approve trước"
+    - "SHook abort phải log — không được im lặng"
+
+  hrh:
+    - "HRH là Constitution cho hook system — không bypass được"
+    - "Hook Trust Matrix là bất biến — chỉ HI/CEO mới override"
+    - "Mọi registration phải pass trust check + capability check"
+    - "Cloud Shadow sync là bắt buộc trong NKC-L"
+    - "Divergence → Emergency_Freeze tự động"
+    - "Abort trong CHOOK → Emergency_Freeze toàn hệ thống"
+    - "Registry là append-only log — không delete, chỉ deactivate"
+```
+
+---
+
+## NEXT ACTIONS
+
+```yaml
+next_actions:
+  immediate_p0:
+    - action: "Implement HRH trust_matrix.rs trong Rust co:/e/ru/rac/server/"
+      owner: "CRD"
+      depends_on: "DNA freeze (t:/aa/engine/engines/_dna_/)"
+      priority: "P0"
+
+    - action: "Tạo hook-type-registry.clo + trust-matrix.clo tại ha:/.olym/s/protocol/hrh/"
+      owner: "CSA"
+      priority: "P0"
+
+  p1:
+    - action: "Implement avs_bio_gate.dart + rac_ffi.dart (Dart side)"
+      owner: "TI"
+      depends_on: "RAC FFI ABI spec đã có"
+      priority: "P1"
+
+    - action: "Implement SurfaceAnchor + SurfaceAnchorRenderer trong Studio Flutter"
+      owner: "TI"
+      depends_on: "avs_bio_gate.dart"
+      priority: "P1"
+
+    - action: "Implement hrh/registration.rs + hrh/abort.rs"
+      owner: "CRD"
+      depends_on: "trust_matrix.rs"
+      priority: "P1"
+
+  p2:
+    - action: "Implement avs-scope-visualizer (ScopeGraph Dart widget)"
+      owner: "TI"
+      priority: "P2"
+
+    - action: "Cloud Shadow sync mechanism (hrh/cloud_shadow.rs)"
+      owner: "CRD"
+      priority: "P2"
+
+    - action: "Implement ARE Profiles (Profile_High_Security / Profile_Creative / Profile_Legal)"
+      owner: "CSA + CRD"
+      priority: "P2"
+```
+
+---
+
+**END OF AVS + SHOOK + HRH SPECIFICATION**
+
+```yaml
+seal:
+  status: DRAFT
+  version: "1.0.0"
+  author: "CSA (via TRAE adapter)"
+  date: "2026-02-26"
+  hash: "{{to_be_computed}}"
+  approval_required:
+    - "CEO (H Tontu)"
+    - "CGE"
+    - "CRD"
+  note: "Quân tử - không vượt quyền HI. Pending approval."
+  principle: "85% VI context + 15% EN precision"
+```

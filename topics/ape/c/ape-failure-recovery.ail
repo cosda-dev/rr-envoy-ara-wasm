@@ -1,0 +1,251 @@
+---
+id: "AIL://ha.know.topics.ape.c.ape-failure-recovery.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+depends_on:
+  - "ha:/.know/topics/ape/c/ape-core-logic.ail"
+  - "ha:/.know/topics/ape/d/ape-lifecycle-stages.ail"
+  - "ha:/.know/topics/ape/c/rac-a2a-protocol.ail"
+  - "ha:/.know/rc/240/RC-FRAMEWORK-v2.4.0-GREENPAPER.ail"
+---
+
+# APE Failure Recovery — Production Fault Tolerance Canon
+
+## Narrative
+
+Không có hệ thống nào không fail. APE production-grade phải có **3 tầng phòng thủ**:
+**Retry** (thử lại) → **Reroute** (đổi APE) → **Degrade Gracefully** (trả partial result).
+
+Nếu không có failure recovery → Marda crash khi scale lên 1000+ APE concurrent.
+
+### Triết lý: Fail-Fast + Recover-Smart
+
+```
+Traditional: crash → log → human fix
+APE Era 5:   fail-fast → classify → recover autonomously → escalate nếu cần
+```
+
+**Không được silent fail.** Mọi failure phải emit signal.
+**Không được loop vô hạn.** Mọi retry phải có circuit breaker.
+**Không được mất data.** Partial result phải được seal.
+
+### Failure Classification Matrix
+
+| Class | Trigger | Retry | Reroute | Degrade | Escalate HI |
+|-------|---------|-------|---------|---------|-------------|
+| `TRANSIENT` | Timeout, network blip | ✅ | ❌ | ❌ | ❌ |
+| `RESOURCE`  | OOM, CPU throttle     | ✅ | ✅ | ❌ | ❌ |
+| `LOGIC`     | Tool error, bad input | ❌ | ❌ | ✅ | ❌ |
+| `AUTHORITY` | ARA deny, RC violation| ❌ | ❌ | ❌ | ✅ |
+| `CRITICAL`  | RMB breach, tamper    | ❌ | ❌ | ❌ | ✅ IMMEDIATE |
+| `STALE`     | APE outdated FAH      | ❌ | ✅ | ❌ | ❌ |
+
+---
+
+## Technical
+
+```yaml
+ape_failure_recovery:
+  version: "1.0"
+  alias: "AFR"
+  full_name: "APE Failure Recovery Protocol"
+
+  # === FAILURE TAXONOMY ===
+  failure_classes:
+    TRANSIENT:
+      desc: "Lỗi tạm thời — không phải lỗi APE"
+      examples: ["timeout", "network_blip", "rate_limit_429"]
+      is_ape_fault: false
+      recovery_path: [retry]
+      retry_limit: 3
+
+    RESOURCE:
+      desc: "Thiếu tài nguyên (CPU, memory, quota)"
+      examples: ["oom", "cpu_throttle", "quota_exceeded"]
+      is_ape_fault: false
+      recovery_path: [retry_backoff, reroute]
+      retry_limit: 2
+
+    LOGIC:
+      desc: "Lỗi logic của Alliat hoặc input không hợp lệ"
+      examples: ["tool_exception", "invalid_input", "schema_mismatch"]
+      is_ape_fault: true
+      recovery_path: [degrade_gracefully, trigger_audit]
+      auto_refine: true
+
+    AUTHORITY:
+      desc: "Vi phạm authority — ARA deny hoặc RC violation"
+      examples: ["ara_deny", "rc_hash_mismatch", "trust_gate_fail"]
+      is_ape_fault: false
+      recovery_path: [escalate_hi]
+      abort_immediately: true
+
+    CRITICAL:
+      desc: "Vi phạm boundary nghiêm trọng — RMB breach, tamper"
+      examples: ["rmb_breach", "fah_tamper", "privilege_escalation"]
+      is_ape_fault: true
+      recovery_path: [kill_ape, alert_hi, forensic_log]
+      abort_immediately: true
+
+    STALE:
+      desc: "APE có FAH cũ — cần version mới hơn"
+      examples: ["fah_outdated", "skill_version_mismatch"]
+      is_ape_fault: false
+      recovery_path: [reroute_to_newer]
+      notify_marda: true
+
+  # === MODE 1: RETRY ===
+  retry:
+    desc: "Thử lại cùng APE, cùng action — chỉ cho TRANSIENT/RESOURCE"
+    strategy:
+      algorithm: "exponential_backoff"
+      initial_delay_ms: 500
+      multiplier: 2.0
+      max_delay_ms: 8000
+      jitter: true
+      jitter_range_pct: 10
+
+    retry_schedule:
+      attempt_1: "delay: 500ms"
+      attempt_2: "delay: 1000ms"
+      attempt_3: "delay: 2000ms"
+      max_attempts: 3
+      after_max: "→ escalate to reroute hoặc degrade"
+
+    circuit_breaker:
+      desc: "Ngừng retry nếu APE liên tục fail"
+      threshold: "3 failures trong 60s"
+      state_open: "Không nhận request trong 30s"
+      state_half_open: "Thử 1 request sau 30s"
+      state_closed: "Normal operation"
+
+    do_not_retry:
+      - LOGIC
+      - AUTHORITY
+      - CRITICAL
+
+  # === MODE 2: REROUTE ===
+  reroute:
+    desc: "Chuyển sang APE khác có cùng capability — qua Marda/QIDE"
+    trigger_after: "retry exhausted (TRANSIENT/RESOURCE) OR STALE detected"
+
+    reroute_flow:
+      step_1:
+        action: "Phát QIA query để tìm APE fallback"
+        query: "qia://cosda/qide/find_skill?class={ic.class}&exclude={failed_rna}&min_atp={ic.trust_requirement.min_atp}"
+      step_2:
+        action: "RAC Routing Engine chọn candidate tốt nhất"
+        criteria: [atp_score, latency, success_rate, availability]
+      step_3:
+        action: "Replay Intent Capsule với target mới"
+        capsule_mod: "Thêm failed_rna vào exclude list"
+      step_4:
+        action: "Ghi reroute event vào Poly Ledger"
+
+    max_reroute_hops: 3
+    after_max_hops: "→ degrade_gracefully hoặc escalate_hi"
+
+    blacklist_policy:
+      duration: "300s sau reroute"
+      restore: "Sau duration hoặc HI manual restore"
+
+  # === MODE 3: DEGRADE GRACEFULLY ===
+  degrade:
+    desc: "Trả partial result thay vì full failure — cho LOGIC errors"
+    principle: "Something > Nothing — partial knowledge có giá trị"
+
+    degrade_levels:
+      L1_partial_result:
+        condition: "Alliat xử lý được một phần input"
+        action: "Seal partial result với quality_score < threshold"
+        output_flag: "PARTIAL"
+        notify_requester: true
+
+      L2_cached_result:
+        condition: "Có cached result từ Skills (task tương tự)"
+        action: "Return cached result với staleness flag"
+        output_flag: "CACHED"
+        max_cache_age_s: 3600
+
+      L3_schema_only:
+        condition: "Không thể process content nhưng biết schema"
+        action: "Return empty schema với placeholders"
+        output_flag: "SCHEMA_ONLY"
+
+      L4_graceful_null:
+        condition: "Không thể làm gì — nhưng explain được tại sao"
+        action: "Return null result với explanation"
+        output_flag: "EXPLAINED_NULL"
+
+    partial_seal:
+      desc: "Seal partial result vào Poly Ledger với quality marker"
+      fah_flag: "PARTIAL-{original_fah_prefix}"
+      trigger_audit: true
+      trigger_refine: true
+
+  # === ESCALATION TO HI ===
+  escalation:
+    desc: "Báo cáo HI khi APE không thể tự recover"
+    trigger_conditions:
+      - "AUTHORITY failure"
+      - "CRITICAL failure"
+      - "retry + reroute đều exhausted"
+      - "degrade L4 với 3 lần liên tiếp"
+
+    escalation_payload:
+      amid: "APE Master ID"
+      failure_class: string
+      failure_trace: string
+      capsule_id: "Intent Capsule ID"
+      recovery_attempts: list
+      recommended_action: enum[MANUAL_INSPECT, FORCE_EVOLVE, BLACKLIST, KILL]
+
+    channels:
+      primary: "HI direct notification (Rosa notification system)"
+      secondary: "Poly Ledger alert record"
+      tertiary: "Marda governance flag"
+
+    sla_response:
+      AUTHORITY: "Notify within 60s"
+      CRITICAL: "Notify IMMEDIATE (< 5s)"
+
+  # === OBSERVATION & LEARNING ===
+  failure_learning:
+    desc: "APE học từ failure để tránh lặp lại"
+    trigger: "Sau mỗi LOGIC failure + audit"
+    outputs:
+      fix_rule:
+        desc: "Rule mới vào Skills để tránh lỗi này"
+        zone: "skills/fix_rules"
+      pattern_update:
+        desc: "Update task_pattern để classify tốt hơn"
+        zone: "skills/task_pattern"
+    constraint:
+      - "Chỉ Alliag được update skills sau audit"
+      - "Fix rules không được override RC anchor"
+      - "Skills update phải trigger seal stage"
+
+  # === IPO TRACE ON FAILURE ===
+  ipo_failure_trace:
+    desc: "Mọi failure phải emit IPO trace đầy đủ (§BEH_3 — NO_SILENT_FAIL)"
+    fields:
+      input_received: boolean
+      process_stage_reached: enum[bind, execute, observe, audit, refine, seal]
+      failure_class: string
+      failure_detail: string
+      recovery_mode_attempted: list
+      output_type: enum[SUCCESS, PARTIAL, CACHED, SCHEMA_ONLY, EXPLAINED_NULL, ESCALATED]
+
+  canon:
+    statement: "Failure recovery là điều kiện bắt buộc cho APE production-grade"
+    rule_1: "Mọi failure phải classify trước khi recover — không recover mù"
+    rule_2: "AUTHORITY + CRITICAL failure phải escalate HI — không tự xử lý"
+    rule_3: "Mọi failure phải emit trace — §BEH_3 NO_SILENT_FAIL"
+    rule_4: "Circuit breaker bắt buộc — không retry vô hạn"
+```

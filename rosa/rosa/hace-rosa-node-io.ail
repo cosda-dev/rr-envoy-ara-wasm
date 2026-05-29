@@ -1,0 +1,325 @@
+﻿---
+header:
+  id: RC://cosda.know.rosa.node.io.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  updated_at: "2026-04-01"
+  sealed: false
+---
+
+# Hace Rosa Node — IO / RAC Communication Model
+## RAM + RAB + RAX + RACI + RAXI
+
+---
+
+## I. Tong quan IO Layer
+
+Rosa Node co 3 loai communication chinh:
+
+```yaml
+communication_types:
+  external_cross_node:
+    name: "RAX (RAC Exchange)"
+    protocol: "QUIC/UDP"
+    scope: "Cross Rosa Node (Internet)"
+    latency: "Network latency"
+    
+  internal_local:
+    name: "RACI (RAC Instance) / RAXI (RAX Internal)"
+    protocol: "UDS (Unix Domain Socket) hoac SHM (Shared Memory)"
+    scope: "Trong cung mot Rosa Node"
+    latency: "Sub-millisecond — kernel-level"
+    
+  authority_management:
+    name: "RC (Rule Contract)"
+    role: "Frame/wrapper tren toan bo IO"
+    enforcement: "CAEM L5 Gate (RAB)"
+```
+
+---
+
+## II. RAM — Rosa Address Module
+
+**Vi tri**: `comet/haria/router.rs` — CAEM Layer L3
+
+```yaml
+ram:
+  role: "Resolve RNA -> route — dinh tuyen logic"
+  not_in: "race (race khong quyet dinh route)"
+  
+  address_format:
+    full: "<rna>.<fan>:<fiid>.<type>.<id>"
+    rna: "rosa-alpha (Node dinh danh)"
+    fan: "hace-me-race (Feature Artifact Name)"
+    fiid: "fiid-001 (instance Actor ID)"
+    type: "hp|ar|io|fn|as"
+    id: "post_build (ten hookpoint/action cu the)"
+    
+  rust_trait: |
+    // comet/haria/router.rs
+    pub trait HuriRouter {
+        fn resolve(&self, rna: &str) -> Option<RoutePath>;
+    }
+    // RAM la implementation cua HuriRouter
+    
+  caem_mapping:
+    layer: "L3_ROUTE"
+    location: "comet/haria/"
+    responsibilities:
+      - "resolve RNA -> route path"
+      - "build route path"
+      - "multi-hop decision"
+      - "Local-Loop detect (rna == local.rna -> RAXI)"
+```
+
+---
+
+## III. RAB — RAC Binding
+
+**Vi tri**: `race/dispatcher/` + `io/rac/schema/` — CAEM L5-L6
+
+```yaml
+rab:
+  role: "Bind Intent -> RealityContract — khong phai transport"
+  not_in: "quick (quick chi van chuyen, khong hieu intent)"
+  
+  responsibilities:
+    - "intent binding — map Intent -> RealityContract"
+    - "contract validation — validate schema"
+    - "handler mapping — map -> dung handler trong FAMI"
+    - "ARA authority check — xac thuc quyen Actor"
+    
+  hook_points:
+    pre_dispatch: |
+      // race/dispatcher/router.rs
+      fn dispatch(envelope: RacEnvelope) {
+          let contract = bind(envelope); // <- RAB binding
+          handler.execute(contract);
+      }
+    schema_layer: |
+      // io/rac/schema/
+      pub struct RealityContract {
+          intent: Intent,
+          payload: Vec<u8>,
+      }
+      
+  caem_mapping:
+    layer: "L5_GATE + L6_DISPATCH"
+    location:
+      - "race/dispatcher/"
+      - "io/rac/schema/"
+```
+
+---
+
+## IV. RAX — RAC Exchange Engine
+
+**Vi tri**: `comet/quick/` + `race/io/` — CAEM L4
+
+```yaml
+rax:
+  role: "Flow control, ordering, backpressure — van chuyen thuan tuy"
+  not_in: "haria (haria = logic, khong phai flow control)"
+  
+  split_locations:
+    low_level: "comet/quick/rax_control/ — QUIC layer (flow, congestion)"
+    stream_level: "race/io/stream/ — ordering, dedupe"
+    
+  responsibilities:
+    - "backpressure"
+    - "stream multiplex"
+    - "ordering guarantee"
+    - "retry / drop policy"
+    - "dedupe"
+    
+  rust_structs: |
+    // comet/quick/rax_control/
+    pub struct RaxController {
+        window: usize,
+        inflight: usize,
+    }
+    
+    // race/io/stream/
+    pub struct DeterministicOrderingEngine;
+    pub struct StreamDedupeCache;
+    
+  caem_mapping:
+    layer: "L4_TRANSPORT + L5_pre_gate"
+    location:
+      - "comet/quick/rax_control/"
+      - "race/io/stream/"
+```
+
+---
+
+## V. RAXI — Internal RAX (Rosa Node Internal)
+
+**RAXI** = RAX Instance ben trong Rosa Node, dung UDS hoac SHM:
+
+```yaml
+raxi:
+  full_name: "RAX Instance (Internal)"
+  scope: "Trong cung mot Rosa Node"
+  
+  vs_rax:
+    rax: "External — QUIC/UDP, cross-node"
+    raxi: "Internal — UDS/SHM, intra-node"
+    
+  channels:
+    fast_socket:
+      impl: "UnixStream (UDS)"
+      use_case: "Intent/Signal nho"
+      benefit: "Kernel-level UID/GID security, no TCP overhead"
+    shared_mem:
+      impl: "ShmHandle"
+      use_case: "Payload/Artifact lon (vd: .wasm 50MB)"
+      benefit: "Transfer bang Pointer — O(1) speed"
+      
+  rust_enum: |
+    // crates/race-io/src/raxi.rs
+    pub enum RaxiChannel {
+        FastSocket(UnixStream),  // Intent/Signal nho
+        SharedMem(ShmHandle),    // Payload/Artifact lon
+    }
+    
+  switching_logic:
+    in_module: "comet/haria"
+    check: "if target.rna == local.rna -> use RAXI"
+    else: "use RAX (Quick transport)"
+    
+  advantages:
+    zero_network: "Khong boc goi tin qua IP/TCP"
+    kernel_security: "UDS kiem tra UID/GID cua Process"
+    atomic_transfer: "SHM chuyen .wasm 50MB chi bang pointer"
+    
+  caem_impact:
+    L3: "RAM detect local rna -> short-circuit route"
+    L4: "RAXI thay RAX (Quick) cho internal transport"
+    L5: "RAB van validate (Light-Token Rada-verified thay ED25519)"
+```
+
+---
+
+## VI. RACI — RAC Instance / Inside Rosa Node
+
+**RACI** = Giao thuc hoi thoai giua cac FAMI, duoi su dieu phoi cua Rada:
+
+```yaml
+raci:
+  full_name: "RAC Instance (Inside Rosa Node)"
+  role: "Internal communication protocol giua FAMI"
+  
+  vs_raxi:
+    raxi: "RAXI = transport layer (UDS/SHM — 'mach mau va day dan')"
+    raci: "RACI = protocol layer ('giao thuc hoi thoai')"
+    relation: "RACI dung RAXI lam transport"
+    
+  rada_coordination:
+    role_of_rada: "Tong Tu Lenh Noi Tai"
+    functions:
+      - "Kiem soat luan phuong RACI (ai duoc noi, ai phai doi)"
+      - "Dieu phoi luan phuong (orchestration, cam hook)"
+      - "Atomic Sync: dam bao trang thai toan cuc nhat quan"
+      
+  optimizations_vs_external:
+    auth: "Light-Token (Rada-verified) thay Heavy Signature (ED25519)"
+    L3_route: "Short-RAM — bo qua buoc tim duong IP"
+    L5_gate: "Rada Guard thay Full ARA check"
+    
+  example_flow: |
+    FAMI-A (gh-adapter) RACI to FAMI-B (infra-core):
+    
+    1. FAMI-A goi RACI.send(target: "local.infra-core:fiid-2.hp.build", payload)
+    2. Rada nhan RACI request
+    3. Rada kiem tra internal policy (Light-Token)
+    4. Rada chon RAXI channel (UDS neu payload nho, SHM neu lon)
+    5. FAMI-B nhan qua RAXI, RACI.receive()
+    6. FAMI-B execute hp.build
+    7. FAMI-B commit result len CommitLog
+```
+
+---
+
+## VII. Cross A2A RAC Flow (Multi-Node)
+
+Khi FAMI tren Node-1 goi FAMI tren Node-2:
+
+```yaml
+cross_a2a_flow:
+  caller_side:
+    description: "RAM-1 (Desktop/VPS-A)"
+    steps:
+      1: "RAM-1 goi refine(ar.<action>)"
+      2: "Haria(RAM): tra cuu route table, tim IP cua RAM-2"
+      3: "Quick(RAX): mo stream chuyen dung, ap dung flow control"
+      4: "Dispatcher(RAB): niêm phong IntentAtron kem Action"
+      
+  receiver_side:
+    description: "RAM-2 (VPS-B / Cloud)"
+    steps:
+      1: "Quick(RAX): nhan stream, go boc goi tin"
+      2: "Dispatcher(RAB): bind(hp.<hookpoint>, value)"
+      3: "ARA check: RAM-1 co quyen 'choc' vao Hookpoint cua RAM-2?"
+      4: "Execute: kich hoat logic tai hookpoint"
+      
+  authority_enforcement:
+    check: "ARA Overwrite verification tai L5 Gate"
+    source: "RC (Rule Contract) cua Rosa Node owner (HI)"
+    
+  summary: |
+    RAM -> quyet dinh DI DAU
+    RAX -> quyet dinh DI NHU THE NAO  
+    RAB -> quyet dinh LAM GI KHI TOI NOI
+```
+
+---
+
+## VIII. Canonical Anti-Patterns (CRD Warning)
+
+```yaml
+anti_patterns:
+  - mistake: "Nhet RAM vao race"
+    why_wrong: "race khong quyet dinh route"
+  - mistake: "Nhet RAX vao haria"
+    why_wrong: "haria = logic (dinh tuyen), khong phai flow control"
+  - mistake: "Nhet RAB vao quick"
+    why_wrong: "quick chi van chuyen, khong hieu intent"
+  - mistake: "Dung RAX cho internal Node traffic"
+    why_wrong: "RAXI (UDS/SHM) nhanh hon, an toan hon, tiet kiem APA hon"
+```
+
+---
+
+## IX. FES View — IO trong Rosa Node
+
+```yaml
+fes_io_view: |
+  <rosa-node>/
+    io/{
+      IPO:
+        Input:   "RAC message, CLI, API call"
+        Process: "RAM resolve + RAX transport + RAB bind"
+        Output:  "Executed result + ZE Proof + Commit"
+      PEG:
+        Port:    "Input/Output ports (L1, L9)"
+        Execute: "FAMI internal stack (L7)"
+        Gate:    "RAB authority gate (L5)"
+      RAC:{A2A, ABI, API, WS, RPC, Stream, FFI, Hostcall}
+        External: "RAX (QUIC/UDP)"
+        Internal: "RACI/RAXI (UDS/SHM)"
+      RC:
+        frame: "Rule Contract wrapper tren moi RAC"
+    }
+    
+  comet/
+    haria/     <- RAM (routing brain)
+    quick/     <- RAX (transport muscle)
+    
+  race/
+    dispatcher/ <- RAB (binding logic)
+    io/         <- RAX stream-level + RAXI
+```

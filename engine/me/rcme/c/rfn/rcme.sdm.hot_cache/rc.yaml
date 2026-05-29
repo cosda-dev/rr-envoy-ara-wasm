@@ -1,0 +1,124 @@
+```yaml
+# rc.yaml — Hard Law cho rcme.sdm.hot_cache
+# DETERMINISTIC — bounded LRU, không randomness
+
+rfn_id: "RFN://rcme.sdm.hot_cache.v1"
+version: "1.0.0"
+execution_class: deterministic
+energy_limit: 3000
+complexity_class: C2
+
+# ── PRECONDITIONS ────────────────────────────────────────────────
+preconditions:
+
+  pre_constitution_hash_valid:
+    check: "input.constitution_hash != null AND is_blake3_hex(input.constitution_hash)"
+    on_fail: ABORT
+    abort_reason: AUTHORITY_DENIED
+    note: "Không cache gì nếu không có constitution proof"
+
+  pre_operation_valid:
+    check: "input.operation IN ['WARM','READ','WRITE','INVALIDATE','SNAPSHOT','FLUSH']"
+    on_fail: ABORT
+    abort_reason: INVARIANT_VIOLATED
+
+# ── OPERATION RULES ──────────────────────────────────────────────
+operations:
+
+  WARM:
+    description: "Load verified RCs vào hot cache trước execution"
+    precondition: "input.warm_rc_ids != null AND input.warm_rc_ids.length >= 1"
+    action: |
+      FOREACH rc_id IN input.warm_rc_ids:
+        IF rc_id NOT IN constitution.verified_rc_ids:
+          SKIP(rc_id)              # Không cache RC chưa verified
+          CONTINUE
+        IF cache.size >= MAX_ENTRIES(4096):
+          EVICT_LRU()              # Deterministic LRU — evict theo access_epoch order
+        frame = LOAD_RC_FRAME(rc_id)
+        sealed = SEAL_FOR_CACHE(frame)
+        CACHE_WRITE(rc_id, sealed, ttl=DEFAULT_TTL)
+    output:
+      cache_result: "WARMED"
+      warm_stats: "{warmed_count, failed_count, total_bytes}"
+
+  READ:
+    description: "Đọc RC frame / DIM snapshot / authority context từ cache"
+    precondition: "input.cache_key != null"
+    action: |
+      entry = CACHE_LOOKUP(input.cache_key)
+      IF entry == null:
+        output.cache_result = "MISS"
+      ELIF entry.ttl_epochs + entry.written_epoch < input.execution_epoch:
+        CACHE_INVALIDATE(input.cache_key)   # TTL expired
+        output.cache_result = "MISS"
+      ELSE:
+        VERIFY_ENTRY_SEAL(entry)            # Kiểm tra entry chưa bị tamper
+        UPDATE_ACCESS_EPOCH(entry, input.execution_epoch)
+        output.cache_result = "HIT"
+        output.cache_value = entry
+    note: "TTL check dùng execution_epoch (monotonic) — không wall clock"
+
+  WRITE:
+    description: "Ghi execution result / branch output vào cache"
+    preconditions:
+      - "input.cache_key != null"
+      - "input.cache_value != null"
+      - "input.cache_value.sealed_payload != null"
+      - "VERIFY_SEAL(input.cache_value.sealed_payload) == true"
+    action: |
+      IF cache.size >= MAX_ENTRIES(4096): EVICT_LRU()
+      CACHE_WRITE(input.cache_key, input.cache_value, epoch=input.execution_epoch)
+      output.cache_result = "WRITTEN"
+
+  INVALIDATE:
+    description: "Hủy cache entry — dùng sau RC abort hoặc seal revoke"
+    precondition: "input.cache_key != null"
+    action: |
+      CACHE_INVALIDATE(input.cache_key)
+      output.cache_result = "INVALIDATED"
+
+  SNAPSHOT:
+    description: "Tạo DIM snapshot tại checkpoint — ghi lên Poly Ledger"
+    action: |
+      snapshot = SERIALIZE_CACHE_STATE()
+      snapshot_hash = BLAKE3(CBOR_CANONICAL(snapshot))
+      EMIT_DIM_SNAPSHOT(snapshot_hash, epoch=input.execution_epoch)
+      output.cache_result = "SNAPSHOTTED"
+      output.dim_snapshot_hash = snapshot_hash
+
+  FLUSH:
+    description: "Xóa toàn bộ cache — chỉ dùng sau session end hoặc emergency"
+    action: |
+      EMIT_FLUSH_EVIDENCE(epoch=input.execution_epoch)
+      CACHE_FLUSH_ALL()
+      output.cache_result = "FLUSHED"
+
+# ── LRU DETERMINISM ──────────────────────────────────────────────
+eviction_policy:
+  algorithm: LRU_DETERMINISTIC
+  tiebreaker: "access_epoch ASC → rc_id LEX_ASC"
+  note: >
+    Eviction PHẢI deterministic — cùng cache state + cùng access pattern
+    → luôn evict cùng entry. Không randomness, không timestamp-based.
+
+# ── OUTPUT & EVIDENCE ────────────────────────────────────────────
+output:
+
+  rule_emit_evidence:
+    operations_requiring_alr: ["SNAPSHOT", "FLUSH", "WARM"]
+    payload_fields: ["operation", "cache_result", "execution_epoch", "constitution_hash"]
+    target: POLY_LEDGER
+    note: "READ/WRITE/INVALIDATE không cần ALR riêng — nằm trong composite evidence"
+
+# ── FORBIDDEN ────────────────────────────────────────────────────
+forbidden:
+  - cache_unverified_rc         # RC chưa qua l1.constitution bị cấm tuyệt đối
+  - cache_private_key
+  - cache_raw_atk
+  - random_eviction
+  - wall_clock_ttl              # Chỉ dùng execution_epoch
+  - floating_point
+  - recursive_cache_lookup
+  - dynamic_memory_realloc
+```

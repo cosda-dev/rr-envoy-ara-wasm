@@ -1,0 +1,179 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.ass.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt + REDA spec
+```
+
+# ASS — ASSETS SURFACE STORAGE (Canon v1)
+
+## Reframe
+
+```
+public/ != static assets folder
+public/  = Surface Asset Engine (SAE)
+         = Runtime-resolvable physical layer of Surface Reality
+
+Asset != file
+Asset  = ASP (Authority Surface Particle)
+       = resolvable + versioned + authority-bound + Marda-ready
+```
+
+## Entity: AssetSurfaceStorage
+
+```yaml
+entity:
+  name: AssetSurfaceStorage
+  version: "1.0.0"
+  role: "Physical layer of surface reality — skin + matter"
+
+  principle: >
+    ASS chinh la:
+    - Xuong cot: ABP/AXE (Runtime/Engine)
+    - Bo nao:    Zeus/Aura (Authority/Soul)
+    - Ky uc:     SDM (Sodina Storage)
+    - Lop da:    Public/Assets (Visual/Style) <-- DAY LA ASS
+
+  not_a_cdn: true
+  not_a_static_folder: true
+  is_runtime_resolvable: true
+```
+
+## Directory Structure
+
+```
+public/
+├── images/         # Raw visual particles (wallpapers, icons, logos Era 5)
+├── thumbnails/     # Preview for Marda artifacts (ASO/AXE/AFO)
+├── styles/         # CSS + AIL style tokens
+├── scripts/        # JS bridge (theme.js, hook adapters, web-bridge)
+├── fonts/          # Typography artifacts (Canon Sans, JetBrains Mono)
+├── media/          # Audio/video (Aura Sound, intro, ambient)
+├── manifests/      # Asset registry (CORE)
+│   └── assets.manifest.ail
+├── cache/          # ho:/ synced assets (ar-teleport destination)
+└── compiled/       # Optimized bundle (web/mobile production)
+```
+
+## ASP (Authority Surface Particle) Model
+
+```yaml
+asp:
+  id:         string    # QID-style: "img.logo.core", "theme.modern.css"
+  path:       string    # Relative path within public/
+  type:       enum      # image | style | script | font | audio | video | manifest
+  authority:  float     # min ASC weight to access (0.0 = public, 1.0 = HI-only)
+  source:     enum      # t:/ | ha:/ | ho:/
+  cacheable:  bool
+  override:   bool      # ha:/ can override t:/ core assets
+  version:    string    # semver
+  vibe:       string?   # aura binding (interaction | ambient | alert | enforce)
+```
+
+## assets.manifest.ail (Canonical Schema)
+
+```yaml
+# public/manifests/assets.manifest.ail
+assets:
+  - id: "img.logo.core"
+    path: "images/logo.png"
+    type: image
+    authority: 0.1
+    source: "t:/"
+    cacheable: true
+    version: "1.0.0"
+
+  - id: "img.cosda.avatar"
+    path: "images/cosda-avatar.png"
+    type: image
+    authority: 0.3
+    source: "ho:/cosda"
+    cacheable: true
+
+  - id: "theme.modern.css"
+    path: "styles/modern.css"
+    type: style
+    source: "ha:/partners/t3c"
+    override: true
+    version: "2.0.0"
+
+  - id: "theme.cosda.tokens.css"
+    path: "styles/cosda-tokens.css"
+    type: style
+    source: "t:/"
+    cacheable: true
+
+  - id: "font.canon-sans"
+    path: "fonts/canon-sans.woff2"
+    type: font
+    authority: 0.0
+    source: "t:/"
+    cacheable: true
+
+  - id: "font.jetbrains-mono"
+    path: "fonts/jetbrains-mono.woff2"
+    type: font
+    source: "t:/"
+    cacheable: true
+
+  - id: "aura.click.sound"
+    path: "media/click.wav"
+    type: audio
+    source: "ho:/cosda"
+    vibe: "interaction"
+    authority: 0.1
+
+  - id: "aura.enforce.sound"
+    path: "media/enforce.wav"
+    type: audio
+    source: "ho:/cosda"
+    vibe: "enforce"
+    authority: 0.5
+
+  - id: "aura.success.sound"
+    path: "media/success.wav"
+    type: audio
+    source: "ho:/cosda"
+    vibe: "success"
+
+  - id: "script.theme-bridge"
+    path: "scripts/theme.js"
+    type: script
+    source: "t:/"
+    note: "CSS variable injection for web surface"
+
+  - id: "thumb.marda.preview"
+    path: "thumbnails/marda-preview.png"
+    type: image
+    authority: 0.0
+    source: "ha:/partners"
+    note: "Marda marketplace ASO thumbnails"
+```
+
+## Multi-Source Priority
+
+```yaml
+source_priority:
+  1: "ha:/ (partner override — highest)"
+  2: "ho:/ (cloud distribution)"
+  3: "t:/  (core fallback)"
+
+resolution: "_fromHa(id) ?? _fromHo(id) ?? _fromT(id)"
+```
+
+## NKC Rules (ASS)
+
+```yaml
+nkc_rules:
+  ASS-001: "No asset served without manifest registration"
+  ASS-002: "authority > 0 -> ASC check before serve"
+  ASS-003: "ha:/ assets override ho:/ and t:/ for same id"
+  ASS-004: "cache/ mirrors ho:/ — never t:/ or ha:/"
+  ASS-005: "compiled/ is build artifact — never edit directly"
+  ASS-006: "All Marda-bound assets must have thumbnail in thumbnails/"
+  ASS-007: "Audio assets with vibe must declare vibe type"
+```

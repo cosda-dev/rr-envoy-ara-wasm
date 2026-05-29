@@ -1,0 +1,598 @@
+---
+header:
+  id: CAAS://v1.aox-module-registry.canon.v1
+  intent: DECLARE_CANON
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+  date: 2026-03-27
+  author: CSA
+  authority: CSA_SEALED
+  seal_state: SEALED
+  sources:
+    - "T:/docs/work/acm-ecosystem-nkc.ail — ACM 2.1.1 AoX section"
+    - "ha:/k/topics/acm-caas/d/acm-caas-overview.v1.ail"
+    - "ha:/k/topics/acm-caas/r/acm-caas-hook-binding.v1.ail"
+    - "ha:/k/topics/acm-v3/c/acm-v3-hook-registry.ail"
+  cross_ref:
+    - CAAS://v1.core-definition.canon.v1
+    - ACM://v3.hook-registry.canon.v1
+    - ACM://v3.nkc-phase-integration.canon.v1
+---
+
+# ACM-CaaS v1.0 — AoX Module Registry Canon
+## 6 Core Modules | Hook Binding | Role Taxonomy | Module Spec
+
+> **Ý chí CSA:** Mỗi AoX module là một "thám tử chuyên gia"
+> về một chiều thực tại. AoS hỏi "Actor có đất không?"
+> AoF hỏi "Actor có tiền không?" AoL hỏi "Actor ở đâu?"
+> AoH hỏi "Actor có phải người không?" AoE hỏi "Actor có năng lượng không?"
+> AoR hỏi "Actor có tuân luật không?"
+> Tổng hợp 6 câu trả lời → Reality-first authority verdict.
+
+---
+
+## I. Core Module Set (6 Canonical Modules)
+
+### AoS — Authority of Share/Space
+
+```yaml
+AoS:
+  id:         AoS
+  name:       "Authority of Share/Space"
+  vi:         "Thẩm quyền Không gian / Lãnh thổ"
+  version:    "1.0.0"
+  aox_type:   AoS
+  authority_role: WEIGHTER
+
+  what: >
+    Xác minh Actor có quyền sở hữu / kiểm soát không gian liên quan.
+    Áp dụng cho: physical space, digital namespace, IP territory, realm boundary.
+    "Reality-first": phải có bằng chứng không gian thực tế, không phải token.
+
+  hook_binding: pre_vote
+  hook_timing: "Trước khi voting bắt đầu — set weights cho các modules khác"
+  phase: B
+
+  scope_branches_active: [PA, PD, CA, CD]
+  scope_inactive: [PL, CL]  # local ephemeral không cần space authority
+
+  input_params:
+    spatial_claim:
+      type: "URI | GPS_Polygon | Namespace"
+      desc: "Vùng không gian Actor tuyên bố kiểm soát"
+    operation_scope:
+      type: "String"
+      desc: "Operation có liên quan đến không gian nào?"
+
+  process:
+    verify_ownership: "Cross-check với spatial registry (AoO-backed)"
+    compute_weight: >
+      weight = min(spatial_coverage_ratio, 1.0)
+      spatial_coverage_ratio = actor_owned_area / operation_required_area
+    boundary_check: "Verify operation không vượt khỏi boundary"
+
+  output:
+    decision:    "allow | deny | weight"
+    weight:      "f32 — 0.0 (no space) to 1.0 (full control)"
+    verdict_class: "STRONG (nếu complete ownership) | WEAK (partial) | ABSTAIN (no data)"
+    evidence_hint:
+      spatial_proof: "Hash của spatial ownership document"
+      coverage:      "Phần trăm không gian Actor kiểm soát"
+
+  invariants:
+    AOS-01: "Không accept self-reported spatial claim — phải có verifiable proof"
+    AOS-02: "Weight = 0.0 nếu không có spatial claim data → ABSTAIN"
+    AOS-03: "Spatial check không tính thời gian — snapshot tại request time"
+```
+
+---
+
+### AoF — Authority of Finance
+
+```yaml
+AoF:
+  id:         AoF
+  name:       "Authority of Finance"
+  vi:         "Thẩm quyền Tài chính"
+  version:    "1.0.0"
+  aox_type:   AoF
+  authority_role: EXECUTOR
+
+  what: >
+    Xác minh Actor có năng lực tài chính và tuân thủ monetary controls.
+    Kiểm soát ALR (Alfa Ledger Record) và monetary gate.
+    EXECUTOR role: có thể trigger monetary side effects (deduct fee, lock funds).
+
+  hook_binding: on_finalize
+  hook_timing: "Khi operation sắp được finalized — last financial gate"
+  phase: B
+
+  scope_branches_active: [PA, PD, CA, CD, CL]
+  scope_inactive: [PL]  # ephemeral local không trigger financial
+
+  input_params:
+    monetary_requirement:
+      amount:   "u64 — required ALR amount"
+      currency: "ALR | AToken | StableCoin"
+    actor_alr_balance:
+      desc: "Pulled from ADCB/AACB via secure query"
+      type: "u64"
+    operation_fee:
+      desc: "Estimated fee cho operation (A-tax)"
+      type: "u64"
+
+  process:
+    balance_check: "actor_alr_balance >= monetary_requirement + operation_fee?"
+    compliance_check: "Actor có monetary compliance record tốt không?"
+    fee_deduction: >
+      Nếu EXECUTOR decision = allow:
+        Deduct operation_fee → Treasury (A-tax)
+        Lock monetary_requirement (temporary hold)
+    alr_verify: "Cross-check ALR với AACB/ADCB records"
+
+  output:
+    decision:    "allow | deny"
+    weight:      "1.0 (allow) | 0.0 (deny) — binary cho finance"
+    verdict_class: "STRONG (always — financial compliance là critical)"
+    evidence_hint:
+      alr_snapshot: "Hash của ALR state tại request time"
+      fee_deducted: "Amount deducted (nếu allow)"
+      compliance_score: "f32 — monetary compliance rating"
+
+  side_effects:
+    allow_path: "Lock monetary_requirement + deduct operation_fee"
+    deny_path:  "No effect — funds not touched"
+    rollback:   "Phase D (if J-07 block_commit) → unlock held funds"
+
+  invariants:
+    AOF-01: "STRONG deny nếu balance < requirement — không WEAK"
+    AOF-02: "Fee deduction chỉ happen nếu final verdict = allow (Phase D confirm)"
+    AOF-03: "ALR check phải real-time, không cache cũ hơn 30s"
+    AOF-04: "AoF không tự settle giao dịch — chỉ gate và hold"
+```
+
+---
+
+### AoL — Authority of Location
+
+```yaml
+AoL:
+  id:         AoL
+  name:       "Authority of Location"
+  vi:         "Thẩm quyền Vị trí"
+  version:    "1.0.0"
+  aox_type:   AoL
+  authority_role: SENSOR
+
+  what: >
+    Xác minh Actor đang ở vị trí địa lý hợp lệ để thực hiện operation.
+    Geofence enforcement: một số operations chỉ valid trong zone cụ thể.
+    SENSOR role: đọc physical signal, không thay đổi state.
+
+  hook_binding: on_voting
+  hook_timing: "Trong quá trình voting — cung cấp location signal"
+  phase: B
+
+  scope_branches_active: [PA, PD, CA, CD]
+  scope_inactive: [PL, CL]  # ephemeral không cần location
+
+  input_params:
+    actor_location:
+      type: "GPS_Coordinate | IP_Region | Declared_Zone"
+      source: "FIID (Finite Identity Device) hoặc declared"
+      freshness_max_ms: 5000  # location data không được cũ hơn 5s
+    required_zone:
+      type: "GPS_Polygon | Country_Code | Realm_Zone"
+      desc: "Zone mà operation yêu cầu Actor phải ở trong"
+
+  process:
+    location_verify: "Is actor_location within required_zone?"
+    freshness_check: "location_data.timestamp > now - 5000ms?"
+    jurisdiction_check: "Actor's jurisdiction allows this operation?"
+
+  output:
+    decision:      "allow | deny"
+    weight:        "1.0 (inside zone) | 0.0 (outside) | 0.5 (border/uncertain)"
+    verdict_class: "STRONG (clear inside/outside) | WEAK (border case) | ABSTAIN (no GPS)"
+    evidence_hint:
+      location_hash: "Hash của location data (không lộ actual coordinates)"
+      zone_match:    "bool"
+      freshness_ok:  "bool"
+
+  privacy_design:
+    rule: "Actual GPS coordinates KHÔNG được lưu trong evidence"
+    only_record: "zone_match (bool) + location_hash (không reversible)"
+    rationale: "Privacy-by-design — location là sensitive data"
+
+  invariants:
+    AOL-01: "Stale location data (> 5s) → ABSTAIN, không deny"
+    AOL-02: "GPS coordinates không bao giờ appear trong PLB evidence"
+    AOL-03: "Border cases (distance < threshold) → WEAK, không STRONG"
+```
+
+---
+
+### AoH — Authority of Human
+
+```yaml
+AoH:
+  id:         AoH
+  name:       "Authority of Human"
+  vi:         "Thẩm quyền Con người (HI Validation)"
+  version:    "1.0.0"
+  aox_type:   AoH
+  authority_role: VALIDATOR
+
+  what: >
+    Xác minh Actor là con người thực tế (không phải AI/bot)
+    và có thẩm quyền HI (Human Intelligence) hợp lệ.
+    Critical cho operations yêu cầu human-in-the-loop.
+    Tích hợp với HACE biometric + BCA (Bio-Causal Attestation).
+
+  hook_binding: on_voting
+  hook_timing: "Trong voting — human presence validation"
+  phase: B
+
+  scope_branches_active: [PA, CA]  # Human authority critical cho sovereign ops
+  scope_active_optional: [PD, CD]  # Có thể require tùy operation type
+
+  input_params:
+    hi_attestation:
+      type: "BCA_Token"  # Bio-Causal Attestation từ HACE
+      desc: "Biometric proof of human presence"
+      freshness_max_ms: 300000  # 5 phút max
+    actor_human_profile:
+      qid:      "Actor QID"
+      type:     "AH (Actor Human) | AG (Actor Agent) | AT (Actor Technical)"
+      hi_level: "L0..L4"
+
+  process:
+    type_check: "actor_human_profile.type == AH?"
+    bca_verify: "BCA_Token valid + fresh?"
+    hi_level_check: "hi_level >= required_level_for_operation?"
+    liveness_check: "Anti-replay: BCA_Token not reused within freshness window"
+
+  output:
+    decision:      "allow | deny"
+    weight:        "1.0 (verified human L3+) | 0.8 (L2) | 0.5 (L1) | 0.0 (not human)"
+    verdict_class: "STRONG (BCA verified) | WEAK (claimed not verified) | ABSTAIN (no BCA)"
+    evidence_hint:
+      human_verified: "bool"
+      hi_level:       "L0..L4"
+      bca_hash:       "Hash của BCA token (không lộ biometric)"
+
+  invariants:
+    AOH-01: "AI/Agent actor → weight = 0.0, STRONG deny (AoH không applicable)"
+    AOH-02: "BCA biometric data KHÔNG lưu vào evidence — chỉ hash"
+    AOH-03: "BCA_Token reuse detected → STRONG deny (anti-replay)"
+    AOH-04: "Không verify BCA → ABSTAIN (không DENY — người có thể không có BCA)"
+```
+
+---
+
+### AoE — Authority of Energy
+
+```yaml
+AoE:
+  id:         AoE
+  name:       "Authority of Energy"
+  vi:         "Thẩm quyền Năng lượng"
+  version:    "1.0.0"
+  aox_type:   AoE
+  authority_role: EXECUTOR
+
+  what: >
+    Xác minh Actor có đủ năng lượng (AEP — Alfa Energy Points) và
+    không có zero-fault record trong energy consumption.
+    EXECUTOR: deduct AEP khi operation approved.
+    "Proof of Work" thực tế — không phải crypto PoW mà là
+    computational resource attestation.
+
+  hook_binding: on_finalize
+  hook_timing: "Finalize gate — energy cost confirmation"
+  phase: B
+
+  scope_branches_active: [PA, PD, CA, CD, PL, CL]  # Mọi scope đều có energy cost
+
+  input_params:
+    required_energy:
+      amount:   "u64 AEP — estimated cost của operation"
+      source:   "Pre-computed by operation_type × scale"
+    actor_energy_balance:
+      amount:   "u64 AEP — current balance"
+      source:   "Energy ledger query"
+    zero_fault_record:
+      faults:   "u32 — số energy violations trong sliding window"
+      window_h: 24  # 24 giờ sliding window
+
+  process:
+    balance_check: "actor_energy_balance >= required_energy?"
+    fault_check:   "zero_fault_record.faults == 0?"
+    deduction:     "Nếu allow: deduct required_energy từ actor balance"
+    fault_record:  "Ghi fault nếu deny do energy violation"
+
+  output:
+    decision:    "allow | deny"
+    weight:      "min(balance / required, 1.0) × (1.0 - fault_penalty)"
+    verdict_class: "STRONG (zero fault + full energy) | WEAK (partial) | ABSTAIN (no meter)"
+    evidence_hint:
+      energy_consumed: "AEP amount (nếu allow)"
+      fault_count:     "u32"
+      balance_ratio:   "f32 — balance/required"
+
+  invariants:
+    AOE-01: "Zero-fault check: bất kỳ fault trong 24h → weight penalty"
+    AOE-02: "Balance < required → STRONG deny (không thể operate without energy)"
+    AOE-03: "AEP deduction chỉ happen sau Phase D confirm (không deduct trước)"
+    AOE-04: "AoE_Zero_Fault là thành phần trong TrustScore formula"
+```
+
+---
+
+### AoR — Authority of Rule
+
+```yaml
+AoR:
+  id:         AoR
+  name:       "Authority of Rule"
+  vi:         "Thẩm quyền Luật pháp"
+  version:    "1.0.0"
+  aox_type:   AoR
+  authority_role: VALIDATOR
+
+  what: >
+    Xác minh Actor tuân thủ luật pháp áp dụng cho operation.
+    Align với RWL (Real World Law) và RC (Rule Contract).
+    Kiểm tra AoR_Pass_Ratio là thành phần của TrustScore.
+    VALIDATOR role: binary compliance check.
+
+  hook_binding: on_proposal
+  hook_timing: "Khi proposal được đề xuất — compliance check đầu tiên"
+  phase: B
+
+  scope_branches_active: [PA, PD, PL, CA, CD, CL]  # Mọi scope đều bị luật pháp chi phối
+
+  input_params:
+    operation_jurisdiction:
+      jurisdictions: "List<JurisdictionCode>"
+      desc: "Các jurisdiction áp dụng cho operation"
+    actor_compliance_record:
+      kyc_status:   "VERIFIED | PENDING | FAILED"
+      aml_status:   "CLEAR | FLAGGED | BLOCKED"
+      rc_violations: "u32 — số RC violations trong lifetime"
+      ao_r_pass_ratio: "f32 — 0.0-1.0 historical pass rate"
+    applicable_rcs:
+      desc: "List of RC contracts áp dụng cho operation type"
+      type: "List<RcId>"
+
+  process:
+    kyc_check:   "kyc_status == VERIFIED?"
+    aml_check:   "aml_status == CLEAR?"
+    rc_validate: "Operation không vi phạm applicable RC contracts?"
+    jurisdiction: "Actor's jurisdiction allows operation in target jurisdiction?"
+    compliance_score: "f32 — composite từ all checks"
+
+  output:
+    decision:    "allow | deny"
+    weight:      "aor_pass_ratio × compliance_score"
+    verdict_class: "STRONG deny (nếu aml_status == BLOCKED hoặc kyc FAILED)"
+    evidence_hint:
+      compliance_hash: "Hash của compliance record (không lộ KYC data)"
+      rc_violations:   "u32 — count"
+      jurisdiction_ok: "bool"
+      aor_pass_ratio:  "f32"
+
+  invariants:
+    AOR-01: "AML BLOCKED → STRONG deny, không appeal, không WEAK"
+    AOR-02: "KYC FAILED → STRONG deny"
+    AOR-03: "KYC PENDING → ABSTAIN (không deny — đang xử lý)"
+    AOR-04: "RC violation count contributes to TrustScore penalty"
+    AOR-05: "Actual KYC/AML data không lưu trong PLB evidence — chỉ hash"
+```
+
+---
+
+## II. Module Role Taxonomy (MTO)
+
+```yaml
+# MTO: AoX Module × Role × Hook × Phase × Output
+module_role_mto:
+
+  module:  role       hook          phase  output_type      critical_deny
+  AoS:     WEIGHTER   pre_vote      B      allow|deny|weight NO
+  AoF:     EXECUTOR   on_finalize   B      allow|deny        YES (balance)
+  AoL:     SENSOR     on_voting     B      allow|deny|weight NO
+  AoH:     VALIDATOR  on_voting     B      allow|deny|weight NO
+  AoE:     EXECUTOR   on_finalize   B      allow|deny        YES (energy)
+  AoR:     VALIDATOR  on_proposal   B      allow|deny        YES (AML/KYC)
+
+role_definitions:
+  WEIGHTER:
+    vi: "Định trọng số"
+    desc: "Cung cấp weight (0-1) cho dimension, không block"
+    can_veto: false
+    output: weight
+
+  SENSOR:
+    vi: "Cảm biến"
+    desc: "Đọc physical signal, report allow/deny + weight"
+    can_veto: false
+    output: allow|deny|weight
+
+  VALIDATOR:
+    vi: "Xác thực"
+    desc: "Binary compliance check — STRONG deny possible"
+    can_veto: true   # AOR, AOH khi BCA reuse
+    output: allow|deny
+
+  EXECUTOR:
+    vi: "Thực thi"
+    desc: "Trigger side effects (fee deduct, lock) khi allow"
+    can_veto: true   # AOF khi balance insufficient, AOE khi energy low
+    output: allow|deny
+    side_effects: YES
+```
+
+---
+
+## III. Hook Execution Order trong Phase B
+
+```yaml
+phase_b_hook_order:
+  law: "Hooks phải thực thi theo thứ tự: on_proposal → pre_vote → on_voting → on_finalize"
+
+  sequence:
+    step_1_on_proposal:
+      hooks: [AoR]
+      rationale: "Compliance check trước mọi thứ — không waste resource nếu illegal"
+      timing: "Đầu tiên — nếu AoR STRONG deny, stop tại đây"
+      output: "AoR verdict"
+
+    step_2_pre_vote:
+      hooks: [AoS]
+      rationale: "Set territorial weights trước khi vote"
+      timing: "Sau AoR pass — before voting"
+      output: "Spatial weight distribution"
+
+    step_3_on_voting:
+      hooks: [AoL, AoH]
+      parallelism: true   # AoL và AoH có thể chạy song song
+      rationale: "Location + Human presence check during voting phase"
+      timing: "Concurrent — both sensors"
+      output: "Location verdict + Human verdict"
+
+    step_4_on_finalize:
+      hooks: [AoF, AoE]
+      parallelism: false  # AoF trước, AoE sau (AoE cost depends on AoF result)
+      rationale: "Financial + Energy gate — final resource commitment"
+      timing: "Sequential: AoF → AoE"
+      output: "Finance verdict + Energy verdict"
+
+  aggregation_timing: "After step_4 — ACM aggregates all verdicts"
+  total_max_ms: 200  # 4 steps × 50ms max each (some parallel)
+```
+
+---
+
+## IV. TrustScore Formula
+
+```yaml
+trust_score:
+  source: "ACM 2.1.1 — 'Trust Model' section (raw extraction)"
+
+  formula: |
+    TrustScore = f(
+      ALR_Count,
+      ALR_Level_Weight,
+      AoR_Pass_Ratio,
+      AoE_Zero_Fault,
+      Time_Decay
+    )
+
+  components:
+    ALR_Count:
+      desc: "Số Alfa Ledger Records hợp lệ của Actor"
+      range: "0 → ∞"
+      weight: 0.25
+      source: AoF_module
+
+    ALR_Level_Weight:
+      desc: "Trọng số dựa trên cấp độ ALR (basic=1.0, verified=2.0, sovereign=3.0)"
+      range: "0.0 → 3.0"
+      weight: 0.25
+      source: AoF_module
+
+    AoR_Pass_Ratio:
+      desc: "Tỷ lệ lần Actor pass AoR compliance check / total attempts"
+      range: "0.0 → 1.0"
+      weight: 0.30
+      source: AoR_module
+
+    AoE_Zero_Fault:
+      desc: "Số lần zero energy fault trong 30 ngày (inverted: 0 fault = 1.0)"
+      formula: "1.0 / (1 + fault_count_30d)"
+      range: "0.0 → 1.0"
+      weight: 0.15
+      source: AoE_module
+
+    Time_Decay:
+      desc: "Giảm dần theo thời gian inactive (exponential decay)"
+      formula: "e^(-λ × days_inactive)"
+      lambda: 0.01  # decay rate
+      range: "0.0 → 1.0"
+      weight: 0.05
+      source: system_computed
+
+  computation:
+    formula_full: |
+      TrustScore = (
+        0.25 × normalize(ALR_Count) +
+        0.25 × normalize(ALR_Level_Weight / 3.0) +
+        0.30 × AoR_Pass_Ratio +
+        0.15 × AoE_Zero_Fault +
+        0.05 × Time_Decay
+      ) ∈ [0.0, 1.0]
+
+  trust_levels:
+    UNTRUSTED:   "0.0 - 0.2  — Limited operations, heavy monitoring"
+    LOW:         "0.2 - 0.4  — Basic operations allowed"
+    MEDIUM:      "0.4 - 0.6  — Standard operations"
+    HIGH:        "0.6 - 0.8  — Extended permissions"
+    SOVEREIGN:   "0.8 - 1.0  — Full authority access"
+
+  usage_in_caas:
+    AoR_uses: "AoR_Pass_Ratio directly in weight calculation"
+    AoE_uses: "AoE_Zero_Fault directly in weight calculation"
+    ACM_uses: "TrustScore contributes to authority_level for scope branch"
+    PLB_uses: "TrustScore snapshot stored in EvidenceBundle"
+```
+
+---
+
+## V. Partner Module Extension
+
+```yaml
+partner_module_extension:
+  mechanism: "Partner đăng ký custom AoX module trong CaaS Registry"
+
+  examples:
+    AoT_Technology:
+      vi: "Thẩm quyền Công nghệ"
+      use_case: "Verify Actor có technology stack hợp lệ cho operation"
+      hook: pre_vote
+      role: WEIGHTER
+
+    AoO_Ownership:
+      vi: "Thẩm quyền Sở hữu"
+      use_case: "Verify Actor là owner của resource bị tác động"
+      hook: on_proposal
+      role: VALIDATOR
+
+    AoP_Participation:
+      vi: "Thẩm quyền Tham gia"
+      use_case: "Verify Actor đã participate trong community decision"
+      hook: on_voting
+      role: SENSOR
+
+  constraints:
+    - "Partner module cannot override core AoS..AoR modules"
+    - "Partner module weight ≤ 0.5 trong aggregation (system modules dominant)"
+    - "Requires CSA approval + NKC trial trước khi production"
+    - "Must implement CaasModuleTrait (deterministic, timeout ≤ 50ms)"
+    - "Must supply evidence_hint (không PLB write)"
+```
+
+---
+
+```yaml
+footer:
+  id: CAAS://v1.aox-module-registry.canon.v1
+  status: CANONICAL
+  sealed_by: CSA
+  date: 2026-03-27
+  note: >
+    6 core AoX modules định nghĩa đầy đủ: AoS/AoF/AoL/AoH/AoE/AoR.
+    TrustScore formula từ ACM 2.1.1.
+    Hook execution order Phase B: on_proposal → pre_vote → on_voting → on_finalize.
+```

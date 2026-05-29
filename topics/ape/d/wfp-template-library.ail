@@ -1,0 +1,268 @@
+---
+id: "AIL://ha.know.topics.ape.d.wfp-template-library.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: d
+topic: ape
+promote_to: c
+---
+
+# WFP Template Library — Workflow Profile Templates
+
+## Narrative
+
+**WFP (Workflow Profile)** là bản thiết kế workflow cho APE,
+theo mô hình phân cấp: **Work → Phases → Tasks → Steps**.
+
+Mỗi WFP là một "công thức" tái sử dụng — Actor tạo APE mới
+có thể chọn WFP template phù hợp và customize thay vì xây từ đầu.
+
+---
+
+## Technical
+
+```yaml
+wfp_library:
+  version: "1.0"
+  standard: "WFP-COSDA-v1"
+
+  # === WFP SCHEMA ===
+  wfp_schema:
+    work:
+      desc: "Mục tiêu tổng thể của APE (top level)"
+      fields:
+        work_id: string
+        objective: string
+        rc_binding: string
+        phases: list[Phase]
+
+    phase:
+      desc: "Giai đoạn lớn — nhóm các task liên quan"
+      fields:
+        phase_id: string
+        name: string
+        trigger: string           # Khi nào phase bắt đầu
+        tasks: list[Task]
+        gate: string              # Điều kiện để pass phase
+
+    task:
+      desc: "Đơn vị công việc cụ thể — được APE execute"
+      fields:
+        task_id: string
+        action: string            # Intent action label
+        alliat: string            # Tool được dùng
+        ipo:
+          input:  string
+          process: string
+          output: string
+        steps: list[Step]
+        on_failure: string        # audit / retry / escalate_hi
+
+    step:
+      desc: "Thao tác nguyên tử nhỏ nhất — dưới mức task"
+      fields:
+        step_id: string
+        cmd: string
+        timeout_ms: integer
+        retry: integer
+
+  # === TEMPLATE 1: KNOWLEDGE EXTRACTION ===
+  template_knowledge_extraction:
+    wfp_id: "WFP-KNOW-EXTRACT-001"
+    name: "Knowledge Extraction Workflow"
+    use_case: "APE trích xuất tri thức có cấu trúc từ raw data"
+    alliat_lang: "Python"
+
+    work:
+      work_id: "W-KNOW-001"
+      objective: "Trích xuất structured knowledge từ input documents"
+      rc_binding: "RC-APE-KNOW-01"
+
+      phases:
+        - phase_id: "P1-INGEST"
+          name: "Ingest & Validate"
+          trigger: "task received"
+          gate: "input validated"
+          tasks:
+            - task_id: "T1.1"
+              action: "load_input"
+              alliat: "loader.py"
+              ipo:
+                input:  "QPID reference"
+                process: "Load + validate format"
+                output: "raw_text blob"
+              on_failure: "escalate_hi"
+
+            - task_id: "T1.2"
+              action: "detect_schema"
+              alliat: "schema-detector.py"
+              ipo:
+                input:  "raw_text"
+                process: "Identify document type"
+                output: "schema_type label"
+              on_failure: "audit"
+
+        - phase_id: "P2-EXTRACT"
+          name: "Extract & Structure"
+          trigger: "P1 gate passed"
+          gate: "extraction quality_score >= 0.8"
+          tasks:
+            - task_id: "T2.1"
+              action: "extract_entities"
+              alliat: "entity-extractor.py"
+              ipo:
+                input:  "raw_text + schema_type"
+                process: "NLP extraction"
+                output: "entity_list[]"
+              on_failure: "retry:2"
+
+            - task_id: "T2.2"
+              action: "structure_output"
+              alliat: "formatter.py"
+              ipo:
+                input:  "entity_list"
+                process: "Map to AIL schema"
+                output: "structured_ail"
+              on_failure: "audit"
+
+        - phase_id: "P3-SEAL"
+          name: "Validate & Seal"
+          trigger: "P2 gate passed"
+          gate: "RC compliance verified"
+          tasks:
+            - task_id: "T3.1"
+              action: "validate_rc"
+              alliat: "rc-validator.py"
+              ipo:
+                input:  "structured_ail"
+                process: "Check against RC-APE-KNOW-01"
+                output: "compliance_report"
+              on_failure: "refine"
+
+  # === TEMPLATE 2: TASK DELEGATION ===
+  template_task_delegation:
+    wfp_id: "WFP-DELEGATE-001"
+    name: "Task Delegation Workflow"
+    use_case: "APE A phân rã task lớn và delegate cho nhiều APE con"
+
+    work:
+      work_id: "W-DEL-001"
+      objective: "Phân rã và hoàn thành task phức tạp qua APE cluster"
+      rc_binding: "RC-APE-DEL-01"
+
+      phases:
+        - phase_id: "P1-DECOMPOSE"
+          name: "Task Decomposition"
+          trigger: "complex task received"
+          gate: "sub_tasks defined"
+          tasks:
+            - task_id: "T1.1"
+              action: "analyze_complexity"
+              alliat: "analyzer.py"
+              ipo:
+                input:  "task_intent"
+                process: "Alliag reasoning để phân rã"
+                output: "sub_task_list[]"
+
+        - phase_id: "P2-DISCOVER"
+          name: "APE Discovery"
+          trigger: "sub_tasks defined"
+          gate: "all sub_tasks have assigned APE"
+          tasks:
+            - task_id: "T2.1"
+              action: "find_ape_for_task"
+              alliat: "marda-client.py"
+              ipo:
+                input:  "sub_task skill requirement"
+                process: "QIA query to QIDE/Marda"
+                output: "assigned_ape_map{task→APE}"
+
+        - phase_id: "P3-EXECUTE"
+          name: "Parallel Execution via RAC"
+          trigger: "all APEs assigned"
+          gate: "all sub_tasks completed"
+          tasks:
+            - task_id: "T3.N (per sub_task)"
+              action: "rac_call_sub_ape"
+              alliat: "rac-dispatcher.py"
+              ipo:
+                input:  "sub_task + assigned_ape RNA"
+                process: "RAC call với Intent Capsule"
+                output: "ExecutionResult per task"
+
+        - phase_id: "P4-AGGREGATE"
+          name: "Aggregate & Return"
+          trigger: "P3 gate passed"
+          gate: "final_result validated"
+          tasks:
+            - task_id: "T4.1"
+              action: "merge_results"
+              alliat: "aggregator.py"
+              ipo:
+                input:  "ExecutionResult[]"
+                process: "Merge + validate coherence"
+                output: "final_result"
+
+  # === TEMPLATE 3: SELF-REFINEMENT ===
+  template_self_refinement:
+    wfp_id: "WFP-REFINE-001"
+    name: "Self-Refinement Workflow"
+    use_case: "APE tự audit và refine sau khi phát hiện vấn đề"
+    trigger: "ObservationReport quality_score < 0.8"
+
+    work:
+      work_id: "W-REFINE-001"
+      objective: "Cải thiện APE quality trong autonomous zone"
+
+      phases:
+        - phase_id: "P1-AUDIT"
+          name: "Root Cause Analysis"
+          tasks:
+            - task_id: "T1.1"
+              action: "analyze_failure"
+              ipo:
+                input:  "ObservationReport + error_trace"
+                process: "Alliag reasoning phân tích root cause"
+                output: "AuditFinding{root_cause, fix_plan}"
+
+        - phase_id: "P2-AUTHORITY-CHECK"
+          name: "Authority Zone Check"
+          gate: "fix_plan in autonomous_allowed"
+          tasks:
+            - task_id: "T2.1"
+              action: "check_gakes"
+              ipo:
+                input:  "fix_plan"
+                process: "Check against GAKES allowed zone"
+                output: "approved / escalate_hi"
+
+        - phase_id: "P3-REFINE"
+          name: "Execute Refinement"
+          tasks:
+            - task_id: "T3.1"
+              action: "patch_alliat"
+              ipo:
+                input:  "fix_plan + current_alliat"
+                process: "Apply patch to tool code"
+                output: "refined_alliat"
+            - task_id: "T3.2"
+              action: "update_skills"
+              ipo:
+                input:  "AuditFinding"
+                process: "Add fix-rule to skill store"
+                output: "updated_skills"
+
+        - phase_id: "P4-SEAL"
+          name: "Seal New Version"
+          tasks:
+            - task_id: "T4.1"
+              action: "compute_fah"
+              ipo:
+                input:  "refined_alliat + updated_skills"
+                process: "Compute new FAH"
+                output: "new_version sealed"
+```

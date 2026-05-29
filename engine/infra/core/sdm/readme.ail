@@ -1,0 +1,121 @@
+# SDM: Sovereign Data Module
+
+```yaml
+header:
+  id: OLYM://infra.core.sdm.v1.0.0
+  type: domain_readme
+  intent: DEFINE_SDM_DOMAIN
+  status: ACTIVE
+  version: 1.0.0
+  parent: OLYM://infra.core.v2.0.0
+  locale: vi-85 / en-core
+  created: 2026-03-22
+  author: CSA
+  synced_from: ha:/engine/hace/infra/core/sdm/
+```
+
+---
+
+## I. Overview
+
+**SDM (Sovereign Data Module)** là storage layer của `infra/core/`, cung cấp pipeline lưu trữ và truy vấn tri thức cho toàn hệ Cosda Runtime.
+
+SDM gồm 4 sub-module phân tầng theo storage backend và năng lực:
+
+```
+sdm/
+├── flat/     ← no_std key-value slab (minimal, embedded)
+├── rock/     ← no_std RocksDB SPI wrapper (persistent K/V)
+├── sand/     ← no_std multi-backend adapter (SQLite, flat, mysql...)
+└── hagre/    ← std PostgreSQL + pgvector engine (vector search)
+```
+
+---
+
+## II. Storage Tier Model
+
+```yaml
+storage_tiers:
+  T0_flat:
+    crate: flatbase-core
+    runtime: no_std
+    backend: file slab (u16 count + kv records)
+    use_case: IoT, nano device, embedded config
+    scale: nano / micro
+
+  T1_rock:
+    crate: rockbase-core
+    runtime: no_std (optional rocksdb via feature)
+    backend: RocksDB via SPI (StorageProvider fn-ptr trait)
+    use_case: edge device persistent K/V + QCA routing
+    scale: micro / mini
+
+  T2_sand:
+    crate: sandbase-core
+    runtime: no_std / std (feature-gated)
+    backend: [flat, sqlite, mysql, mongo, postgre]
+    use_case: mini/mega scale, multi-backend switchable
+    scale: mini / mega
+
+  T3_hagre:
+    crate: hagre
+    runtime: std + async (tokio)
+    backend: PostgreSQL + pgvector (IVFFLAT index)
+    use_case: macro scale, semantic vector search, knowledge graph
+    scale: mega / macro / unia
+```
+
+---
+
+## III. Dependency Graph
+
+```
+hagre        ← sqlx + tokio + pgvector (std async)
+sandbase     ← atd + flatbase(opt) + rusqlite(opt) + sdm-file-core(opt)
+rockbase     ← atd + rocksdb(opt)
+flatbase     ← atd + sdm-file-core
+               ↑
+               atd = ha:/engine/rr/infra/refine/atd
+               sdm-file-core = ha:/engine/rr/infra/core/sdm/file
+```
+
+---
+
+## IV. Vị trí trong Pipeline
+
+SDM là **persistent layer** song song với resolver pipeline:
+
+```
+[io/target] → [refine] → [core validate] → [dna] → [kernel]
+                               ↕
+                          core/sdm
+                    (persist + query knowledge)
+```
+
+---
+
+## V. File Index
+
+```yaml
+files:
+  - readme.ail              # file này
+  - c/overview.ail          # canon overview SDM
+  - c/sdm-tier-model.ail    # tier model canon
+  - c/sdm-hagre-canon.ail   # Hagre full canon spec
+  - c/sdm-flat-canon.ail    # Flat canon spec
+  - c/sdm-rock-canon.ail    # Rock canon spec
+  - c/sdm-sand-canon.ail    # Sand canon spec
+  - index.mto               # mapping table object
+```
+
+---
+
+## VI. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.core.v2.0.0
+  write_authority: [CSA, CTO]
+  sync_source: ha:/engine/hace/infra/core/sdm/
+  sync_date: 2026-03-22
+```

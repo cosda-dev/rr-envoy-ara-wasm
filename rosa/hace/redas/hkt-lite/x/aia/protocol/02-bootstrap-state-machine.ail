@@ -1,0 +1,186 @@
+---
+header:
+  id: SMF://hkt.lite.protocol.bootstrap-state-machine.v0.1.0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  version: "0.1.0"
+  domain: hkt-lite.protocol
+  source_docs:
+    - "T:/docs/rda/hkt-lite/HKT-Lite Engine Bootstrap.html"
+  tags: [hkt-lite, protocol, state-machine, bootstrap, are]
+  created: "2026-03-01"
+---
+
+# Protocol: Engine Bootstrap State Machine
+
+## Tổng Quan
+
+Bootstrap State Machine là **finite state automaton** điều phối toàn bộ
+quá trình từ khi T3C gửi BootstrapRequest đến khi EngineBootstrapBundle
+được seal và emit. Tất cả transition phải có điều kiện guard rõ ràng.
+
+## States
+
+```yaml
+states:
+  INIT:
+    description: "BootstrapRequest nhận được, chưa xác minh"
+    entry_action: log request_id + initiator
+
+  ARTIFACT_VERIFY:
+    description: "Kiểm tra sealed artifacts trong artifact_store"
+    entry_action: collect artifacts theo filter
+
+  ARTIFACT_FREEZE:
+    description: "Lock artifact_store — không cho phép write mới"
+    entry_action: acquire immutable lease (R2 borrow rule)
+
+  DNA_BIND:
+    description: "Xác minh và bind dna_reference"
+    entry_action: lookup dna_registry
+
+  TEMPLATE_BIND:
+    description: "Xác định ME-Template-L0 target"
+    entry_action: resolve template_level
+
+  RAC_STUB_GEN:
+    description: "Generate RAC profile stub từ artifact authority"
+    entry_action: compute rac_profile_stub hash
+
+  BUNDLE_COMPUTE:
+    description: "Tính toán EngineBootstrapBundle"
+    entry_action: compute bundle_id, merkle_root
+
+  SEAL_EMIT:
+    description: "Seal bundle và emit đến ME-Template-L0 Generator"
+    entry_action: one_time_seal + emit
+
+  COMPLETE:
+    description: "Bundle đã được ME-Template-L0 Generator xác nhận nhận"
+    terminal: true
+
+  REJECTED:
+    description: "Request bị từ chối — không thể tiếp tục"
+    terminal: true
+    entry_action: log error_code + auto-revoke leases
+
+  ABORTED:
+    description: "Quá trình bị interrupt — cleanup và revoke"
+    terminal: true
+    entry_action: auto-revoke all active leases in EC
+```
+
+## Transitions
+
+```yaml
+transitions:
+  - from: INIT
+    to: ARTIFACT_VERIFY
+    guard: "preconditions_all_pass()"
+    action: "ARA_REVIEW gate — judicial approval"
+
+  - from: INIT
+    to: REJECTED
+    guard: "preconditions_any_fail()"
+    action: "log PRECOND_* error code"
+
+  - from: ARTIFACT_VERIFY
+    to: ARTIFACT_FREEZE
+    guard: "len(sealed_artifacts) > 0"
+
+  - from: ARTIFACT_VERIFY
+    to: REJECTED
+    guard: "len(sealed_artifacts) == 0"
+    action: "log ARTIFACT_EMPTY"
+
+  - from: ARTIFACT_FREEZE
+    to: DNA_BIND
+    guard: "immutable_lease_acquired == true"
+
+  - from: ARTIFACT_FREEZE
+    to: ABORTED
+    guard: "immutable_lease_acquired == false"
+    action: "log ARME_BORROW_CONFLICT"
+
+  - from: DNA_BIND
+    to: TEMPLATE_BIND
+    guard: "dna_reference_verified == true"
+
+  - from: DNA_BIND
+    to: REJECTED
+    guard: "dna_reference_verified == false"
+    action: "log PRECOND_DNA_NOT_FOUND"
+
+  - from: TEMPLATE_BIND
+    to: RAC_STUB_GEN
+    guard: "template_level in [L0, L1, L2]"
+
+  - from: RAC_STUB_GEN
+    to: BUNDLE_COMPUTE
+    guard: "rac_profile_stub_computed == true"
+
+  - from: BUNDLE_COMPUTE
+    to: SEAL_EMIT
+    guard: "bundle_id_unique == true"
+
+  - from: BUNDLE_COMPUTE
+    to: REJECTED
+    guard: "bundle_id_exists_in_store == true"
+    action: "log DUPLICATE_BUNDLE (replay attack)"
+
+  - from: SEAL_EMIT
+    to: COMPLETE
+    guard: "generator_ack == true"
+
+  - from: SEAL_EMIT
+    to: ABORTED
+    guard: "generator_ack == false OR timeout"
+    action: "seal không thể revoke — log và mark orphan bundle"
+```
+
+## Bất Biến State Machine
+
+```yaml
+invariants:
+  - "Chỉ có 1 active bootstrap request trên 1 EC tại 1 thời điểm"
+  - "ARTIFACT_FREEZE → không có write nào được phép vào artifact_store"
+  - "ABORTED → tất cả leases phải được auto-revoke trước khi exit"
+  - "SEAL_EMIT là điểm không thể quay lại — seal không thể undo"
+  - "REJECTED terminal → không retry trong cùng EC"
+```
+
+## Timeout Policy
+
+```yaml
+timeout_policy:
+  ARTIFACT_VERIFY:  max: 30s
+  DNA_BIND:         max: 10s
+  RAC_STUB_GEN:     max: 15s
+  BUNDLE_COMPUTE:   max: 30s
+  SEAL_EMIT:        max: 60s
+  default_on_timeout: transition_to_ABORTED
+```
+
+## Diagram (Text)
+
+```
+INIT
+ ├─[precond OK]──→ ARTIFACT_VERIFY ──[has artifacts]──→ ARTIFACT_FREEZE
+ │                      └─[empty]──→ REJECTED               │
+ └─[precond FAIL]→ REJECTED                            [lease OK]
+                                                             ↓
+                                                       DNA_BIND ──[OK]──→ TEMPLATE_BIND
+                                                           └─[FAIL]──→ REJECTED          │
+                                                                                    [OK] ↓
+                                                                              RAC_STUB_GEN
+                                                                                    │
+                                                                              BUNDLE_COMPUTE ──[dup]──→ REJECTED
+                                                                                    │
+                                                                              SEAL_EMIT ──[ack]──→ COMPLETE
+                                                                                  └─[fail]──→ ABORTED
+```
+
+---
+
+*AIA Protocol Draft — chờ HI review và promote.*

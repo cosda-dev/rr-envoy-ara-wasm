@@ -1,0 +1,79 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.drag-drop.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+```
+
+# DRAG & DROP ENGINE — Canon
+
+## Concept
+
+```
+Knowledge Particle = Hat tri thuc co the di chuyen
+Drag = Van chuyen tri thuc bang tay
+Drop = Kich hoat lenh teleport noi bo -> nap vao Zeus Brain
+```
+
+## KnowledgeParticle Model
+
+```yaml
+knowledge_particle:
+  fields:
+    id: string (QID / SKID)
+    label: string
+    path: string (e.g. /.know/topics/...)
+    type: enum [knowledge, node, rule, command, asset]
+    ascWeight: float 0.0-1.0 (ASC weight)
+    requiredLevel: AuthorityLevel
+
+  canDrag_logic: >
+    HI level -> always true
+    other -> currentLevel.index >= requiredLevel.index
+
+  type_color_mapping:
+    knowledge: hi (#00E5FF)
+    node:      node (#00C853)
+    rule:      policy (#7C4DFF)
+    command:   system (#FFAB00)
+    asset:     running (#00B0FF)
+```
+
+## Drop Zones
+
+```yaml
+drop_zones:
+  stage:     "Nap vao Stage (loadKnowledge -> QPVM)"
+  console:   "Gui lenh (exec: particle.path)"
+  enforce:   "Enforce NKC check (simulatePipeline)"
+  nodeMap:   "Gan vao Node topology"
+  allia:     "Hoi HIA Sodina phan tich particle"
+  bottombar: "Thiet lap Ant Tubes connection"
+```
+
+## Visual Behavior
+
+```yaml
+visual:
+  feedback:
+    style: "Ghost card + particle.typeColor glow"
+    show: [label, typeIcon, ascWeight_badge]
+
+  drop_zone_hot:
+    border: "1.5px hi color (animated opacity)"
+    shadow: "12px hi glow (0.15-0.25 opacity)"
+    hint: "Top banner showing action label"
+
+  child_when_dragging:
+    opacity: 0.35
+```
+
+## Authority Rules
+
+```yaml
+authority_rules:
+  drag_allowed: "ascWeight >= 0 (min). HI bypasses all"
+  high_weight: "ascWeight > 0.8 -> only HI or policy can drag"
+  locked_display: "canDrag=false -> lock icon shown, static card"
+```

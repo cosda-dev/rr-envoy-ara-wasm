@@ -1,0 +1,432 @@
+# CAEM — FED Design Canon
+## Fractal Execute/Engine Design — Thiết kế Phân mảnh Thực thi
+
+```yaml
+header:
+  id: "SMF://cosda.caem.fed-design.v1.0"
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  era: "5-CAFE"
+  locale: vi-85
+  created: "2026-03-16"
+  authority: "CSA (Chief System Architect)"
+
+dependencies:
+  canon:
+    - "IPO-FES-RULE-v1.0.ail"
+    - "caem-fractal-hierarchy-v2.ail"
+    - "caem-core-architecture.ail"
+    - "c-csa-ape-architecture.ail"
+```
+
+---
+
+## I. FED OVERVIEW — Tại sao FED?
+
+**FED (Fractal Execute/Engine Design)** là khuôn thiết kế để CSA/CTO xây dựng bất kỳ
+executor nào — từ NEP nano đến Mada macro — theo **cùng một hình học thực thi**.
+
+```yaml
+fed_why:
+  problem_without_fed:
+    - "Mỗi scale có pattern riêng → không compose được"
+    - "Vendor/AIA không biết hook vào đâu"
+    - "Runtime không predict được resource usage"
+    - "Authority boundary mờ nhạt giữa các tầng"
+  
+  benefits_with_fed:
+    composability:    "NEP → CAP → APE → Engine → ME → Mada — mỗi cấp compose cấp dưới"
+    predictability:   "IPO tại mọi cấp → Poly Ledger trace đầy đủ"
+    authority_clarity: "FES folder = authority map vật lý"
+    teleport_safety:  "orch.oce sealed → migrate không gián đoạn"
+    scale_invariance: "Cùng thiết kế từ 1 function đến 1 nation"
+```
+
+---
+
+## II. FES TEMPLATE CHUẨN — Áp dụng cho mọi scale
+
+Mọi executor từ nano (NEP) đến macro (Mada) đều dùng cùng FES template.
+Chỉ khác nhau ở **độ phức tạp của nội dung**, không khác về **hình học cấu trúc**.
+
+```
+<entity_root>/
+├── dna/                  ← Genome — parent/ownership, trait/struct/type
+│   ├── parent.ail        ← Khai báo parent/creator, ownership (Rust ownership model)
+│   └── traits.ail        ← Trait, struct, type definitions
+│
+├── core/                 ← Sovereign layer — Royal/Hace sealed
+│   ├── orch.rs           ← Điều phối, cắm hook (Rust no_std)
+│   ├── hace.sio          ← Runtime platform instance (Sealed Intent Object)
+│   ├── ara.ail           ← ARA (Actor Right Actions)
+│   ├── dim.ail           ← DIM (Data ID Matrix) — core/overlay/snapshot
+│   └── ruleset.ail       ← Ruleset binding
+│
+├── mod/                  ← Certified layer — Partner big-tech với cert
+│   └── <module>/         ← Build/control/hookpoint (cert required)
+│
+├── io/                   ← I/O boundary — IPO/PEG/RAC
+│   ├── ipo.ail           ← IPO schema (input/process/output declaration)
+│   ├── peg.ail           ← PEG port/gate definition
+│   └── rac/              ← Remote Actor Call/Command/Connect
+│       ├── a2a.ail       ← Actor-to-Actor
+│       ├── api.ail       ← REST/HTTP API
+│       ├── ws.ail        ← WebSocket
+│       ├── rpc.ail       ← gRPC/RPC
+│       ├── stream.ail    ← Stream protocol
+│       └── ffi.ail       ← Foreign Function Interface (sealed)
+│
+├── x/                    ← Vendor/AIA layer — hook impl only
+│   ├── plg/              ← Plugins
+│   ├── adt/              ← Adapters
+│   ├── wid/              ← Widgets (Surface layer)
+│   ├── hok/              ← Hook implementations
+│   └── pkg/              ← Packages
+│
+├── orch.rs               ← Orchestration logic (Rust, không sealed)
+├── orch.oce              ← Orchestration Contract (crystallized + sealed)
+├── hace.sio              ← Hace assembly request (sealed)
+└── manifest.ail          ← Artifact catalog (list CAP: .wasm/.so/.ae/.amo/.rco/.aso)
+```
+
+```yaml
+fes_layer_authority:
+  dna:
+    owner: "Parent/Creator (theo Rust ownership model)"
+    immutable: true
+    rule: "Trait/struct/type — sealed tại creation time"
+  
+  core:
+    owner: "Royal / Hace partner"
+    authority: "Sovereign"
+    modification: "Chỉ bởi Alliance core team + Royal Seal"
+    prohibitions:
+      - "Không mod/ hoặc x/ nào được trực tiếp sửa core"
+      - "Không runtime injection vào core"
+  
+  mod:
+    owner: "T3C / Big-tech partner (có cert)"
+    authority: "Certified"
+    rule: "Hook vào core qua Hook ABI — không rewrite core behavior"
+    cert_required: true
+  
+  "x/":
+    owner: "Vendor / AIA Cogen"
+    authority: "Constrained"
+    rule: "Chỉ implement hook points do mod/ khai báo"
+    prohibitions:
+      - "Không tạo hookpoint mới"
+      - "Không direct core access"
+      - "Không direct ledger write"
+  
+  orch_oce:
+    desc: "= orch.rs + canonical seal + deterministic freeze"
+    rule: "Không FES → Không Seal → Không Authority → Không Execution"
+```
+
+---
+
+## III. IPO/PEG TRONG FED — Hình học Thực thi
+
+### IPO — Luật Thời gian (Execution Flow)
+
+```yaml
+ipo_fed_mapping:
+  
+  input_gate:
+    location: "io/ipo.ail §INPUT"
+    steps:
+      1_normalize:  "Chuẩn hoá về canonical form"
+      2_schema:     "Validate schema (RC Frame)"
+      3_fap_resolve: "Resolve FAP prefix → context"
+      4_mct_check:  "MCT (Macro Capability Token) verify"
+      5_hash_freeze: "Freeze context hash"
+    prohibitions:
+      - "Implicit input từ ambient environment"
+      - "Hidden channel injection"
+      - "Dynamic authority elevation"
+  
+  process_cage:
+    location: "core/ + orch.rs"
+    properties:
+      deterministic: "Cùng input → cùng output — tuyệt đối"
+      no_implicit_io: "Không I/O trừ khi declared"
+      bounded_memory: "Finite, khai báo trước"
+      security_ceiling: "MCT ceiling không tăng trong process"
+    hooks:
+      before_execute: "Hook từ x/hok/ — pre-process"
+      after_execute:  "Hook từ x/hok/ — post-process"
+      on_error:       "Circuit break + rollback"
+  
+  output_gate:
+    location: "io/ipo.ail §OUTPUT"
+    properties:
+      schema_conformant: "Match output schema trong RC Frame"
+      side_effect_declared: "Mọi side-effect khai báo explicit"
+      mask_enforcement: "Chỉ emit những gì được phép"
+      fdal_commit: "Nếu cross-engine → commit FDAL"
+    prohibitions:
+      - "Undeclared mutation"
+      - "Hidden return channel"
+      - "Authority escalation qua output"
+```
+
+### PEG — Kết nối Actor theo FED
+
+```yaml
+peg_fed_mapping:
+  
+  port:
+    location: "io/peg.ail §PORT"
+    attrs: [port_id, actor_id, device_id, state_version]
+    protocol: "io/rac/* — A2A, API, WS, RPC, Stream, FFI, Hostcall"
+    rc_wrapper: "RC Frame bao bọc mọi giao dịch trading/ecosystem"
+  
+  execute:
+    location: "core/orch.rs → Reactor dispatch"
+    resource: "Allocate APA/AEP"
+    monitor: "Enforce timeout + energy metering"
+  
+  gate:
+    location: "io/peg.ail §GATE"
+    checks:
+      - "Output authority (can Actor emit this?)"
+      - "Rate limit (prevent spam)"
+      - "RC Frame contract adherence"
+    on_fail: "Rollback or error propagation"
+```
+
+---
+
+## IV. FED SCALING — Từ NEP đến Cosda
+
+Bảng mapping từ particle nhỏ nhất đến nation:
+
+```yaml
+fed_scale_table:
+  
+  nep_cep:
+    level: "Atomic (1-10 fn)"
+    fes_complexity: "core/ = 1 function; io/ = 1 input schema"
+    ipo: "Single function call"
+    peg: "Direct call (no port overhead)"
+    example: "hash_fn, validate_fn, serialize_fn"
+    tech: "Rust no_std, pure function"
+  
+  cap:
+    level: "Micro (10-100 fn)"
+    fes_complexity: "core/ = module; io/ = typed schema"
+    ipo: "Module invocation"
+    peg: "IPC port"
+    example: "auth_module, cache_module"
+    format: ".wasm, .so, .ae, .ase, .amo, .rco, .aso"
+    seal: "Crystallized — có thể bay qua Node mà không vỡ cấu trúc"
+  
+  ape:
+    level: "Mini (100-1K fn)"
+    fes_complexity: "Đầy đủ FES (dna/core/mod/io/x/)"
+    ipo: "Service request/response"
+    peg: "Socket port"
+    example: "payment_service, user_service"
+    tech: "Rust core + Dart surface + Go/Node/Py orchestration"
+  
+  engine_me:
+    level: "Medium–Mega (1K-10K+)"
+    fes_complexity: "FES + plugin ecosystem + multi-mod"
+    ipo: "Platform request"
+    peg: "HTTP/gRPC port"
+    example: "Coditor, Colator, Cogen, Hace Studio"
+    note: "ME = nhiều Engine compose lại"
+  
+  hyda:
+    level: "Mini-App (Reda module)"
+    fes_complexity: "FES lite — shared dirs với Reda"
+    shared:
+      pi: "Zeus Brain"
+      ti: "Aura Soul"
+      ha: "Hyda/APE/Engine (Rust core, CEP, mod/plg/adt/hok/pkg)"
+      as: "AVS (Dart UI, .aso, theme/layout/panel/widget)"
+  
+  reda:
+    level: "Nano-App (Modern App on Rosa)"
+    fes_complexity: "FES full + ASO auth"
+    auth: "Atrust Reda — ASO (Authority Sign-On)"
+    runtime: "ARE (Authority Runtime Executer)"
+    ipo: "App lifecycle request"
+    peg: "Rosa port (RMB boundary)"
+  
+  rosa:
+    level: "Micro (Individual Node)"
+    fes_complexity: "FES + Royda (RAD/RMB/REH/RSC/RHB)"
+    runtime:
+      rmb: "RMB thay sandbox — resource gravitational container"
+      desc: "Mọi resource và effect bị hút vào một execution well"
+    tech:
+      ha_core: "Rust no_std (refined) — trực tiếp trên RR"
+      surface: "Dart/Flutter AS"
+      pi: "Zeus Brain (on-device)"
+    ipo: "Node lifecycle / Reality event"
+    peg: "Device port → local RAC"
+  
+  coda:
+    level: "Cluster (Community)"
+    fes_complexity: "FES + Mada charter fragment"
+    role:
+      bridge: "Mada policy → Rosa execution"
+      gakes:
+        ghook: "Gov hook từ Mada"
+        khook: "Knowledge hook cho Coda members"
+        ahook: "Authority hook tại Rosa"
+    ipo: "Community service request"
+    peg: "Comet Network port"
+    circuit_break: "GAKES ngắt nếu Reda vượt phạm vi Coda"
+  
+  mada:
+    level: "Meso (State/Sector DAO 2.0)"
+    fes_complexity: "FES + ACM 3.0 + RCM + Poly Ledger"
+    composition: "Nhiều Coda compose thành Mada"
+    reuse: "Coda là module tái sử dụng — Biza/Banka/Marda đều dùng Coda"
+    governance: "ACM 3.0 + smart contracts (RC Frame)"
+    ipo: "Sector governance request"
+    peg: "Helio/Comet federation port"
+  
+  cosda:
+    level: "Macro-Sovereign (Civilization OS)"
+    fes_complexity: "FES + NKC 1.5.0 + K Mother 1.4.0 + ACM 3.0"
+    composition: "Nhiều Mada (+ mirror spaces) compose thành Cosda"
+    spaces:
+      ha: "Execute (origin / cội nguồn)"
+      ho: "Helio Cloud (mirror)"
+      co: "Comet Network (mirror)"
+      ao: "Allia Org (mirror)"
+      go: "Government Olympia (mirror)"
+      ti: "Aura Soul (mirror)"
+    ipo: "Civilization charter request"
+    peg: "Cross-Mada federation protocol"
+```
+
+---
+
+## V. FED WORKFLOW — Vòng lặp CSA
+
+```yaml
+csa_fed_loop:
+  
+  phase_define:
+    action: "Thiết kế Blueprint"
+    output:
+      - "io/ipo.ail — Input/Output schema"
+      - "io/peg.ail — Port/Gate definition"
+      - "dna/parent.ail — Ownership/Authority declaration"
+    checklist:
+      - "Authority scope xác định (AS/TI/PI/HI)"
+      - "MCT ceiling khai báo"
+      - "RC Frame loại xác định"
+  
+  phase_generate:
+    action: "Gọi Artifact Shell Generator"
+    output: "FES directory skeleton"
+    note: "Đóng cọc địa bàn — không entity nào mọc ngoài CSA-approved blueprint"
+  
+  phase_refine:
+    action: "T3C nộp bài → CSA soi xét"
+    checks:
+      rust_quality:
+        - "no_std compliance (nếu HA layer)"
+        - "no_alloc (nếu infra/core)"
+        - "Memory safety — Rust ownership"
+      boundary:
+        - "Không vi phạm FES layer authority"
+        - "Không escalation"
+        - "Hook ABI v1.0 compliant"
+    on_fail: "Reject ngay lập tức (Panic handling)"
+  
+  phase_seal:
+    action: "Chuyển giao NKC để niêm phong + kích hoạt"
+    steps:
+      1_compile: "orch.rs → deterministic compile"
+      2_freeze:  "Context hash freeze"
+      3_seal:    "orch.oce generation"
+      4_register: "RFN/AFN Registry"
+      5_activate: "NKC 1.5.0 activation trên CAEM"
+    law: "Không FES → Không Seal → Không Authority → Không Execution"
+```
+
+---
+
+## VI. GAKES HOOK CHAIN — Luồng Thẩm quyền theo FED
+
+```yaml
+gakes_chain:
+  description: "Luồng hook từ Cosda xuống đến Hyda/APE"
+  
+  ghook:
+    name: "Gov hook"
+    from: "Cosda / Mada (GO Olympia)"
+    carries: "Policy, charter, rules"
+    to: "Coda"
+  
+  khook:
+    name: "Knowledge hook"
+    from: "Coda"
+    carries: "Blueprint, skill, knowledge"
+    to: "Rosa / Reda"
+  
+  ahook:
+    name: "Authority hook"
+    from: "Rosa (ASO)"
+    carries: "Identity verification, authority token"
+    to: "Reda / Hyda"
+  
+  hook_shook:
+    name: "Execution / Surface hook"
+    from: "Reda → Hyda"
+    carries: "Runtime action, surface render"
+    to: "APE / Artifact"
+  
+  circuit_break_rule:
+    trigger: "Bất kỳ Reda/APE nào cố hành động vượt quá phạm vi Coda"
+    action: "GAKES ngắt ngay — Circuit Break"
+    enforcement: "NKC 1.5.0 + RC Frame"
+    log: "Ghi vào Poly Ledger — immutable"
+```
+
+---
+
+## VII. TELEPORT COMPATIBILITY
+
+```yaml
+teleport_rules:
+  conditions:
+    - "Engine có orch.oce (crystallized và sealed)"
+    - "ZBO/MCT validated"
+    - "Hook ABI v1.0 compliant"
+    - "MCT ceiling không tăng sau teleport"
+  
+  law: "Không FES → Không Teleport"
+  
+  applicable_to:
+    - "Odoo → Biza-Coda teleport"
+    - "Classic App → Reda wrapper teleport"
+    - "APE cross-node migration"
+  
+  odoo_example:
+    soul: "Odoo Soul (Py) → nằm ở Coda layer, điều phối logic nhóm doanh nghiệp"
+    core: "Odoo Core (Rust) → cắm sâu vào Rosa Node, thực thi với RMB isolation"
+    surface: "Odoo Surface (Dart) → Reda/Hyda hiển thị trên thiết bị cá nhân"
+```
+
+---
+
+```yaml
+footer:
+  artifact_id: "cosda.caem.fed-design.v1.0"
+  status: CANONICAL
+  sealed_by: "CSA"
+  date: "2026-03-16"
+  linked_artifacts:
+    - "caem-fractal-hierarchy-v2.ail"
+    - "caem-glossary-fractal-arch.ail"
+    - "IPO-FES-RULE-v1.0.ail"
+```

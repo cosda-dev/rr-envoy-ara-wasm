@@ -1,0 +1,198 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.xrm.canon.v1
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+```
+
+# XRM — EXECUTION RUNTIME MANAGER (Canon v1)
+
+## Definition
+
+```
+XRM = Runtime Governor of the entire Reality Fabric
+
+XRM decides:
+  - WHERE each node runs (local / shard / cloud)
+  - WHEN to teleport execution
+  - WHICH runtime to invoke (rust / wasm / python / node)
+  - WHETHER authority permits execution
+  - HOW to retry / failover / rollback
+
+XRM != simple task scheduler
+XRM  = Runtime Scheduler + Authority Governor + Fabric Orchestrator
+```
+
+## Position in Stack
+
+```
+XVC (visual graph builder)
+    |  compile
+    v
+XAEM (execution graph)
+    |  schedule
+    v
+XRM (runtime manager)
+    |  dispatch
+    v
+AXE (execution engines: rust/wasm/python/node)
+    |  commit
+    v
+SDM (state/log/snapshot)
+```
+
+## Entity Model
+
+```yaml
+entity:
+  name: ExecutionRuntimeManager
+  fields:
+    runtime_registry:  "Map of AXE runtimes (rust/wasm/python/node/go)"
+    shard_map:         "Map shard_id -> endpoint"
+    authority_guard:   "ASTC validation pipeline"
+    teleport_engine:   "Sealed envelope dispatch to remote shard"
+    scheduler:         "Graph node execution scheduler"
+    state_store:       "SDM binding (state/log/snapshot)"
+```
+
+## Core Implementation (Dart)
+
+```dart
+class XRM {
+  final AxeDispatcher   axe;
+  final AuthorityGuard  guard;
+  final TeleportEngine  teleport;
+  final ShardRouter     router;
+  final StateStore      sdm;
+
+  Future<ExecutionResult> execute(GraphNode node) async {
+    // 1. Authority (ASTC)
+    guard.validate(node);
+
+    // 2. Runtime resolve
+    final runtime = axe.resolve(node.axeId);
+
+    // 3. Shard decision
+    final target = router.resolve(node);
+
+    // 4. Teleport if remote
+    if (target.isRemote) return teleport.dispatch(node, target);
+
+    // 5. Local execution
+    final result = await axe.dispatch(runtime, node.payload);
+
+    // 6. Commit to SDM
+    sdm.commit(node.id, result);
+
+    return result;
+  }
+
+  // Retry + failover
+  Future<ExecutionResult> safeExecute(GraphNode node) async {
+    try {
+      return await execute(node);
+    } catch (e) {
+      final backup = router.fallback(node);
+      return teleport.dispatch(node, backup);
+    }
+  }
+}
+```
+
+## Shard Resolution Rules
+
+```yaml
+shard_rules:
+  latency_sensitive: "route -> local"
+  heavy_compute:     "route -> ho:/vps_cluster"
+  ai_soul:           "route -> ha:/python_node"
+  gpu_required:      "route -> ho:/gpu_shard"
+  fallback_chain:    "local -> ho:/backup -> partner node"
+```
+
+## Teleport Engine
+
+```dart
+class TeleportEngine {
+  Future<ExecutionResult> dispatch(GraphNode node, Shard target) async {
+    final envelope = _seal(node);   // authority + context + payload
+    final response = await sendToShard(target, envelope);
+    return _unseal(response);       // verify + extract result
+  }
+}
+```
+
+## Authority Pipeline (ASTC integrated)
+
+```yaml
+authority_pipeline:
+  step_1: "ARA rights check (asset ownership)"
+  step_2: "Space check (node location allowed)"
+  step_3: "Time check (execution window + ttl)"
+  step_4: "Context check (required/denied tags)"
+```
+
+## SDM Binding
+
+```dart
+sdm.commit(node.id, {
+  "result":    result,
+  "timestamp": DateTime.now().millisecondsSinceEpoch,
+  "authority": node.authorityWeight,
+  "shard":     target.id,
+  "dim":       node.dimLayer,
+});
+```
+
+## Execution Modes
+
+```yaml
+execution_modes:
+  sync:   { desc: "Block until result — real-time UI", sla: "< 16ms local" }
+  async:  { desc: "Background execution",              sla: "< 5s" }
+  stream: { desc: "Continuous frames/audio",           sla: "< 100ms/frame" }
+  batch:  { desc: "Parallel node execution",           sla: "varies by shard" }
+```
+
+## XRM Capabilities (Unlocked)
+
+```yaml
+capabilities:
+  multi_runtime_native:   "Rust + Wasm + Python + Node in same graph"
+  distributed_by_default: "Local ↔ VPS ↔ Cloud ↔ Device, teleport transparent"
+  authority_first_compute: "No authority -> no execution. Governed at runtime."
+  fault_tolerant:          "Automatic failover to backup shard"
+  observable:              "Every execution committed to SDM"
+```
+
+## NKC Rules (XRM)
+
+```yaml
+nkc_rules:
+  XRM-001: "Every GraphNode dispatch must pass AuthorityGuard first"
+  XRM-002: "Remote shard dispatch requires sealed envelope — no plain payload"
+  XRM-003: "SDM.commit mandatory on every successful execution"
+  XRM-004: "Retry max 3 times, then escalate to HI alert"
+  XRM-005: "XRM cannot bypass ASTC — even in fallback mode"
+  XRM-006: "Execution result must be committed to SDM before UI update"
+  XRM-007: "Stream mode TTL must be enforced — no infinite stream"
+```
+
+## Complete Reality Fabric Flow
+
+```
+User action on Surface
+  -> ASO (UI)
+    -> ASP (asset)
+      -> XAEM trigger
+        -> AEB (DIM + ASTC)
+          -> XRM.schedule()
+            -> AuthorityGuard.validate()
+              -> ShardRouter.resolve()
+                -> AXE execute (local / wasm / cloud)
+                  -> SDM.commit()
+                    -> UI update + Economy emit
+```

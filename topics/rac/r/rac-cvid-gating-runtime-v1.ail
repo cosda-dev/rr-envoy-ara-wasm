@@ -1,0 +1,82 @@
+---
+id: "AIL://ha.know.topics.rac.r.cvid-gating.v1"
+intent: EXECUTE_LOGIC
+type: runtime_spec
+status: DRAFT
+topic: "rac"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+author: "CTO"
+promote_to: "ha:/e/io/race"
+source: "D:/alfa/dec/qph2/QPID - CVID (Context Vectors ID).md"
+---
+
+# RAC Runtime — CVID Gate & Circuit Break
+
+> Runtime spec v1.0 | CTO | 2026-03-17  
+> Applies to RACE engine gating before execution.
+
+---
+
+## 1. Gate API (Pseudo)
+
+```yaml
+gate_api:
+  cvid_scan:
+    input: "rna_cvid_string, caller_role, policy"
+    output: "CvidView | GateError"
+  authority_gate:
+    input: "CvidView, policy"
+    output: "Allow | Deny(reason)"
+```
+
+---
+
+## 2. Deterministic Gate Flow
+
+```yaml
+gate_flow:
+  - parse_rna: "extract CVID segments (RL, RY, ATP, HID)"
+  - check_version: "RY in policy.accepted_versions"
+  - check_trust: "ATP >= policy.min_trust"
+  - reveal_policy: "segment reveal by role"
+  - emit_hooks: ["onCVIDScan", "onRevealSegment", "onValidateATP"]
+  - verdict: "Allow or Deny"
+```
+
+**Invariant:** Any deny → short-circuit **before** intent binding.
+
+---
+
+## 3. Error Codes (Runtime)
+
+```yaml
+gate_errors:
+  - code: "RAC_GATE_RY_MISMATCH"
+    cause: "Royda version incompatible"
+  - code: "RAC_GATE_LOW_TRUST"
+    cause: "ATP below threshold"
+  - code: "RAC_GATE_POLICY_DENY"
+    cause: "missing role or segment key"
+  - code: "RAC_GATE_PARSE_ERROR"
+    cause: "invalid CVID format"
+```
+
+---
+
+## 4. Integration Notes
+
+```yaml
+integration:
+  stage: "Pre-RC execution"
+  hook_chain: "G → A → K → E → S (HRH)"
+  mapping:
+    G: "policy gate"
+    A: "CVID trust gate"
+    K: "knowledge validation"
+    E: "execution"
+    S: "surface response"
+```
+
+**VI note:** Gate này phải nằm trước khi tạo RC frame.

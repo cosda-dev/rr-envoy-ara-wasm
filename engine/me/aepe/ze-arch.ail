@@ -1,0 +1,398 @@
+# AEPE ZE ARCHITECTURE â€” Zero Evidence Complete Spec
+# AIL://ha.know.engine.me.aepe.ze-arch.v1
+# intent: EXECUTE_LOGIC | status: CANON_READY | locale: vi-85
+# authority: CSA | 2026-03-31
+# source: docs/me/aepe macro engine.html (ZE Logic Engine + RISC0 sessions)
+
+---
+
+## 1. TONG QUAN ZE-AEPE
+
+**ZE (Zero Evidence)** la lop chung minh cho phep bat ky node nao
+xac minh energy_used cua mot execution **ma khong re-execute**.
+
+```yaml
+ze_aepe_position:
+  in_stack:
+    royda_runtime:   "Thu thap EnergyTrace (instr, io, log)"
+    ze_layer:        "Tang nay: Tao + Verify proof"
+    alr:             "Nhan ze_proof = legal evidence"
+    dage:            "Rolling root commitment"
+
+  public_inputs:
+    feh:          "bytes32 - Feature Execute Hash cua hook/wasm"
+    energy_used:  "u64    - Tong AEP tieu thu"
+    input_hash:   "bytes32 - SHA256(input_data)"
+    output_hash:  "bytes32 - SHA256(output_data)"
+
+  witness_private:
+    - "EnergyTrace {instr: u64, io: u32, log: u32}"
+    - "EnergyPrice constants"
+    - "FEH preimage (binary + config + interface)"
+```
+
+---
+
+## 2. BA PHA TRIEN KHAI
+
+```yaml
+ze_phases:
+  phase_1:
+    name: "Hash-based Proof"
+    status: RUNNABLE
+    type: "Deterministic hash commitment"
+    desc: "SHA256(instr || io || log) = trace commitment"
+    verify: "recompute + compare (offline, no trust)"
+    size: "32 bytes"
+    cost: "microseconds"
+    use_case: "Production baseline ngay hom nay"
+
+  phase_2:
+    name: "RISC0 zkVM Proof"
+    status: INTEGRATION
+    type: "ZK STARK proof"
+    desc: "WASM execution chay trong RISC0 guest (wasmi interpreter)"
+    verify: "receipt.verify(GUEST_ID) - trustless"
+    size: "~200KB (STARK) hoac ~256B (Groth16 sau succinct)"
+    cost: "seconds (dev mode: ms)"
+    use_case: "Production-grade, chay duoc voi RISC0_DEV_MODE=1"
+    notes:
+      - "wasmi inside zkVM: correct nhung cham hon Wasmtime"
+      - "FEH duoc truyen vao guest nhu input: env::read::<[u8;32]>()"
+      - "Guest commit: env::commit(&(output_hash, energy_used, feh))"
+      - "Host lay ze_proof: receipt.inner.groth16().seal.clone()"
+
+  phase_3:
+    name: "Recursive Aggregation"
+    status: RESEARCH
+    type: "Nova / Halo2 folding scheme"
+    desc: "Gom N proof thanh 1 proof kich thuoc co dinh"
+    goal: "1 proof = 10,000 executions, constant verifier"
+    benefit: "DAGE node chi can verify 1 proof / batch"
+    libs: ["nova-snark", "halo2", "bellman"]
+```
+
+---
+
+## 3. ZE CONSTRAINT CIRCUIT
+
+```yaml
+circuit:
+  name: EnergyCircuit
+  type: "Arithmetic constraint over field Fp"
+
+  inputs_public:
+    output_hash: "bytes32"
+    energy_used: "u64"
+    feh:         "bytes32"
+
+  inputs_private:
+    instr: "u64"
+    io:    "u32"
+    log:   "u32"
+
+  constraint_formula:
+    "energy = (instr / 10_000) + (io * 5) + ((log / 1024) * 2)"
+    "hash(binary || config || interface) == feh"
+    "hash(output_data) == output_hash"
+
+  optimizations:
+    lookup_tables:
+      - "Pricing constants as lookup (tiet kiem constraint)"
+    fixed_point:
+      - "Dung integer arithmetic, tranh float"
+    batched_io:
+      - "Gom io_calls vao 1 constraint batch"
+```
+
+---
+
+## 4. FULL RISC0 PROJECT STRUCTURE
+
+```
+ze-risc0/
+ â”œâ”€â”€ Cargo.toml                  # workspace
+ â”œâ”€â”€ host/
+ â”‚   â”œâ”€â”€ Cargo.toml
+ â”‚   â”œâ”€â”€ src/
+ â”‚   â”‚   â”œâ”€â”€ main.rs             # end-to-end runner
+ â”‚   â”‚   â”œâ”€â”€ royda_runner.rs     # call Prover
+ â”‚   â”‚   â””â”€â”€ alr.rs              # build ALR from Receipt
+ â”œâ”€â”€ guest/
+ â”‚   â”œâ”€â”€ Cargo.toml
+ â”‚   â””â”€â”€ src/
+ â”‚       â””â”€â”€ main.rs             # zkVM program
+ â””â”€â”€ methods/
+     â”œâ”€â”€ Cargo.toml
+     â”œâ”€â”€ build.rs                # risc0_build::build_method("guest")
+     â””â”€â”€ src/
+         â””â”€â”€ lib.rs              # export GUEST_ELF, GUEST_ID
+```
+
+---
+
+## 5. GUEST CODE (zkVM PROGRAM)
+
+```rust
+// guest/src/main.rs
+#![no_main]
+risc0_zkvm::guest::entry!(main);
+
+use risc0_zkvm::guest::env;
+use sha2::{Sha256, Digest};
+
+pub fn main() {
+    // ===== READ INPUTS =====
+    let wasm:  Vec<u8>  = env::read();
+    let input: Vec<u8>  = env::read();
+    let feh:   [u8; 32] = env::read();   // FEH tham chieu hook
+
+    // ===== EXECUTE WASM (wasmi interpreter) =====
+    let result = execute_wasm_in_zk(&wasm, &input);
+
+    // ===== HASH OUTPUT =====
+    let output_hash: [u8; 32] = {
+        let mut h = Sha256::new();
+        h.update(&result.output);
+        h.finalize().into()
+    };
+
+    // ===== ENERGY FORMULA (constraint) =====
+    let energy: u64 = result.instr / 10_000
+        + result.io  as u64 * 5
+        + (result.log as u64 / 1024) * 2;
+
+    // ===== COMMIT PUBLIC INPUTS =====
+    env::commit(&(output_hash, energy, feh));
+}
+
+// Deterministic WASM executor inside zkVM
+struct ZkExecResult { output: Vec<u8>, instr: u64, io: u32, log: u32 }
+
+fn execute_wasm_in_zk(wasm: &[u8], input: &[u8]) -> ZkExecResult {
+    use wasmi::{Engine, Store, Module, Linker};
+
+    let engine = Engine::default();
+    let module = Module::new(&engine, wasm).unwrap();
+    let mut store = Store::new(&engine, ());
+    let mut linker = Linker::new(&engine);
+
+    // Minimal stubs - deterministic (no real IO)
+    linker.func_wrap("hasi", "hasi_log_write",
+        |_ptr: i32, _len: i32| {}).unwrap();
+    linker.func_wrap("hasi", "hasi_io_read",
+        |_ptr: i32, _len: i32| -> i32 { 0 }).unwrap();
+    linker.func_wrap("hasi", "hasi_time_tick",
+        || -> i64 { 0 }).unwrap();
+
+    let instance = linker.instantiate(&mut store, &module).unwrap();
+    let run = instance
+        .get_typed_func::<(i32, i32), i32>(&mut store, "run")
+        .unwrap();
+
+    let _ = run.call(&mut store, (0, input.len() as i32));
+
+    // TODO Phase 2: replace mock with real opcode counter
+    ZkExecResult {
+        output: vec![],      // extend: read from memory
+        instr:  1_000_000,   // mock -> replace with metering hook
+        io:     0,
+        log:    0,
+    }
+}
+```
+
+---
+
+## 6. HOST CODE
+
+```rust
+// host/src/royda_runner.rs
+use risc0_zkvm::{ExecutorEnv, default_prover};
+use methods::GUEST_ELF;
+
+pub fn run_zk_proof(
+    wasm:  Vec<u8>,
+    input: Vec<u8>,
+    feh:   [u8; 32],
+) -> risc0_zkvm::Receipt {
+    let env = ExecutorEnv::builder()
+        .write(&wasm).unwrap()
+        .write(&input).unwrap()
+        .write(&feh).unwrap()
+        .build().unwrap();
+
+    default_prover()
+        .prove(env, GUEST_ELF)
+        .unwrap()
+}
+
+pub fn verify_receipt(receipt: &risc0_zkvm::Receipt) -> bool {
+    receipt.verify(methods::GUEST_ID).is_ok()
+}
+
+// host/src/alr.rs
+pub struct ZeAlr {
+    pub output_hash:  [u8; 32],
+    pub energy_used:  u64,
+    pub feh:          [u8; 32],
+    pub ze_proof:     Vec<u8>,    // receipt.seal (Groth16)
+    pub status:       String,
+}
+
+pub fn build_alr_from_receipt(
+    receipt: &risc0_zkvm::Receipt,
+) -> ZeAlr {
+    let (output_hash, energy, feh) =
+        receipt.journal.decode::<([u8;32], u64, [u8;32])>().unwrap();
+
+    ZeAlr {
+        output_hash,
+        energy_used: energy,
+        feh,
+        // Succinct proof nho (Groth16 sau compress)
+        ze_proof: receipt.inner.groth16()
+            .map(|g| g.seal.clone())
+            .unwrap_or_default(),
+        status: "OK".into(),
+    }
+}
+```
+
+---
+
+## 7. PERFORMANCE MODES
+
+```yaml
+performance_modes:
+  FULL:
+    desc: "1 proof per execution"
+    when: "High-value RC (legal evidence required)"
+    cost: "High (seconds per proof in prod)"
+    dev_mode: "RISC0_DEV_MODE=1 (ms, no real proof)"
+
+  BATCH:
+    desc: "Aggregate N proofs -> 1 root"
+    when: "Bulk execution (AEPE_22 recursive aggregation)"
+    cost: "Amortized: O(1) per execution in batch"
+    status: "Phase 3 (RESEARCH)"
+
+  LAZY:
+    desc: "Execute first, prove later (async)"
+    when: "Low-latency required, audit later"
+    cost: "Zero latency, prove in background"
+    risk: "Proof may fail after execution"
+    status: "PLANNED"
+```
+
+---
+
+## 8. UPGRADE PATH (ROADMAP)
+
+```yaml
+upgrade_path:
+  now:
+    phase_1_hash:
+      - "SHA256 trace hash: chay duoc ngay"
+      - "ALR.ze_proof = trace_hash (bytes32)"
+      - "Verify: recompute + compare"
+
+  sprint_1:
+    phase_2a_risc0_dev:
+      - "RISC0_DEV_MODE=1: dev/staging"
+      - "wasmi inside guest: proves correctness"
+      - "receipt.verify() xac nhan execution"
+      - "ALR.ze_proof = receipt.inner.groth16().seal"
+
+  sprint_2:
+    phase_2b_real_metering:
+      - "Replace mock instr count -> real opcode counter"
+      - "Full memory extraction (read output from WASM memory)"
+      - "HASI ABI alignment (length-prefixed output)"
+
+  sprint_3:
+    phase_2c_custom_vm:
+      - "Custom WASM trace VM thay wasmi"
+      - "Native instruction counting"
+      - "Deterministic IO modeling"
+
+  future:
+    phase_3_recursive:
+      - "Nova/Halo2 folding scheme"
+      - "DAGE rolling proof root"
+      - "Cross-shard proof bridge"
+```
+
+---
+
+## 9. ALR ZE FIELDS (FULL SPEC)
+
+```yaml
+alr_ze_schema:
+  # Phase 1
+  trace_hash:   "bytes32 - SHA256(instr_le || io_le || log_le)"
+  # Phase 2+
+  ze_proof:     "bytes | nil"
+    phase_1: "bytes32 = trace_hash (same field)"
+    phase_2: "receipt.inner.groth16().seal (Vec<u8>, ~256B compressed)"
+    phase_3: "aggregated_proof_root (bytes32)"
+  # Always present
+  feh:          "bytes32 - Feature Execute Hash"
+  output_hash:  "bytes32 - SHA256(execution_output)"
+  energy_used:  "u64 - Total AEP consumed"
+  dage_root:    "bytes32 - Global state commitment"
+
+  verification:
+    phase_1: "sha256(instr||io||log) == trace_hash: offline, O(1)"
+    phase_2: "receipt.verify(GUEST_ID): trustless, ~10ms"
+    phase_3: "aggregated_root verify: O(log N)"
+```
+
+---
+
+## 10. SECURITY PROPERTIES
+
+```yaml
+ze_security:
+  no_fake_energy:
+    "Constraint enforced inside zkVM: khong the khai bao energy sai"
+  no_replay_fraud:
+    "input_hash + output_hash binding: cung proof != cung input"
+  no_tamper:
+    "FEH consistency: hook binary khong the thay doi"
+  offline_verify:
+    "Khong can contact Royda de verify: light client friendly"
+  deterministic:
+    "Cung input -> cung trace -> cung energy -> cung proof hash"
+```
+
+---
+
+## 11. BUILD & TEST
+
+```yaml
+build:
+  guest:
+    target: "wasm32-unknown-unknown"
+    cmd: "cargo build -p ze-guest --target wasm32-unknown-unknown"
+  host:
+    cmd: "cargo build -p ze-host"
+
+test:
+  dev_mode:
+    env: "RISC0_DEV_MODE=1"
+    cmd: "cargo run -p ze-host -- --wasm test.wasm --input hello"
+    expect: "Receipt verified: true | Energy: 100 | FEH: 0xabc..."
+
+  hash_phase:
+    cmd: "cargo test -p ze-host -- ze_hash"
+    expect: "trace_hash consistent across 2 runs"
+
+  verify:
+    cmd: "cargo test -p ze-host -- verify_receipt"
+    expect: "verify(GUEST_ID) = true"
+```
+
+---
+*CSA | CANON_READY | 2026-03-31*
+*Source: docs/me/aepe macro engine.html (ZE Logic Engine sessions)*

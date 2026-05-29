@@ -1,0 +1,46 @@
+---
+header:
+  id: ME://i18n.engine.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-24
+  author: CTO
+---
+
+# i18n_engine (Authority Language Engine)
+
+## Core Claim
+- **Không phải bộ dịch**.
+- Mọi text hiển thị phải resolve qua engine (UI không đọc dictionary trực tiếp).
+
+## Integration
+- `QIDE` (resolve RFN)
+- `ACM` (authority check)
+- `DAGE` (emit evidence)
+
+## Entity
+- `I18nUnit`: rfn, feh, locale, text, authority, namespace, seal
+- `LocaleContext`: user_locale, system_locale, fallback_chain
+
+## Resolve Pipeline
+1. `QIDE.resolve(rfn)`
+2. Filter by locale priority
+3. `ACM.validate(authority)`
+4. Verify `FEH + seal`
+5. Return best match
+
+## Fallback Strategy
+- `user_locale` → `system_locale` → `en-US` → raw `rfn`
+
+## Security Constraints
+- No direct UI dictionary access
+- All resolution must pass QIDE
+- Seal verification required
+
+## Cache
+- signed_only: true
+- ttl_ms: 60000
+- invalidate_on_authority_change: true
+- key: `rfn::locale`

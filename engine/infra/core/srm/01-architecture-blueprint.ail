@@ -1,0 +1,140 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.architecture_blueprint.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-01-BLUEPRINT
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Architecture Blueprint
+
+## Layered Model
+
+SRM được tổ chức theo 5 lớp tách biệt hoàn toàn, mỗi lớp có boundary rõ ràng và không được phép trực tiếp truy cập lớp không liền kề:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Layer 5: ACME Interface Boundary                   │
+│  → Governance commands từ ACME authority            │
+├─────────────────────────────────────────────────────┤
+│  Layer 4: FEH Boundary                              │
+│  → Hash-lock validation, binding assertion          │
+├─────────────────────────────────────────────────────┤
+│  Layer 3: BFT Consensus Layer                       │
+│  → Quorum (≥ 2f+1), proposal lifecycle              │
+├─────────────────────────────────────────────────────┤
+│  Layer 2: Shard & Merkle Layer                      │
+│  → Per-partner Merkle tree, global root aggregation │
+├─────────────────────────────────────────────────────┤
+│  Layer 1: Storage Abstraction Layer                 │
+│  → trait StorageBackend, no_std, key-value sealed   │
+└─────────────────────────────────────────────────────┘
+```
+
+Dữ liệu chỉ đi theo chiều: `Storage → Shard → BFT → FEH → ACME`. Không có đường ngược chiều trực tiếp. Feedback path phải qua proposal protocol.
+
+## Storage Abstraction
+
+Layer 1 expose duy nhất trait `StorageBackend`:
+
+```rust
+pub trait StorageBackend {
+    fn get(&self, key: &[u8]) -> Option<&[u8]>;
+    fn put(&mut self, key: &[u8], value: &[u8]);
+    fn delete(&mut self, key: &[u8]);
+}
+```
+
+Không có assumption về implementation: in-memory array, embedded flash, TEE-protected SRAM — đều hợp lệ nếu implement đúng trait. Storage không biết về Merkle, không biết về BFT.
+
+## ACME Interface Boundary
+
+Layer 5 là cổng duy nhất để ACME governance tương tác với SRM. Mọi command từ ACME đều phải có ACME authority signature và được validate trước khi đi sâu vào layer dưới. SRM không nhận lệnh từ bất kỳ entity nào không phải ACME-signed — đây là **thẩm quyền tuyệt đối**.
+
+Commands hợp lệ từ ACME:
+- `propose_schema_update` → tạo SrmUpdateProposal
+- `veto_proposal` → block proposal đang trong PREPARED state
+- `trigger_epoch_advance` → kích hoạt epoch mới sau BFT seal
+
+## FEH Boundary
+
+Layer 4 là điểm kiểm tra duy nhất để FEH binding được validate. Engine muốn claim FEH phải pass qua boundary này với proof hợp lệ. Boundary reject mọi claim không khớp:
+
+```
+FEH_claimed == SHA3_256(schema_bytes || shard_root || epoch_u64)
+```
+
+Failure tại boundary: `FEH_BINDING_REJECTED` — không có retry, không có fallback.
+
+## Shard Boundary
+
+Layer 2 enforce shard isolation. Không có operation nào được đọc shard của partner khác mà không có explicit proof path qua global root. Mỗi shard là một Merkle subtree độc lập:
+
+```
+Global Root
+├── Shard[partner_A] → MerkleRoot_A
+├── Shard[partner_B] → MerkleRoot_B
+└── Shard[partner_C] → MerkleRoot_C
+```
+
+## Deterministic Execution Boundary
+
+Tất cả computation trong SRM — từ Merkle hash, đến BFT vote aggregation, đến FEH derivation — phải **deterministic tuyệt đối**. Không có:
+- Floating point
+- OS time dependency
+- Random số không seeded
+- Non-deterministic sort
+
+Bất kỳ vi phạm nào được phát hiện tại CI/validation layer sẽ block toàn bộ build.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmComponent
+  fields:
+    component_id:
+      type: string
+      label: "Định danh component"
+      example: "srm.layer.storage_backend"
+    responsibility:
+      type: string
+      label: "Trách nhiệm duy nhất của component"
+      example: "Persistent key-value storage với trait interface"
+    boundary_type:
+      type: string
+      label: "Loại boundary"
+      values:
+        - STORAGE_ABSTRACTION
+        - SHARD_MERKLE
+        - BFT_CONSENSUS
+        - FEH_VALIDATION
+        - ACME_INTERFACE
+    layer:
+      type: u8
+      label: "Layer số (1-5)"
+    no_std_compliant:
+      type: boolean
+      label: "Tuân thủ no_std"
+      default: true
+    cross_layer_access:
+      type: string
+      label: "Quy tắc truy cập cross-layer"
+      values: [ADJACENT_ONLY, SAME_LAYER, NONE]
+
+validation:
+  no_std_compliant:
+    rule: "MUST be true for all components in Layer 1-3"
+    failure: STD_DEPENDENCY_VIOLATION
+  cross_layer_access:
+    rule: "MUST be ADJACENT_ONLY — no skip-layer access"
+    failure: BOUNDARY_VIOLATION
+```

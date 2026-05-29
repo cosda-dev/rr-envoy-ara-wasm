@@ -1,0 +1,47 @@
+# meta.toml — RFN rcme.sdm.hot_cache
+
+[identity]
+rfn_id          = "RFN://rcme.sdm.hot_cache.v1"
+rfn_name        = "rcme.sdm.hot_cache"
+version         = "1.0.0"
+intent          = "SDM Hot Cache — bộ nhớ thực thi siêu tốc cho RCME state + DIM snapshot"
+layer           = "RCME.Core"
+slot_binding    = "ha/e/rcme/core/sdm"
+priority        = "P0"
+execution_class = "deterministic"
+energy_class    = "C2"
+status          = "SPEC_CANONICAL"
+
+[compatibility]
+rcme_compat     = ">=2.0.0"
+rc_framework    = ">=2.4.0"
+rosa_runtime    = ">=1.0.0"
+compile_target  = ["wasm32-unknown-unknown", "aarch64-unknown-none"]
+no_std          = true
+
+[authority]
+mode            = "ara"           # Actor Right Actions — truy cập theo quyền
+aop_scope       = ["execute", "read"]
+requires_tee    = true
+tee_type        = "RTE"
+
+[performance]
+target_latency_ns   = 100         # <100ns read target
+max_cache_entries   = 4096
+eviction_policy     = "LRU_DETERMINISTIC"
+warm_on_boot        = true
+
+[seal]
+status          = "PENDING_NKC"
+algorithm       = "Ed25519"
+sealed_by       = ""
+seal_date       = ""
+
+[dependencies]
+mandatory       = ["RFN://rcme.orch.boot.v1", "RFN://rcme.l1.constitution.v1"]
+note            = "Chạy SAU constitution verified — chỉ cache verified RCs"
+
+[csa]
+approved_by     = "CSA"
+approval_date   = "2026-03-10"
+note            = "P0 — hot cache là điều kiện để RCVM dispatch đạt sub-millisecond"

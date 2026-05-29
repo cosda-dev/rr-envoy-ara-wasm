@@ -1,0 +1,281 @@
+﻿# RAX-T: TICK-SYNCHRONIZED TELEPORT — Canon v1
+
+```yaml
+header:
+  id: OLYM://infra.io.rax.tick_sync.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: OLYM://infra.io.rax.v2.0.0
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (RAX-T spec)
+```
+
+## Narrative
+
+```
+RAX (before): async teleport — network dependent, order not guaranteed
+RAX-T:        teleport = scheduled execution at logical tick T+Δ
+
+=> All shards:
+   - receive same sealed envelope
+   - execute at same logical tick
+   -> Global determinism guaranteed
+```
+
+## Core Concept
+
+```
+Teleport(node) != "send now"
+Teleport(node)  = "schedule execution at tick T + Δ"
+
+T = current HACETO logical tick
+Δ = network delay window (configurable per shard)
+```
+
+## Directory Structure (update)
+
+```
+infra/io/rax/
+├── core/
+│   ├── envelope.rs        <- Envelope + target_tick field
+│   ├── seal.rs
+│   └── context.rs
+├── transport/
+│   ├── quic.rs
+│   └── retry.rs
+├── tick/                  <- NEW (RAX-T layer)
+│   ├── mod.rs
+│   ├── tick_sync.rs
+│   ├── tick_window.rs
+│   └── tick_barrier.rs
+├── dispatch/
+│   ├── teleport.rs
+│   └── scheduler.rs       <- UPDATED
+├── shard/
+│   ├── shard_map.rs
+│   └── shard_coord.rs
+└── protocol/
+    ├── rax_t.rs            <- NEW (tick protocol)
+    └── handshake.rs
+```
+
+## Updated Envelope (with target_tick)
+
+```rust
+// core/envelope.rs
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Envelope {
+    pub node_id:          String,
+    pub payload:          Vec<u8>,
+
+    // RAX-T fields (NEW)
+    pub target_tick:      u64,   // execute at this logical tick
+    pub authority_weight: f32,   // preserved through teleport
+    pub issued_at_tick:   u64,   // for drift detection
+}
+```
+
+## Tick Sync Engine
+
+```rust
+// tick/tick_sync.rs
+pub struct TickSync {
+    pub local_tick: u64,
+}
+
+impl TickSync {
+    /// Align with remote tick (max ensures forward progress)
+    pub fn align(&self, remote_tick: u64) -> u64 {
+        self.local_tick.max(remote_tick)
+    }
+
+    /// Schedule at current + delay ticks
+    pub fn schedule(&self, delay: u64) -> u64 {
+        self.local_tick + delay
+    }
+
+    /// Check if target tick is reachable within window
+    pub fn reachable(&self, target: u64, window: u64) -> bool {
+        target <= self.local_tick + window
+    }
+}
+```
+
+## Tick Window (Network Tolerance)
+
+```rust
+// tick/tick_window.rs
+pub struct TickWindow {
+    pub max_delay_ticks: u64,  // max acceptable tick drift
+}
+
+impl TickWindow {
+    /// Is target_tick within acceptable network window?
+    pub fn within_window(&self, local: u64, target: u64) -> bool {
+        target.saturating_sub(local) <= self.max_delay_ticks
+    }
+
+    /// Standard: Δ=2 ticks (balances latency vs consistency)
+    pub fn standard() -> Self { Self { max_delay_ticks: 2 } }
+
+    /// Tight: Δ=1 tick (high-latency-sensitive paths)
+    pub fn tight() -> Self { Self { max_delay_ticks: 1 } }
+}
+```
+
+## Tick Barrier (Multi-shard Sync Point)
+
+```rust
+// tick/tick_barrier.rs
+pub struct TickBarrier {
+    pub expected: usize,  // how many shards must confirm
+    pub arrived:  usize,
+    pub tick:     u64,    // barrier target tick
+}
+
+impl TickBarrier {
+    pub fn arrive(&mut self, shard_id: &str) {
+        self.arrived += 1;
+        tracing::debug!("TickBarrier tick={}: {}/{} shards", self.tick, self.arrived, self.expected);
+    }
+
+    pub fn ready(&self) -> bool { self.arrived >= self.expected }
+
+    pub fn reset(&mut self) {
+        self.arrived = 0;
+    }
+}
+```
+
+## RAX-T Protocol
+
+```rust
+// protocol/rax_t.rs
+pub struct RaxTProtocol;
+
+impl RaxTProtocol {
+    /// Build a tick-aligned envelope (Δ = 2 ticks default)
+    pub fn build_envelope(node: GraphNode, current_tick: u64) -> Envelope {
+        Envelope {
+            node_id:          node.id,
+            payload:          node.payload,
+            target_tick:      current_tick + 2,  // Δ = 2
+            authority_weight: node.authority_weight,
+            issued_at_tick:   current_tick,
+        }
+    }
+
+    /// Verify envelope is still valid (not stale)
+    pub fn is_valid(env: &Envelope, current_tick: u64, window: &TickWindow) -> bool {
+        window.within_window(env.issued_at_tick, current_tick)
+        && env.authority_weight >= 0.0
+    }
+}
+```
+
+## Teleport Scheduler (UPDATED)
+
+```rust
+// dispatch/scheduler.rs
+pub struct TeleportScheduler {
+    sync:     TickSync,
+    window:   TickWindow,
+    queue:    BTreeMap<u64, Vec<Envelope>>,  // tick -> envelopes
+}
+
+impl TeleportScheduler {
+    pub fn schedule(&mut self, node: GraphNode) -> Envelope {
+        let env = RaxTProtocol::build_envelope(node, self.sync.local_tick);
+        self.queue.entry(env.target_tick).or_default().push(env.clone());
+        env
+    }
+
+    /// Execute all envelopes whose target_tick <= current_tick
+    pub fn execute_ready(&mut self, current_tick: u64) -> Vec<Envelope> {
+        let mut ready = Vec::new();
+        while let Some((&tick, _)) = self.queue.iter().next() {
+            if tick > current_tick { break; }
+            if let Some(envs) = self.queue.remove(&tick) {
+                ready.extend(envs);
+            }
+        }
+        ready
+    }
+}
+```
+
+## Receiver Execution
+
+```rust
+// dispatch/teleport.rs
+pub async fn receive_and_execute(env: Envelope, current_tick: u64) {
+    if current_tick >= env.target_tick {
+        // Execute immediately
+        kernel.execute_envelope(env).await;
+    } else {
+        // Queue until target tick
+        scheduler.queue_at(env.target_tick, env);
+    }
+}
+```
+
+## HACETO Runtime Loop Integration
+
+```rust
+// In HACETO runtime loop:
+loop {
+    let tick = clock.next();
+
+    // 1. Process local HACETO tasks
+    scheduler.run_tick();
+
+    // 2. Process incoming RAX-T envelopes
+    for env in rax_scheduler.execute_ready(tick) {
+        if !AuthorityGuard.validate_envelope(&env) { continue; }
+        kernel.execute_envelope(env).await;
+    }
+
+    // 3. Shard sync (broadcast tick to peers)
+    shard_sync.broadcast(tick);
+}
+```
+
+## Authority Preservation Through Teleport
+
+```
+Envelope.authority_weight is set at source
+  -> never modified in transit (Alue seal integrity)
+  -> validated at receiver before execution
+  -> XRM kernel re-validates locally (defense in depth)
+```
+
+## Global Determinism Guarantee
+
+```yaml
+guarantee:
+  conditions:
+    - same XAEM graph
+    - same tick schedule
+    - same input payload
+  result: "identical execution across all shards"
+
+failure_handling:
+  missed_tick:  "reschedule at target_tick + 1 (HCT-006 compatible)"
+  stale_env:    "reject if current_tick > target_tick + window.max_delay"
+  authority:    "reject if authority_weight < required (always)"
+```
+
+## NKC Rules (RAX-T)
+
+```yaml
+nkc_rules:
+  RAX-T-001: "Envelope must carry target_tick — no untimed teleports"
+  RAX-T-002: "Authority_weight preserved in envelope — never stripped"
+  RAX-T-003: "Receiver validates authority before execution"
+  RAX-T-004: "Stale envelope (missed window) rejected, not executed late"
+  RAX-T-005: "TickBarrier required for multi-shard synchronization points"
+  RAX-T-006: "Tick alignment: max(local, remote) — never min"
+  RAX-T-007: "All RAX-T envelopes sealed with Alue — tamper-evident"
+```

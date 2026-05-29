@@ -1,0 +1,270 @@
+﻿---
+id: "AIL://ha.know.topics.me-arch.d.me-base.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+topic: "me-arch"
+locale: vi-85
+created: "2026-03-31"
+authority: "CSA"
+sources:
+  - "infra2: AA Infra - Execution Scheduler & Model"
+  - "rr/me/* (thuc dia audit 2026-03-31)"
+---
+
+# ME-Base Architecture (ME-B)
+## Kien truc Dong co vi mo — Base/Baby Structure
+
+ME-B (Macro Engine Base) = "Hat giong co tu duy" — sinh ra da khon san.
+Khong phai module rong, la nen tang de moi ME-X ke thua va phat trien.
+
+---
+
+## I. DNA / TRAIT — Ban sac bat bien
+
+```yaml
+me_dna:
+  definition: "Dinh danh vinh vien cua ME instance"
+  fields:
+    me_id:
+      type: string
+      format: "ME://domain.name.vX"
+      immutable: true
+    fah_const:
+      type: hash_sha256
+      description: "Feature Artifact Hash — 'Ranh gioi chung loai'"
+      rule: "Khong bao gio thay doi sau khi seal"
+    version:
+      type: semver
+      pattern: "MAJOR.MINOR.PATCH"
+    lineage:
+      parent: "ME-Base"
+      generation: integer  # 0 = Base, 1 = direct child, ...
+
+  rust_impl:
+    trait: "MeDna"
+    const_fah: "const FAH: [u8; 32]"
+    note: "Cac ME-X partners phai impl MeDna voi cung FAH const"
+```
+
+**Nguyen ly:** ME-X partner co the them NAP (hanh dong), SDB (du lieu),
+nhung NEU dong vao Feature Core hoac IO Spec => FAH thay doi => Scheduler REJECT.
+
+---
+
+## II. CORE FEATURE — Nang luc goc
+
+```yaml
+me_core:
+  definition: "Chuc nang toi thieu de ME ton tai va hoat dong"
+  language: "Rust (no_std) — chay duoc moi noi tu vi mach den dam may"
+
+  base_fans:
+    - "fan://core.init"        # khoi tao ME instance
+    - "fan://core.verify"      # xac minh FAH + seal
+    - "fan://core.execute"     # thuc thi FAN action
+    - "fan://core.report"      # bao cao output + ZE proof
+    - "fan://core.shutdown"    # dong cua an toan
+
+  welding:
+    description: "Rust Core = Bo khung Tham quyen"
+    manages:
+      - "RMB (Resource Micro Blackhole) — memory containment"
+      - "AEPE (Authority Energy) — energy budget check"
+      - "NKC (Nano Kernel Core) — registration + seal"
+
+  multi_runtime_support:
+    wasm:    {mechanism: "wasmtime/wasmer", role: "Sandboxed logic (Escrow/Risk)"}
+    python:  {mechanism: "PyO3/rust-python", role: "HIA (Human Intelligence Agent)"}
+    node_ts: {mechanism: "Neon/N-API", role: "Surface interaction"}
+    php_go:  {mechanism: "C-ABI/FFI", role: "Legacy/Network bridge"}
+    note: "Tat ca deu bi gong co boi Rust Core"
+```
+
+---
+
+## III. ORCH DECISION LOGIC — Tri khon ban nang
+
+```yaml
+me_orch:
+  definition: "Bo mao quyet dinh — bien la scheduler noi tai cua ME"
+  component: "fem-{me}-orch (orchestration core)"
+
+  selection_pipeline:
+    - filter_by_FAH_match        # chi chap nhan FEM/NAP/CAP dung FAH
+    - filter_by_ARA_capability   # kiem tra quyen thuc thi
+    - filter_by_runtime_compat   # Rust/Wasm/Py/Go compat check
+    - score_ranking              # luong hoa hieu nang
+    - deterministic_pick         # chon tat dinh (replay duoc 100%)
+
+  evaluation_model:
+    score_formula: "(perf * reliability * trust) / (cost + energy + latency_penalty)"
+    dimensions:
+      physical_footprint:
+        energy_tick: "nJ/op — nano-joule per cycle"
+        mem_weight: "KB in RMB"
+        warmup_ms: "cold start vs warm start"
+      throughput:
+        ops_per_tick: "operations per tick"
+        concurrency: "max parallel FAN streams"
+      trust:
+        fah_match: "boolean — Pass/Die"
+        provider_score: "0.0 - 1.0 (NKC-verified)"
+      cost:
+        energy_cost: "AEPE credits per execution"
+
+  deterministic_guarantee:
+    rule: "Moi quyet dinh phai replay duoc 100%"
+    no_random: true
+    order: "Parallel khi khong co dependency, Ordered khi co dependency"
+
+  wakeup_model:
+    trigger: "scheduler_dispatch (reactive, khong busy-wait)"
+    events:
+      - "io_event"
+      - "rac_input_ready"
+      - "timer_tick"
+```
+
+---
+
+## IV. HOOKS UPDATE CAPACITY — Cong cho tien hoa
+
+```yaml
+me_hooks:
+  definition: "Cac 'khe cam' cho phep nang cap khong pha vo cau truc"
+
+  hookpoints:
+    HP_IO_GATE:
+      position: "Truoc khi FAN action doc/ghi IO"
+      role: "Filter/transform input"
+    HP_EXEC_BOUNDARY:
+      position: "Truoc khi goi FEM execute"
+      role: "Authority check + CESI enforcement"
+    HP_POST_EXEC:
+      position: "Sau khi FEM tra output"
+      role: "Proof generation + telemetry"
+
+  extension_types:
+    plg: "Plugin — add capability (read-only hookpoint)"
+    adt: "Adapter — transform IO"
+    wid: "Widget — surface element"
+    hok: "Hook — inject into existing hookpoint"
+    pkg: "Package — bundle of plg+adt+hok"
+    mod: "Module — partner big-tech (certified, can add hookpoint)"
+
+  abi_boundary:
+    rule: "Auto-verify artifact moi nap vao qua ABI Boundary"
+    verify: "FAH + seal + version compat"
+    reject_on: "FAH mismatch | unsigned | version incompatible"
+
+  nano_fem_size:
+    target: "50KB - 500KB (stripped binary)"
+    reason: "Du nho de teleport qua 5G/6G nano giay, du lon cho logic chuyen biet"
+    rust_flag: "no_std cho FEM cuc nho (Core logic)"
+```
+
+---
+
+## V. SOUL RULESET — Hien phap hanh vi
+
+```yaml
+me_soul:
+  definition: "Quy dinh dao duc va gioi han cua ME"
+  format: "*.ail files"
+
+  rules:
+    access_boundary:
+      description: "Toi duoc phep cham vao cai gi?"
+      source: "ARA (Actor Right Actions) binding"
+      enforcement: "NKC kernel check truoc moi action"
+
+    report_threshold:
+      description: "Toi phai bao cao cho HI khi nao?"
+      trigger:
+        - "FAH mismatch detected"
+        - "ARA violation attempt"
+        - "Resource > energy_budget * 0.9"
+        - "Unknown FEM injection"
+
+    authority_chain:
+      order: "HI > AS > TI > PI > ME"
+      rule: "ME khong bao gio vuot quyen HI"
+      principle: "Quan tu - khong vuot quyen HI"
+
+  seal_lifecycle:
+    DRAFT: "Chua seal, co the edit"
+    ACTIVE: "Da seal voi FAH_const, khong thay doi core"
+    DEPRECATED: "Khong con su dung nhung van verify duoc"
+```
+
+---
+
+## VI. AMO PACKAGING — Dong goi hieu qua
+
+```yaml
+amo_structure:
+  definition: "Authority Module Object — don vi dong goi ME/FEM de deploy"
+
+  bundle_contents:
+    manifest_ail: "Metadata (UID, Version, FAH, Author)"
+    seal_sig: "Chu ky so CSA/CTO (NKC-verified)"
+    depends_mto: "Bang anh xa phu thuoc (fem-sgx -> fem-hw)"
+    payload: "wasm | .so | .dll | .amo"
+    hash_poly: "Ma bam da tang chong gia mao vung nho"
+
+  packaging_strategy:
+    lazy_sealing: "Chi seal khi ready for production"
+    header_first: "AMO header chua FAH de Scheduler kiem tra nhanh"
+    atomic_versioning: "Moi AMO = 1 version duy nhat, append-only"
+
+  size_targets:
+    nano_fem: "< 50KB"
+    micro_fem: "50KB - 500KB"
+    macro_fem: "500KB - 5MB (can giai thich ly do)"
+    bundle_cap: "Khong gioi han nhung phai co Merkle root hash"
+```
+
+---
+
+## VII. LIFECYCLE: NEP -> FEM -> FAM -> ME
+
+```yaml
+me_lifecycle:
+  scale_path: "NEP -> FEM -> FAM -> APE -> ME -> Mada -> Sodina"
+
+  stages:
+    NEP:
+      full: "Nano Execute Particle"
+      role: "Don vi thuc thi nho nhat (hook-/adt-/plg-/pkg-)"
+      state: "Source code (Rust/Zig)"
+    FEM:
+      full: "Feature Execution Module"
+      role: "Don vi execute da compile"
+      crystallize:
+        - ".wasm (uu tien)"
+        - ".so (Linux)"
+        - ".dll (Windows)"
+        - ".amo (sealed bundle)"
+    FAM:
+      full: "Feature Artifact Module"
+      role: "Container phap ly + thuc thi cho FEM"
+      layers:
+        dna: "ownership/trait/type"
+        core: "FEM orchestration"
+        io: "IPO/PEG/RAC"
+        x: "plg/adt/hok/wid/pkg extensions"
+    ME:
+      full: "Macro Engine"
+      role: "Tap hop FAM theo FES model, scale nano->macro"
+      examples:
+        - "QIDE (Query/IDE Engine)"
+        - "SRME (Sovereign Runtime ME)"
+        - "RCME (Rule Contract ME)"
+        - "COME (Comet Network ME)"
+        - "RACE (RAC Engine)"
+        - "DIME (Data Identity ME)"
+        - "AEPE (Authority Energy ME)"
+        - "ARME (Authority Runtime ME)"
+        - "SDME (Sandbase Data ME)"
+        - "CLIE (CLI Engine)"
+```

@@ -1,0 +1,199 @@
+# ATD: Atomic Type Domain v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.atd.v1.0.0
+  intent: DEFINE_ATOMIC_TYPE_DOMAIN
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+atd (Atomic Type Domain) thay thế std bằng **authority-trusting standard library**.
+
+```yaml
+atd:
+  purpose: atomic_type_domain
+  replaces: std
+  principle: authority_trusting_not_os_trusting
+```
+
+---
+
+## II. Core Principle
+
+```yaml
+core_principle:
+  std: OS_trusting
+  atd: authority_trusting
+  difference: |
+    std trusts OS syscalls.
+    atd trusts authority chain only.
+```
+
+---
+
+## III. Modules
+
+### 3.1 atd::mem
+
+```yaml
+atd_mem:
+  features:
+    - region_tagged_allocation: true
+    - no_global_allocator: true
+    - RB_scoped_memory_pools: true
+  principles:
+    - memory_is_authority_bound: true
+    - no_ambient_allocation: true
+    - region_based_lifetime: true
+```
+
+### 3.2 atd::sync
+
+```yaml
+atd_sync:
+  features:
+    - authority_mutex: true
+    - lock_requires_scope: true
+    - seal_aware_atomic_primitives: true
+  principles:
+    - synchronization_is_authority_bound: true
+    - no_anonymous_locks: true
+```
+
+### 3.3 atd::io
+
+```yaml
+atd_io:
+  features:
+    - only_via_hasi_rb: true
+    - no_direct_syscall: true
+    - authority_mediated: true
+  principles:
+    - all_io_through_hasi: true
+    - no_raw_file_access: true
+```
+
+### 3.4 atd::panic
+
+```yaml
+atd_panic:
+  features:
+    - panic_to_RC_M_escalation: true
+    - no_cross_authority_unwind: true
+  principles:
+    - panic_is_escalation: true
+    - authority_boundary_preserved: true
+```
+
+---
+
+## IV. Enforcement
+
+### 4.1 No Unsafe by Default
+
+```yaml
+no_unsafe:
+  principle: |
+    atd enforces no unsafe by default.
+    Unsafe requires explicit authority grant.
+  enforcement:
+    - compile_time_check: true
+    - unsafe_requires_capability: true
+    - audit_trail: required
+```
+
+### 4.2 Fractal Invariance
+
+```yaml
+fractal_invariance:
+  principle: |
+    Invariants hold at every level.
+    From atomic operations to high-level APIs.
+  enforcement:
+    - invariant_propagation: true
+    - level_independent: true
+```
+
+### 4.3 Zero Ambient Authority
+
+```yaml
+zero_ambient:
+  principle: |
+    No ambient authority.
+    Every operation requires explicit capability.
+  enforcement:
+    - explicit_capability_required: true
+    - no_implicit_access: true
+    - scope_limited: true
+```
+
+---
+
+## V. std Comparison
+
+| std | atd |
+|-----|-----|
+| OS-trusting | Authority-trusting |
+| Global allocator | RB-scoped pools |
+| Anonymous locks | Authority mutex |
+| Direct syscall | hasi-mediated |
+| Panic unwind | RC-M escalation |
+| Unsafe allowed | No unsafe by default |
+
+---
+
+## VI. Module Structure
+
+```yaml
+atd_modules:
+  mem:
+    - region_tagged_allocation
+    - RB_scoped_pools
+    - no_global_allocator
+  sync:
+    - authority_mutex
+    - seal_aware_atomics
+    - scope_required_locks
+  io:
+    - hasi_rb_only
+    - no_direct_syscall
+    - authority_mediated
+  panic:
+    - RC_M_escalation
+    - no_cross_authority_unwind
+    - authority_boundary_preserved
+```
+
+---
+
+## VII. Integration
+
+```yaml
+integration:
+  - component: hasi
+    interface: io_through_rb
+  - component: haceto
+    interface: async_primitives
+  - component: hacetime
+    interface: verification_hooks
+  - component: RC-M
+    interface: panic_escalation
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.v2.0.0
+  enforced_by: ATD Authority Engine
+  canon_status: CONFIRMED
+```

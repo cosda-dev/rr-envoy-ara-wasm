@@ -1,0 +1,449 @@
+---
+header:
+  id: RC://cosda.know.rosa.node.fam-catalog.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  issued_by: CSA
+  updated_at: "2026-04-01"
+  sources:
+    - "ROSA://famir.fam.catalog+ipo.v1 (CRD doc)"
+    - "ROSA://famir.dynamic.router.engine.v1 (CRD doc)"
+    - "T:/hace/engine/hace/fem/* (FEM Router â€” FAMIR impl)"
+    - "T:/hace/engine/rr/* (RR infra â€” core engines)"
+    - "T:/hace/rosa/rada/* (Rosa/Rada runtime real code)"
+  sealed: false
+---
+
+# Hace Rosa Node â€” FAM Catalog + FAN + IPO
+## Feature Artifact Module Catalog cho Rosa Node (hace-rosa-*)
+
+---
+
+## I. Canon Term Alignment (CSA Verified)
+
+> QUAN TRONG: map ten CRD doc sang ten thuc dia (codebase)
+
+```yaml
+term_mapping:
+  FAMIR:
+    crd_doc: "hace-rosa-famir (Dynamic Router Core)"
+    codebase: "hace/engine/hace/fem â€” FemRouter (HURI->ASTC->AuthGate->Dispatch)"
+    note: "FEM = Feature Execution Module = FAMIR equivalent"
+    
+  RAM:
+    crd_doc: "RAM (Rosa Address Module) â€” comet/haria/router.rs"
+    codebase: "engine/hace/fem/router/src/huri.rs (HuriResolver)"
+    address_format: "ha://<fan>/<path> (HURI)"
+    example: "ha://acom/order/create"
+    
+  RAB:
+    crd_doc: "RAB (RAC Binding) â€” race/dispatcher/"
+    codebase: "engine/rr/me/race â€” RACE (Remote Actor Call Engine)"
+    sub: "core/src/orch.rs (orchestrator) + io/rac.rs (binding)"
+    
+  RAX:
+    crd_doc: "RAX (RAC Exchange)"
+    codebase: "engine/comet/quick (QUIC transport) + engine/rr/me/race"
+    
+  RAXI:
+    crd_doc: "RAXI (Internal RAX â€” UDS/SHM)"
+    codebase: "engine/rr/infra/core/rac/ â€” local RAC path (planned)"
+    status: "SPEC READY, partial impl"
+    
+  CESI:
+    crd_doc: "hace-rosa-cesi (Execution Gate)"
+    codebase: "engine/rr/cesi/core + engine/rr/cesi/macro (#[cesi])"
+    hookpoints: "HP_IO_GATE, HP_EXEC_BOUNDARY, HP_POST_EXEC"
+    note: "FULLY IMPLEMENTED â€” proc macro inject"
+    
+  ZE:
+    crd_doc: "hace-rosa-ze (Evidence Engine)"
+    codebase: "engine/rr/infra/core/kernel/ze-lite + rosa/rada/royda/src/ze/"
+    types: "ZeSlot, ZeAmbient, DefaultReplayEngine, ZeProof"
+    note: "ZE-lite IMPLEMENTED"
+    
+  ALR:
+    crd_doc: "ALR (Alliance Ledger Record)"
+    codebase: "engine/rr/infra/core/alr/ (builder, commit, proof, ze_lite)"
+    note: "IMPLEMENTED"
+    
+  DIM:
+    crd_doc: "hace-rosa-dim (Context Engine)"
+    codebase: "engine/comet/haria/src/dim_engine.rs + engine/rr/infra/core/src/rc/dim.rs"
+    note: "IMPLEMENTED inside Haria + RC executor"
+    
+  RC:
+    crd_doc: "hace-rosa-rc (Rule Contract Binder)"
+    codebase: "engine/rr/infra/core/src/rc/ (dim.rs, executor.rs, ruleset.rs)"
+    note: "IMPLEMENTED"
+    
+  SDM:
+    crd_doc: "hace-rosa-sdm (Storage/Memory)"
+    codebase: "engine/rr/infra/core/sdm/ (cache, file, flatbase, hc, log, rock, srb)"
+    note: "IMPLEMENTED â€” 7 backends"
+    
+  Royda_Runtime:
+    crd_doc: "hace-rosa-royda (Runtime Engine)"
+    codebase: "rosa/rada/royda/ â€” RoydaRuntime + EngineRegistry + AcuPool"
+    wasm: "engine/rr/wasm/runtime (rr-wasm-runtime)"
+    hacetime: "engine/rr/infra/core/hacetime/"
+    note: "IMPLEMENTED â€” full lifecycle"
+    
+  PEG:
+    crd_doc: "IPO/PEG model"
+    codebase: "engine/rr/infra/core/src/peg.rs (PegGate trait) + ipo.rs (IpoNode trait)"
+    note: "IMPLEMENTED as no_std traits"
+    
+  Omina_AVS:
+    crd_doc: "avs-host-web (OMINA + Rust)"
+    codebase: "engine/hace/omina/ â€” hot-reload UI framework"
+    sub: "core, hot/layout, hot/theme, hot/panel, render, shook"
+    note: "IMPLEMENTED â€” full hot-reload stack"
+    
+  AVS_Dart:
+    crd_doc: "avs-desk-pro (Dart Wrapper)"
+    codebase: "rosa/rada/avs/ â€” Flutter Windows app"
+    note: "BUILDING â€” Flutter project, Windows target built"
+    
+  HYFI:
+    crd_doc: "hace-rosa-hyfi (Economic Engine)"
+    codebase: "NOT YET â€” P2 module"
+    status: "PLANNED"
+    
+  Alliance_Memory:
+    crd_doc: "hace-rosa-alliance"
+    codebase: "engine/rr/infra/core/src/trust/ (reputation, trust graph, decay)"
+    note: "PARTIAL â€” trust graph implemented, alliance memory TBD"
+```
+
+---
+
+## II. FAM Master List + Implementation Status
+
+```yaml
+fam_master_list:
+
+  FAM_01:
+    name: "hace-rosa-famir"
+    alias: "FEM Router (hace/fem)"
+    role: "Intent routing + Feature dispatch (FAMIR = Decision Engine)"
+    status: "IMPLEMENTED"
+    codebase: "engine/hace/fem/{client, router, serve}"
+    key_structs:
+      - "FemRouter (huri + astc + auth_gate + dispatcher)"
+      - "HuriResolver (ha://fan/path -> HURI)"
+      - "AuthorityGate (ASC weight verification)"
+      - "FeatureDispatcher (execute registered handler)"
+      - "FeatureRegistry (route store)"
+    fans:
+      - "fem:resolve-huri"
+      - "fem:match-feature"
+      - "fem:verify-authority"
+      - "fem:dispatch-feature"
+      - "fem:adapt-response"
+      - "fem:load-from-dna"
+
+  FAM_02:
+    name: "hace-rosa-io"
+    alias: "RAC/RACE engine"
+    role: "Transport + binding (RAM/RAB/RAX)"
+    status: "PARTIAL"
+    codebase:
+      ram: "engine/hace/fem/router/src/huri.rs"
+      rab: "engine/rr/me/race/core/{ipo.rs, orch.rs}"
+      rax: "engine/comet/quick/"
+      internal: "engine/rr/infra/core/rac/"
+    fans:
+      - "race:envelope-build"
+      - "race:remote-dispatch"
+      - "race:return-verify"
+      - "io:rac-dispatch"
+      - "io:raxi-fastpath (PLANNED)"
+      - "io:peer-discovery"
+
+  FAM_03:
+    name: "hace-rosa-rada"
+    alias: "Rada Orchestrator"
+    role: "Execution OS (intent scheduler, step executor, rac bridge)"
+    status: "PARTIAL"
+    codebase: "rosa/rada/src/ (bridge/, router_bridge.rs, nep.rs)"
+    key_files:
+      - "src/bridge/rc_plan.rs"
+      - "src/bridge/astc_gate.rs"
+      - "src/bridge/alr_emit.rs"
+      - "src/bridge/stub_ape.rs"
+    fans:
+      - "rada:orchestrate-intent"
+      - "rada:schedule-execution"
+      - "rada:dispatch-rac"
+      - "rada:emit-alr"
+      - "rada:rc-plan"
+
+  FAM_04:
+    name: "hace-rosa-royda"
+    alias: "Royda Runtime"
+    role: "Wasm/native executor (Reality Reactor core)"
+    status: "IMPLEMENTED"
+    codebase: "rosa/rada/royda/src/"
+    key_structs:
+      - "RoydaRuntime (create_reactor, execute_plan, commit)"
+      - "EngineRegistry (register + resolve)"
+      - "ExecutionGraph (topological_order)"
+      - "AcuPool + Scheduler (energy budget)"
+    sub_crates:
+      hacetime: "engine/rr/infra/core/hacetime/"
+      ze: "royda/src/ze/ (ZeSlot, ZeAmbient, ReplayEngine)"
+      wasm: "engine/rr/wasm/runtime"
+    fans:
+      - "royda:create-reactor"
+      - "royda:execute-plan"
+      - "royda:attest-outcome"
+      - "royda:commit-reality"
+      - "royda:ze-slot-sign"
+      - "royda:acu-schedule"
+
+  FAM_05:
+    name: "hace-rosa-cesi"
+    alias: "CESI (Execution Gate)"
+    role: "Execution boundary enforcement (#[cesi] macro)"
+    status: "IMPLEMENTED"
+    codebase: "engine/rr/cesi/{core, macro}"
+    key_features:
+      - "#[cesi] proc macro injects pre/post hooks automatically"
+      - "HP_IO_GATE, HP_EXEC_BOUNDARY, HP_POST_EXEC"
+      - "Tolerance: jitter <10ns, drift==0, memory_leak==0"
+      - "1 e = 10_000 fuel"
+    fans:
+      - "cesi:pre-exec-guard"
+      - "cesi:exec-boundary-hook"
+      - "cesi:post-exec-check"
+      - "cesi:fuel-metering"
+
+  FAM_06:
+    name: "hace-rosa-ze"
+    alias: "ZE Evidence Engine"
+    role: "Post-execution proof generation + ALR commit"
+    status: "IMPLEMENTED (ZE-lite)"
+    codebase:
+      ze_lite: "engine/rr/infra/core/kernel/ze-lite/"
+      royda_ze: "rosa/rada/royda/src/ze/ (slot.rs, replay.rs)"
+      alr: "engine/rr/infra/core/alr/"
+    key_structs:
+      - "ZeSlot (exec boundary hook)"
+      - "ZeAmbient (context carrier)"
+      - "DefaultReplayEngine + ReplayRecord"
+      - "AlrEntry (builder, commit, proof)"
+    fans:
+      - "ze:pre-exec-trace"
+      - "ze:exec-boundary-fingerprint"
+      - "ze:post-exec-proof"
+      - "ze:alr-commit"
+      - "ze:replay-verify"
+
+  FAM_07:
+    name: "hace-rosa-dim"
+    alias: "DIM (Context Engine)"
+    role: "Data Identity Matrix â€” build snapshot/overlay/hash"
+    status: "IMPLEMENTED"
+    codebase:
+      haria: "engine/comet/haria/src/dim_engine.rs"
+      rc_dim: "engine/rr/infra/core/src/rc/dim.rs"
+      runtime: "engine/rr/infra/core/runtime/src/dim_builder.rs"
+    fans:
+      - "dim:build-snapshot"
+      - "dim:merge-overlay"
+      - "dim:context-hash"
+
+  FAM_08:
+    name: "hace-rosa-rc"
+    alias: "RC (Rule Contract Binder)"
+    role: "Load + compile + validate rule contracts"
+    status: "IMPLEMENTED"
+    codebase: "engine/rr/infra/core/src/rc/ + hacetime/src/rc_model.rs"
+    key_files:
+      - "rc/dim.rs â€” DIM integration"
+      - "rc/executor.rs â€” RC executor"
+      - "rc/ruleset.rs â€” compiled ruleset"
+      - "hacetime/src/rc_model.rs â€” RcStatus, RcVerdict"
+    fans:
+      - "rc:load-rc"
+      - "rc:compile-ruleset"
+      - "rc:evaluate-verdict"
+      - "rc:validate-io"
+
+  FAM_09:
+    name: "hace-rosa-sdm"
+    alias: "SDM (Storage/Memory Domain)"
+    role: "State persistence + artifact store + cache"
+    status: "IMPLEMENTED (multi-backend)"
+    codebase: "engine/rr/infra/core/sdm/"
+    backends:
+      cache: "sdm/cache â€” in-memory cache"
+      file: "sdm/file â€” file system"
+      flatbase: "sdm/flatbase â€” flat DB"
+      hc: "sdm/hc â€” HC (Hyper Composite)"
+      log: "sdm/log â€” append-only log"
+      rock: "sdm/rock â€” RocksDB variant"
+      srb: "sdm/srb â€” SRB ledger"
+    fans:
+      - "sdm:state-store"
+      - "sdm:cache-layer"
+      - "sdm:artifact-store"
+      - "sdm:log-append"
+      - "sdm:snapshot-read"
+
+  FAM_10:
+    name: "hace-rosa-acm"
+    alias: "ACM (Authority Consensus)"
+    role: "Authority verification + consensus vote"
+    status: "PARTIAL"
+    codebase:
+      comet: "engine/comet/acm/ (consensus_core.ail, aox_matrix.ail)"
+      rr: "engine/rr/infra/acm/"
+      core: "engine/rr/infra/core/src/acm.rs + traits/acm.rs"
+    fans:
+      - "acm:verify-signature"
+      - "acm:authority-weight-check"
+      - "acm:consensus-vote"
+      - "acm:aox-matrix"
+
+  FAM_11:
+    name: "hace-rosa-monitor"
+    alias: "Monitor (Metrics/Health)"
+    role: "Latency + cost + health telemetry"
+    status: "PARTIAL"
+    codebase:
+      evidence: "engine/rr/infra/core/evidence/ (apa_emitter, astc)"
+      trust: "engine/rr/infra/core/src/trust/ (reputation, decay)"
+    fans:
+      - "monitor:latency-tracker"
+      - "monitor:cost-tracker"
+      - "monitor:health-check"
+      - "monitor:reputation-update"
+
+  FAM_12:
+    name: "hace-rosa-omina"
+    alias: "Omina (Web UI â€” avs-host-web)"
+    role: "Hot-reload web surface for Rosa Node dashboard"
+    status: "IMPLEMENTED"
+    codebase: "engine/hace/omina/"
+    workspace_members:
+      - "core, explorer, inspector, render"
+      - "hot/layout, hot/theme, hot/panel, hot/form, hot/widget"
+      - "shook, wasm-core, hot-cache, i18n"
+    fans:
+      - "omina:render-panel"
+      - "omina:hot-reload-template"
+      - "omina:widget-mount"
+      - "omina:shook-event"
+      - "omina:wasm-render"
+
+  FAM_13:
+    name: "hace-rosa-avs"
+    alias: "AVS Dart (avs-desk-pro)"
+    role: "Desktop control panel (Flutter Windows)"
+    status: "BUILDING"
+    codebase: "rosa/rada/avs/ â€” Flutter project"
+    target: "Windows (CMakeLists.txt built)"
+    fans:
+      - "avs:node-control"
+      - "avs:resource-monitor"
+      - "avs:fami-inspector"
+      - "avs:marketplace-view"
+
+  FAM_14:
+    name: "hace-rosa-hyfi"
+    alias: "HYFI (Economic Engine)"
+    role: "Budget check + escrow lock + settlement"
+    status: "PLANNED (P2)"
+    codebase: "NOT YET"
+    fans:
+      - "hyfi:budget-check"
+      - "hyfi:credit-check"
+      - "hyfi:escrow-lock"
+      - "hyfi:settlement"
+```
+
+---
+
+## III. Build Priority (Thá»±c dia P0-P3)
+
+```yaml
+build_priority:
+
+  P0_runnable_now:
+    note: "Da co code, can wire + test"
+    fams:
+      - "hace-rosa-royda (wire vao Hacetime + ZE-lite)"
+      - "hace-rosa-cesi (#[cesi] macro ready)"
+      - "hace-rosa-ze (ZeSlot + ALR builder ready)"
+      - "hace-rosa-famir (FemRouter ready â€” register routes)"
+      - "hace-rosa-sdm (7 backends ready)"
+      - "hace-rosa-dim (dim_engine.rs ready)"
+      - "hace-rosa-rc (rc executor ready)"
+
+  P0_scaffold_needed:
+    note: "Structure ton tai, can fill impl"
+    fams:
+      - "hace-rosa-rada (bridge stubs -> real impl)"
+      - "hace-rosa-io (RACE/RAXI wire-up)"
+      - "hace-rosa-acm (consensus_core fill)"
+
+  P1_build:
+    note: "Can build, specs clear"
+    fams:
+      - "hace-rosa-monitor (wrap evidence + trust)"
+      - "hace-rosa-omina (rosa dashboard template)"
+      - "hace-rosa-avs (Flutter panel MVP)"
+
+  P2_design:
+    note: "Can thiet ke sau khi P0/P1 chay"
+    fams:
+      - "hace-rosa-hyfi (economic layer)"
+      - "alliance memory (trust graph wrap)"
+```
+
+---
+
+## IV. CAEM Alignment (IPO -> PEG)
+
+```yaml
+caem_p0_pipeline:
+  intent_in:
+    module: "hace-rosa-famir (FemRouter)"
+    code: "FemRouter::handle(req) -> resolve_huri -> match_feature"
+
+  gate_auth:
+    module: "FEM AuthorityGate + hace-rosa-acm"
+    code: "AuthorityGate::verify(&astc, &req, &feature)"
+
+  rc_verdict:
+    module: "hace-rosa-rc"
+    code: "rc::executor -> RcStatus::Allow | Deny | RequireAction"
+
+  dim_snapshot:
+    module: "hace-rosa-dim"
+    code: "dim_engine / dim_builder -> DimSnapshot"
+
+  execute:
+    module: "hace-rosa-royda (RoydaRuntime)"
+    code: "runtime.execute_plan(reactor, graph, engine, resolver)"
+
+  cesi_boundary:
+    module: "hace-rosa-cesi (#[cesi])"
+    code: "HP_EXEC_BOUNDARY auto-injected by proc macro"
+
+  ze_proof:
+    module: "hace-rosa-ze (ZeSlot -> ALR)"
+    code: "ze_slot_d1a() -> AlrEntry::commit()"
+
+  state_persist:
+    module: "hace-rosa-sdm"
+    code: "sdm::cache::store(key, artifact)"
+
+  output:
+    type: "AlrEntry { status, output, ze_proof }"
+```

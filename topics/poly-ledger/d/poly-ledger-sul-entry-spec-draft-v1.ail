@@ -1,0 +1,112 @@
+---
+id: "AIL://ha.know.topics.poly-ledger.d.sul-entry-spec.v1"
+intent: DECLARE_SCHEMA
+status: DRAFT
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+authority: "CTO"
+zone: d
+topic: "poly-ledger"
+promote_to: c
+source: "D:/alfa/dec/AUC-4.0/PL - ledger/POLY LEDGER overview.md; D:/alfa/dec/AUC-4.0/PL - ledger/📘 IAS - SUL Entry – Kiến trúc Ghi sổ trong IAS (Poly Ledger).md"
+---
+
+# SUL Entry — Engine-level Spec (Draft)
+
+> Draft v1.0 | CTO | 2026-03-17  
+> Focus: SUL Entry structure, invariants, workflow, dispute handling.
+
+---
+
+## 1. Invariants (Non‑Negotiable)
+
+```yaml
+sul_entry_invariants:
+  immutable: true
+  double_entry_balance: "SUM(debit) == SUM(credit)"
+  single_ao: true
+  dim_snapshot_required: true
+  hsu_measurement_required: true
+```
+
+**Forbidden:** mutate, delete, cross-ledger, ERP logic embedding.
+
+---
+
+## 2. Engine Structure (Skeleton)
+
+```yaml
+sul_entry:
+  identity:
+    entry_id: "qid://sul-entry/<ao>/<ledger>/<sheet>/<serial>"
+    sul_id: "qid://sul/<ao>/<ledger>"
+    ao_id: "qid://aid/<ao>"
+    issuer_actor: "qid://aid/<actor>"
+
+  measurement:
+    hsu:
+      code: "HSU:090121-KG"
+      quantity: 1200.50
+      direction: "IN | OUT"
+
+  accounting:
+    method: "DOUBLE_ENTRY"
+    debit:  {account: "Inventory.Raw", amount: 24000, currency: "USD"}
+    credit: {account: "AP.Supplier", amount: 24000, currency: "USD"}
+
+  fact:
+    type: "PURCHASE | SALE | TRANSFER | ADJUSTMENT"
+    source_ref: "qid://qtx/..."
+
+  dim_snapshot:
+    dim_hash: "sha256(...)"
+    legal_basis: "IFRS"
+    jurisdiction: "VN-HCM"
+    tax_regime: "VAT-10"
+    compliance: {aml: PASSED, kyc: VERIFIED}
+
+  integrity:
+    previous_entry_hash: "sha256(prev)"
+    entry_hash: "sha256(payload)"
+    signer_set: ["qid://aid/CFO", "qid://aid/AO_ROOT"]
+
+  time:
+    event_time: "2025-03-31T10:12:00Z"
+    recorded_time: "2025-03-31T10:12:03Z"
+```
+
+---
+
+## 3. Workflow (End‑to‑End)
+
+```yaml
+workflow:
+  draft: "Intent → Draft → ACM/CPST/AIC review"
+  commit: "Approved → SUL Commit → hash + merkle link"
+  anchor: "Optional HC2 anchor → C-Block + QCA"
+```
+
+---
+
+## 4. Dispute & Correction
+
+```yaml
+dispute_flow:
+  entry_status: "DISPUTED"
+  correction_entry:
+    type: "CORRECTION"
+    ref_entry: "qid://sul-entry/.../00045"
+  rule: "never mutate original entry"
+```
+
+---
+
+## 5. Boundary With HC2
+
+```yaml
+boundary:
+  sul_entry: "economic truth"
+  hc2: "material proof"
+  rule: "SUL exists without HC2; HC2 depends on SUL to anchor"
+```

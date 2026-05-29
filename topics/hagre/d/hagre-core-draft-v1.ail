@@ -1,0 +1,163 @@
+---
+id: "AIL://ha.know.topics.hagre.d.core.v1"
+intent: DECLARE_DRAFT
+status: DRAFT
+topic: "hagre"
+author: "CTO"
+date: "2026-03-18"
+promote_to: c
+review_by: "CSA"
+---
+
+# Hagre Core Draft — RMB.Storage.Engine (PostgreSQL Refine)
+
+## Intent
+Define Hagre as the **official RMB.Storage.Engine** for structured knowledge + vector retrieval,
+with PostgreSQL as CEP artifact and pgvector as semantic recall layer.
+
+## Rationale
+- Era 5 needs a **structured brain** beyond append-only RockDB.
+- PostgreSQL provides integrity, SQL correctness, and extensibility.
+- pgvector enables semantic search over shard embeddings.
+- Authority gates (AJO) preserve RMB discipline and prevent raw DB access.
+
+## Proposed Content
+
+### 1) Definition (FES/CAEM)
+```yaml
+entity:
+  name: Hagre
+  type: RMB.Storage.Engine
+  role: "Structured Knowledge + Vector Retrieval"
+
+artifact:
+  postgres: "CEP Artifact (not Allia)"
+  pgvector: "Vector index layer"
+```
+
+### 2) Position in FED
+```
+Cosda
+ └─ Rosa
+     └─ Reda (Hace Studio)
+         └─ Hyda (Hacetral Flow)
+             └─ Hagre (Storage Engine)
+                 └─ PostgreSQL + pgvector
+```
+
+### 3) CAEM Mapping (IPO + PEG)
+```yaml
+io:
+  ipo:
+    input:
+      - shard_blob_metadata
+      - embedding_vector
+      - domain_tag
+      - DIM_snapshot_ref
+
+    process:
+      - validate_schema
+      - apply_ruleset (RC-D / RC-K)
+      - vector_indexing
+      - relational_linking
+
+    output:
+      - shard_id
+      - similarity_result_set
+      - structured_query_result
+
+  peg:
+    port:
+      - sqlx_pool
+      - REST (soul bridge)
+      - RAC (A2A query)
+
+    execute:
+      - insert_shard()
+      - search_vector()
+      - query_context()
+
+    gate:
+      - AJO_auth
+      - RC_ruleset_check
+      - DIM_validation
+```
+
+### 4) FES Directory Canon
+```
+ha:/partners/hace/me/hagre/
+├── dna/                 # trait.rs, types.rs (ABI)
+├── core/                # orch.rs, ruleset/, dim/
+├── io/                  # ipo.rs, peg.rs, rac.rs
+├── mod/                 # postgres_adapter.rs, vector_index.rs
+├── soul/                # bridge.py
+├── x/                   # extensions (plg/ adt/)
+└── manifest.ail
+```
+
+### 5) Core Table — reality_shards
+```yaml
+entity:
+  name: reality_shards
+  fields:
+    shard_id:         {type: uuid,          label: "ID phân mảnh"}
+    domain_tag:       {type: string,        label: "Ngữ cảnh"}
+    vector_embedding: {type: vector(1536),  label: "Embedding vector"}
+    file_path:        {type: string,        label: "Đường dẫn shard"}
+    dim_ref:          {type: string,        label: "DIM snapshot reference"}
+    created_at:       {type: timestamp,     label: "Thời gian tạo"}
+```
+
+### 6) RMB Envelope (Docker Compose)
+```yaml
+version: "3.9"
+
+services:
+  hagre-db:
+    image: postgres:16
+    container_name: hagre_rmb
+    restart: always
+
+    environment:
+      POSTGRES_USER: user_hagre
+      POSTGRES_PASSWORD: secure_pass
+      POSTGRES_DB: hagre_db
+
+    volumes:
+      - hagre_data:/var/lib/postgresql/data
+
+    ports:
+      - "5432:5432"
+
+    command: >
+      postgres
+      -c shared_buffers=4GB
+      -c effective_cache_size=12GB
+      -c work_mem=64MB
+      -c maintenance_work_mem=1GB
+      -c wal_buffers=16MB
+      -c max_connections=200
+
+volumes:
+  hagre_data:
+```
+
+### 7) pgvector Enable
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+
+CREATE INDEX idx_vector
+ON reality_shards
+USING ivfflat (vector_embedding vector_cosine_ops)
+WITH (lists = 100);
+```
+
+### 8) Authority Guard
+- AJO is the only gate for external access.
+- Disallow `postgres` superuser from Soul Layer.
+- Use `user_hagre` with limited privileges.
+
+## Open Questions
+- [ ] Finalize vector dimension (1536 vs 3072) based on embedding model.
+- [ ] Define retention + vacuum strategy for 13GB shard growth.
+- [ ] Choose connection pool size defaults for PI-Device RAM.

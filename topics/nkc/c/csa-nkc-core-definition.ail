@@ -1,0 +1,522 @@
+---
+version: v1.5.1
+type: CANONICAL_CORE
+title: NKC Core Definition & Architecture
+author: CSA
+status: SEALED
+seal_date: 2026-03-16
+---
+
+# NKC - Nano Kernel Core v1.5.1
+
+## Executive Summary
+
+**NKC** (Nano Kernel Core) is the foundational **authority kernel** in ROSA (Layer 3).
+
+It provides **the single, non-bypassable gate** (AAGA) that mediates all execution in the system.
+
+### Core Principle
+
+```
+No execution shall proceed without:
+1. Authority verification (implicit in AAGA state)
+2. Lease binding (explicit constraint)
+3. Matrix check (right verification)
+```
+
+### Position in ROSA Stack
+
+```
+Layer 1: Actor         (Intent capture)
+Layer 2: Transport     (RAC framing)
+Layer 3: NKC ← YOU ARE HERE
+        ├─ Event Loop
+        ├─ NKC Delegation
+        └─ AAGA Gate (State Machine)
+Layer 4: Authority    (ACE/HKCS/ARM)
+Layer 5: Governance   (ACM/RCM/BCA)
+Layer 6: Reality      (RCC/RR/RCL)
+...
+```
+
+---
+
+## I. NKC Definition
+
+### What is NKC?
+
+**NKC** = **Authority Kernel for Intent Processing**
+
+Responsibilities:
+1. **Dispatch** kernel events from RAC
+2. **Evaluate** authority delegation state
+3. **Execute** AAGA state machine
+4. **Bind** lease to intent
+5. **Produce** AuthorizedAction (downstream input)
+
+### What NKC is NOT
+
+❌ Not an execution engine (that's RR)  
+❌ Not an authority decider (that's ACE/HKCS/ARM)  
+❌ Not a resource allocator (that's RSM)  
+
+### Core Innovation
+
+Traditional kernels answer: **"How do I run this code?"**
+
+NKC answers: **"Should this be allowed to run? By what authority?"**
+
+---
+
+## II. Three Core Components
+
+### 1. Kernel Event Loop
+
+```
+┌─────────────────┐
+│ RAC Transport   │
+└────────┬────────┘
+         │
+         ↓
+┌────────────────────────────┐
+│  Kernel Event Loop         │
+│                            │
+│  while (true) {            │
+│    event = queue.pop();    │
+│    nkc.process(event);     │
+│  }                         │
+└────────┬───────────────────┘
+         │
+         ↓
+┌─────────────────┐
+│      NKC        │
+└──────┬──────────┘
+       │
+       ↓
+┌─────────────────┐
+│     AAGA        │
+└─────────────────┘
+```
+
+**Responsibility:** Scheduling and dispatch
+
+**Guarantees:**
+- Event ordering preserved
+- No message loss
+- Priority-based scheduling (optional)
+
+### 2. NKC Delegation
+
+```
+Input:  KernelEvent (from RAC)
+        ├─ intent_hash
+        ├─ actor_id
+        ├─ envelope
+        └─ signature
+
+Process:
+  1. Extract ActorEnvelope
+  2. Verify actor identity
+  3. Check delegation state
+  4. Retrieve lease ID
+  5. Bind lease
+  6. Create ArAction
+
+Output: ArAction (to AAGA)
+        ├─ entity_kind
+        ├─ actor_kind
+        ├─ right_class
+        ├─ lease_id
+        └─ system_flag
+```
+
+### 3. AAGA Gate (Atomic Authorization Gate Automaton)
+
+**AAGA** = **Formal state machine enforcing authority gates**
+
+States: `Received → MatrixChecked → LeaseBound → ExecGuarded → Mutating → Completed`
+
+Invariants: **No bypass, Lease required, Matrix check mandatory**
+
+---
+
+## III. Three Key Invariants
+
+### INV-NK-01: No Execution Without AAGA
+
+Every execution must transition through AAGA state machine.
+
+```
+if (event arrives) {
+  state = AAGA.process(event);
+  
+  if (state != Completed) {
+    reject_event();  // Fail-closed
+  }
+}
+```
+
+### INV-NK-02: Lease Binding Mandatory
+
+Authority is verified via lease binding, not implicit inference.
+
+```
+Lease = {
+  lease_id: LeaseID,
+  scope: Scope,          // What can be accessed
+  duration: Duration,    // How long valid
+  actor_id: ActorID,     // Who owns it
+  right_class: u8,       // What operation
+}
+```
+
+No lease → No execution.
+
+### INV-NK-03: Matrix Check Deterministic
+
+Right matrix check must be:
+- **Deterministic** (same input → same output)
+- **Repeatable** (offline verification possible)
+- **Auditable** (full decision log available)
+
+---
+
+## IV. Design Principles
+
+### Principle 1: Authority-First
+
+```
+Traditional Kernel:  Input → Process → Check Permission (maybe)
+NKC:                 Check Authority → Bind Lease → Process Input
+```
+
+**Result:** Failed authorization stops wasted computation.
+
+### Principle 2: Fail-Closed Default
+
+```
+if (any_check_fails) {
+  → AAGA state = Rejected or Frozen
+  → Event discarded
+  → No fallback to default behavior
+}
+```
+
+### Principle 3: Deterministic State Transitions
+
+```
+AAGA state machine has NO:
+  - implicit fallback
+  - non-deterministic branches
+  - race conditions
+
+All transitions explicit and formal.
+```
+
+### Principle 4: Lease-Based Authority
+
+```
+Authority ≠ implicit capability
+Authority = explicit lease binding
+
+Every action requires:
+  1. Valid lease_id
+  2. Lease covers operation scope
+  3. Lease not expired
+  4. Actor owns lease
+```
+
+### Principle 5: Single Gate
+
+```
+One AAGA state machine per event.
+No parallel gates competing.
+No bypass paths.
+→ Authority cannot be split or negotiated away.
+```
+
+---
+
+## V. NKC Execution Model
+
+### Input
+
+```rust
+struct KernelEvent {
+  event_id: EventID,
+  envelope: ActorEnvelope,
+  arrival_time: Timestamp,
+}
+```
+
+### Process
+
+```
+1. Pop KernelEvent from queue
+2. Extract ActorEnvelope
+3. Verify actor identity → get actor_id
+4. Load delegation state for actor
+5. Look up current lease_id
+6. Check lease.scope covers operation
+7. Check lease not expired
+8. Create ArAction
+9. Pass to AAGA gate
+```
+
+### Output
+
+```rust
+struct AuthorizedAction {
+  action_id: ActionID,
+  actor_id: ActorID,
+  intent_hash: Hash256,
+  lease_id: LeaseID,
+  authority_level: f32,  // Set by AAGA
+}
+```
+
+---
+
+## VI. Architectural Patterns
+
+### Pattern 1: Direct AAGA (Single Actor Intent)
+
+```
+Actor A
+  ↓
+RAC
+  ↓
+KernelEvent (actor_a, intent)
+  ↓
+NKC event loop
+  ↓
+NKC delegates to AAGA
+  ↓
+AAGA gate FSM
+  ↓
+Completed state
+  ↓
+AuthorizedAction (actor_a, lease_bound)
+  ↓
+Authority Layer (ACE/HKCS/ARM)
+```
+
+### Pattern 2: Delegation Chain (Actor A → Actor B)
+
+```
+Actor A
+  ├─ delegates to Actor B
+  │  (via lease transfer / authorization)
+  │
+Actor B intent
+  ↓
+RAC
+  ↓
+KernelEvent (actor_b, intent, delegator=a)
+  ↓
+NKC event loop
+  ↓
+AAGA gate FSM
+  ├─ Check: Does Actor B have lease?
+  ├─ Check: Is delegation valid?
+  └─ Check: Does delegation cover scope?
+  ↓
+Completed state (with delegation proof)
+  ↓
+AuthorizedAction (actor_b, delegated_lease)
+  ↓
+Authority Layer
+```
+
+### Pattern 3: System Privilege (system_flag)
+
+```
+For privileged operations (e.g., governance):
+
+ArAction {
+  system_flag: true,
+  ...
+}
+
+AAGA gate checks:
+  1. system_flag is set
+  2. Actor has system privilege
+  3. System privilege source verified
+  
+  If all pass: authority_level = MAX
+  If any fail: authority_level = MIN or FROZEN
+```
+
+---
+
+## VII. No-Bypass Guarantee
+
+### Architectural Enforcement
+
+Every possible path to execution goes through AAGA:
+
+```
+Intent → RAC → KernelEvent
+                  ↓
+              NKC Event Loop
+                  ↓
+              (branching point)
+              ↙             ↘
+         Standard         System
+         AAGA             AAGA
+          ↓                ↓
+         Same AAGA state machine
+          ↓
+      AuthorizedAction
+          ↓
+      ACE/HKCS/ARM (Authority Layer)
+          ↓
+      Governance (ACM/RCM/BCA)
+          ↓
+      Reality (RR execution)
+```
+
+**Key insight**: No way around AAGA. No alternate paths.
+
+---
+
+## VIII. Performance Characteristics
+
+### Latency Budget for NKC
+
+```
+| Component        | Latency | Notes                      |
+|------------------|---------|----------------------------|
+| Event pop        | ~0.1 ms | Memory operation           |
+| Identity verify  | ~0.2 ms | Hash lookup                |
+| Delegation load  | ~0.3 ms | Delegation state table     |
+| Lease lookup     | ~0.5 ms | Lease binding table        |
+| Scope check      | ~0.3 ms | Lease scope evaluation     |
+| Expiry check     | ~0.1 ms | Timestamp comparison       |
+| ArAction create  | ~0.2 ms | Memory allocation          |
+| AAGA FSM step    | ~0.5 ms | State transition + checks  |
+|————————— TOTAL   | ~2.2 ms | Per-event kernel overhead  |
+```
+
+**Total NKC time: ~2-3 ms per event**
+
+---
+
+## IX. Error Cases
+
+### Case 1: Invalid Actor ID
+
+```
+Input: KernelEvent with actor_id = "unknown@realm"
+
+Process:
+  actor_record = delegation_table.get(actor_id)
+  if (!actor_record) {
+    AAGA.state = Rejected
+    event.drop()
+    return
+  }
+```
+
+### Case 2: Expired Lease
+
+```
+Input: ArAction with lease_id pointing to expired lease
+
+AAGA checks: lease.expiry < now
+  → AAGA.state = LeaseBound fails
+  → AAGA transitions to Rejected
+  → Event discarded
+```
+
+### Case 3: Scope Mismatch
+
+```
+Lease: {
+  scope: [read_only, file_path=/data]
+}
+
+Intent: write to /data/secret
+
+AAGA matrix checks:
+  right_class (write) not in lease.scope.permissions
+  → Matrix check fails
+  → AAGA.state = MatrixChecked fails
+  → AAGA → Rejected
+```
+
+---
+
+## X. Canonical Guarantees
+
+### Theorem NK-01: No Silent Execution
+
+```
+∀ event ∈ KernelQueue:
+  (event processed) → (∃ AuthorizedAction ∨ event rejected)
+  
+∧ (no execution without explicit AuthorizedAction)
+```
+
+### Theorem NK-02: Lease Binding Immutable
+
+```
+∀ action ∈ AuthorizedAction:
+  lease_id = constant from bind time
+  
+∧ lease_id cannot be changed mid-action
+```
+
+### Theorem NK-03: Deterministic Replay
+
+```
+same_input ∧ same_delegation_state ∧ same_leases
+  → same_ArAction_output
+  → same_authority_level
+  → same downstream decision
+```
+
+---
+
+## XI. Integration Points
+
+### Upstream: RAC
+
+RAC sends `KernelEvent` to NKC event loop.
+
+```
+RAC → Envelope transport
+    → KernelEvent wrapper
+    → NKC queue
+```
+
+### Downstream: ACE/HKCS/ARM
+
+NKC outputs `AuthorizedAction` to Authority Layer.
+
+```
+NKC → AuthorizedAction
+    → ACE (constitutional check)
+    → HKCS (capability check)
+    → ARM (right check)
+    → AuthorityVerdict
+```
+
+---
+
+## XII. Conclusion
+
+**NKC is the heart of ROSA's authority-first architecture.**
+
+It answers the fundamental question: **"Should this execute?"**
+
+By design:
+- ✅ Non-bypassable (single gate)
+- ✅ Deterministic (formal FSM)
+- ✅ Auditable (full state trail)
+- ✅ Secure (no implicit authority)
+- ✅ Fast (~2ms overhead)
+
+Position: **Layer 3 of ROSA 10-layer stack**
+
+Downstream use: Authority and Governance layers depend on correct NKC gate decisions.

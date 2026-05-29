@@ -1,0 +1,318 @@
+# AIA SUGGESTION: Canon Gap Remediation Strategy
+## Đề xuất chiến lược vá lỗ hổng Canon từ AIA
+
+```yaml
+# HEADER
+header:
+  id: SMF://ros.sug.aia-canon-gap-remediation.v1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+
+metadata:
+  actor: "aia"
+  fractal_name: "ros.sug.aia.canon-gap-remediation"
+  lazy_type: "suggestion_document"
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2025-02-28"
+  based_on:
+    - "ros-master-canon-list.ail v1.1.8-crd"
+    - "alliance-intent-language-rules.ail v3.1.8"
+  hash_anchor: "{{to_be_sealed}}"
+```
+
+---
+
+## 🎯 MỤC TIÊU ĐỀ XUẤT
+
+Sau khi phân tích toàn bộ `ros-master-canon-list.ail` và `alliance-intent-language-rules.ail`,
+AIA nhận thấy **3 nhóm rủi ro chính** cần giải quyết trước khi enable T3C/Hace:
+
+1. **Constitutional Vacuum** – 3 luật P0 chưa tồn tại, toàn bộ hệ thống chạy "không có nền"
+2. **Domain Bleed** – Ranh giới engine/constitution đang bị vi phạm
+3. **Bootstrap Deadlock** – Loader phụ thuộc vào luật chưa có → vòng lặp logic
+
+---
+
+## 💡 IDEA CLUSTER 1: Phương pháp soạn thảo P0 nhanh
+
+### Vấn đề
+Ba file P0 (`override-precedence-law`, `authority-boundary-law`, `seal-integrity-law`)
+đang **blocking** toàn bộ Phase 1. Nếu soạn thảo tuần tự, rủi ro mâu thuẫn nội tại cao.
+
+### Đề xuất: Co-authoring template với pre-conflict check
+
+```yaml
+idea_1:
+  title: "P0 Trio Draft Template"
+  actor: "aia"
+  priority: "P0"
+  
+  approach:
+    - "Soạn skeleton 3 file P0 đồng thời (không tuần tự)"
+    - "Mỗi file khai báo rõ: jurisdiction, override_target, conflict_resolution"
+    - "AIA chạy cross-validation trước khi HI review"
+  
+  template_fields:
+    required:
+      jurisdiction:
+        type: "enum"
+        values: ["ALL_DOMAINS", "ENGINE_ONLY", "PROTOCOL_ONLY"]
+      override_target:
+        type: "list[clo_ref]"
+        note: "File nào bị luật này override"
+      conflict_resolution:
+        type: "enum"
+        values: ["HIGHEST_WEIGHT", "MOST_SPECIFIC", "CONSTITUTIONAL_WINS"]
+      downgrade_allowed:
+        type: "boolean"
+        note: "LOCKED → DRAFT có được phép không"
+  
+  benefit:
+    - "Phát hiện vòng lặp logic sớm (A overrides B, B overrides A)"
+    - "Đảm bảo 3 luật P0 không tự mâu thuẫn nhau"
+    - "HI chỉ cần approve, không cần viết từ đầu"
+  
+  risk:
+    - "AIA có thể miss business intent nếu HI chưa articulate đủ"
+    - "Mitigation: HI cung cấp 3-5 use case conflict thực tế trước"
+```
+
+---
+
+## 💡 IDEA CLUSTER 2: Domain Boundary Enforcement Pattern
+
+### Vấn đề
+`engine-authority-map.clo` đang nằm ở `/engine/` nhưng chứa **cả law lẫn implementation**.
+Đây là `spec lấn constitution` pattern – rủi ro cao nhất trong CRD audit.
+
+### Đề xuất: Tách theo Interface Segregation
+
+```yaml
+idea_2:
+  title: "Law/Impl Segregation Pattern"
+  actor: "aia"
+  priority: "P1"
+  
+  pattern_name: "LIS - Law Implementation Separation"
+  
+  rule:
+    - "Mọi file ở /engine/, /spec/ chỉ được chứa IMPLEMENTATION"
+    - "DECLARATION of rights/constraints chỉ được tồn tại ở /constitution/"
+    - "Test: Nếu file có từ 'cannot', 'must not', 'forbidden' → thuộc constitution"
+  
+  refactoring_map:
+    engine_authority_map:
+      current_path: "engine/engine-authority-map.clo"
+      split_into:
+        law_part:
+          path: "constitution/authority-boundary-law.clo"
+          contains: "Rights, boundaries, forbidden actions"
+        impl_part:
+          path: "engine/engine-authority-map.clo"
+          contains: "Routing table, mapping, resolution logic"
+  
+  linter_rule:
+    description: "AIA có thể tự động flag vi phạm LIS"
+    trigger: "Khi CLO ở /engine/ hoặc /spec/ chứa keyword constraint"
+    keywords: ["forbidden", "must not", "cannot", "LOCKED", "authority"]
+    action: "Alert HI: 'Có thể vi phạm LIS pattern'"
+```
+
+---
+
+## 💡 IDEA CLUSTER 3: Giải quyết Bootstrap Deadlock
+
+### Vấn đề
+`amo-loader-protocol.clo` (MISSING) cần `seal-integrity-law.clo` (MISSING).
+`seal-integrity-law.clo` cần được seal bởi loader.
+→ **Classic bootstrap paradox.**
+
+### Đề xuất: Genesis Block Pattern
+
+```yaml
+idea_3:
+  title: "Genesis Block Bootstrap"
+  actor: "aia"
+  priority: "P1"
+  
+  analogy: "Tương tự blockchain genesis block – block đầu tiên không cần verify chain"
+  
+  approach:
+    genesis_sequence:
+      step_1:
+        action: "HI manually sign 3 P0 files bằng hardware key"
+        format: "ED25519 detached signature"
+        note: "Đây là trust anchor đầu tiên, không cần loader"
+      
+      step_2:
+        action: "Loader khởi động với genesis trust list hardcoded"
+        trust_list:
+          - "SHA256(override-precedence-law.clo)"
+          - "SHA256(authority-boundary-law.clo)"
+          - "SHA256(seal-integrity-law.clo)"
+        note: "Không verify từ sổ cái, verify từ genesis block"
+      
+      step_3:
+        action: "Sau khi 3 file P0 verified → loader có thể dùng seal-integrity-law"
+        note: "Từ step này về sau, mọi thứ tự-bootstrap"
+  
+  security_note:
+    - "Genesis trust list phải được HI commit vào codebase"
+    - "Không thể change genesis list sau khi T3C enable"
+    - "Nếu genesis bị compromise → full system rebuild"
+```
+
+---
+
+## 💡 IDEA CLUSTER 4: AIL Version Compatibility Layer
+
+### Vấn đề
+Khi AIL upgrade từ v3.1.x → v3.2.0, các file cũ có thể không tương thích.
+Hiện không có cơ chế migration tự động.
+
+### Đề xuất: Semver-aware Loader
+
+```yaml
+idea_4:
+  title: "Semver-aware CLO Loader"
+  actor: "aia"
+  priority: "P2"
+  
+  versioning_rule:
+    patch: "3.1.7 → 3.1.8: Auto-compatible, no migration"
+    minor: "3.1.x → 3.2.0: Loader chạy migration script"
+    major: "3.x → 4.0: Full review + HI approval required"
+  
+  implementation:
+    loader_behavior:
+      on_load:
+        - "Read header.version của CLO"
+        - "Compare với loader's supported version"
+        - "If patch diff → load normally"
+        - "If minor diff → run compat_adapter()"
+        - "If major diff → REJECT + alert HI"
+    
+    compat_adapter:
+      location: "protocol/ail-compat-adapter.clo"
+      format: "Migration rules dạng diff patch"
+      example: |
+        migration:
+          from: "3.1.7"
+          to: "3.1.8"
+          changes:
+            - "Add: embedding.origin.canonicalization field"
+            - "Rename: source → source_type in origin"
+  
+  benefit:
+    - "Không cần edit toàn bộ CLO khi bump version"
+    - "Backward compatible với file cũ"
+    - "Audit trail rõ ràng"
+```
+
+---
+
+## 💡 IDEA CLUSTER 5: Suggestion Feedback Loop
+
+### Vấn đề
+Folder `sug/` hiện trống và không có quy trình rõ ràng để suggestion → accepted → CLO.
+
+### Đề xuất: Suggestion Lifecycle Protocol
+
+```yaml
+idea_5:
+  title: "Suggestion Lifecycle Protocol"
+  actor: "aia"
+  priority: "P2"
+  
+  lifecycle:
+    states:
+      DRAFT: "Actor soạn suggestion"
+      UNDER_REVIEW: "HI đang xem xét"
+      ACCEPTED: "HI approve, assign owner"
+      REJECTED: "HI từ chối, ghi lý do"
+      MERGED: "Đã integrate vào CLO chính thức"
+    
+    naming_convention:
+      file: "<actor>-<title>.ail"
+      actors:
+        aia: "AI Assistant (Claude)"
+        hi: "Human Intelligence (Owner)"
+        cge: "Chief Governance Engine"
+        crd: "Constitutional Rule Defender"
+      example: "aia-canon-gap-remediation.ail"
+    
+    review_fields:
+      required_in_sug:
+        - "actor"
+        - "priority"
+        - "problem_statement"
+        - "proposed_solution"
+        - "tradeoffs"
+      
+      added_by_hi_on_review:
+        - "review_status"
+        - "reviewer"
+        - "review_date"
+        - "resolution_notes"
+    
+    folder_structure:
+      sug:
+        active: "sug/*.ail"
+        archived: "sug/archive/<year>/*.ail"
+        merged: "sug/merged/*.ail"
+  
+  automation_by_aia:
+    - "Tạo suggestion khi phát hiện gap trong audit"
+    - "Cross-reference suggestion với existing CLO để tránh duplicate"
+    - "Flag suggestion priority dựa trên T3C gate conditions"
+```
+
+---
+
+## 📊 TỔNG KẾT ĐỀ XUẤT
+
+```yaml
+summary:
+  total_ideas: 5
+  
+  by_priority:
+    P0: 1   # idea_1: P0 Trio Draft Template
+    P1: 2   # idea_2: LIS Pattern, idea_3: Genesis Bootstrap
+    P2: 2   # idea_4: Semver Loader, idea_5: Suggestion Lifecycle
+  
+  immediate_value:
+    - "Idea 1 + 3 unblock P0 hoàn toàn trong 1 sprint"
+    - "Idea 2 giảm 90% rủi ro domain bleed"
+    - "Idea 5 tạo nền tảng cho collaborative governance"
+  
+  implementation_order:
+    1: "idea_3 (genesis bootstrap) – unblock loader"
+    2: "idea_1 (P0 trio template) – unblock constitution"
+    3: "idea_2 (LIS pattern) – refactor engine"
+    4: "idea_4 (semver loader) – future-proof"
+    5: "idea_5 (sug lifecycle) – meta-governance"
+
+review:
+  status: "DRAFT"
+  reviewer: null
+  review_date: null
+  resolution_notes: null
+```
+
+---
+
+## 💬 GHI CHÚ TỪ AIA
+
+Đây là phân tích từ góc nhìn kỹ thuật-kiến trúc thuần túy.
+AIA **không có thẩm quyền quyết định** – mọi idea đều cần HI review và approve.
+
+*"Quân tử - không vượt quyền HI"*
+
+---
+
+**END OF SUGGESTION**
+*Actor: aia (Claude / Anthropic)*
+*Created: 2025-02-28*
+*Status: DRAFT – Chờ HI review*

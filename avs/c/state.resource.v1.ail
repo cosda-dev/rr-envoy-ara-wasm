@@ -1,0 +1,165 @@
+---
+header:
+  id: AVS://state.resource.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+---
+
+# Artifact State & Resource Canon (ASR) v1.0
+
+## Tổng quan
+
+**ASR** chuẩn hóa cách artifact quản lý state và truy cập resource. Đảm bảo artifact stateless/bounded-state, resource externalized và runtime deterministic.
+
+## State Model
+
+```yaml
+state_types:
+  ephemeral_state:
+    lifetime: Trong runtime execution
+    storage: Memory only
+    example: Temp variables, computation
+    cleanup: Destroyed after execution
+    
+  session_state:
+    lifetime: Trong ASO session
+    storage: Session context
+    example: User session, UI state
+    cleanup: Session ends
+    
+  persisted_state:
+    lifetime: Permanent
+    storage: Poly/SRB/declared storage
+    example: User prefs, cached data
+    cleanup: Manual or policy-based
+```
+
+## State Lifecycle
+
+```
+Artifact execute
+   ↓
+Create ephemeral state (memory)
+   ↓
+Optional session state (ASO context)
+   ↓
+Optional persist (if declared)
+   ↓
+Cleanup ephemeral
+```
+
+## Resource Model
+
+⚠️ **Resource luôn externalized**
+
+```yaml
+artifact_contains:
+  yes:
+    - URI reference
+    - Embed code (small)
+    - Resource metadata
+    
+  no:
+    - Media files
+    - Large datasets
+    - Binary assets
+```
+
+## Resource Types
+
+```yaml
+resource_types:
+  dataset:
+    storage: Poly storage, SRB
+    uri: "poly://dataset/market_2024"
+    
+  media:
+    storage: CDN, Helio
+    uri: "https://cdn.hace.studio/img.png"
+    
+  asset:
+    storage: CDN, local cache
+    uri: "cdn://asset/icon_pack"
+    
+  service:
+    storage: N/A
+    uri: "https://api.service.com/v1"
+```
+
+## Resource Access Flow
+
+```
+Artifact requests resource
+   ↓
+SHK hook intercepts
+   ↓
+ASG policy check
+   ↓
+Resource declared? (YES/NO)
+   ↓
+ASR resolver fetches
+   ↓
+Runtime injects
+```
+
+## Storage Layers
+
+```yaml
+storage_layers:
+  SRB:
+    name: Sand Resource Base
+    scope: Local device
+    uri: "srb://local/*"
+    
+  Poly:
+    name: Poly Ledger Storage
+    scope: Distributed
+    uri: "poly://dataset/*"
+    
+  CDN:
+    name: Content Delivery Network
+    scope: External cloud
+    uri: "https://cdn.domain/*"
+    
+  Helio:
+    name: Helio Cloud Storage
+    scope: Organization
+    uri: "ho://helio/storage/*"
+```
+
+## URI Schemes
+
+```yaml
+uri_schemes:
+  poly: "poly://{type}/{id}"
+  srb: "srb://local/{path}"
+  cdn: "cdn://{service}/{path}"
+  https: "https://{domain}/{path}"
+  ho: "ho://{service}/{path}"
+```
+
+## Resource Sandbox
+
+```yaml
+sandbox:
+  restriction:
+    - Only declared resources
+    - Out of scope → denied
+    - All access via SHK hooks
+  
+  violation:
+    action: Deny access
+    log: Security violation
+```
+
+## Canonical Principles
+
+1. Artifact Minimal State
+2. Resource Externalized
+3. Storage Authority Controlled
+4. Runtime Deterministic
+
+---
+**Canon ID:** `RC://avs.state-resource.v1.0.canon`

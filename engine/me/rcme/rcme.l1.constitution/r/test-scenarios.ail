@@ -1,0 +1,112 @@
+# rcme.l1.constitution — Runtime Resources
+
+```yaml
+header:
+  rfn: "rcme.l1.constitution"
+  layer: "Runtime"
+```
+
+---
+
+## Test Scenarios
+
+```yaml
+test_scenarios:
+
+  scenario_01_valid_lineage:
+    name: "RC với lineage hợp lệ 3 hops"
+    input:
+      rc_domain: "RC://did:era5:app/content/v1"
+      lineage_path:
+        - "RC://did:era5:app/content/v1"
+        - "RC://did:era5:sovereign/gov/l2/v1"
+        - "RC://did:era5:sovereign/gov/l1/v2.4.0"
+      all_seals: "VALID"
+    expected:
+      granted: true
+      validated_lineage_hops: 3
+
+  scenario_02_broken_seal_hop2:
+    name: "Broken seal tại hop 2"
+    input:
+      lineage_path: ["RC_APP", "RC_L2 (seal INVALID)", "RC_L1"]
+    expected:
+      granted: false
+      deny_reason: "AUTHORITY_DENIED"
+
+  scenario_03_no_path_to_l1:
+    name: "Lineage không reach RC-L1"
+    input:
+      lineage_path: ["RC_APP", "RC_L2", null]
+    expected:
+      granted: false
+      deny_reason: "AUTHORITY_DENIED"
+
+  scenario_04_spawn_ceiling_violation:
+    name: "Child có scope vượt parent"
+    input:
+      child_scopes: "[execute, produce, federate]"
+      parent_scopes: "[execute, produce]"
+    expected:
+      granted: false
+      deny_reason: "AUTHORITY_DENIED"
+
+  scenario_05_expired_rc:
+    name: "RC đã hết TTL"
+    input:
+      hard_expiry: "epoch_1000"
+      current_epoch: "epoch_2000"
+      domain: "RC://did:era5:app/content/v1"
+    expected:
+      granted: false
+      deny_reason: "EXPIRED"
+
+  scenario_06_l1_perpetual_exception:
+    name: "RC-L1 được phép PERPETUAL"
+    input:
+      hard_expiry: null
+      domain: "RC://did:era5:sovereign/gov/l1/v2.4.0"
+    expected:
+      ttl_check: "PASS (exception)"
+
+  scenario_07_max_depth:
+    name: "Lineage depth = 32 (boundary)"
+    input:
+      lineage_depth: 32
+      all_seals: "VALID"
+    expected:
+      granted: true
+
+  scenario_08_over_max_depth:
+    name: "Lineage depth > 32 (overflow)"
+    input:
+      lineage_depth: 33
+    expected:
+      granted: false
+      deny_reason: "AUTHORITY_DENIED"
+```
+
+---
+
+## Authority Topology Fixture
+
+```yaml
+mock_topology:
+  RC_L1:
+    domain: "RC://did:era5:sovereign/gov/l1/v2.4.0"
+    parent: null
+    ttl: PERPETUAL
+    seal: VALID
+  
+  RC_L2:
+    domain: "RC://did:era5:sovereign/gov/l2/v1"
+    parent: "RC_L1"
+    ttl: "10000 epochs"
+    seal: VALID
+  
+  RC_C_APP:
+    domain: "RC://did:era5:app/content/v1"
+    parent: "RC_L2"
+    ttl: "1000 epochs"
+    seal: VALID
+```

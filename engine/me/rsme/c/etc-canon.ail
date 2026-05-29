@@ -1,0 +1,820 @@
+# ETC CANON v1.0
+## Executor Telemetry Canon - Chuẩn hóa Telemetry
+
+```yaml
+# HEADER
+header:
+  id: RC://hace.etc.canon.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "hace.engine.etc.canon"
+  lazy_type: "telemetry_specification"
+  version: "1.0.0"
+  created: "2026-03-05"
+  sealed_by: "CRD"
+  hash_anchor: "{{to_be_sealed}}"
+  
+dependencies:
+  canon:
+    - "rsme-canon.ail"
+    - "erc-canon.ail"
+```
+
+---
+
+## 🎯 TRIẾT LÝ
+
+### ETC là "Bằng chứng hiệu năng"
+
+```yaml
+philosophy:
+  definition: |
+    ETC chuẩn hóa hệ thống telemetry cho mọi executor trong AA Runtime Economy.
+    Telemetry là bằng chứng định lượng về khả năng thực thi của executor.
+    
+  core_principles:
+    - name: "Deterministic Metrics"
+      value: "Metrics phải tính toán được xác định, không ngẫu nhiên"
+      
+    - name: "Signed Telemetry"
+      value: "Mọi telemetry record phải được ký bởi executor"
+      
+    - name: "Audit-able Trail"
+      value: "Telemetry history phải lưu trữ bất biến"
+      
+    - name: "Real-time + Aggregate"
+      value: "Hỗ trợ cả real-time metrics và aggregate windows"
+```
+
+---
+
+## 📊 TELEMETRY ENTITY
+
+### Telemetry Record Schema
+
+```yaml
+telemetry_record:
+  fields:
+    telemetry_id:
+      type: string
+      unique: true
+      pattern: "tel:<timestamp>:<executor_id>:<execution_id>"
+      example: "tel:1709632800:stripe-v4:exec-abc123"
+      
+    timestamp:
+      type: datetime
+      format: "ISO8601"
+      timezone: "UTC"
+      required: true
+      
+    executor_id:
+      type: string
+      required: true
+      description: "Executor identity"
+      
+    feature_id:
+      type: string
+      pattern: "rfn:..."
+      required: true
+      description: "RFN được execute"
+      
+    execution_id:
+      type: string
+      unique: true
+      required: true
+      description: "Execution instance ID"
+      
+    execution_context:
+      type: object
+      fields:
+        target: string
+        runtime: string
+        jurisdiction: string
+        
+    signature:
+      type: string
+      algorithm: "ED25519"
+      required: true
+      description: "Executor signature over record"
+```
+
+---
+
+## ⚡ PERFORMANCE METRICS
+
+### Latency & Throughput
+
+```yaml
+performance_metrics:
+  latency_ms:
+    type: float
+    unit: "milliseconds"
+    description: "End-to-end execution latency"
+    measurement: "p50, p95, p99"
+    
+    normalization:
+      formula: "latency_score = 1 / (1 + latency_ms)"
+      output_range: [0, 1]
+      
+    aggregation:
+      method: "weighted_percentile"
+      weights:
+        p50: 0.5
+        p95: 0.3
+        p99: 0.2
+        
+  throughput:
+    type: float
+    unit: "operations_per_second"
+    description: "Sustained throughput capacity"
+    
+    normalization:
+      formula: "throughput_score = normalize(throughput, min_val, max_val)"
+      output_range: [0, 1]
+      
+  execution_time_ms:
+    type: float
+    unit: "milliseconds"
+    description: "Pure execution time (excluding queue wait)"
+    
+  queue_wait_ms:
+    type: float
+    unit: "milliseconds"
+    description: "Time spent in queue before execution"
+```
+
+---
+
+## ❌ ERROR METRICS
+
+### Error Tracking
+
+```yaml
+error_metrics:
+  error_ratio:
+    type: float
+    range: [0, 1]
+    description: "Failed executions / Total executions"
+    
+    calculation:
+      formula: "error_ratio = failure_count / total_executions"
+      window: "7 days"
+      
+    normalization:
+      formula: "reliability_score = 1 - error_ratio"
+      
+  failure_count:
+    type: integer
+    description: "Total number of failed executions"
+    
+    categorization:
+      transient_failures:
+        description: "Temporary failures (network, timeout)"
+        recoverable: true
+        
+      permanent_failures:
+        description: "Logic errors, invalid input"
+        recoverable: false
+        
+      fatal_errors:
+        description: "Crashes, panics, corruption"
+        severity: "critical"
+        
+  retry_count:
+    type: integer
+    description: "Number of retry attempts"
+    
+  fatal_errors:
+    type: integer
+    description: "Unrecoverable errors causing executor crash"
+    severity: "critical"
+    
+  error_codes:
+    type: array
+    items: string
+    description: "Error code distribution"
+    
+  mean_time_to_failure:
+    type: float
+    unit: "hours"
+    description: "MTTF metric"
+    
+  mean_time_to_recovery:
+    type: float
+    unit: "minutes"
+    description: "MTTR metric"
+```
+
+---
+
+## 🔋 ENERGY METRICS
+
+### Energy Consumption
+
+```yaml
+energy_metrics:
+  energy_consumption:
+    type: float
+    unit: "nano_fuel"
+    description: "Energy per execution unit"
+    
+    normalization:
+      formula: "energy_efficiency_score = 1 / (1 + energy_consumption)"
+      output_range: [0, 1]
+      
+  cpu_usage:
+    type: float
+    range: [0, 1]
+    description: "Average CPU utilization"
+    
+  memory_usage:
+    type: float
+    unit: "megabytes"
+    description: "Peak memory usage"
+    
+  io_usage:
+    type: object
+    fields:
+      disk_read_mb:
+        type: float
+      disk_write_mb:
+        type: float
+      network_rx_mb:
+        type: float
+      network_tx_mb:
+        type: float
+        
+  gpu_usage:
+    type: float
+    range: [0, 1]
+    description: "GPU utilization (if applicable)"
+    optional: true
+    
+  power_draw_watts:
+    type: float
+    unit: "watts"
+    description: "Average power consumption"
+    optional: true
+```
+
+---
+
+## 💪 CAPACITY METRICS
+
+### Workload Capacity
+
+```yaml
+capacity_metrics:
+  max_parallel_tasks:
+    type: integer
+    description: "Maximum concurrent executions"
+    
+  active_tasks:
+    type: integer
+    description: "Current active executions"
+    
+  queue_depth:
+    type: integer
+    description: "Number of tasks waiting in queue"
+    
+  utilization_rate:
+    type: float
+    range: [0, 1]
+    description: "active_tasks / max_parallel_tasks"
+    
+    calculation:
+      formula: "utilization = active_tasks / max_parallel_tasks"
+      
+    normalization:
+      formula: "capacity_score = (max_parallel_tasks - active_tasks) / max_parallel_tasks"
+      description: "Higher score = more available capacity"
+      
+  backpressure:
+    type: boolean
+    description: "Is executor experiencing backpressure?"
+    
+  scaling_factor:
+    type: float
+    description: "Current scale multiplier (1.0 = baseline)"
+    range: [0.1, 10.0]
+```
+
+---
+
+## 🛡️ RELIABILITY METRICS
+
+### Uptime & Availability
+
+```yaml
+reliability_metrics:
+  uptime_ratio:
+    type: float
+    range: [0, 1]
+    description: "Time online / Total time"
+    
+    calculation:
+      window: "30 days"
+      formula: "uptime_ratio = uptime_seconds / total_seconds"
+      
+  availability:
+    type: float
+    range: [0, 1]
+    description: "Successful requests / Total requests"
+    
+    sla_targets:
+      tier_1: 0.9999  # 99.99% (4 nines)
+      tier_2: 0.999   # 99.9% (3 nines)
+      tier_3: 0.99    # 99% (2 nines)
+      
+  timeout_events:
+    type: integer
+    description: "Number of timeout occurrences"
+    
+  circuit_breaker_trips:
+    type: integer
+    description: "Number of circuit breaker activations"
+    
+  health_check_failures:
+    type: integer
+    description: "Failed health checks"
+```
+
+---
+
+## 🔐 SECURITY METRICS
+
+### Security Indicators
+
+```yaml
+security_metrics:
+  authentication_failures:
+    type: integer
+    description: "Failed auth attempts"
+    
+  authorization_denials:
+    type: integer
+    description: "Access denied events"
+    
+  ssl_cert_expiry_days:
+    type: integer
+    description: "Days until SSL cert expires"
+    alert_threshold: 30
+    
+  vulnerability_count:
+    type: integer
+    description: "Known CVEs affecting executor"
+    severity_breakdown:
+      critical: integer
+      high: integer
+      medium: integer
+      low: integer
+      
+  last_security_scan:
+    type: datetime
+    description: "Timestamp of last security audit"
+```
+
+---
+
+## 📈 TELEMETRY AGGREGATION
+
+### Time Window Aggregation
+
+```yaml
+aggregation:
+  windows:
+    real_time:
+      duration: "5 minutes"
+      description: "Near real-time metrics"
+      
+    short_term:
+      duration: "1 hour"
+      description: "Recent performance"
+      
+    medium_term:
+      duration: "24 hours"
+      description: "Daily patterns"
+      
+    long_term:
+      duration: "7 days"
+      description: "Weekly trends"
+      
+  methods:
+    mean:
+      description: "Average value"
+      
+    percentile:
+      values: [50, 95, 99]
+      description: "Percentile distribution"
+      
+    sum:
+      description: "Total count"
+      
+    max:
+      description: "Peak value"
+      
+    min:
+      description: "Minimum value"
+```
+
+### Aggregated Telemetry Bundle
+
+```yaml
+telemetry_bundle:
+  fields:
+    executor_id:
+      type: string
+      
+    reporting_window:
+      type: object
+      fields:
+        start: datetime
+        end: datetime
+        duration: string
+        
+    aggregated_metrics:
+      avg_latency_ms:
+        type: float
+        
+      p95_latency_ms:
+        type: float
+        
+      p99_latency_ms:
+        type: float
+        
+      avg_throughput:
+        type: float
+        
+      total_executions:
+        type: integer
+        
+      total_failures:
+        type: integer
+        
+      avg_error_ratio:
+        type: float
+        
+      avg_energy_consumption:
+        type: float
+        
+      avg_cpu_usage:
+        type: float
+        
+      avg_memory_usage:
+        type: float
+        
+      avg_utilization:
+        type: float
+        
+      uptime_ratio:
+        type: float
+```
+
+---
+
+## 🎯 NORMALIZATION RULES
+
+### Score Normalization
+
+```yaml
+normalization:
+  method: "min_max_scaling"
+  
+  formulas:
+    latency_score:
+      input: "latency_ms"
+      formula: "1 / (1 + latency_ms)"
+      output_range: [0, 1]
+      note: "Lower latency = higher score"
+      
+    throughput_score:
+      input: "throughput"
+      formula: "(throughput - min_throughput) / (max_throughput - min_throughput)"
+      output_range: [0, 1]
+      note: "Higher throughput = higher score"
+      
+    reliability_score:
+      input: "error_ratio"
+      formula: "1 - error_ratio"
+      output_range: [0, 1]
+      note: "Lower error = higher score"
+      
+    energy_efficiency_score:
+      input: "energy_consumption"
+      formula: "1 / (1 + energy_consumption)"
+      output_range: [0, 1]
+      note: "Lower energy = higher score"
+      
+    capacity_score:
+      input: "utilization_rate"
+      formula: "1 - utilization_rate"
+      output_range: [0, 1]
+      note: "Lower utilization = more available capacity"
+```
+
+---
+
+## 🔐 TELEMETRY SECURITY
+
+### Signature Verification
+
+```yaml
+security:
+  signature_required: true
+  
+  algorithm:
+    type: "ED25519"
+    key_length: 256
+    
+  signing_process:
+    1: "Executor serializes telemetry record"
+    2: "Executor computes SHA256 hash"
+    3: "Executor signs hash with private key"
+    4: "Signature attached to record"
+    
+  verification_process:
+    1: "Receiver extracts signature"
+    2: "Receiver computes SHA256 hash"
+    3: "Receiver verifies signature with executor public key"
+    4: "Accept if valid, reject if invalid"
+    
+  action_on_invalid:
+    - reject_telemetry
+    - log_security_event
+    - alert_governance
+    - blacklist_executor_if_repeated
+```
+
+### Tampering Detection
+
+```yaml
+tampering_detection:
+  integrity_checks:
+    - signature_verification
+    - timestamp_freshness
+    - sequential_consistency
+    - schema_validation
+    
+  anomaly_detection:
+    - statistical_outliers
+    - impossible_values
+    - temporal_inconsistency
+    
+  action_on_detection:
+    - quarantine_record
+    - investigate_executor
+    - notify_crd
+```
+
+---
+
+## 📊 RSME INTEGRATION
+
+### How RSME Uses ETC
+
+```yaml
+rsme_integration:
+  data_flow:
+    1: "Executors report telemetry to ETC Registry"
+    2: "ETC Registry stores and aggregates"
+    3: "RSME queries ETC for metrics"
+    4: "RSME normalizes scores"
+    5: "RSME ranks executors"
+    
+  query_interface:
+    function: "get_executor_metrics"
+    
+    parameters:
+      executor_id: string
+      window: "7d | 24h | 1h | 5m"
+      metrics: ["latency", "error_ratio", "energy", "capacity"]
+      
+    returns:
+      aggregated_metrics: object
+      normalized_scores: object
+      
+  caching:
+    enabled: true
+    ttl: 300  # 5 minutes
+    invalidation_events:
+      - new_telemetry_batch
+      - executor_status_change
+```
+
+---
+
+## 🔄 TELEMETRY LIFECYCLE
+
+### Collection Flow
+
+```yaml
+lifecycle:
+  collection:
+    1_execution:
+      description: "ARE Runtime executes feature"
+      
+    2_measurement:
+      description: "ARE collects metrics during execution"
+      
+    3_signing:
+      description: "Executor signs telemetry record"
+      
+    4_submission:
+      description: "Telemetry sent to ETC Registry"
+      
+    5_verification:
+      description: "ETC verifies signature"
+      
+    6_storage:
+      description: "Store in time-series database"
+      
+    7_aggregation:
+      description: "Aggregate into windows"
+      
+    8_availability:
+      description: "Available for RSME queries"
+```
+
+---
+
+## 💾 STORAGE SCHEMA
+
+### Time-Series Storage
+
+```yaml
+storage:
+  database_type: "time_series_db"
+  
+  retention_policy:
+    real_time: "24 hours"
+    aggregated_hourly: "30 days"
+    aggregated_daily: "1 year"
+    aggregated_weekly: "forever (archive)"
+    
+  partitioning:
+    strategy: "time_based"
+    partition_size: "1 day"
+    
+  indexing:
+    primary_key: [timestamp, executor_id]
+    secondary_indexes:
+      - executor_id
+      - feature_id
+      - execution_id
+```
+
+---
+
+## 📈 DASHBOARD METRICS
+
+### Observability
+
+```yaml
+dashboards:
+  executor_performance:
+    metrics:
+      - latency_p50_p95_p99
+      - throughput_over_time
+      - error_rate_over_time
+      - energy_consumption_trend
+      
+  executor_health:
+    metrics:
+      - uptime_ratio
+      - availability_sla
+      - error_count_by_type
+      - timeout_events
+      
+  capacity_planning:
+    metrics:
+      - utilization_heatmap
+      - queue_depth_over_time
+      - scaling_events
+      - backpressure_incidents
+      
+  comparative:
+    metrics:
+      - executor_ranking_by_latency
+      - executor_ranking_by_reliability
+      - cost_efficiency_comparison
+```
+
+---
+
+## ⚠️ ALERTING RULES
+
+### Alert Conditions
+
+```yaml
+alerts:
+  critical:
+    high_error_ratio:
+      condition: "error_ratio > 0.05"
+      threshold: 5%
+      action: "page_oncall"
+      
+    executor_down:
+      condition: "uptime_ratio < 0.9"
+      action: "failover_to_backup"
+      
+    fatal_errors:
+      condition: "fatal_errors > 0"
+      action: "blacklist_executor"
+      
+  warning:
+    elevated_latency:
+      condition: "p95_latency > 2 * baseline"
+      action: "notify_ops"
+      
+    high_utilization:
+      condition: "utilization_rate > 0.8"
+      action: "trigger_autoscale"
+      
+    energy_spike:
+      condition: "energy > 1.5 * avg_energy"
+      action: "investigate"
+```
+
+---
+
+## 🧪 TESTING & VALIDATION
+
+### Telemetry Quality
+
+```yaml
+quality_checks:
+  schema_validation:
+    - required_fields_present
+    - data_types_correct
+    - value_ranges_valid
+    
+  consistency_checks:
+    - timestamp_sequential
+    - metrics_correlation
+    - no_negative_values
+    
+  integrity_checks:
+    - signature_valid
+    - hash_matches
+    - no_tampering_detected
+```
+
+---
+
+## 💬 GOVERNANCE
+
+```yaml
+governance:
+  authority: "CRD (Constitutional Rule Defender)"
+  
+  telemetry_policy:
+    - all_executors_must_report
+    - telemetry_must_be_signed
+    - false_reporting_is_blacklistable
+    
+  privacy:
+    - no_pii_in_telemetry
+    - aggregated_data_only_public
+    - individual_records_governance_only
+    
+  audit:
+    - telemetry_history_immutable
+    - poly_ledger_integration
+    - governance_query_access
+    
+  principle:
+    message: "Quân tử - không vượt quyền HI"
+    rule: "Telemetry là bằng chứng, không phải tuyên bố"
+```
+
+---
+
+## 📊 MTO
+
+```yaml
+mto:
+  vi_to_en:
+    "Đo đạc từ xa": "Telemetry"
+    "Người thực thi": "Executor"
+    "Độ trễ": "Latency"
+    "Thông lượng": "Throughput"
+    "Tỷ lệ lỗi": "Error Ratio"
+    "Năng lượng": "Energy"
+    "Công suất": "Capacity"
+    "Độ tin cậy": "Reliability"
+    
+  context:
+    Telemetry: "Metrics collection system"
+    Executor: "Implementation provider"
+    Metrics: "Performance indicators"
+```
+
+---
+
+**END OF ETC CANON v1.0**
+*Sealed: 2026-03-05*
+*Hash: {{to_be_computed}}*
+*Era: 5-CAFE*

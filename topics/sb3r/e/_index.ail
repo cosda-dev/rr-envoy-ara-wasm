@@ -1,0 +1,218 @@
+---
+header:
+  id: KNOW://sb3r.engine.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+---
+
+# S-B3R — Engine (Rust Canonical Core)
+
+## Crate: sb3r
+## Path: ha:/e/hace/me/sb3r/src/
+
+---
+
+## types.rs
+
+```rust
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct SB3R {
+    pub benefit:        f64,
+    pub risk:           f64,
+    pub responsibility: f64,
+    pub reputation:     f64,
+}
+
+#[derive(Clone, Debug)]
+pub enum Dimension { B, R, Rp, Rt }
+
+pub const DECAY_FACTOR:    f64 = 0.5;
+pub const RISK_AMPLIFIER:  f64 = 1.5;
+pub const MAX_DEPTH:       u32 = 7;
+```
+
+---
+
+## engine.rs (core physics)
+
+```rust
+use crate::types::{SB3R, DECAY_FACTOR, RISK_AMPLIFIER};
+
+/// Tổng hợp S-B3R → scalar value
+pub fn compute(sb3r: &SB3R) -> f64 {
+    sb3r.benefit
+        - sb3r.risk
+        - sb3r.responsibility
+        + sb3r.reputation
+}
+
+/// Scale theo decay + risk amplifier
+pub fn apply_decay(value: f64, depth: u32, is_risk: bool) -> f64 {
+    let base = value * DECAY_FACTOR.powi(depth as i32);
+    if is_risk { base * RISK_AMPLIFIER } else { base }
+}
+
+/// Cap enforcement (RC-SB3R-004)
+pub fn apply_cap(net: f64) -> f64 {
+    net.max(-300.0).min(200.0)
+}
+```
+
+---
+
+## propagation.rs (Fractal Core)
+
+```rust
+use crate::types::{SB3R, Dimension, MAX_DEPTH};
+use crate::engine::apply_decay;
+
+pub struct PropagationResult {
+    pub target_id: String,
+    pub depth:     u32,
+    pub value:     f64,
+    pub direction: Direction,
+}
+
+pub enum Direction { Up, Down }
+
+/// Lan truyền SB3R lên cây FAM
+pub fn propagate_up<F>(
+    start:      &str,
+    dimension:  &Dimension,
+    base_value: f64,
+    get_parent: &mut F,
+) -> Vec<PropagationResult>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    let mut results = Vec::new();
+    let mut current = start.to_string();
+    let mut depth   = 0u32;
+    let is_risk     = matches!(dimension, Dimension::R);
+
+    while depth < MAX_DEPTH {
+        match get_parent(&current) {
+            None => break,
+            Some(parent) => {
+                depth += 1;
+                let value = apply_decay(base_value, depth, is_risk);
+                results.push(PropagationResult {
+                    target_id: parent.clone(),
+                    depth,
+                    value,
+                    direction: Direction::Up,
+                });
+                current = parent;
+            }
+        }
+    }
+    results
+}
+
+/// Lan truyền Rp xuống (cha → con)
+pub fn propagate_down<F>(
+    start:        &str,
+    base_value:   f64,
+    get_children: &mut F,
+    depth_limit:  u32,
+) -> Vec<PropagationResult>
+where
+    F: FnMut(&str) -> Vec<String>,
+{
+    let mut results = Vec::new();
+    _recurse_down(start, base_value, 0, depth_limit, get_children, &mut results);
+    results
+}
+
+fn _recurse_down<F>(
+    node:        &str,
+    value:       f64,
+    depth:       u32,
+    limit:       u32,
+    get_children: &mut F,
+    out:         &mut Vec<PropagationResult>,
+)
+where
+    F: FnMut(&str) -> Vec<String>,
+{
+    if depth >= limit { return; }
+    for child in get_children(node) {
+        let applied = value * 0.5f64.powi(depth as i32 + 1);
+        out.push(PropagationResult {
+            target_id: child.clone(),
+            depth: depth + 1,
+            value: applied,
+            direction: Direction::Down,
+        });
+        _recurse_down(&child, value, depth + 1, limit, get_children, out);
+    }
+}
+```
+
+---
+
+## distribution.rs (B/R/Rp/Rt router)
+
+```rust
+use crate::types::{SB3R, Dimension};
+use crate::propagation::{propagate_up, propagate_down, PropagationResult};
+
+pub fn dispatch<FP, FC>(
+    entity_id:    &str,
+    sb3r:         &SB3R,
+    get_parent:   &mut FP,
+    get_children: &mut FC,
+) -> Vec<PropagationResult>
+where
+    FP: FnMut(&str) -> Option<String>,
+    FC: FnMut(&str) -> Vec<String>,
+{
+    let mut all = Vec::new();
+
+    // B → UP
+    if sb3r.benefit != 0.0 {
+        all.extend(propagate_up(entity_id, &Dimension::B, sb3r.benefit, get_parent));
+    }
+    // R → UP (amplified)
+    if sb3r.risk != 0.0 {
+        all.extend(propagate_up(entity_id, &Dimension::R, sb3r.risk, get_parent));
+    }
+    // Rp → DOWN
+    if sb3r.responsibility != 0.0 {
+        all.extend(propagate_down(entity_id, sb3r.responsibility, get_children, 3));
+    }
+    // Rt → UP (no amplifier)
+    if sb3r.reputation != 0.0 {
+        all.extend(propagate_up(entity_id, &Dimension::Rt, sb3r.reputation, get_parent));
+    }
+
+    all
+}
+```
+
+---
+
+## SLA
+- Latency: < 2ms per event (single entity)
+- Batch: 10k events/sec on single thread
+- Memory: O(depth) per propagation call
+
+entity:
+  name: SB3R_Engine
+  fields:
+    crate_name:
+      type: string
+      label: "Tên crate"
+    decay_factor:
+      type: float
+      label: "Hệ số decay"
+    risk_amplifier:
+      type: float
+      label: "Hệ số khuếch đại R"
+    max_depth:
+      type: integer
+      label: "Độ sâu tối đa"
+    latency_ms:
+      type: float
+      label: "Độ trễ tối đa (ms)"

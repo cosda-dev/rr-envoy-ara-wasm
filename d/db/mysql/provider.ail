@@ -1,0 +1,96 @@
+aid: mysql-provider
+name: MySQL MCP Provider
+version: v1.0.0
+translate:
+  vi: "Nhà cung cấp MCP MySQL"
+  zh: "MySQL MCP 提供者"
+  ar: "موفّر MySQL MCP"
+mcp:
+  transport: stdio
+  command: ha:/bin/mcp-mysql
+  tools:
+    - id: db.describe
+      mode: readonly
+      intent: "Liệt kê schemas/tables/columns để AIA hiểu cấu trúc"
+    - id: db.query
+      mode: readonly
+      intent: "SELECT có tham số, giới hạn hàng và thời gian"
+    - id: db.execute
+      mode: write
+      enabled: false
+      intent: "INSERT/UPDATE/DELETE, chỉ bật khi được Enforce"
+security:
+  readonly_default: true
+  parameterized_required: true
+  max_rows: 5000
+  timeout_ms: 15000
+  allowlist:
+    enabled: true
+    path: ho:/infra/mcp/mysql/allowlist.sql
+env:
+  MYSQL_DSN: "mysql://<user>:<secret>@<host>:3306/<db>?ssl=true"
+  MYSQL_READONLY: "1"
+  MYSQL_MAX_ROWS: "5000"
+  MYSQL_TIMEOUT_MS: "15000"
+reference:
+  canon_master: go:/.olym/aia/master-rules.md
+  online_docs:
+    - ho:/gh/hugaalfatech/ros-uepa-v1/refs/heads/main/readme.md
+    - ho:/gh/hugaalfatech/ros-uepa-v1/refs/heads/main/docs/uepa-ros-glossary.ail
+usage:
+  examples:
+    - tool: db.query
+      sql: "SELECT id, total, created_at FROM orders WHERE created_at >= ? ORDER BY created_at DESC LIMIT ?"
+      params: ["2026-02-01", 1000]
+    - tool: db.describe
+      target: "warehouse.orders"
+    - tool: db.execute
+      enabled: false
+      sql: "UPDATE orders SET status = ? WHERE id = ?"
+      params: ["SHIPPED", 123456]
+policy:
+  enforce_roles:
+    - "HI"
+    - "CEO"
+  write_requires:
+    - "Enforce context với Role hợp lệ"
+    - "Allowlist khớp mẫu câu lệnh"
+---
+
+# MySQL MCP Provider – Hybrid AIL
+
+Mục tiêu: Chuẩn hóa provider MCP MySQL để mọi AIA (Trae/Claude/Copilot/...) tương tác an toàn với CSDL theo chuẩn Model Context Protocol.
+
+Tỷ lệ ngôn ngữ: 80% Việt (Hồn) – 20% English terms (Kỹ thuật).
+
+## Tổng quan
+- MCP cho phép AI gọi công cụ ngoài (tools) có kiểm soát, audit.
+- Provider này phơi bày các tool: db.describe, db.query, db.execute.
+- Mặc định chỉ đọc (readonly_default: true); ghi chỉ khi được Enforce.
+
+## Thiết lập môi trường (env)
+- MYSQL_DSN: chuỗi kết nối dạng DSN (ssl=true khuyến nghị).
+- MYSQL_READONLY: "1" để ép readonly cho mọi tool trừ khi Enforce.
+- MYSQL_MAX_ROWS, MYSQL_TIMEOUT_MS: giới hạn hàng và thời gian.
+- Secrets giữ ngoài artefact; AIA không ghi giá trị secrets trong file.
+
+## Bảo mật (Security)
+- parameterized_required: bắt buộc binding tham số, không nối chuỗi thô.
+- allowlist: bật cho câu lệnh ghi; chỉ mẫu được phép mới chạy.
+- max_rows/timeout_ms: bảo vệ DB khỏi truy vấn nặng, phân trang khi cần.
+
+## Cách dùng (Usage)
+- Preload provider vào MCP runtime của Trae (transport: stdio).
+- AIA gọi tool với YAML args đã chuẩn hóa, ví dụ:
+  - db.query: SELECT có tham số, LIMIT theo max_rows.
+  - db.describe: đọc metadata bảng/schema phục vụ reasoning.
+  - db.execute: chỉ bật khi có Enforce từ HI/CEO và khớp allowlist.
+
+## Tham chiếu (Reference)
+- Luật thống nhất: go:/.olym/aia/master-rules.md
+- Canon online: ho:/gh/hugaalfatech/ros-uepa-v1/refs/heads/main/*
+
+## Tuân thủ (Compliance)
+- Slug-styled cho id/file; không dùng path vật lý, chỉ ha:/ ho:/ go:/.
+- Canonical Mapping: EFC -> EFA -> FEH; artefact là vật liệu, logic là linh hồn.
+

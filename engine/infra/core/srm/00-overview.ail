@@ -1,0 +1,130 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.overview.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-00-OVERVIEW
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — Schema Registry Manager: Overview
+
+## Vai trò trong Infra/Core
+
+SRM (Schema Registry Manager) là **root-of-truth** cho toàn bộ schema governance trong hệ sinh thái RC. SRM không phải database — đây là **kho quyền lực schema**, nơi mọi định nghĩa, ràng buộc, và phiên bản schema được niêm phong, phân mảnh, và xác thực qua BFT quorum trước khi bất kỳ Engine nào được phép tham chiếu.
+
+Phân biệt rõ ràng:
+
+| Database | SRM |
+|----------|-----|
+| Lưu data thay đổi tự do | Lưu schema được niêm phong bất biến |
+| Query flexible | Query deterministic, hash-locked |
+| No consensus | BFT quorum required cho mọi update |
+| Global flat namespace | Merkle-per-partner shard isolation |
+
+## Root-of-Truth và Schema Governance
+
+Trong kiến trúc RC / ACME, mọi Engine đều phải prove schema của nó khớp với một **SRM record được niêm phong**. FEH binding layer không thể hoạt động nếu SRM record tương ứng chưa đạt COMMITTED state. Đây là cơ chế đảm bảo:
+
+- Không có schema drift giữa các phiên bản Engine
+- Không có fork ngầm trên production path
+- Mọi thay đổi schema đều có dấu vết BFT
+
+## Quan hệ với ACME
+
+ACME (Authority Composite Machine Engine) là lớp governance cao hơn SRM. ACME quyết định **ai được phép propose schema update**, SRM thực thi **cơ chế quorum và niêm phong**. Luồng:
+
+```
+ACME authority → SRM propose → BFT quorum (≥ 2f+1) → SEALED root
+```
+
+SRM không tự quyết ai được update — đó là thẩm quyền ACME. SRM chỉ enforce protocol.
+
+## Tại sao Merkle-per-partner
+
+Thiết kế flat global registry tạo ra điểm chết: một partner bị compromise có thể poison toàn bộ registry. Merkle-per-partner cho phép:
+
+- Mỗi partner có **Merkle subtree độc lập**
+- Proof của partner A không phụ thuộc partner B
+- Global root vẫn tổng hợp tất cả subtree
+- Shard isolation: compromise một partner = chỉ invalidate shard đó
+
+## Tại sao hash-locked FEH
+
+FEH (Functional Existence Hash) là fingerprint bất biến của một năng lực Engine. Nếu FEH không được hash-lock vào SRM record, kẻ tấn công có thể swap implementation mà không thay đổi FEH. Hash-lock đảm bảo:
+
+```
+FEH_claimed == SHA3_256(schema_record || shard_root || epoch)
+```
+
+Không khớp → FEH binding layer reject ngay lập tức, không có ngoại lệ.
+
+## Tại sao no_std
+
+no_std là **điều kiện chủ quyền runtime**. Nếu SRM core phụ thuộc vào OS (allocator, threading, file system), runtime của nó trở thành con tin của OS vendor. Trong môi trường TEE (Intel SGX, ARM TrustZone), bare-metal IoT, và embedded governance node, OS không tồn tại hoặc không được tin tưởng. no_std đảm bảo SRM core chạy được trên mọi môi trường mà hệ sinh thái RC cần triển khai — không có dependency ẩn, không có float, không có heap nếu không cần thiết.
+
+---
+
+## Insight Section
+
+**Vì sao SRM không phải database:**
+Database tối ưu cho write/read linh hoạt. SRM tối ưu cho **immutability và provability** — mọi read phải có Merkle proof, mọi write phải có BFT quorum. Đây là trade-off cố ý: SRM chậm hơn database nhưng đảm bảo tính toán học về trạng thái.
+
+**Vì sao shard isolation > global flat registry:**
+Global flat registry là single point of semantic failure. Nếu ai đó ghi schema sai vào global namespace mà không có isolation, toàn bộ hệ thống phải rollback. Shard isolation giới hạn blast radius xuống một partner, cho phép recovery từng phần mà không ảnh hưởng global root.
+
+**Vì sao hash-locked hook là bắt buộc trong ACME world:**
+ACME governance hoạt động trên giả định rằng schema là bất biến sau khi sealed. Nếu hook không hash-locked, runtime có thể silently swap schema — vi phạm ACME invariant về deterministic execution. Hash-locked hook biến runtime violation thành compile-time/load-time error.
+
+**Vì sao no_std là điều kiện chủ quyền runtime:**
+Phụ thuộc std = phụ thuộc OS vendor. Trong môi trường multi-jurisdiction của RC ecosystem, không có OS vendor nào được tin tưởng tuyệt đối. no_std là cách duy nhất để SRM core chứng minh nó không bị compromise bởi OS-level attack surface.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmScope
+  fields:
+    domain:
+      type: string
+      label: "Phạm vi domain SRM quản lý"
+      example: "infra.core.srm"
+    trust_model:
+      type: string
+      label: "Mô hình tin cậy"
+      values: [BFT_QUORUM, SINGLE_AUTHORITY, DELEGATED]
+      default: BFT_QUORUM
+    runtime_profile:
+      type: string
+      label: "Profile runtime"
+      values: [no_std_bare, no_std_alloc, std_full]
+      default: no_std_bare
+    merkle_strategy:
+      type: string
+      label: "Chiến lược Merkle"
+      values: [per_partner, global_flat, hybrid]
+      default: per_partner
+    feh_lock_required:
+      type: boolean
+      label: "Bắt buộc hash-lock FEH"
+      default: true
+    acme_governed:
+      type: boolean
+      label: "Chịu sự quản trị của ACME"
+      default: true
+
+validation:
+  feh_lock_required:
+    rule: "MUST be true — no unlocked FEH binding permitted"
+    failure: FEH_BINDING_REJECTED
+  trust_model:
+    rule: "MUST be BFT_QUORUM for production scope"
+    failure: GOVERNANCE_VIOLATION
+```

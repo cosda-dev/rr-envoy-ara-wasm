@@ -1,0 +1,556 @@
+---
+header:
+  id: RC://cosda.know.rosa.node.addressing.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA
+  updated_at: "2026-04-03"
+  sources:
+    - "infra2-Sovereign-Addressing-va-SRID.ail (367 KB)"
+    - "infra2-FAN-Schema-and-Execution.ail (112 KB)"
+    - "infra2-Execution-Scheduler-Model.ail (79 KB)"
+    - "infra2-Seamless-Integration-FAM-FEM.ail (46 KB)"
+  sealed: false
+---
+
+# Hace Rosa Node â€” Sovereign Addressing
+## RNA + SRID + RURI + RAC-URI + QPID + GANR + RRP + FAN Schema
+
+---
+
+## I. Addressing Layers
+
+```yaml
+addressing_layers:
+  L1_node:     "RNA  â€” Rosa Node Address (<node>.<domain>:<port>)"
+  L2_resource: "SRID â€” Sovereign Resource ID (<realm>://<owner>/<type>/<id>@<ver>)"
+  L3_actor:    "QPID â€” Querable Position ID (<class>.<id>@<rna>/<fam>/<fiid>)"
+  L4_call:     "RAC-URI â€” rac://<rna>/<fan>:<fiid>/<type>/<action>"
+  L5_reality:  "RURI â€” <rna>.<fan>:<fiid>.<type>.<id> (compact)"
+  L6_registry: "GANR â€” Global Actor Name Registry (name -> srid+qpid+rna)"
+  L7_path:     "RRP  â€” Reality Resource Path (FAP -> filesystem)"
+  L8_fan:      "FAN Schema â€” Feature Artifact Name classification"
+```
+
+---
+
+## II. RNA
+
+```yaml
+rna:
+  full_name: "Rosa Node Address"
+  format: "<node-name>.<domain>:<port>"
+  examples:
+    vps: "rosa-vps.rr-infra-core:3618"
+    desktop: "rosa-desktop.hace-me-race:8080"
+    mobile: "rosa-mobile.rr-infra-core:3619"
+  resolution:
+    local: "RAXI (UDS/SHM) if target.rna == local.rna"
+    remote: "RAX (QUIC/UDP) via Internet"
+    module: "comet/haria/router.rs (HuriRouter)"
+  rust_trait: |
+    pub trait HuriRouter {
+        fn resolve(&self, rna: &str) -> Option<RoutePath>;
+    }
+  ruri_form: "<rna>.<fan>:<fiid>.<type>.<id> = RURI (Reality URI)"
+```
+
+---
+
+## III. SRID
+
+```yaml
+srid:
+  full_name: "Sovereign Resource ID"
+  role: "Dinh danh chu quyen bat bien cho moi resource so trong Cosda"
+  format: "<realm>://<owner-did>/<resource-type>/<resource-id>@<version>"
+  design:
+    immutable: "Khong thay doi sau khi cap phat"
+    sovereign: "Gan voi owner DID + RC (luat)"
+    portable: "Di chuyen giua Nodes khong mat dinh danh"
+    verifiable: "Verify qua ZE proof chain"
+  examples:
+    artifact: "ha://cosda.node.vps-01/artifact/rr-infra-core@v1.2"
+    capability: "ha://cosda.actor.alice/capability/deploy@v1"
+    data: "ho://cosda.node.helio-01/data/alr-record@epoch-5"
+    fami: "ha://cosda.node.desktop/fami/famir-007@v2"
+  lifecycle:
+    CREATED: "CSA AR_DEFINE -> issue SRID"
+    REGISTERED: "Stored in GANR"
+    TRANSFERRED: "RC formal transfer protocol"
+    REVOKED: "CSA AR_DELETE -> REVOKED in PLB"
+  analogy: |
+    RNA = dia chi nha (noi dang song)
+    SRID = so CMND (la ai)
+    => SRID bat bien, RNA thay doi khi migrate
+```
+
+---
+
+## IV. QPID
+
+```yaml
+qpid:
+  full_name: "Querable Position ID"
+  role: "Dia chi truy van dong cua Actor trong CAEM"
+  format: "<actor-class>.<actor-id>@<rna>/<fam>/<fiid>"
+  design:
+    queryable: "AIA co the query QPID de tim actor"
+    dynamic: "Thay doi khi actor migrate giua Nodes"
+    indexed: "DIM overlay index QPID O(1) lookup"
+  examples:
+    human: "ah.sodina-001@rosa-desktop.hace-me-race:8080/famir/fiid-001"
+    org: "ao.cosda-corp@rosa-vps.rr-infra-core:3618/famir/fiid-005"
+    agent: "ag.atrino-v2@rosa-mobile.rr-infra-core:3619/famir/fiid-002"
+  dim_integration:
+    module: "engine/comet/haria/src/dim_engine.rs"
+    query: "dim.query_qpid(actor_id) -> Option<QpidRecord>"
+    ttl: "15 min (VAPOR)"
+  caem_layer: "L3 ROUTE â€” RAM resolve QPID -> RNA -> RoutePath"
+  vs_srid:
+    srid: "Identity bat bien cua RESOURCE"
+    qpid: "Position dong cua ACTOR"
+```
+
+---
+
+## V. RAC-URI
+
+```yaml
+rac_uri:
+  full_name: "Remote Actor Call URI"
+  format: "rac://<rna>/<fan>:<fiid>/<type>/<action>[?params]"
+  type_codes:
+    hp: "Hookpoint injection"
+    ar: "Actor Right Action"
+    io: "IO data operation"
+    fn: "Pure function call"
+    as: "Authority Surface"
+  examples:
+    hookpoint: "rac://rosa-vps.rr-infra-core:3618/rr-infra-core:fiid-2/hp/post_build"
+    action: "rac://rosa-alpha.hace-me-race:8080/hace-io/ar/deploy"
+    function: "rac://rosa-desktop.rr-infra-core:3618/fem-sgx/fn/query_epc"
+  resolution:
+    L3: "RAM (haria): resolve rna -> RoutePath"
+    L4: "RAX (quick): transport QUIC/UDP"
+    L5: "RAB (race/dispatcher): bind action -> FAMI handler"
+    L7: "FAMI execute + CESI + ZE"
+  vs_huri:
+    huri: "ha://fan/path â€” FemRouter internal"
+    rac_uri: "rac://rna/fan/type/action â€” RACE network"
+```
+
+---
+
+## VI. RURI
+
+```yaml
+ruri:
+  full_name: "Reality URI"
+  format: "<rna>.<fan>:<fiid>.<type>.<id>"
+  role: "Compact canonical form for CAEM routing + DIM indexing"
+  examples:
+    hookpoint: "rosa-vps.rr-infra-core:fiid-2.hp.post_build"
+    action: "rosa-alpha.hace-me-race:fiid-1.ar.deploy"
+    surface: "rosa-node.avs-studio:fiid-5.as.panel_main"
+    function: "rosa-mobile.fem-sgx:fiid-3.fn.query_epc"
+  conversion: |
+    RURI:    rosa-vps.rr-infra-core:fiid-2.hp.deploy
+    RAC-URI: rac://rosa-vps.rr-infra-core:3618/rr-infra-core:fiid-2/hp/deploy
+  used_in:
+    - "DIM snapshot context hash"
+    - "CAEM routing table"
+    - "ALR entry trace linkage"
+    - "ZE proof execution fingerprint"
+```
+
+---
+
+## VII. GANR
+
+```yaml
+ganr:
+  full_name: "Global Actor Name Registry"
+  role: "Yellow pages cua Cosda â€” name -> SRID + QPID + RNA"
+  data_model:
+    GanrEntry:
+      actor_name: string
+      actor_class: "ah|ao|ac|an|ag|ab|ar"
+      srid: SRID
+      qpid: QPID
+      rna: RNA
+      public_key: "[u8; 32] Ed25519"
+      trust_weight: "f64 0.0-1.0"
+      last_seen: "u64 ms"
+  query_api:
+    by_name: "ganr.lookup(name) -> Option<GanrEntry>"
+    by_srid: "ganr.resolve_srid(srid) -> Option<GanrEntry>"
+    by_rna: "ganr.list_on_node(rna) -> Vec<GanrEntry>"
+  distribution:
+    local:
+      storage: "DIM overlay on each Rosa Node"
+      trust: 0.85
+      ttl: "15 min"
+    global:
+      storage: "HO (Helio Cloud)"
+      trust: 0.65
+      sync: "Gossip via comet/haria"
+  authority:
+    write: "CSA only (AR_DEFINE)"
+    read: "All Actors (AR_WATCH)"
+```
+
+---
+
+## VIII. RRP
+
+```yaml
+rrp:
+  full_name: "Reality Resource Path"
+  rule: "FAP ha:/X/Y => RRP T:/hace/X/Y/"
+  canonical_mappings:
+    "ha:/": "T:/hace/"
+    "ha:/ha": "T:/hace/.hace/"
+    "ha:/rosa": "T:/hace/rosa/"
+    "ha:/rosa/rada": "T:/hace/rosa/rada/"
+    "ha:/rosa/rada/royda": "T:/hace/rosa/rada/royda/"
+    "ha:/rosa/io": "T:/hace/rosa/io/"
+    "ha:/.know/": "T:/hace/.know/"
+    "ha:/.know/rosa/rosa": "T:/hace/.know/rosa/rosa/"
+    "ha:/.know/topics": "T:/hace/.know/topics/"
+    "ha:/partners/hacex": "T:/hace/partners/hacex/"
+    "ha:/e/rr": "T:/hace/engine/rr/"
+    "ha:/e/hace": "T:/hace/engine/hace/"
+    "ha:/e/comet": "T:/hace/engine/comet/"
+    "ho:/": "T:/helio/"
+    "co:/": "T:/comet/"
+    "go:/": "T:/gopia/olym/"
+  source: "T:/hace/.hace/rules/fap-rrp-mapping.ail"
+```
+
+---
+
+## IX. FAN Schema (tu infra2-FAN-Schema-and-Execution)
+
+```yaml
+fan_schema:
+  naming: "<fem-id>:<feature-slug> (lowercase kebab-case)"
+  examples:
+    - "fem:resolve-huri"
+    - "royda:execute-plan"
+    - "ze:alr-commit"
+    - "fem-bat:query-level"
+  afc_code:
+    format: "EE.CC.RR.FF[.nXX]"
+    EE: "Engine: RR|HA|CO|HO"
+    CC: "Category: OS|HW|IO|NET|SEC|RT"
+    RR: "Role: EX|VA|RO|ST"
+    FF: "Feature code (2 digits)"
+    nXX: "Nano particle n01-n99"
+  fan_hash:
+    formula: "SHA256(IO_spec + FAN_name + DEP:sorted)"
+    name: "FAH (Feature Artifact Hash)"
+  volatility:
+    FOSSILIZED: "Bat bien -> promote rr/cesi/macro/ (3 epoch stable)"
+    VAPOR: "Bien doi -> SDM only (emit delta >5-10% change)"
+```
+
+---
+
+## X. Scheduler Model (tu infra2-Execution-Scheduler-Model)
+
+```yaml
+execution_scheduler:
+  model: "Topological sort + Energy-aware AcuPool dispatch"
+  codebase: "rosa/rada/royda/src/lib.rs"
+  energy:
+    unit: "1 e = 10_000 fuel (CESI)"
+    per_node: "estimate_node_energy_cap(node, plan_cap)"
+  node_priority:
+    no_deps: 180
+    has_deps: "120 - (index % 32)"
+  flow:
+    1: "ExecutionGraph::from_plan() -> DAG"
+    2: "topological_order() â€” Kahn"
+    3: "Scheduler.enqueue(task, tick)"
+    4: "AcuPool.acquire() -> execute"
+    5: "Collect artifacts -> ZE proof"
+  fam_init_waves:
+    wave_1: "FEM-SGX, FEM-HW, FEM-LIN, FEM-MAC, FEM-TIME"
+    wave_2: "FEM-TEE, FEM-FIRMWARE, FEM-NET, FEM-STR"
+    wave_3: "FEM-WIN, FEM-AND, FEM-IOS, FEM-BAT, FEM-DISPLAY"
+    wave_4: "FEM-CONN, FEM-LEG, FEM-SPC"
+    wave_5: "FEM-DRIVER, FEM-ADAPTER"
+```
+
+---
+
+## XI. FAM Integration (tu infra2-Seamless-FAM-FEM)
+
+```yaml
+fam_integration:
+  FAM_vs_FAMI:
+    FAM: "Module definition (static code/spec) â€” nhu Class"
+    FAMI: "FAM Instance (runtime, co FIID) â€” nhu Object"
+    FEM: "Alias cua FAM (infra2 docs dung ca hai)"
+  lifecycle:
+    1: "DEFINE (CSA) -> BUILD (T3C) -> TEST -> SEAL -> DEPLOY -> EXECUTE -> PURGE"
+  rrp:
+    fap: "ha:/partners/hacex/fam/rosa-device/<fem-id>/"
+    rrp: "T:/hace/partners/hacex/fam/rosa-device/<fem-id>/"
+    caw: "T:/hace/partners/hacex/fam/rosa-device/<fem-id>/caw/*.wasm"
+  royda_integration: |
+    registry.register_engine(engine_id, Box::new(FamWasmImpl));
+    // RoydaRuntime dispatch -> resolver.resolve_engine(&node.engine_id)
+  output_format: ".zbo (Zero-knowledge Bundle Object)"
+```
+
+---
+
+## XII. Full Address Flow Example
+
+```yaml
+example:
+  scenario: "Atrino deploy artifact to rosa-vps"
+  step_1_ganr: "ganr.lookup('rosa-vps') -> srid + qpid + rna"
+  step_2_rac_uri: "rac://rosa-vps.rr-infra-core:3618/rr-infra-core:fiid-001/hp/post_deploy"
+  step_3_ruri: "rosa-vps.rr-infra-core:fiid-001.hp.post_deploy"
+  step_4_ram: "HuriRouter.resolve(rna) -> RoutePath{ip, port, via: RAX}"
+  step_5_rax: "QUIC/UDP transport to remote node"
+  step_6_rab: "race/dispatcher.bind(hp.post_deploy) -> FAMI handler"
+  step_7_execute: "RoydaRuntime + #[cesi] -> ExecResult"
+  step_8_ze: "ze_slot_d1a() -> ZeProof{trace_id, hashes}"
+  step_9_alr: "AlrEntry{ACCEPTED, srid, ze_proof} -> SDM"
+  rrp: "T:/hace/rosa/rada/royda/ (actual execution path)"
+```
+
+---
+
+## XIII. SRID Format Spec (Extended â€” from infra2 + Doc-14)
+
+```yaml
+srid_extended:
+
+  type_classification:
+    public_srid:
+      name: "SRID (Schema Registry ID)"
+      note: "PUBLIC â€” partner biet duoc, dinh nghia cach giao tiep"
+      formula: "qpid(partner_name, protocol_type, version)"
+      examples:
+        - "t3c-ws-v1 (T3C WebSocket protocol v1)"
+        - "hacex-grpc-v1 (HaceX gRPC v1)"
+        - "hace-api-v1 (Hace REST API v1)"
+        - "dell-mqtt-v2 (Dell MQTT v2)"
+        - "google-pubsub-v1 (Google PubSub adapter v1)"
+      structure: "<partner_slug>-<protocol>-v<version>"
+
+    vs_sovereign_srid:
+      note: "SRID (Schema) khac SRID (Sovereign Resource ID)"
+      schema_srid: "Public â€” ai cung thay (protocol schema)"
+      sovereign_srid: "Private â€” identity of resource (ha://owner/type/id@ver)"
+      disambiguation: "Khi noi 'SRID trong RAC-URI' = Schema Registry ID (public)"
+
+  schema_registry_content:
+    per_srid_entry:
+      partner_name: "Ten doi tac"
+      protocol: "ws | grpc | http | mqtt | rac | mcp"
+      version: "Semantic version"
+      allowed_fans: "Danh sach FAN duoc phep (binding)"
+      auth_method: "token | ed25519 | mutual_tls | rna_hash"
+      rate_limit: "requests/minute"
+      timeout_ms: "max execution timeout"
+      endpoint_schema: "Input/output schema definition"
+
+  srid_validation_in_race:
+    step_1: "SRID ton tai trong registry?"
+    step_2: "FAN requested trong allowed_fans cua SRID?"
+    step_3: "target_type match FAN executor type?"
+    fail: "REJECT tai FEM core â€” truoc NEP"
+```
+
+---
+
+## XIV. GANR Wire Protocol
+
+```yaml
+ganr_wire:
+  full_name: "Global Actor Name Registry â€” Wire Protocol"
+
+  local_ganr:
+    storage: "DIM overlay on Rosa Node (in-memory + persist)"
+    trust: 0.85
+    ttl: "900s (15 min)"
+    update_trigger: "Actor migrate | trust change | key rotation"
+
+  global_ganr:
+    storage: "Helio Cloud â€” distributed registry"
+    trust: 0.65
+    sync_protocol: "Gossip Protocol via comet/haria"
+
+  wire_operations:
+
+    GANR_LOOKUP:
+      request:
+        op: "LOOKUP"
+        key_type: "name | srid | qpid | rna"
+        key_value: "string"
+      response:
+        hit: "GanrEntry { srid, qpid, rna, pubkey, trust, last_seen }"
+        miss: "NOT_FOUND"
+      source: "L1 local first -> L2 QPID index -> L3 Helio"
+
+    GANR_REGISTER:
+      request:
+        op: "REGISTER"
+        actor_name: "string"
+        actor_class: "ah|ao|ac|an|ag|ab|ar"
+        srid: "SRID"
+        initial_rna: "RNA hash"
+        pubkey: "[u8;32] Ed25519"
+      authority: "CSA only (AR_DEFINE)"
+      response: "OK | ERR_UNAUTHORIZED | ERR_DUPLICATE"
+
+    GANR_UPDATE_QPID:
+      request:
+        op: "UPDATE_QPID"
+        actor_srid: "SRID (identity anchor)"
+        new_qpid: "new QPID (after migration)"
+        new_rna: "new RNA (if node changed)"
+        signature: "Ed25519 sig by actor private key"
+      response: "OK | ERR_INVALID_SIG | ERR_STALE"
+      note: "QPID la VAPOR â€” update thuong xuyen khi actor migrate"
+
+    GANR_SYNC:
+      op: "SYNC"
+      direction: "local -> Helio | Helio -> local"
+      method: "Gossip (anti-entropy)"
+      conflict_resolution: "Last-Write-Wins by timestamp + trust weight"
+
+  ganr_entry_rust: |
+    pub struct GanrEntry {
+        pub actor_name: String,
+        pub actor_class: ActorClass,
+        pub srid: Srid,              // bat bien
+        pub qpid: Qpid,              // dong â€” VAPOR
+        pub rna: Rna,                // dong
+        pub public_key: [u8; 32],    // Ed25519
+        pub trust_weight: f64,       // 0.0-1.0
+        pub last_seen: u64,          // ms timestamp
+        pub reputation: f64,         // tu trust graph
+        pub ttl: u64,                // expiry
+    }
+```
+
+---
+
+## XV. QPID Migration Rules
+
+```yaml
+qpid_migration:
+  trigger_conditions:
+    - "Actor chuyen tu Rosa Node A -> Rosa Node B"
+    - "FAMI instance restart (new fiid)"
+    - "FAM upgrade (fam version change)"
+    - "Node scale change (nano -> mini)"
+
+  migration_protocol:
+    step_1_announce:
+      action: "Old node broadcast QPID_MIGRATION_START to GANR"
+      payload: "old_qpid + actor_srid + migration_token"
+
+    step_2_new_node_ready:
+      action: "New node issue QPID_READY"
+      payload: "new_qpid + new_rna + actor_srid + migration_token"
+
+    step_3_verify:
+      action: "GANR verify: same SRID + valid migration_token + actor_sig"
+      check: "SRID bat bien -> xac nhan la cung actor"
+
+    step_4_update:
+      action: "GANR.update_qpid(srid, new_qpid, new_rna)"
+      broadcast: "Gossip new QPID to local + Helio"
+
+    step_5_drain:
+      action: "Old node drain pending RAC calls"
+      timeout: "30s graceful drain"
+
+    step_6_complete:
+      action: "Old node broadcast QPID_MIGRATION_COMPLETE"
+      result: "Old QPID invalid | New QPID active"
+
+  consistency_rules:
+    srid_immutable: "SRID KHONG BIET thay doi qua migration"
+    qpid_atomic: "QPID chuyen giao phai atomic (no split-brain)"
+    in_flight_rac: "RAC dang chay tren old node duoc honor cho den khi drain"
+    ttl_reset: "New QPID bat dau voi TTL moi (900s)"
+
+  migration_token:
+    format: "Ed25519_sign(old_qpid + new_rna + timestamp, actor_private_key)"
+    purpose: "Chung minh cung actor dang chuyen, khong phai hijack"
+
+  error_cases:
+    timeout: "MIGRATION_FAILED -> old QPID van hoat dong"
+    invalid_token: "REJECT -> potential hijack alert"
+    srid_mismatch: "REJECT -> inconsistent identity"
+
+  dim_cache_invalidation:
+    action: "Sau migration: broadcast DIM_INVALIDATE(old_qpid)"
+    ttl_cache: "All cached QPID entries for actor expire immediately"
+```
+
+---
+
+## XVI. Addressing Quick Reference (Updated)
+
+```yaml
+quick_ref_v2:
+  RNA:
+    format: "<node>.<domain>:<port>"
+    formula: "hash(SO, HI, HW, SW, ASTC)"
+    example: "rosa-vps.rr-infra-core:3618 -> 0xA81F..."
+    nature: "SECURITY â€” khÃ´ng reverse Ä‘Æ°á»£c, lÆ°u HSM"
+
+  SRID_schema:
+    format: "<partner>-<protocol>-v<ver>"
+    example: "hacex-grpc-v1, t3c-ws-v1, hace-api-v1"
+    nature: "PUBLIC â€” dinh nghia protocol schema"
+
+  SRID_sovereign:
+    format: "<realm>://<owner>/<type>/<id>@<ver>"
+    example: "ha://cosda.node.vps-01/artifact/core@v1.2"
+    nature: "PRIVATE â€” identity bat bien cua resource"
+
+  QPID:
+    format: "<class>.<id>@<rna>/<fam>/<fiid>"
+    example: "ah.sodina@rosa-desktop/famir/fiid-001"
+    nature: "VAPOR â€” dong, thay doi khi migrate"
+
+  RURI:
+    format: "<rna>.<fan>:<fiid>.<type>.<id>"
+    example: "rosa-vps.rr-infra-core:fiid-2.hp.deploy"
+    nature: "Compact canonical â€” DIM indexing"
+
+  RAC_URI:
+    format: "rac:/<gate>.<srid_schema>/<rna>:<port>/<target>/<fan>/*"
+    example: "rac:/helio.hacex-grpc-v1/0xA81F:8080/allia/fan://qpid.pattern.infer.v1/ean-13"
+
+  GANR:
+    op: "lookup(name | srid | qpid) -> GanrEntry"
+    trust: "local=0.85, global=0.65"
+    update: "GANR_UPDATE_QPID via signed migration protocol"
+
+  FAN:
+    format: "fan://<domain>.<capability>.<action>.v<version>"
+    example: "fan://qpid.pattern.infer.v1"
+    binding: "Phai bind voi SRID_schema â€” khong global free"
+    rule: "No FAN -> No Execute (no fallback)"
+
+  RRP:
+    rule: "ha:/X/Y -> T:/hace/X/Y/"
+
+  FEH:
+    formula: "FEH = SHA256(input + FAN + output)"
+    use: "Deterministic execution fingerprint"
+```

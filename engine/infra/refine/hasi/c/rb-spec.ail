@@ -1,0 +1,167 @@
+# RB: Resource Base v1.0.0
+
+```yaml
+header:
+  id: OLYM://infra.refine.hasi.rb.v1.0.0
+  intent: DEFINE_RESOURCE_BASE
+  status: ACTIVE
+  scope: local
+  version: 1.0.0
+  parent: OLYM://infra.refine.hasi.v1.0.0
+```
+
+---
+
+## I. Purpose
+
+rb (Resource Base) là authority-bound resource registry, thay thế raw file descriptor bằng **Capability Token**.
+
+```yaml
+rb:
+  purpose: authority_bound_resource_registry
+  replaces: raw_fd
+  provides: capability_token
+```
+
+---
+
+## II. Core Functions
+
+### 2.1 open_resource
+
+```yaml
+open_resource:
+  signature: open_resource(handle_id) -> CapabilityToken
+  parameters:
+    handle_id: DIM_Snapshot_Handle
+  returns:
+    CapabilityToken: RC-P1 style token
+  behavior:
+    - validate_handle_binding
+    - check_trust_threshold
+    - produce_capability_token
+```
+
+### 2.2 bind_dim
+
+```yaml
+bind_dim:
+  signature: bind_dim(snapshot) -> BindingResult
+  parameters:
+    snapshot: DIM_Snapshot
+  returns:
+    BindingResult: CVED_Reference
+  behavior:
+    - verify_snapshot_integrity
+    - map_to_CVED
+    - establish_binding
+```
+
+### 2.3 attest_capability
+
+```yaml
+attest_capability:
+  signature: attest_capability(p1|p2) -> AttestationResult
+  parameters:
+    p1: Primary_Capability
+    p2: Secondary_Capability (optional)
+  returns:
+    AttestationResult: Trust_Level
+  behavior:
+    - verify_capability_chain
+    - check_policy_stack
+    - produce_attestation
+```
+
+---
+
+## III. Capability Token Structure
+
+```yaml
+CapabilityToken:
+  header:
+    id: UUID
+    authority_chain: [AID, ...]
+    dim_binding: CVED_Reference
+  body:
+    resource_type: enum
+    access_scope: ScopeMask
+    trust_level: TrustLevel
+  seal:
+    signature: Ed25519
+    timestamp: LogicalTime
+```
+
+---
+
+## IV. Trust Threshold Check
+
+```yaml
+trust_threshold:
+  policy_stack:
+    - ASO (Authority Stack Object)
+    - ADA (Authority Delegation Anchor)
+    - AO (Authority Origin)
+  check_order:
+    - verify_ASO_validity
+    - verify_ADA_delegation
+    - verify_AO_root
+  threshold: minimum_trust_level_required
+```
+
+---
+
+## V. DIM Snapshot Mapping
+
+```yaml
+dim_mapping:
+  DIM_Snapshot:
+    - contains: ResourceManifest
+    - contains: AuthorityChain
+    - contains: TimeContext
+  CVED_Reference:
+    - points_to: Canonical_Verified_Evidence_Document
+    - provides: Evidence_Binding
+```
+
+---
+
+## VI. No Raw FD Principle
+
+```yaml
+no_raw_fd:
+  principle: |
+    rb không expose raw fd như WASI.
+    Mọi resource access phải qua Capability Token.
+  enforcement:
+    - compile_time_check: true
+    - runtime_check: true
+    - hasi_mediation: required
+```
+
+---
+
+## VII. Integration
+
+```yaml
+integration:
+  - component: hasi
+    interface: primary_interface
+  - component: haceto
+    interface: task_registration
+  - component: atd
+    interface: memory_pool_allocation
+  - component: hacetime
+    interface: pre_execution_check
+```
+
+---
+
+## VIII. Authority
+
+```yaml
+authority:
+  governed_by: OLYM://infra.refine.hasi.v1.0.0
+  enforced_by: RB Authority Engine
+  canon_status: CONFIRMED
+```

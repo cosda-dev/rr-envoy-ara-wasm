@@ -1,0 +1,295 @@
+# RDA — Reality Device Application
+## Tài liệu định nghĩa chuẩn tắc | ROS Era 5
+
+```yaml
+header:
+  id: SMF://ros.rda.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2025-02-27"
+  domain: "application"
+  source: "HKT-lite Integration Design v1.5"
+  hash_anchor: "{{to_be_sealed}}"
+
+metadata:
+  fractal_name: "ros.rda.spec"
+  lazy_type: "concept_definition"
+  authority: "AA (Authority Alliance)"
+  tags: ["RDA", "application", "multi-platform", "HACE", "ROS"]
+```
+
+---
+
+## 🎯 I. Định Nghĩa Cốt Lõi
+
+RDA (**Reality Device Application**) là ứng dụng / chương trình **chạy trên HACE device**, gắn với môi trường vật lý hoặc edge execution, và được quản lý bởi ARE (Alliance Runtime Environment).
+
+```yaml
+core_definition:
+  full_name: "Reality Device Application"
+  abbreviation: "RDA"
+  type: "application_execution_unit"
+  positioning:
+    vi: "RDA = ứng dụng / chương trình chạy trên HACE device."
+    en: "RDA = application / program running on HACE device."
+
+  key_characteristics:
+    - "Gắn với thiết bị vật lý hoặc edge"
+    - "Có thể tương tác sensor / actuator / secure enclave"
+    - "Không thể tự chạy nếu không có ARE"
+    - "Thuộc tầng A3 (Artifact) trong Actor Model 3A"
+```
+
+---
+
+## 🧬 II. Thực Thể RDA (Chuẩn Hóa)
+
+```yaml
+entity:
+  name: RealityDeviceApplication
+  fields:
+    rda_id:
+      type: string
+      label: "Mã RDA duy nhất"
+      format: "UUID v4"
+
+    device_class:
+      type: enum<HACE_EDGE|HACE_MOBILE|HACE_NODE>
+      label: "Phân loại thiết bị HACE"
+
+    runtime:
+      type: enum<PY|RU|GO|VM|WASM>
+      label: "Môi trường thực thi"
+
+    workspace_id:
+      type: string
+      label: "Workspace chứa RDA"
+
+    platform:
+      type: enum<ANDROID|WINDOWS|LINUX|WEB|IOS|HALIOS|MARIOS>
+      label: "Nền tảng triển khai"
+
+    variant:
+      type: enum<ORIGINAL|REFINED>
+      label: "Biến thể Original hoặc Refined"
+
+    canon_hash:
+      type: bytes32
+      label: "Hash canon định danh RDA"
+
+    status:
+      type: enum<LOADING|RUNNING|SUSPENDED|REVOKED>
+      label: "Trạng thái vòng đời"
+```
+
+---
+
+## 🖥️ III. Ma Trận RDA Multi-Platform
+
+```yaml
+platform_matrix:
+  columns: ["Loại", "Platform", "Biến thể", "Mô tả"]
+  rows:
+    - ["Original", "Android", "android-original",
+       "Ứng dụng Android thuần, chạy trên ART, tích hợp ARE SDK qua JNI"]
+    - ["Original", "Windows", "windows-original",
+       "Ứng dụng Win32/UWP, chạy native, tích hợp ARE qua bridge"]
+    - ["Original", "Linux", "linux-original",
+       "Ứng dụng Linux (ELF), chạy trên glibc/musl, tích hợp ARE"]
+    - ["Original", "Web", "web-original",
+       "Ứng dụng Web (HTML/JS/CSS), chạy trên browser"]
+    - ["Original", "iOS", "ios-original",
+       "Ứng dụng iOS native (Swift/ObjC), chạy trên UIKit/SwiftUI"]
+    - ["Refined", "Halios", "halios-are",
+       "Linux được refine để chạy ARE như OS chính — sovereign Linux node"]
+    - ["Refined", "Marios", "marios-are",
+       "Android được refine để chạy ARE như OS chính — sovereign mobile node"]
+```
+
+---
+
+## 🏗️ IV. Kiến Trúc RDA Tổng Quát
+
+```yaml
+architecture_layers:
+  layout: |
+    +--------------------------------------------------+
+    |                  UI Layer                        |
+    |  (Native UI / Web UI / ARE UI Bridge)            |
+    +--------------------------------------------------+
+    |              Business Logic Layer                 |
+    |  (RDA Core - Platform-agnostic)                  |
+    +--------------------------------------------------+
+    |              ARE Integration Layer               |
+    |  (hasi::rb, hasi::rac, haceto, atd)              |
+    +--------------------------------------------------+
+    |         Platform Adaptation Layer (PAL)          |
+    +--------------------------------------------------+
+    |     Host OS (Android/Windows/Linux/iOS/Web)      |
+    +--------------------------------------------------+
+
+  layer_descriptions:
+    ui_layer:
+      vi: "Giao diện người dùng — native hoặc web"
+      implementations: ["Flutter", "React", "SwiftUI", "Compose"]
+
+    business_logic_layer:
+      vi: "Logic nghiệp vụ — platform-agnostic, viết một lần"
+
+    are_integration_layer:
+      vi: "Kết nối với ARE SDK"
+      components: ["hasi::rb", "hasi::rac", "haceto", "atd"]
+
+    pal:
+      full_name: "Platform Adaptation Layer"
+      vi: "Lớp điều hợp OS — bridge từ host OS APIs sang hasi calls"
+      components:
+        memory_bridge: "Host memory ↔ atd::mem"
+        thread_bridge: "Host threads ↔ haceto actors"
+        io_bridge: "Host I/O ↔ hasi::rb"
+        net_bridge: "Host networking ↔ hasi::rac"
+        ui_bridge: "Native UI ↔ ARE events"
+```
+
+---
+
+## 📱 V. Chi Tiết Từng Platform
+
+### Android Original
+
+```yaml
+android_original:
+  platform: "android-original"
+  rda_type: "original"
+  runtime: "ART (Android Runtime)"
+  are_integration: "SDK via JNI"
+
+  architecture_stack: |
+    +----------------------+
+    |   Android UI (Java)  |
+    +----------------------+
+    |   Android Service    |
+    +----------------------+
+    |   ARE SDK (JNI)      |
+    +----------------------+
+    |   ARE Instance       |
+    |  (hacetime + hasi)   |
+    +----------------------+
+    |   Android Runtime    |
+    |      (ART)           |
+    +----------------------+
+    |   Linux Kernel       |
+    +----------------------+
+
+  capabilities:
+    full_access: "Android APIs"
+    are_access: "via hasi::android_bridge"
+    shared_preferences: "hasi::rb mapped to SharedPreferences"
+    network: "hasi::rac using Android ConnectivityManager"
+    camera: "hasi::rb with Camera2 API"
+
+  security_model: "Android permissions + ARE sandbox"
+```
+
+### Halios (Refined — ARE on Linux)
+
+```yaml
+halios:
+  platform: "halios-are"
+  rda_type: "refined"
+  description: "Linux được refine để chạy ARE như OS chính"
+  positioning: "Sovereign Linux node — ARE là primary runtime"
+  use_case: "Server, edge compute, HA node"
+```
+
+### Marios (Refined — ARE on Android)
+
+```yaml
+marios:
+  platform: "marios-are"
+  rda_type: "refined"
+  description: "Android được refine để chạy ARE như OS chính"
+  positioning: "Sovereign mobile node — ARE là primary runtime"
+  use_case: "HACE Mobile device, field agent"
+```
+
+---
+
+## 🔄 VI. RDA Multi-Platform Target Requirements
+
+```yaml
+multi_platform_requirements:
+  mandatory:
+    - "RDA multi-platform phải có target rõ ràng"
+    - "Mỗi platform variant phải qua Canon Guard của ARE"
+    - "Runtime phải được khai báo trong rda_id metadata"
+    - "Platform Adaptation Layer (PAL) là bắt buộc cho Original variants"
+
+  upgrade_path:
+    original_to_refined:
+      vi: "Original có thể nâng cấp sang Refined khi ARE trở thành primary OS"
+```
+
+---
+
+## 🗂️ VII. RDA vs. Các Khái Niệm Liên Quan
+
+```yaml
+comparison:
+  columns: ["Layer", "Vai trò"]
+  rows:
+    - ["RDA", "Execution unit — ứng dụng thực thi"]
+    - ["ARE", "Container runtime — host của RDA"]
+    - ["MDA", "Actor entity — có thể chứa nhiều RDA"]
+    - ["HKT-lite", "Canon + rule storage cho RDA"]
+    - ["Runtime (PY/RU/GO/VM)", "Execution engine cụ thể"]
+
+  mda_rda_boundary:
+    columns: ["MDA", "RDA"]
+    rows:
+      - ["Actor-level", "App-level"]
+      - ["Multi-instance (HA/HO/CO)", "Device-bound"]
+      - ["Có Authority khả năng", "Không có Authority"]
+      - ["Abstract entity", "Concrete executable"]
+```
+
+---
+
+## 🗺️ VIII. MTO (Mapping to Obsolete)
+
+```yaml
+mto:
+  vi_to_en:
+    "Ứng dụng thực tại": "Reality Application"
+    "Nền tảng đa dạng": "Multi-platform"
+    "Lớp điều hợp": "Adaptation Layer"
+    "Tinh chỉnh": "Refined"
+    "Gốc": "Original"
+    "Thiết bị biên": "Edge Device"
+```
+
+---
+
+## 🔗 IX. References
+
+```yaml
+references:
+  source_doc: "HKT-lite Integration Design v1.5"
+  related_clo:
+    - "ros-charter.clo"
+    - "engine-authority-map.clo"
+  related_ail:
+    - "are.ail"
+    - "mda.ail"
+    - "ape.ail"
+  future_locales: ["zh", "ar", "pt", "fr", "it"]
+```
+
+---
+
+**END OF RDA SPEC v1.0.0**
+*Domain: ROS Era 5 | Locale: vi-85*
+*Hash: {{to_be_computed}}*

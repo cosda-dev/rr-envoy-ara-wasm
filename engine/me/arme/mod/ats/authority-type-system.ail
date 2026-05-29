@@ -1,0 +1,218 @@
+# AUTHORITY TYPE SYSTEM (ATS)
+## Hệ thống kiểu thẩm quyền cho compile-time safety
+
+```yaml
+header:
+  id: RC://arme.ats.authority-type-system.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.ats.type.system"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/ats"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "authority-boundary-law.clo"
+  knowledge:
+    - "v2/ara/10-ara-lattice-extended.ail"
+    - "me/arme/mod/abc/abc-sequent-calculus.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+**ATS (Authority Type System)** là hệ thống kiểu tĩnh (static type system) encode các ràng buộc authority từ ABC vào **types** để ARME có thể kiểm tra tại compile-time. Lấy cảm hứng từ Rust's borrow checker nhưng chuyên biệt cho authority governance.
+
+ATS đảm bảo:
+- Authority violations bị bắt tại compile-time, không phải runtime
+- Type inference tự động derive authority context
+- Lifetime-based expiration tích hợp vào type system
+
+---
+
+## 📐 CORE TYPES
+
+```yaml
+core_types:
+  Authority:
+    name: "Authority<T, Lifetime, Scope>"
+    description: "Kiểu thẩm quyền cơ bản"
+    type_params:
+      T: "Loại actor target (A1, A2, A3, AO, AC)"
+      Lifetime: "Thời gian hiệu lực 'a"
+      Scope: "Authority mask (ARA bitmask)"
+    meaning: "Actor có authority kiểu T trong lifetime 'a với scope S"
+    example: "Authority<A3, 't_week, EXECUTE|READ>"
+
+  Owner:
+    name: "Owner<A3>"
+    description: "Kiểu sở hữu toàn phần"
+    extends: "Authority<A3, 'static, TOP>"
+    restriction: "Chỉ A1 mới có kiểu này"
+    not_subtype_of: ["Operator", "Reader"]
+    example: "Owner<A3_wallet>"
+
+  Operator:
+    name: "Operator<A3, 'lt>"
+    description: "Kiểu vận hành trong delegation lifetime"
+    extends: "Authority<A3, 'lt, scope>"
+    restriction: "scope phải ⊂ TOP (không được = TOP)"
+    not_supertype_of: ["Owner"]
+    example: "Operator<A3_wallet, 't_day>"
+
+  Reader:
+    name: "Reader<A3, 'lt>"
+    description: "Kiểu đọc trong delegation lifetime"
+    extends: "Authority<A3, 'lt, READ>"
+    example: "Reader<A3_balance, 't_hour>"
+
+  Connector:
+    name: "Connector<A3a, A3b, 'lt>"
+    description: "Kiểu kết nối hai A3"
+    requirement: "compat(A3a, A3b) = true"
+    example: "Connector<A3_payment, A3_wallet, 't_session>"
+
+  MutBorrow:
+    name: "MutBorrow<A3, 'lt>"
+    description: "Kiểu mutable borrow — exclusive"
+    extends: "Authority<A3, 'lt, WRITE|EXECUTE>"
+    exclusive: true
+    meaning: "Chỉ một MutBorrow active cho A3 tại một thời điểm"
+    example: "MutBorrow<A3_account, 't_tx>"
+
+  ReadBorrow:
+    name: "ReadBorrow<A3, 'lt>"
+    description: "Kiểu read borrow — shared"
+    extends: "Authority<A3, 'lt, READ>"
+    exclusive: false
+    coexist_with: ["ReadBorrow"]
+    cannot_coexist_with: ["MutBorrow"]
+    example: "ReadBorrow<A3_balance, 't_query>"
+```
+
+---
+
+## 📐 LIFETIME SYSTEM
+
+```yaml
+lifetime_system:
+  definition: "Lifetime 'lt = interval [effective_from, effective_until]"
+
+  built_in_lifetimes:
+    static:
+      notation: "'static"
+      meaning: "Không bao giờ hết hạn — chỉ cho Owner<A3>"
+      restricted_to: "A1 only"
+
+    delegation:
+      notation: "'del"
+      meaning: "Gắn với delegation TTL"
+      bound_to: "Delegation expiry"
+
+    session:
+      notation: "'sess"
+      meaning: "Gắn với session lifecycle"
+      max_ttl: 86400
+
+    transaction:
+      notation: "'tx"
+      meaning: "Gắn với transaction scope"
+      max_ttl: 300
+
+  lifetime_relations:
+    subtype:
+      rule: "'t1 ⊆ 't2 → Authority<'t1> <: Authority<'t2>"
+      meaning: "Lifetime ngắn hơn là subtype"
+
+    intersection:
+      rule: "'t1 ∩ 't2 = tighter bound"
+      use_case: "Composition lifetimes"
+```
+
+---
+
+## 📐 TYPE RULES
+
+```yaml
+type_rules:
+  owner_formation:
+    name: "OwnF"
+    form: |
+      registered(A1, A3) : bool = true
+      ——————————————————————————
+      A1 : Owner<A3>
+    note: "Owner type không cần lifetime — 'static"
+
+  operator_formation:
+    name: "OpF"
+    form: |
+      δ(A1→A2, scope, ttl) : Delegation
+      ——————————————————————————————
+      A2 : Operator<A3, 'del>
+      where 'del = ttl_interval(δ)
+
+  operator_use:
+    name: "OpU"
+    form: |
+      A2 : Operator<A3, 't>
+      ——————————————————————
+      A2 can ar-operate(A3) during 't
+    compile_check: "action lifetime ⊆ 't"
+
+  mut_borrow:
+    name: "MutB"
+    form: |
+      A1 : Owner<A3>
+      no_active_mut_borrow(A3)
+      ——————————————————————
+      ⊢ MutBorrow<A3, 'lt>
+    restriction: "MutBorrow is exclusive"
+
+  read_borrow:
+    name: "ReadB"
+    form: |
+      actor : Authority<A3, 'lt, READ>
+      no_active_mut_borrow(A3)
+      ——————————————————————————
+      ⊢ ReadBorrow<A3, 'lt>
+    restriction: "Multiple ReadBorrow allowed simultaneously"
+
+  no_owner_from_operator:
+    name: "NoOwnerOp"
+    form: |
+      A2 : Operator<A3, 'lt>
+      ——————————————————————
+      ¬(A2 : Owner<A3>)
+    note: "Operator ⊄ Owner — compile-time enforced"
+
+  lifetime_subtype:
+    name: "LifeSub"
+    form: |
+      'lt1 ⊆ 'lt2
+      A : Authority<T, 'lt1, S>
+      ——————————————————————————
+      A : Authority<T, 'lt2, S>  [upcast]
+    use_case: "Using short-lived authority in broader context"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  inspired_by: "Rust borrow checker — adapted for authority governance"
+  compile_integration: "ABC proof search drives type inference"
+  principle: "Type error = authority violation — fail early"
+```
+
+---
+
+**END: arme/mod/ats/authority-type-system.ail v1.0.0**

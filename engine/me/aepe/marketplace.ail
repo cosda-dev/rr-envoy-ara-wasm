@@ -1,0 +1,244 @@
+# AEPE MARKETPLACE — Hook Registry + Economy
+# AIL://ha.know.engine.me.aepe.marketplace.v1
+# intent: EXECUTE_LOGIC | status: CANON_READY | locale: vi-85
+# authority: CSA | 2026-03-31
+
+---
+
+## Mo ta
+
+AEPE Marketplace bien doi Hook System thanh nen kinh te nang luong:
+- Hook = "dich vu nang luong" co the giao dich
+- FEH = "ma san pham" dinh danh bat bien
+- Registry = "catalog" cong khai
+- Staking + Slashing = co che tin nhiem kinh te
+
+---
+
+## 1. HOOK RECORD SCHEMA
+
+```yaml
+hook_record:
+  hook_id:    "string -- ten unique, lowercase-snake"
+  feh:        "bytes32 -- SHA256(binary||config||interface)"
+  fan:        "AEPE_XX -- FAN code (tinh nang chinh)"
+
+  owner:      "AID -- owner Actor"
+  signer:     "AID -- signing authority"
+  version:    "u32 -- tang dan, anti-replay"
+  nonce:      "u64 -- monotonic"
+
+  pricing:
+    model:      "fixed | dynamic | auction"
+    base_price: "u64 (AEP)"
+    oracle:     "optional -- AEPE_18 oracle ref"
+
+  staking:
+    required_stake: "u64 (AEP)"
+    slash_ratio:    "f32 (0.0 - 1.0)"
+    locked:         "bool"
+
+  reputation:
+    score:    "u32 (0-1000)"
+    executions: "u64 -- tong so lan chay"
+    slashes:    "u32"
+
+  status: "REGISTERED | ACTIVE | SUSPENDED | SLASHED | REVOKED"
+```
+
+---
+
+## 2. PRICING ENGINE
+
+```yaml
+pricing_engine:
+  models:
+    fixed:
+      desc: "Don gia co dinh"
+      e.g.: "100e per execution"
+
+    dynamic:
+      desc: "Don gia theo context (ALC, FAC, surge)"
+      fn: "dynamic_price(ctx: AepeCtx) -> u64"
+      plugins: "x/adt/geo_pricing.py, x/plg/surge_pricing.rs"
+
+    auction:
+      desc: "Gia thau (bidding)"
+      status: PLANNED
+
+  revenue_split:
+    partner:  "70%"
+    infra:    "20%  (AEPE engine infra)"
+    treasury: "10%  (Cosda treasury / A-tax)"
+```
+
+---
+
+## 3. STAKING MODEL
+
+```yaml
+staking:
+  purpose:
+    - "Chong spam: phai co von thi moi deploy hook"
+    - "Bao dam chat luong: vi pham -> mat stake"
+    - "Incentive: hook tot -> execute nhieu -> earn nhieu"
+
+  stake_lock:
+    when: "REGISTER_HOOK"
+    amount: "Theo rc_policy.min_stake (co the khac nhau theo domain)"
+    state: "LOCKED khi ACTIVE, mo khi REVOKED"
+
+  slash_conditions:
+    invalid_signature:       "Chu ky sai"
+    feh_mismatch:            "Binary bi sua sau khi dang ky"
+    deterministic_violation: "Cung input -> khac output (non-deterministic)"
+    overcharge_attempt:      "Hook co tinh dat gia cao hon khai bao"
+
+  slash_formula:
+    "new_stake = stake * (1 - slash_ratio)"
+    default_slash_ratio: 0.30
+    severe_slash_ratio:  0.90  # cho deterministic_violation
+```
+
+---
+
+## 4. HOOK LIFECYCLE
+
+```
+REGISTER_HOOK (stake lock)
+  |
+  v
+REGISTERED --> ACTIVATE_HOOK --> ACTIVE
+                                  |
+                             EXECUTE_HOOK
+                                  |
+                             SETTLE_HOOK
+                             (reputation++)
+                                  |
+                    +-------------+
+                    |             |
+               SLASH_HOOK    REVOKE_HOOK
+               (stake--)     (state=REVOKED)
+               |
+          SUSPENDED/SLASHED
+```
+
+---
+
+## 5. MARKETPLACE PUBLISH FLOW (Partner)
+
+```yaml
+partner_publish_flow:
+  1_build:
+    desc: "Build hook binary"
+    cmd: "cargo build --release --target wasm32-unknown-unknown"
+
+  2_compute_feh:
+    desc: "Tinh FEH tu binary + config + interface"
+    cmd: "aepe-cli feh hook.so config.json interface.ail"
+    output: "feh: bytes32"
+
+  3_sign:
+    desc: "Ky FEH bang partner key"
+    cmd: "aepe-cli sign --key partner.key --feh <feh_hex>"
+    output: "signature: bytes64"
+
+  4_register:
+    desc: "Gui REGISTER_HOOK RC action"
+    payload:
+      binary:     "hook.so (hoac hash reference)"
+      feh:        "bytes32"
+      signature:  "bytes64"
+      stake:      "u64 AEP"
+      pricing:    {model: fixed, base_price: 100}
+
+  5_activate:
+    desc: "Submit ACTIVATE_HOOK (after RC review)"
+    requires: "feh trong rc_policy.allowed_hooks"
+```
+
+---
+
+## 6. HOOK CATALOG UI (HACE)
+
+```yaml
+ui_catalog:
+  components:
+    hook_list:
+      fields: [fan, feh_short, pricing, reputation.score, stake]
+      sort: [reputation.score DESC, executions DESC]
+
+    hook_detail:
+      fields: [full_feh, owner, version, pricing_model, slash_history]
+
+    execution_preview:
+      fields: [e_est, dynamic_price, estimated_refund]
+
+    stake_board:
+      fields: [my_stake, total_locked, slash_ratio, reputation]
+```
+
+---
+
+## 7. ANTI-ABUSE
+
+```yaml
+anti_abuse:
+  anti_spam:
+    rule: "Phai stake AEP -> khong the spam hook"
+
+  anti_cheat:
+    rule: "FEH + sig -> khong the sua binary sau dang ky"
+
+  anti_griefing:
+    rule: "Pre-paid execution -> het e thi ngat, phat lan phi"
+
+  incentive_alignment:
+    rule: "Hook tot (it slash, nhieu execute) -> earn nhieu hon"
+```
+
+---
+
+## 8. REGISTRY STORAGE (Poly-Ledger Bound)
+
+```yaml
+registry_storage:
+  backend: "Poly-Ledger append-only"
+  key_schema: "HOOK_REGISTRY::<hook_id>"
+
+  operations:
+    read:   "Query by hook_id, feh, status, owner"
+    write:  "Append-only (REGISTER, SLASH, REVOKE events)"
+    index:  "FEH -> hook_id (fast lookup)"
+
+  sync:
+    protocol: "RAC gossip"
+    finality: "DAGE root alignment"
+    conflict: "highest_stake_weight wins"
+```
+
+---
+
+## 9. ECONOMIC PROPERTIES
+
+```yaml
+economic_properties:
+  inflation_control:
+    "Khong ai tao Artifact ma khong ton AEP thuc"
+
+  fee_market:
+    "Hook co the canh tranh gia -> thi truong hieu qua"
+
+  reputation_economy:
+    "Score tang theo chat luong -> hook tot len top catalog"
+
+  slashing_deterrent:
+    "Mat stake = mat von dau tu -> hang che hanh vi xau"
+
+  energy_recycling:
+    "20% infra fee -> fund Royda infrastructure costs"
+    "10% treasury -> Cosda public goods"
+```
+
+---
+*CSA | CANON_READY | 2026-03-31*

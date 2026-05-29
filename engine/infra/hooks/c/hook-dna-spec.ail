@@ -1,0 +1,156 @@
+---
+id: AIL://hace.k.engine.infra.hooks.hook-dna-spec.v1
+intent: SPECIFY_HOOK_DNA
+status: CANON
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "HOOK_DNA Spec v1.0 — khook (Knowledge Hook)"
+  vi: "HOOK_DNA Spec v1.0 — khook (Knowledge Hook)"
+canon:
+  sealed: true
+  level: c
+dependencies:
+  sources:
+    - "ha:/k/engine/infra/hooks/c/hooks-system-canon.ail"
+    - "ha:/.hace/rules/engine-build/ipo-engine-model.ail"
+    - "ha:/know/cosda/core/runtime-stack-canon.ail"
+    - "ha:/know/cosda/c-csa-ape-architecture.ail"
+  related:
+    - "ha:/k/topics/rac/c/comet-architecture-canon.ail"
+    - "ha:/k/engine/me/race/c/race-core-engine-architecture.ail"
+---
+
+# HOOK_DNA — khook (Knowledge & Soul Skill Hook)
+
+`khook` is a **Knowledge Hook**: a canonical mechanism to load **Blueprints/Skills** authored in **AIL (Hybrid Markdown + YAML)** into the **AIA Soul** (Zeus/Aura) so the node can **advise, plan, or request actions**.
+
+> vi: “khook” không chỉ là nạp ngữ cảnh tĩnh — nó là **cầu nối nạp Blueprint/Skill dạng AIL** trực tiếp vào “linh hồn” AIA để sinh ra hướng dẫn hành động.
+
+## 1) Canon role & boundary
+
+```yaml
+khook:
+  role: "Knowledge injection via AIL → produce actionable blueprints"
+  layer: "Partner/ME (downstream) by default"
+  allowed_effects:
+    - "Parse AIL (MD+YAML) deterministically"
+    - "Register capabilities/constraints from YAML"
+    - "Generate Actionable Blueprint (AIL) for downstream execution hooks"
+  forbidden_effects:
+    - "Direct execution (no side-effects on reality)"
+    - "Authority escalation (cannot modify/forge authority tokens)"
+    - "Bypass HRH/ROYDA gates"
+```
+
+**Supremacy rule**:
+- If ROYDA/RR deterministic layer returns `Violation`, the whole chain MUST stop (circuit-break), regardless of khook output.
+
+## 2) InputSpec
+
+```yaml
+khook_input:
+  soul_skill_uri:
+    type: "uri | [uri]"
+    description: "Location(s) of skills/blueprints in AIL form"
+    recommended_locations:
+      blueprints: "ha:/know/specs/blueprint/*.ail"
+      skills: "ha:/know/specs/skills/*.ail"
+
+  intent_context:
+    type: "ail | uri"
+    description: "Current AIL intent/envelope/event context to bind against"
+
+  loading_protocol:
+    type: "enum"
+    values: ["lazy-load", "deep-reasoning", "active-soul"]
+```
+
+## 3) Process — The Soul Alchemy (canonical)
+
+```yaml
+khook_process:
+  step_1_parse:
+    action: "Parse AIL (Hybrid MD + YAML)."
+    deterministic_contract:
+      - "YAML is machine-authoritative; MD is human-explanatory."
+      - "Normalization MUST be stable (same bytes → same normalized YAML)."
+
+  step_2_map:
+    action: "Map YAML rules into Soul capability matrix."
+    outputs:
+      - "capabilities"
+      - "constraints"
+      - "required_proofs (if declared)"
+
+  step_3_bind:
+    action: "Bind Skill/Blueprint to the provided intent_context."
+    result: "Actionable Blueprint (AIL) — a plan/spec, not execution."
+
+  step_4_sign:
+    action: "Produce Soul Signature as an integrity anchor."
+```
+
+## 4) OutputSpec
+
+```yaml
+khook_output:
+  skill_manifest:
+    description: "Loaded capabilities + constraints"
+    fields:
+      loaded:
+        - uri: "ha:/know/specs/skills/<skill>.ail"
+          hash: "sha256:<hex>"
+          capabilities: ["<capability_id>"]
+          constraints: ["<constraint_id>"]
+
+  actionable_blueprint:
+    description: "AIL document for downstream hooks to execute (after passing gates)"
+    fields:
+      intent_ref: "<id or uri>"
+      steps:
+        - hook_id: "<stable_hook_id>"
+          desired_effect: "<text>"
+          required_gates: ["HRH", "ACM", "ROYDA"]
+          payload: {}
+
+  soul_signature:
+    description: "Integrity anchor that binds what was loaded + how it was normalized"
+    fields:
+      kind: "digest | attestation"
+      algorithm: "sha256"
+      value: "0x..."
+      binds:
+        - "skill_manifest_hash"
+        - "blueprint_hash"
+        - "loader_identity"
+        - "loader_version"
+```
+
+## 5) MTO — Knowledge map (updated)
+
+```yaml
+knowledge_map:
+  blueprints:
+    format: "AIL"
+    location: "ha:/know/specs/blueprint/"
+    role: "Reality design templates for Soul"
+
+  skills:
+    format: "AIL"
+    location: "ha:/know/specs/skills/"
+    role: "Behavior + execution authority declaration (must still pass gates)"
+
+  logic_soul:
+    format: "Rust | Python | Go | Dart | Wasm"
+    location: "ha:/e/me/race/mod/"
+    role: "Hook executor that ingests AIL and produces plans/blueprints"
+    note_vi: "Python chỉ là một runtime thực thi hook (giống Rust/Go/Dart/Wasm), không phải bản chất của khook."
+```
+
+## 6) Non-goals (canon)
+
+- `khook` does not define transport (RAC/RAX) nor kernel execution.
+- `khook` does not grant authority; it only proposes/structures intentful actions.
+- All execution remains subject to HRH + governance + ROYDA deterministic checks.

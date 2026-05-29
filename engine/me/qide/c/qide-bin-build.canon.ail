@@ -1,0 +1,57 @@
+---
+id: AIL://engine.me.qide.bin-build.canon.v0_1
+intent: DECLARE_CANON_DRAFT
+status: DRAFT
+authority: CTO / CSA
+locale: vi-85
+---
+
+# QIDE — Bin Build & Packaging Canon (Draft)
+
+Mục tiêu: chuẩn hóa cách QIDE materialize implementation thành artifact có thể nạp bởi Loader/Target, đồng thời giữ phân tách:
+
+- `RFN/RFN-R` (functional identity, canon)
+- `RFN-A` + `FAN/FAC/FAH` (implementation + artifact identity)
+
+## 1) Output Artifacts
+
+QIDE có thể được build thành nhiều target:
+
+- WASM: `.wasm` (CEP)
+- Native: `.so` / `.dll`
+- Other: `.native` (direct loader)
+
+## 2) Naming & IDs
+
+- `RFN-R`: identity gọi trong code (HOLE)
+- `RFN-A`: provider + version selector (normalized, vd `v1.p2`)
+- `FAN`: human-friendly artifact name (vd `sdm.flat.put.wasm`)
+- `FAC`: HS-code styled artifact code (vd `F127787.put.wasm`)
+
+## 3) Hashing & Binding
+
+Khuyến nghị không tạo thêm hệ hash cạnh tranh với canon:
+
+- Functional contract: dùng `FEH` (RFH := FEH)
+- Artifact compatibility: dùng `FAH`
+
+Gợi ý (để FAH phản ánh ABI/target/base):
+
+```text
+FAH = SHA3_256( FEH || interface_id || abi_profile || target_triple || build_profile )
+```
+
+## 4) Loader Contract
+
+Loader phải reject nếu:
+
+- interface/socket mismatch (xem `t:/hace/.know/engine/infra/rfn/c/io-interface-registry.ail`)
+- FEH mismatch (contract drift)
+- FAH mismatch (ABI/target/base drift)
+- seal/signature invalid (binary integrity)
+
+## 5) Determinism & Reproducibility
+
+- Build phải deterministic (cùng input -> cùng output)
+- Artifact phải mang metadata tối thiểu: `FAN/FAC/FAH/FEH/EID/target`
+

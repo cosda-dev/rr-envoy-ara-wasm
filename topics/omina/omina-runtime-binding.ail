@@ -1,0 +1,84 @@
+---
+header:
+  id: RC://hace.omina.runtime.binding.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  author: CRD
+  locale: vi-85
+  version: 1.0.0
+  updated: 2026-03-28
+  scope:
+    - hace-omina
+    - rosa-rada-avs
+    - ros-infra-v2
+---
+
+# Omina Runtime Binding (CRD Canon)
+
+## Narrative
+
+Omina khong phai runtime.
+Omina la **Surface Projection + Refine Client**.
+
+Moi execution phai di qua:
+**AVS (Surface) -> OminaRefineAdapter -> Haceto (Refine) -> HASI -> DAGE -> Core (NKC/DAGE)**.
+
+Khong co ngoai le. Khong co logic thuc thi truc tiep trong AVS.
+
+## Technical
+
+```yaml
+entity:
+  name: OminaRefineAdapter
+  layer: avs -> refine bridge
+  intent: EXECUTE_LOGIC
+  fields:
+    adapter_id:
+      type: string
+      label: "Dinh danh adapter"
+
+    runtime_profile:
+      type: string
+      label: "Profile runtime (win/web/app)"
+
+    cache_key:
+      type: bytes32
+      label: "Khoa cache"
+
+    authority_ticket:
+      type: bytes
+      label: "ACM ticket"
+
+contracts:
+  execute:
+    input:
+      - surface_intent: bytes
+      - cache_key: bytes32
+      - runtime_profile: string
+
+    process:
+      - decode_intent
+      - build_hace_task
+      - inject_authority_ticket
+      - call_haceto_execute
+      - collect_avse_output
+      - emit_dage
+
+    output:
+      - result_bytes: bytes
+      - evidence_ref: string
+
+    constraints:
+      - MUST_USE_HASI
+      - NO_DIRECT_EXECUTION
+      - EVIDENCE_REQUIRED
+```
+
+## Invariants
+
+```yaml
+invariants:
+  - AVS is facade only; no logic execution in UI layer
+  - Refine is the only execution substrate
+  - Core only judges and records evidence
+```

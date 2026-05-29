@@ -1,0 +1,165 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.rfn.resolver_model.v1_1
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: RFN-CANON-02-RESOLVER
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+  patch_version: "1.1"
+  patch_ref: "t:/hace/.know/infra/core/rfn/namespace-layout-v11.ail"
+
+---
+
+# RFN — Resolver Model
+
+## Vai trò của Fractal Resolver
+
+Fractal Resolver là **cổng duy nhất** chuyển đổi RFN (string identity) thành Engine Core có thể thực thi. Không có path nào bypass Resolver — kể cả Engine đã Apply!, NEP đã install, hay AMO đã load, tất cả đều đi qua Resolver gate.
+
+Resolver không phải lookup table đơn giản. Resolver thực hiện:
+1. Validate RFN syntax
+2. Check authority boundary (Mother không xuyên Mother)
+3. Load sealed AMO từ Helio Base theo content-addressed hash
+4. Verify AMO Seal (checksum integrity)
+5. Return Engine Core handle
+
+## Resolver Pipeline (7 bước)
+
+```
+RFN input
+  ↓
+[1] SYNTAX GATE       — validate M.C.A format
+  ↓ PASS
+[2] REGISTRY LOOKUP   — tìm RFN trong Canon Registry
+  ↓ FOUND
+[3] AUTHORITY CHECK   — Mother boundary không bị xuyên
+  ↓ ALLOW
+[4] AMO LOCATE        — lấy content-addressed hash từ registry
+  ↓ HASH
+[5] AMO FETCH         — load từ Helio Base bằng hash
+  ↓ LOADED
+[6] SEAL VERIFY       — recompute SHA3-512, compare với AMO.seal
+  ↓ MATCH
+[7] CORE HANDLE       — trả về Engine Core handle cho Reality Reactor
+```
+
+Bất kỳ bước nào FAIL → Resolver trả về `ResolverError`, không có partial load.
+
+## Luật Không xuyên Mother
+
+Resolver enforce hard boundary: Engine thuộc Mother `u` không được resolve sang Engine thuộc Mother `k`, và ngược lại, dù chúng cùng được gọi trong một pipeline. Cross-Mother call chỉ hợp lệ khi được HI explicit authorize qua RC Frame.
+
+```
+ALLOWED:   u.str.slug  →resolve→  u.str.slug.wasm
+ALLOWED:   k.sec.auth  →resolve→  k.sec.auth.so
+FORBIDDEN: u.str.slug  →directly_invoke→  k.sec.auth
+```
+
+## Content-Addressed Resolution
+
+AMO được locate bằng hash của content, không phải path. Registry lưu:
+```yaml
+rfn: "u.str.slug"
+amo_hash: "SHA3-256:0xabc..."
+amo_size: 204800
+sealed_at: "2026-02-06T10:30:00Z"
+```
+
+Resolver fetch AMO bằng hash từ Helio Base (distributed, IPFS-style). Kết quả luôn deterministic: cùng hash → cùng binary → cùng behavior.
+
+## String-Based Routing — FORBIDDEN
+
+Resolver không bao giờ dùng string matching như:
+```rust
+// ❌ FORBIDDEN
+if rfn == "u.str.slug" { load_slugger(); }
+match rfn.as_str() { "k.sec.auth" => load_auth(), _ => error }
+```
+
+Resolver dùng structured registry lookup với validated RFN key — type-safe, không ambiguous, không injection attack.
+
+## Resolver Classification Order (v1.1)
+
+Sau khi syntax validate, Resolver xác định class của RFN theo thứ tự cố định:
+
+```yaml
+resolver_classification_order:
+  1:
+    class: royal_rr
+    path_prefix: "<space>:/e/rr/*"
+    priority: HIGHEST
+    overrideable: false
+    action: "Load trực tiếp từ Royal Helio Base"
+  2:
+    class: partner_me
+    path_prefix: "<space>:/e/<partner>/me/*"
+    priority: HIGH
+    gates: [FEH_BINDING, HRH_REGISTRATION]
+    constraint: "no_rr_access"
+  3:
+    class: partner_ape
+    path_prefix: "<space>:/e/<partner>/ape/*"
+    priority: MEDIUM
+    gates: [FEH_BINDING]
+    constraint: "no_authority_escalation"
+  4:
+    class: partner_avs
+    path_prefix: "<space>:/e/<partner>/avs/*"
+    priority: LOW
+    gates: [FEH_BINDING]
+    constraint: "authority_none"
+```
+
+Resolver kiểm tra class theo đúng thứ tự này. Class `royal_rr` không bao giờ bị override bởi bất kỳ partner class nào.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: ResolverStep
+  fields:
+    step_id:
+      type: u8
+      label: "Bước trong pipeline (1-7)"
+    step_name:
+      type: string
+      label: "Tên bước"
+      values: [SYNTAX_GATE, REGISTRY_LOOKUP, AUTHORITY_CHECK, AMO_LOCATE, AMO_FETCH, SEAL_VERIFY, CORE_HANDLE]
+    input_type:
+      type: string
+      label: "Kiểu đầu vào"
+    output_type:
+      type: string
+      label: "Kiểu đầu ra"
+    failure_mode:
+      type: string
+      label: "Lỗi khi bước fail"
+      values: [RFN_SYNTAX_ERROR, RFN_NOT_FOUND, AUTHORITY_BOUNDARY_VIOLATION, AMO_MISSING, AMO_FETCH_FAILED, SEAL_MISMATCH, CORE_LOAD_FAILED]
+    is_hard_gate:
+      type: boolean
+      label: "Fail = hard block, không retry"
+      default: true
+
+cross_links:
+  syntax:
+    doc: "t:/hace/.know/infra/core/rfn/syntax.ail"
+    relationship: "Step 1 enforces RFN syntax rules"
+  feh:
+    doc: "t:/hace/.know/infra/core/feh/trust-root-binding.ail"
+    relationship: "FEH binding verified after Resolver provides Core handle"
+  srm:
+    doc: "t:/hace/.know/infra/core/srm/03-feh-binding-layer.ail"
+    relationship: "SRM FEH layer runs post-Resolver"
+
+validation:
+  is_hard_gate:
+    rule: "ALL steps MUST be hard gate — no partial resolution"
+    failure: SOFT_GATE_IN_RESOLVER
+```

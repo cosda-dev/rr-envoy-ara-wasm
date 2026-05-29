@@ -1,0 +1,65 @@
+# INFRA/IO/QUICK: Execution Transport Kernel
+
+```yaml
+header:
+  id: OLYM://infra.io.quick.v1.0.0
+  intent: DEFINE_EXECUTION_TRANSPORT
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  authority: AS//infra.hace
+  parent: OLYM://infra.io.v2.0.0
+```
+
+---
+
+## I. Purpose
+
+Quick bien QUIC tu transport library thanh **execution transport kernel** cho /fn-teleport.
+
+---
+
+## II. Position in Pipeline
+
+```
+Actor/Router → [quick] → fn_channel → teleport → Reactor
+```
+
+---
+
+## III. Core Abstractions
+
+```yaml
+mapping:
+  quinn_connection: quick_session
+  quinn_stream: fn_channel
+  send_bytes: emit_atrino
+  recv_bytes: receive_aton
+  endpoint: quick_node
+```
+
+---
+
+## IV. Responsibilities
+
+- Wrap QUIC endpoint va enforce config (0-RTT, keep_alive)
+- Mo fn_channel cho moi teleport
+- Pool session de loai bo reconnect
+- Atrino/Aton codec
+- AOP/RC security gates
+- RAX control plane: cancel/pause/priority + backpressure
+- QIDE handoff: binary-only header, no semantic leak
+- Identity bridge: CVID ticket injection vao QUIC handshake
+- QOE: bit-packing CVID bundle for transport params
+
+---
+
+## V. References
+
+- `ha:/k/engine/infra/io/quick/infra-io-quick-core-refine.v1.0.0.ail`
+- `ha:/k/engine/infra/io/quick/infra-io-rax-control-plane.v1.0.0.ail`
+- `ha:/k/engine/infra/io/quick/quick-qide-connector.v1.ail`
+- `ha:/k/engine/infra/io/quick/c/identity-bridge.ail`
+- `ha:/k/engine/infra/io/quick/c/on-the-wire-encoding.ail`
+- `ha:/k/cosda/comet/quick/c/quic-fn-teleport.ail`
+- `ha:/k/topics/comet-quick/*`

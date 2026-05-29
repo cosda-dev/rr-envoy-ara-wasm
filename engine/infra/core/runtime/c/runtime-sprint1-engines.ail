@@ -1,0 +1,249 @@
+# Sprint 1 — ABI + CAEM Engines Canon
+
+```yaml
+header:
+  id: OLYM://infra.core.runtime.sprint1.v1.0.0
+  type: canon_spec
+  intent: DECLARE_SPRINT1_ENGINES
+  status: ACTIVE
+  version: 1.0.0
+  sprint: 1
+  created: 2026-03-22
+  author: CSA
+  write_authority: [CSA, CTO]
+```
+
+---
+
+## I. Sprint 1 Deliverables
+
+```
+rr/infra/core/runtime/src/
+├── astc_validator.rs   ← L0-L4 ASTC validation pipeline
+├── dim_builder.rs      ← DIM Core + Overlay + Delta + Ruleset
+├── rc_executor.rs      ← RC Frame load + execute_logic invocation
+├── apa_emitter.rs      ← pre+exec+post evidence → APA bundle → PL
+└── kernel_executor.rs  ← UPDATED: uses all 4 Sprint 1 engines
+```
+
+---
+
+## II. astc_validator — Full Pipeline
+
+```yaml
+file: src/astc_validator.rs
+
+Astc (runtime struct):
+  actor_id, authority_level, asc_weight_x100
+  asc_weights: { hi_x100, ti_x100, pi_x100, ci_x100 }
+  payload_hash [u8;32], signature [u8;64], public_key [u8;32]
+  tick: u64, tee_quote: Option<TeeQuote>, nonce [u8;16]
+
+validate(astc, profile, current_tick) → AstcResult:
+  L0: authority_level ≤ profile.min_level ordinal
+  L1a: asc_weight_x100 ≥ profile.min_asc_weight_x100
+  L1b: breakdown sum ± 2 tolerance
+  L2: ed25519 verify (feature=ed25519, off by default Phase 1)
+  L3: TEE quote (feature=tee_*, only if profile.tee_required)
+  L4: tick drift ≤ max_tick_drift (replay protection)
+
+AstcResult variants:
+  Valid | LevelInsufficient | WeightInsufficient | WeightBreakdownMismatch
+  SignatureInvalid | TeeRequired | TeeVerifyFailed
+  TickExpired { current, got, max_drift } | NonceReused
+
+config: AstcValidatorConfig { max_tick_drift=100, verify_signature=false(P1) }
+```
+
+---
+
+## III. dim_builder — Context Snapshot
+
+```yaml
+file: src/dim_builder.rs
+
+DimCore:    snapshot_id, actor_id, dna_id_hash, tick, rc_frame_hash
+DimOverlay: input_feh, astc_level, astc_weight_x100, astc_nonce, authority_path
+DimDelta:   output_feh, energy_consumed, state_changed, exit_code (filled post-exec)
+
+build(astc, input_feh, dna_id, rc_frame_id) → DimSnapshot:
+  snapshot_id: monotonic AtomicU64
+  snapshot_hash: FEH(snapshot_id || actor_id || dna_id_hash || input_feh)
+  delta: None until fill_delta() called
+
+fill_delta(snapshot, output_feh, energy, exit_code)
+  → fills DimSnapshot.delta after execute_logic returns
+
+compile_ruleset(dim) → Ruleset:
+  energy_budget: level≤2 → 10_000, level>2 → 1_000 ticks
+  allow_state_write: level ≤ 3
+  require_audit: level ≥ 3
+```
+
+---
+
+## IV. rc_executor — RC Frame + Logic Invocation
+
+```yaml
+file: src/rc_executor.rs
+
+RcFrame: id, version, owner, sealed, frame_hash, contract_type
+RcContractType: Ownership | Governance | Trade | Service
+
+rc_loader(rc_frame_id) → Option<RcFrame>:
+  Phase 1: static registry (2 entries: rc.claude.compute.v1, rc.default.v1)
+  Phase 2: SDM distributed registry
+
+rc_run(dna, input, dim, ruleset) → Result<RcResult<O>, RcError>:
+  1. rc_loader(dna.rc_frame_id())
+  2. frame.sealed check
+  3. ruleset.constraints_ok check
+  4. tick_start = current_tick()
+  5. output = dna.execute_logic(input)   ← SOLE INVOCATION
+  6. energy_used = current_tick() - tick_start
+  7. energy_used ≤ ruleset.energy_budget check
+  8. fill_delta(dim, output_feh, energy, 0)
+  9. return RcResult { output, dim_snapshot_id, energy_used, rc_frame_id, sealed }
+
+RcError: FrameNotFound | FrameNotSealed | RulesetViolation
+         EnergyBudgetExceeded | ExecutionFailed | StateWriteDenied
+```
+
+---
+
+## V. apa_emitter — Evidence Chain + PL Anchor
+
+```yaml
+file: src/apa_emitter.rs
+
+Evidence components:
+  PreEvidence:  input_feh, astc_level, astc_weight_x100, dim_snapshot_id, tick_start
+  ExecEvidence: trace_id (AtomicU64), energy_consumed, rc_frame_id,
+                authority_checks (bitmask), tick_start, tick_end
+  PostEvidence: exit_code, output_feh, state_delta_hash, tick_end
+
+ApaBundle:
+  pre + exec + post
+  chain_root: FEH(hash_pre || hash_exec || hash_post)  ← Merkle root
+  signature: [u8;64]  (Phase 2: ed25519 sign chain_root)
+
+build_pre(astc, dim) → PreEvidence
+build_exec(rc_frame_id, energy, tick_start, checks) → ExecEvidence
+build_post(dim, exit_code) → PostEvidence
+mint(pre, exec, post) → ApaBundle
+emit(apa) → PlAnchor  ← push to ring buffer → Poly Ledger
+mint_and_emit(pre, exec, post) → (ApaBundle, PlAnchor)
+
+PlAnchor: { alr_ref: AlrRef, chain_root: [u8;32], tick }
+```
+
+---
+
+## VI. kernel_execute — Full Sprint 1 Pipeline
+
+```
+kernel_execute(dna, input, astc) → Result<KernelOutput<O>, KernelError>
+
+Step 1: astc_validator::validate(astc, dna.required_astc(), tick)
+          FAIL → emit_violation + KernelError::AstcInvalid
+Step 2: input_feh = feh_of_bytes(input)
+        dim = dim_builder::build(astc, input_feh, dna_id, rc_frame_id)
+Step 3: ruleset = dim_builder::compile_ruleset(&dim)
+Step 4: pre = apa_emitter::build_pre(astc, &dim)
+Step 5: rc_result = rc_executor::rc_run(dna, input, &mut dim, &ruleset)
+          (calls dna.execute_logic(input) internally)
+Step 6: exec = build_exec(rc_frame_id, energy, tick_start, checks)
+        post = build_post(&dim, 0)
+Step 7: (apa, pl_anchor) = mint_and_emit(pre, exec, post)
+Step 8: return Ok(KernelOutput { output, apa, pl_anchor })
+
+KernelOutput<O>: { output: O, apa: ApaBundle, pl_anchor: PlAnchor }
+```
+
+---
+
+## VII. CAEM IPO+PEG — Full Map
+
+```yaml
+caem_map:
+  fractal_level: APE
+
+  ipo:
+    I (Input):
+      path: RAC.A2A | ABI.CKA | API.HTTP
+      type: Payload (impl AsRef<[u8]>)
+      gate: astc_validator (L0-L4)
+      dim_capture: input_feh → DimOverlay
+
+    P (Process):
+      engine: rc_executor::rc_run()
+      context: DimSnapshot (core + overlay)
+      ruleset: energy_budget + constraints
+      handler: dna.execute_logic()
+      energy_meter: rc_result.energy_used
+
+    O (Output):
+      type: Output → ALR → APA
+      evidence: ApaBundle { pre, exec, post, chain_root }
+      anchor: PlAnchor → ring buffer → Poly Ledger
+
+  peg:
+    Port:
+      RAC.A2A:  Astc carries actor_id + signature
+      ABI.CKA:  HaceCkaAdapter::execute()
+      API.HTTP: (hace surface layer, wraps CKA)
+
+    Execute:
+      engine: kernel_execute() in NKC.ARE
+      sole_path: true
+      no_direct_logic_call: true
+
+    Gate:
+      pre:  AstcResult::Valid required
+      post: ApaBundle.chain_root anchored to PL
+      audit: require_audit flag in Ruleset
+```
+
+---
+
+## VIII. Runtime Cargo
+
+```yaml
+crate: rr-runtime
+version: 0.2.0
+path: ha:/engine/rr/infra/core/runtime/
+deps: [rr-infra-dna]
+features: [std, ed25519, tee_sgx, tee_sev, tee_tz]
+sprint_1_modules: [astc_validator, dim_builder, rc_executor, apa_emitter, kernel_executor]
+```
+
+---
+
+## IX. Phase 2 Remaining
+
+```yaml
+phase_2:
+  astc_validator:
+    - ed25519 real verify (feature=ed25519 → enable by default)
+    - nonce registry (replay prevention)
+    - verify_signature = true in config
+
+  dim_builder:
+    - real ScheduleTick from atd::time
+    - DIM persistence to SDM (ephemeral → durable)
+
+  rc_executor:
+    - SDM distributed registry query
+    - RC frame Merkle verification
+    - Multi-contract resolution (ownership + trade)
+
+  apa_emitter:
+    - ed25519 sign chain_root
+    - Merkle tree accumulation for batch PL write
+    - Shard routing per domain_tag
+
+  kernel_executor:
+    - hook invocations at each step (CAH + HRH)
+    - delegation chain tracking in DimOverlay
+    - cross-ARE federation path
+```

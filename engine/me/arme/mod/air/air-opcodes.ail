@@ -1,0 +1,280 @@
+# AIR OPCODES
+## Bảng đầy đủ opcode của Authority IR
+
+```yaml
+header:
+  id: RC://arme.air.opcodes.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.arme.air.opcodes"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "arme/air"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  knowledge:
+    - "me/arme/mod/air/authority-ir-spec.ail"
+    - "v2/ara/12-actor-right-actions.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN
+
+Bảng đầy đủ AIR opcodes, phân nhóm theo chức năng. Mỗi opcode tương ứng với một ABC rule hoặc ARA action.
+
+---
+
+## 📐 OWNERSHIP OPCODES (0x01 — 0x0F)
+
+```yaml
+ownership_opcodes:
+  OWN_CHECK:
+    opcode: 0x01
+    mnemonic: "OWN_CHECK"
+    params: "actor_id, target_id"
+    description: "Kiểm tra actor có ownership của target"
+    abc_rule: "OwnI / OwnE"
+    success: "Continue"
+    failure: "RAISE ESCALATION_ATTEMPT"
+    affects: "OwnershipNode"
+
+  OWN_ASSERT:
+    opcode: 0x02
+    mnemonic: "OWN_ASSERT"
+    params: "actor_id, target_id, proof_ref"
+    description: "Assert ownership với proof — dùng khi bootstrapping"
+    abc_rule: "OwnI"
+    requires: "registered(actor, target) = true"
+
+  OWN_TRANSFER:
+    opcode: 0x03
+    mnemonic: "OWN_TRANSFER"
+    params: "from_actor, to_actor, target_id, proof_ref"
+    description: "Chuyển ownership A3 từ A1a sang A1b"
+    requires: "OWN_CHECK(from_actor, target) ∧ SB3R_VERIFY"
+    ledger: "MANDATORY"
+```
+
+---
+
+## 📐 BORROW OPCODES (0x10 — 0x1F)
+
+```yaml
+borrow_opcodes:
+  BORROW_MUT:
+    opcode: 0x10
+    mnemonic: "BORROW_MUT"
+    params: "actor_id, target_id, scope_mask, ttl, delegation_id"
+    description: "Tạo mutable borrow — exclusive"
+    abc_rule: "MutB"
+    preconditions:
+      - "OWN_CHECK(owner, target) ✓"
+      - "no_active_mut_borrow(target)"
+      - "TTL_VERIFY(ttl)"
+      - "SB3R_VERIFY(proof)"
+    effect: "Locks target for mutable access by actor"
+    failure: "RAISE DOUBLE_MUT_BORROW"
+
+  BORROW_READ:
+    opcode: 0x11
+    mnemonic: "BORROW_READ"
+    params: "actor_id, target_id, scope_mask, ttl, delegation_id"
+    description: "Tạo read borrow — shared"
+    abc_rule: "ReadB"
+    preconditions:
+      - "TTL_VERIFY(ttl)"
+      - "no_active_mut(target)"
+    effect: "Allows shared read access"
+    multiple_allowed: true
+
+  RELEASE:
+    opcode: 0x12
+    mnemonic: "RELEASE"
+    params: "borrow_id | delegation_id"
+    description: "Giải phóng borrow hoặc hủy delegation"
+    abc_rule: "Revoke / Expire"
+    effect: "Removes borrow from active set"
+    triggers: "Auto-called on TTL expiry"
+```
+
+---
+
+## 📐 TTL & LIFETIME OPCODES (0x20 — 0x2F)
+
+```yaml
+ttl_opcodes:
+  TTL_VERIFY:
+    opcode: 0x20
+    mnemonic: "TTL_VERIFY"
+    params: "delegation_id | borrow_id"
+    description: "Kiểm tra TTL còn hiệu lực"
+    check: "current_time < expires_at"
+    success: "Continue"
+    failure: "RAISE DELEGATION_EXPIRED → RELEASE"
+
+  TTL_REMAINING:
+    opcode: 0x21
+    mnemonic: "TTL_REMAINING"
+    params: "delegation_id"
+    output: "seconds remaining (uint64)"
+    description: "Truy vấn thời gian còn lại"
+
+  LIFETIME_CHECK:
+    opcode: 0x22
+    mnemonic: "LIFETIME_CHECK"
+    params: "authority_ref, use_point"
+    description: "Verify action use point nằm trong lifetime"
+    abc_rule: "LifeSub"
+    failure: "RAISE LIFETIME_VIOLATION"
+```
+
+---
+
+## 📐 REALM OPCODES (0x30 — 0x3F)
+
+```yaml
+realm_opcodes:
+  REALM_MASK_VERIFY:
+    opcode: 0x30
+    mnemonic: "REALM_MASK_VERIFY"
+    params: "actor_id, required_realm"
+    description: "Kiểm tra actor có realm phù hợp"
+    check: "required_realm ∈ realm_vector(actor)"
+    abc_rule: "RealC"
+    failure: "RAISE REALM_NOT_ALLOWED"
+
+  REALM_INTERSECT:
+    opcode: 0x31
+    mnemonic: "REALM_INTERSECT"
+    params: "actor_a, actor_b"
+    output: "intersection realm_vector (uint64)"
+    description: "Tính realm chung giữa hai actor"
+    use_case: "ar-contract, ar-federate pre-check"
+
+  REALM_VECTOR_LOAD:
+    opcode: 0x32
+    mnemonic: "REALM_VECTOR_LOAD"
+    params: "actor_id, segment_index"
+    output: "ARA_Segment"
+    description: "Load một segment từ federation vector"
+```
+
+---
+
+## 📐 CONNECT OPCODES (0x40 — 0x4F)
+
+```yaml
+connect_opcodes:
+  CONNECT_CHECK:
+    opcode: 0x40
+    mnemonic: "CONNECT_CHECK"
+    params: "actor_id, source_a3, target_a3"
+    description: "Kiểm tra điều kiện ar-connect"
+    preconditions:
+      - "ar-operate(actor, source_a3) valid"
+      - "accept(counterpart, target_a3) = true"
+      - "compat(source_a3, target_a3) = true"
+    abc_rule: "ConR"
+    failure: "RAISE CONNECT_INCOMPATIBLE"
+
+  CONNECT_ESTABLISH:
+    opcode: 0x41
+    mnemonic: "CONNECT_ESTABLISH"
+    params: "source_a3, target_a3, channel_params"
+    description: "Thiết lập kênh sau CONNECT_CHECK"
+    effect: "Creates Channel<A3a, A3b>"
+    ledger: "MANDATORY"
+
+  CONNECT_RELEASE:
+    opcode: 0x42
+    mnemonic: "CONNECT_RELEASE"
+    params: "channel_id"
+    description: "Ngắt kênh kết nối"
+    effect: "Destroys Channel"
+    ledger: "MANDATORY"
+```
+
+---
+
+## 📐 GOVERNANCE OPCODES (0x50 — 0x5F)
+
+```yaml
+governance_opcodes:
+  SB3R_VERIFY:
+    opcode: 0x50
+    mnemonic: "SB3R_VERIFY"
+    params: "proof_id"
+    description: "Verify S-B3R invariant đầy đủ"
+    checks:
+      - "benefit_defined(proof)"
+      - "risk_acknowledged(proof)"
+      - "responsibility_assigned(proof)"
+      - "reputation_anchored(proof)"
+    abc_rule: "S-B3R check rule"
+    failure: "RAISE SB3R_INVARIANT_VIOLATION"
+    position: "MANDATORY gate — cannot skip"
+
+  LEDGER_COMMIT:
+    opcode: 0x51
+    mnemonic: "LEDGER_COMMIT"
+    params: "action_ref, ledger_ref"
+    description: "Commit action record to Poly-Ledger"
+    mandatory_for: ["ar_own", "ar_delegate", "ar_connect", "ar_contract", "ar_federate"]
+
+  HI_ALERT:
+    opcode: 0x52
+    mnemonic: "HI_ALERT"
+    params: "alert_type, context"
+    description: "Phát cảnh báo lên HI — non-blocking"
+    alert_types:
+      - ESCALATION_ATTEMPT
+      - DOUBLE_MUT_BORROW
+      - SB3R_VIOLATION
+      - REALM_BREACH
+
+  ESCALATION_GUARD:
+    opcode: 0x53
+    mnemonic: "ESCALATION_GUARD"
+    params: "actor_id, target_authority"
+    description: "Guard trước mọi ownership assertion"
+    check: "actor_id is not A2 attempting Owner"
+    abc_rule: "EscF"
+    failure: "RAISE ESCALATION_ATTEMPT + HI_ALERT"
+```
+
+---
+
+## 📊 OPCODE SUMMARY TABLE
+
+```yaml
+opcode_summary:
+  range_01_0F: "Ownership (OWN_CHECK, OWN_ASSERT, OWN_TRANSFER)"
+  range_10_1F: "Borrow (BORROW_MUT, BORROW_READ, RELEASE)"
+  range_20_2F: "TTL/Lifetime (TTL_VERIFY, TTL_REMAINING, LIFETIME_CHECK)"
+  range_30_3F: "Realm (REALM_MASK_VERIFY, REALM_INTERSECT, REALM_VECTOR_LOAD)"
+  range_40_4F: "Connect (CONNECT_CHECK, CONNECT_ESTABLISH, CONNECT_RELEASE)"
+  range_50_5F: "Governance (SB3R_VERIFY, LEDGER_COMMIT, HI_ALERT, ESCALATION_GUARD)"
+  range_60_FF: "Reserved for Era 6 extensions"
+```
+
+---
+
+## 💬 GOVERNANCE NOTE
+
+```yaml
+governance:
+  opcode_freeze: "Opcode table frozen at LOCKED status"
+  extension: "New opcodes require CRD + HI approval"
+  backward_compat: "Existing opcodes immutable — only extend"
+  principle: "Mỗi opcode là một điểm kiểm tra quản trị"
+```
+
+---
+
+**END: arme/mod/air/air-opcodes.ail v1.0.0**

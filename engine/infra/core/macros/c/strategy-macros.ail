@@ -1,0 +1,110 @@
+# Strategy Macros — Hace Layer (L1)
+
+```yaml
+header:
+  id: INFRA://hace.macros.strategy.v1.0.0
+  type: canon_spec
+  intent: DECLARE_STRATEGY_MACRO_LAYER
+  status: ACTIVE
+  layer: L1_Strategy
+  owner: hace
+  parent: RR://core.macros.master.v1.0.0
+  created: 2026-03-22
+  author: CSA
+  rule: Wraps L0 Royal macros. Cannot replace authority_gate or ensure_invariant.
+  write_authority: [CSA, CTO]
+```
+
+---
+
+## I. Strategy Macro Role
+
+Hace L1 macros thêm **orchestration logic** lên trên Royal L0:
+
+```
+L0 Royal:  authority_gate + emit_apa + ensure_invariant  (law)
+    ↑ wraps
+L1 Strategy: dispatch_rac + caem_track + ui_bind          (policy)
+    ↑ uses
+L2 Partner:  partner_log + custom_hook + vibe_check        (style)
+```
+
+---
+
+## II. Strategy Macro Catalog
+
+### `dispatch_rac!` — RAC Intent Dispatcher
+
+```yaml
+fan: fan.stg.rac.dispatch
+wraps: #[rac_export] (L0)
+purpose: >
+  Translate Actor Intent → RAC Action.
+  Auto-select transport (A2A/API/WS/RPC/Stream) based on
+  target actor location + latency requirements.
+
+logic:
+  1. Resolve RFN target → RAC endpoint
+  2. Select transport via IME routing table
+  3. Wrap call with authority_gate (inherited from #[rac_export])
+  4. Dispatch + await
+  5. emit_apa! on completion
+
+usage: |
+  dispatch_rac!(
+      intent:  actor_intent,
+      target:  "actor.compute",
+      timeout: Duration::from_millis(100),
+  );
+```
+
+### `caem_track!` — CAEM Datapoint Injector
+
+```yaml
+fan: fan.stg.caem.proxy
+wraps: emit_apa! (L0)
+purpose: >
+  "Ký sinh" vào function — đo APA burn-rate + CAEM datapoint
+  mà không can thiệp code logic.
+  Hoạt động như aspect-oriented injection.
+
+logic:
+  1. Capture pre-execution ScheduleTick
+  2. Execute wrapped function
+  3. Capture post-execution tick
+  4. Compute: elapsed_ticks, energy_burned
+  5. emit_apa! (inherited)
+  6. Push CAEM datapoint: { fn, energy, latency, actor }
+
+usage: |
+  #[caem_track]
+  pub fn heavy_computation(input: Input) -> Output { ... }
+  // → auto: CAEM datapoint after every call
+```
+
+### `ui_bind!` — AVS Surface Binding
+
+```yaml
+fan: fan.stg.ui.bind
+wraps: define_ape! (L0)
+purpose: >
+  Bind APE to AVS (Authority Visual Surface) panel/widget.
+  Auto-generates: Dart/Flutter widget descriptor + theme tokens.
+
+usage: |
+  ui_bind!(
+      ape:    "finance.processor",
+      panel:  "TransactionPanel",
+      theme:  "cosda_default",
+  );
+```
+
+---
+
+## III. Path
+
+```yaml
+source_path: ha:/engine/hace/infra/core/macro/
+knowledge_path: ha:/k/engine/infra/core/macros/c/strategy-macros.ail
+status: PLANNED (Sprint 1)
+```

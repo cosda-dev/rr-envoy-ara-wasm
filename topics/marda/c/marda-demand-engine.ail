@@ -1,0 +1,238 @@
+---
+id: "AIL://ha.know.topics.marda.c.marda-demand-engine.v1"
+intent: EXECUTE_LOGIC
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: marda
+depends_on:
+  - "ha:/.know/topics/marda/d/marda-economic-model.ail"
+  - "ha:/.know/topics/marda/c/marda-liquidity-engine.ail"
+  - "ha:/.know/topics/ape/c/ape-intent-capsule.ail"
+  - "ha:/.know/topics/ape/c/ape-cognition-loop.ail"
+---
+
+# Marda Demand Engine — Tạo ra nhu cầu để economy tăng trưởng
+
+## Narrative
+
+Supply (APE providers) không đủ nếu không có **Demand** (task requests).
+Demand Engine giải quyết câu hỏi: **"Task đến từ đâu?"**
+
+```
+3 nguồn demand chính:
+  1. External users    — HI/Allio gửi task trực tiếp
+  2. Internal APE calls — APE gọi APE khác (intra-ecosystem)
+  3. Scheduled tasks   — Cron-like automation từ Hyda/Allio
+```
+
+Nếu thiếu Demand Engine → economy không grow dù APE quality tốt.
+
+### Demand ≠ Artificial Demand
+
+Marda không tạo "giả" demand (bot traffic, wash trading).
+Demand Engine **kết nối nhu cầu thật** của HI/Allio/Hyda với APE supply —
+và **reduce friction** để demand flow tự nhiên hơn.
+
+---
+
+## Technical
+
+```yaml
+marda_demand_engine:
+  version: "1.0"
+  alias: "MDE"
+  full_name: "Marda Demand Engine"
+
+  # ============================================================
+  # NGUỒN DEMAND
+  # ============================================================
+  demand_sources:
+
+    source_1_external:
+      name: "External Demand — HI / Allio trực tiếp"
+      desc: "Human Intelligence hoặc Allio gửi task vào Marda"
+      entry_points:
+        hi_direct:
+          desc: "HI dùng Rosa interface → phát Intent Capsule"
+          flow: "HI → Hyda → APE (direct) hoặc HI → Marda → APE (marketplace)"
+          use_case: "Personal tasks: research, extraction, analysis"
+        allio_api:
+          desc: "Allio gọi Marda API để hire APE capability"
+          flow: "Allio → Marda API → IC → RAC → APE"
+          use_case: "Business automation, batch processing"
+        hyda_trigger:
+          desc: "Hyda program trigger APE khi có event"
+          flow: "Event → Hyda → IC → RAC → APE"
+          use_case: "Workflow automation"
+
+    source_2_internal:
+      name: "Internal APE Calls — A2A intra-ecosystem"
+      desc: "APE gọi APE khác qua RAC — tự sinh demand"
+      patterns:
+        orchestrator_pattern:
+          desc: "Cluster APE phân việc cho child APE"
+          flow: "Cluster APE → [Sub-APE A, B, C] (IPC)"
+          demand_type: "Internal — không qua Marda marketplace"
+        delegation_pattern:
+          desc: "APE A delegate task cho APE B có skill tốt hơn (ACP)"
+          flow: "APE A → IC → Marda → APE B (LAN/WAN)"
+          demand_type: "Marketplace demand — tính phí"
+        chain_pattern:
+          desc: "Output của APE A là input của APE B"
+          flow: "APE A complete → trigger IC cho APE B"
+          demand_type: "Marketplace demand"
+        insight: "A2A demand = viral growth — mỗi APE tạo demand cho APE khác"
+
+    source_3_scheduled:
+      name: "Scheduled Tasks — Cron-like automation"
+      desc: "Task được schedule sẵn, tự động phát IC theo lịch"
+      schedule_schema:
+        schedule_id: string
+        owner_rna: string
+        intent_capsule_template: object
+        cron_expression: string     # "0 9 * * 1-5" = 9am Mon-Fri
+        timezone: string
+        max_concurrent_runs: integer
+        retry_on_fail: boolean
+        active: boolean
+      storage: "Marda scheduler (Poly Ledger anchored)"
+      examples:
+        - "Daily knowledge extraction từ new AIL documents (9am)"
+        - "Weekly Marda market report generation (Mon 8am)"
+        - "Hourly APE health check trong cluster"
+
+  # ============================================================
+  # DEMAND AMPLIFICATION
+  # ============================================================
+  demand_amplification:
+    desc: "Các cơ chế khuếch đại demand tự nhiên"
+
+    recommendation_engine:
+      desc: "Gợi ý APE capability cho HI/Allio dựa trên context"
+      trigger: "HI/Allio dùng Rosa interface"
+      logic:
+        - "Phân tích lịch sử task của HI"
+        - "Identify skill gap trong current workflow"
+        - "Suggest APE có thể fill gap"
+      example: |
+        "Sodina thường xuyên extract knowledge thủ công.
+         Marda gợi ý: py-know-extractor APE (ATP 0.92, 0.01 APA/task)"
+      privacy: "Chỉ dùng execution patterns, không leak content"
+
+    workflow_templates:
+      desc: "Template workflow sẵn dùng — giảm barrier to entry"
+      examples:
+        - name: "Research → Extract → Summarize pipeline"
+          ape_sequence: ["research-crawler", "py-know-extractor", "ail-summarizer"]
+          estimated_cost: "0.05 APA per cycle"
+        - name: "Document → Parse → Validate chain"
+          ape_sequence: ["doc-parser", "schema-validator"]
+          estimated_cost: "0.02 APA per document"
+      benefit: "HI không cần biết APE nào — chỉ chọn template"
+
+    marketplace_signals:
+      desc: "Signal thông tin giúp APE consumer ra quyết định"
+      signals:
+        trending_skills:
+          desc: "Top 10 skill domains được request nhiều nhất tuần này"
+          public: true
+        price_movement:
+          desc: "Giá trung bình của skill domain tăng/giảm"
+          public: true
+        new_ape_spotlight:
+          desc: "APE mới có ATP tốt được highlight"
+          public: true
+          selection: "New APE, ATP > 0.85, > 20 executions"
+
+  # ============================================================
+  # DEMAND ROUTING (IC → APE)
+  # ============================================================
+  demand_routing:
+    desc: "Chuyển demand từ nguồn vào RAC Routing Engine"
+    flow:
+      step_1: "Demand source tạo Intent Capsule"
+      step_2: "Marda Demand Engine validate IC format"
+      step_3: "Check pool: có MMA available không?"
+      step_4: "Enqueue IC vào demand queue"
+      step_5: "RAC Routing Engine pick IC + select APE"
+      step_6: "Execute + Payoda settle"
+
+    queue_management:
+      priority_queue: true
+      priority_factors:
+        - "IC.routing.priority (critical > high > normal > low)"
+        - "SLA contract (contracted demand ưu tiên)"
+        - "HI direct (ưu tiên cao hơn Allio automation)"
+      max_queue_size: 1000
+      overflow_action: "Return QUEUE_FULL → caller retry sau 30s"
+
+    demand_shaping:
+      rate_limiting:
+        per_consumer_rpm: 60     # requests per minute per consumer
+        burst_allowance: 10      # short burst cho đến 10× rpm
+        global_rps: 10000        # ecosystem-wide requests per second
+      backpressure:
+        trigger: "queue_depth > 500"
+        action: "Throttle new demand + notify consumers"
+
+  # ============================================================
+  # DEMAND ANALYTICS
+  # ============================================================
+  analytics:
+    realtime_metrics:
+      - "IC inflow rate (per minute)"
+      - "Fill rate (per skill domain)"
+      - "Average time-to-match (ms)"
+      - "Demand by source (external/internal/scheduled)"
+      - "Top requested skills"
+
+    trend_detection:
+      window: "7-day rolling"
+      signals:
+        demand_spike:
+          condition: "IC rate > 2× weekly average"
+          action: "Alert Liquidity Engine → activate emergency subsidy"
+        demand_drought:
+          condition: "IC rate < 0.5× weekly average sustained 4h"
+          action: "Activate recommendation engine push + notify MMA"
+        new_skill_emergence:
+          condition: "New skill domain > 50 requests trong 24h"
+          action: "Create skill domain entry + notify potential providers"
+
+    reporting:
+      frequency: "Daily summary + Weekly deep dive"
+      audience: ["Marda governance", "Mada treasury", "Public dashboard"]
+      poly_ledger: "Aggregate stats anchor mỗi ngày"
+
+  # ============================================================
+  # COLD START DEMAND
+  # ============================================================
+  cold_start_demand:
+    desc: "Seed demand khi market mới — tránh chicken-and-egg"
+    strategies:
+      seeding_tasks:
+        desc: "Marda tự tạo real tasks có giá trị"
+        examples:
+          - "Extract knowledge từ Cosda documentation (thật sự cần)"
+          - "Generate Marda market reports"
+          - "APE health monitoring tasks"
+        payment: "Từ Marda pool (cold start budget)"
+        benefit: "Demand thật + APE được test + report có giá trị"
+
+      hi_incentive:
+        desc: "Incentivize HI dùng Marda sớm"
+        mechanism: "APA rebate 50% cho 5 task đầu tiên của HI mới"
+        funded_by: "Marda pool"
+        cap: "Max 2.5 APA rebate per HI"
+
+  canon:
+    statement: "Demand Engine là growth engine — không có demand thì market chết dù supply tốt"
+    rule_1: "Demand phải thật — không tạo artificial demand"
+    rule_2: "A2A demand là viral growth — thiết kế APE để tự sinh demand"
+    rule_3: "Scheduled tasks = stable baseline demand — critical cho market health"
+    rule_4: "Cold start cần seeded demand thật (có giá trị), không fake traffic"
+```

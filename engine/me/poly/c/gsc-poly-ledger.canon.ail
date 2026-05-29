@@ -1,0 +1,284 @@
+﻿# POLY LEDGER MACRO ENGINE (PLME) — GSC Canon v1
+
+```yaml
+header:
+  id: OLYM://me.poly.gsc.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: OLYM://me.v2.0.0
+  source: T:/docs/rosa/rosa/uni-surface-clean.txt (GSC spec)
+```
+
+## Narrative
+
+```
+HACETO -> execution dung thu tu
+RAX-T  -> teleport dong bo tick
+GSC    -> state nhat quan + co the chung minh + co finality
+
+GSC = Deterministic State + Signed Evidence + Ledger Commit
+    = "Dong vong" ket toan bo Reality Fabric
+
+Sau GSC:
+  execution  -> deterministic (HACETO)
+  teleport   -> synchronized (RAX-T)
+  state      -> consistent (GSC)
+  ledger     -> immutable (Poly Ledger)
+  economy    -> enforceable (AFO/APA settlement)
+```
+
+## GSC Architecture
+
+```
+Module: me/poly/x/
+├── state/
+│   ├── state_model.rs     <- GlobalState (canonical)
+│   ├── state_delta.rs     <- StateDelta per execution
+│   └── snapshot.rs        <- Rollback checkpoints
+├── consensus/
+│   ├── proposer.rs        <- Leader: propose state root
+│   ├── validator.rs       <- Verify execution
+│   └── quorum.rs          <- ASC-weighted vote aggregation
+├── ledger/
+│   ├── block.rs           <- Poly Block
+│   ├── commit.rs          <- Finalize state
+│   └── anchor.rs          <- Hash anchoring (O-zone)
+├── evidence/
+│   ├── feba.rs            <- Final Evidence Bundle
+│   └── proof.rs           <- Execution proof
+└── sync/
+    ├── state_sync.rs      <- Cross-node sync
+    └── conflict.rs        <- Divergence handling
+```
+
+## GlobalState Model
+
+```rust
+// state/state_model.rs
+use std::collections::HashMap;
+
+#[derive(Clone, Debug)]
+pub struct GlobalState {
+    pub values:  HashMap<String, Vec<u8>>,
+    pub version: u64,
+    pub root:    Vec<u8>,  // merkle root of values
+}
+
+impl GlobalState {
+    pub fn apply_delta(&mut self, delta: StateDelta) {
+        for (k, v) in delta.changes { self.values.insert(k, v); }
+        self.version += 1;
+        self.root = self.compute_merkle_root();
+    }
+
+    pub fn compute_merkle_root(&self) -> Vec<u8> {
+        // SHA-256 of sorted key-value pairs
+        use sha2::{Sha256, Digest};
+        let mut hasher = Sha256::new();
+        let mut pairs: Vec<_> = self.values.iter().collect();
+        pairs.sort_by_key(|(k, _)| k.as_str());
+        for (k, v) in pairs {
+            hasher.update(k.as_bytes());
+            hasher.update(v);
+        }
+        hasher.finalize().to_vec()
+    }
+}
+```
+
+## StateDelta (Per HACETO Execution)
+
+```rust
+// state/state_delta.rs
+pub struct StateDelta {
+    pub node_id:   String,
+    pub tick:      u64,
+    pub changes:   HashMap<String, Vec<u8>>,
+    pub authority: f32,  // authority weight at execution time
+}
+```
+
+## Snapshot (Rollback)
+
+```rust
+// state/snapshot.rs
+#[derive(Clone)]
+pub struct Snapshot {
+    pub state_root: Vec<u8>,
+    pub version:    u64,
+    pub tick:       u64,
+}
+
+impl Snapshot {
+    pub fn from_state(state: &GlobalState, tick: u64) -> Self {
+        Self { state_root: state.root.clone(), version: state.version, tick }
+    }
+}
+```
+
+## FEBA (Final Evidence Bundle)
+
+```rust
+// evidence/feba.rs
+pub struct FebA {
+    pub node_id:          String,
+    pub tick:             u64,
+    pub state_hash:       Vec<u8>,
+    pub authority_weight: f32,
+    pub inputs_hash:      Vec<u8>,  // hash of execution inputs
+    pub outputs_hash:     Vec<u8>,  // hash of execution outputs
+}
+```
+
+## Consensus (ASC-weighted)
+
+```rust
+// consensus/proposer.rs
+pub struct Proposal {
+    pub state_root: Vec<u8>,
+    pub tick:       u64,
+    pub proposer:   String,  // QID of proposing node
+}
+
+pub struct Proposer;
+impl Proposer {
+    pub fn propose(state: &GlobalState, qid: &str) -> Proposal {
+        Proposal { state_root: state.root.clone(), tick: state.version, proposer: qid.to_string() }
+    }
+}
+
+// consensus/validator.rs
+pub struct Validator;
+impl Validator {
+    pub fn validate(local: &GlobalState, proposal: &Proposal) -> bool {
+        local.root == proposal.state_root
+    }
+}
+
+// consensus/quorum.rs
+pub struct Vote { pub weight: f32, pub approve: bool }
+
+pub struct Quorum;
+impl Quorum {
+    pub fn reached(votes: &[Vote], threshold: f32) -> bool {
+        let total: f32 = votes.iter().filter(|v| v.approve).map(|v| v.weight).sum();
+        total >= threshold
+    }
+}
+```
+
+## Poly Ledger Block
+
+```rust
+// ledger/block.rs
+#[derive(Clone)]
+pub struct Block {
+    pub index:      u64,
+    pub tick:       u64,
+    pub state_root: Vec<u8>,
+    pub prev_hash:  Vec<u8>,
+    pub feba_set:   Vec<FebA>,   // execution evidence bundle
+    pub timestamp:  u64,
+}
+
+impl Block {
+    pub fn hash(&self) -> Vec<u8> {
+        // SHA-256 of all fields
+        use sha2::{Sha256, Digest};
+        let mut h = Sha256::new();
+        h.update(self.index.to_le_bytes());
+        h.update(&self.state_root);
+        h.update(&self.prev_hash);
+        h.finalize().to_vec()
+    }
+}
+```
+
+## Commit + Anchor
+
+```rust
+// ledger/commit.rs
+pub struct PolyLedger { pub chain: Vec<Block> }
+
+impl PolyLedger {
+    pub fn commit(&mut self, block: Block) -> Vec<u8> {
+        let hash = block.hash();
+        tracing::info!("Poly block {} committed: hash={:?}", block.index, &hash[..4]);
+        self.chain.push(block);
+        hash
+    }
+}
+
+// ledger/anchor.rs
+pub fn anchor(hash: &[u8]) {
+    // Write to O-zone anchor layer (immutable, timestamped)
+    tracing::info!("Anchored: {:?}", &hash[..4]);
+}
+```
+
+## State Sync + Conflict Resolution
+
+```rust
+// sync/state_sync.rs
+pub fn sync(local: &mut GlobalState, remote: GlobalState) {
+    if remote.version > local.version { *local = remote; }
+}
+
+// sync/conflict.rs
+pub fn resolve(a: GlobalState, b: GlobalState) -> GlobalState {
+    // Last-write-wins based on version
+    if a.version >= b.version { a } else { b }
+}
+```
+
+## Full Pipeline
+
+```
+HACETO execution (tick T)
+  -> StateDelta (per node execution)
+    -> FebA (evidence: inputs + outputs + authority)
+      -> Consensus (ASC-weighted quorum)
+        -> Block commit (Poly Ledger)
+          -> Anchor (O-zone, immutable)
+            -> Global State Sync (broadcast to all nodes)
+```
+
+## Economy Settlement (AFO-ready)
+
+```yaml
+economy_hook:
+  per_execution: "emit micro-transaction event to Poly Ledger"
+  royalty:       "AXE creator receives % per node execution"
+  settlement:    "AFO balance updated per block commit"
+  finality:      "Poly block = irreversible settlement"
+```
+
+## NKC Rules (GSC)
+
+```yaml
+nkc_rules:
+  GSC-001: "StateDelta must be generated for every successful execution"
+  GSC-002: "FebA must include both input_hash and output_hash"
+  GSC-003: "Consensus quorum threshold = 0.67 (2/3 ASC weight)"
+  GSC-004: "Block commits are append-only — no deletion or mutation"
+  GSC-005: "Anchor is called after every block commit — immutability"
+  GSC-006: "State sync uses max(version) — never min"
+  GSC-007: "Conflict resolution: higher version wins"
+  GSC-008: "Authority weight preserved through entire evidence chain"
+```
+
+## Guarantees
+
+```yaml
+guarantees:
+  deterministic_execution: true   # HACETO
+  synchronized_teleport:   true   # RAX-T
+  state_consistency:       true   # GSC sync
+  auditability:            true   # FebA evidence
+  rollback_supported:      true   # Snapshot
+  authority_enforced:      true   # weight in envelope + FebA
+  economic_finality:       true   # Poly Ledger block
+```

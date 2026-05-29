@@ -1,0 +1,195 @@
+# ARA-64 CANON DECLARATION
+## Tuyên bố chuẩn canonical cho Authority Right Authority 64-bit
+
+```yaml
+header:
+  id: RC://ara.ara64-canon-declaration.v1
+  intent: DECLARE_SCHEMA
+  status: DRAFT_FOR_SEAL
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.ara.ara64.canon.declaration"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "ara"
+  canonical_id: "AR://authority.ara64.canon.v1"
+  authority: "CRD"
+  authored: "2026-02-28"
+  source: "infra/core/ara/c/99-canon-declaration.ail"
+  hash_anchor: "{{to_be_computed}}"
+
+dependencies:
+  constitution:
+    - "seal-integrity-law.clo"
+    - "override-precedence-law.clo"
+  knowledge:
+    - "v2/ara/03-ara64-spec.ail"
+    - "v2/ara/01-ara-algebra-model.ail"
+    - "v2/ara/04-rac-raic-integration.ail"
+    - "v2/ara/05-nkc-acm-alignment.ail"
+```
+
+---
+
+## Canon Header
+
+```yaml
+canon_declaration:
+  id: "AR://authority.ara64.canon.v1"
+  intent: DECLARE_SCHEMA
+  status: DRAFT_FOR_SEAL
+  authority: CRD
+  schema_type: "ARA-64 Authority Bitmask Canonical Specification"
+
+  compatibility:
+    - ARA32              # ARA-32 single-domain (legacy, embedded trong ACTION field)
+    - NKC 1.5.0          # Network Kernel Constitution Phase B
+    - ACM 3.0.0          # Authority Control Matrix hook interface
+
+  artifacts:
+    - "v2/ara/00-ara-overview.ail"
+    - "v2/ara/01-ara-algebra-model.ail"
+    - "v2/ara/02-ara32-spec.ail"
+    - "v2/ara/03-ara64-spec.ail"
+    - "v2/ara/04-rac-raic-integration.ail"
+    - "v2/ara/05-nkc-acm-alignment.ail"
+    - "v2/ara/99-ara64-canon-declaration.ail"
+```
+
+---
+
+## Canon Seal Statement
+
+Document này tuyên bố `AR://authority.ara64.canon.v1` là canonical specification cho ARA-64 (Action Right Authority, 64-bit multi-domain bitmask model).
+
+Mọi engine implementations, port registrations, capability token issuers, và registry enforcement layers hoạt động dưới CRD authority PHẢI conform với bit layouts, evaluation algorithms, và invariants được define trong bảy artifacts của Greenpaper này.
+
+Một hệ thống là ARA-64 conformant khi và chỉ khi:
+
+1. Authority tokens là 64-bit unsigned integers với layout `[ DOMAIN(16) | ACTION(32) | CONTROL(16) ]` per `03-ara64-spec.ail`
+2. Gate enforcement dùng: `(caller_mask & required_mask) == required_mask`
+3. Delegation dùng: `delegated = parent & grant`, không bao giờ `parent | grant`
+4. Không có authority được inferred từ transport metadata (HTTP, gRPC, FFI)
+5. Mọi structural actions mang `CONTROL.require_barrier` per `05-nkc-acm-alignment.ail`
+6. Không có wildcard tokens (`DOMAIN=0xFFFF` hay `ACTION=0xFFFFFFFF`)
+7. Zero-mask tokens là structurally invalid
+
+---
+
+## Breaking Change Policy
+
+Breaking change là bất kỳ modification nào khiến ARA-64 mask trước đó valid trở nên evaluate khác dưới spec mới.
+
+**Breaking changes REQUIRE:**
+- New canonical ID: `AR://authority.ara64.canon.v2`
+- Migration guide published cùng spec mới
+- Dual-evaluation window period được CRD declare
+- Mọi affected engine implementations cập nhật trước window close
+
+**Non-breaking changes (PATCH increments):**
+- Thêm clarifying prose vào existing specs
+- Document reserved bits mà không assign chúng
+- Thêm example masks mới không thay đổi bit layouts
+
+**Breaking changes (MINOR increments, yêu cầu new canonical ID):**
+- Reassign bất kỳ allocated bit nào sang semantic khác
+- Thay đổi endianness
+- Thay đổi evaluation algorithm
+- Reorder field boundaries (DOMAIN / ACTION / CONTROL widths)
+
+---
+
+## Extension Policy
+
+**ARA-128 (Future Extension):**
+
+ARA-128 là reserved extension path cho hệ thống yêu cầu:
+- Nhiều hơn 16 domain slots
+- Nhiều hơn 24 action types
+- Policy layering vượt single-mask expressibility
+
+ARA-128 sẽ được define là hai concatenated ARA-64 masks:
+```
+[ ARA-64 primary mask (64-bit) ] [ ARA-64 extension mask (64-bit) ]
+```
+
+ARA-128 **không** backwards compatible với ARA-64 evaluation.
+
+---
+
+## Reserved Bits Policy
+
+| Field   | Reserved Bits | Current Value Constraint |
+|---------|---------------|--------------------------|
+| DOMAIN  | None          | All 16 bits allocated    |
+| ACTION  | A24–A31       | MUST be 0x00             |
+| CONTROL | C11–C15       | MUST be 0x00             |
+
+Conforming implementations PHẢI:
+- Reject tokens nơi reserved bits không zero
+- Không assign semantic meaning cho reserved bits mà không có new canon declaration
+- Preserve reserved bits là 0x00 qua mọi delegation/meet operations
+
+---
+
+## Invariant Summary (Machine-Checkable)
+
+```yaml
+invariants:
+  ara64_conformance:
+    layout:
+      domain_field_width: 16
+      action_field_width: 32
+      control_field_width: 16
+      total_width: 64
+      endianness: big-endian
+
+    evaluation:
+      algorithm: "(caller & required) == required"
+      complexity: O(1)
+      external_state_required: false
+
+    issuance:
+      zero_mask_valid: false
+      wildcard_domain_valid: false
+      wildcard_action_valid: false
+      delegation_operator: bitwise_AND
+
+    reserved:
+      action_bits_24_to_31: MUST_BE_ZERO
+      control_bits_11_to_15: MUST_BE_ZERO
+
+    anti_escalation:
+      delegation_produces_subset: ALWAYS
+      self_escalation_possible: NEVER
+
+    transport:
+      authority_from_http_path: FORBIDDEN
+      authority_from_grpc_method: FORBIDDEN
+      authority_source: capability_token_only
+
+    canon_id: "AR://authority.ara64.canon.v1"
+    canon_status: DRAFT_FOR_SEAL
+    canon_authority: CRD
+```
+
+---
+
+## Ratification Record
+
+```yaml
+ratification:
+  draft_completed: "2026-02-28"
+  review_window: "30 days from draft completion"
+  seal_authority: CRD
+  seal_condition: "No breaking objections from Mother Engine leads within review window"
+  post_seal_id: "AR://authority.ara64.canon.v1.SEALED"
+  next_review: "AR://authority.ara64.canon.v2 (khi ARA-128 extension được warrant)"
+```
+
+---
+
+**END: v2/ara/99-ara64-canon-declaration.ail v1.0.0**
+*Source: infra/core/ara/c/99-canon-declaration.ail*

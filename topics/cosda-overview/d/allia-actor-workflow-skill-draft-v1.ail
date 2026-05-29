@@ -1,0 +1,154 @@
+---
+id: "AIL://ha.know.topics.cosda-overview.d.allia-actor-workflow-skill.v1"
+intent: DECLARE_SPEC
+type: workflow_spec
+status: DRAFT
+topic: "cosda-overview"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-17"
+author: "CTO"
+source: "T:/hace/.codex/skills/skill_allia_workflow.ail"
+promote_to: c
+---
+
+# Allia Actor Workflow — 7 Phases (Codex Skill)
+
+> Workflow chuẩn hóa vòng lặp tác chiến cho Alliance Actor khi làm việc trong HACE.
+> Trọng tâm: **knowledge trước action**, **co-execute theo phase**, và **lưu vết đầy đủ**.
+
+---
+
+## 1. Mục tiêu & Nguyên tắc
+
+```yaml
+principles:
+  - "No action before knowledge intake"
+  - "Plan theo phase, ưu tiên parallel tasks"
+  - "Mọi execution phải có output + report + ledger trail"
+  - "Authority boundary luôn được tôn trọng (CSA/HI gate)"
+```
+
+---
+
+## 2. Phase Map (7 Phases)
+
+```yaml
+workflow:
+  phase_0:
+    name: knowledge_intake
+    trigger: "Any new Work"
+    rules:
+      - "Không hành động trước khi đọc knowledge"
+    read:
+      - "ha:/k/<domain>/*"
+      - "ha:/ha/rules/*"
+      - "ha:/ha/INDEX.ail"
+    path_mapping:
+      ha:/k: "T:/hace/.know/*"
+      ha:/ha: "T:/hace/.hace/*"
+    output: "Context đủ để plan"
+
+  phase_1:
+    name: plan_co_execute
+    trigger: "Sau khi đủ knowledge"
+    actions:
+      - "Define work_id, scope, deadline"
+      - "Split phases, thiết kế DAG phụ thuộc"
+      - "Assign actors theo năng lực (CSA/CTO/T3C)"
+      - "Sync context để tránh lệch intent"
+    output: "Execution plan rõ ràng"
+
+  phase_2:
+    name: execute
+    trigger: "Plan đã approved"
+    zones:
+      canon: "ha:/ha/.hace/engine/*/c/*"
+      draft: "ha:/ha/.hace/engine/*/x/*"
+      test: "ha:/ha/.hace/engine/*/r/*"
+    engine_path:
+      pattern: "ha:/e/<partner>/<domain>/<engine>/"
+      maps_to:
+        core_engines: "T:/hace/engine/<partner>/*"
+        partner: "T:/hace/partners/<partner>/*"
+    artifact_outputs:
+      - ".wasm"
+      - ".so"
+      - ".amo"
+      - ".rco"
+      - ".ae"
+
+  phase_3:
+    name: store
+    trigger: "Artifact đã được CSA approve"
+    storage_paths:
+      raw: "ha:/s/raw/<partner>/*"
+      caw: "ha:/s/caw/<partner>/*"
+      vaw: "ha:/s/vaw/<partner>/*"
+      sdm: "ha:/s/sdm/*"
+    maps_to:
+      ha:/s: "T:/hace/partners/<partner>/sdm/*"
+    rule: "Chỉ sealed artifact được vào CAW"
+
+  phase_4:
+    name: technical_doc
+    trigger: "Execute hoàn thành"
+    outputs:
+      - "Integration guide / ABI / assembly"
+      - "Skeleton templates (c-x-r)"
+      - "RFN/AFN blueprint specs"
+    locations:
+      ha_doc: "ha:/ha/*"
+      knowledge: "ha:/k/topics/<topic>/{c|d|x}"
+
+  phase_5:
+    name: report
+    trigger: "Technical doc đã sẵn"
+    report_path: "ha:/ha/reports/<actor>/<work>-<dt>.ail"
+    output: "Audit trail đầy đủ"
+
+  phase_6:
+    name: soul_ledger
+    trigger: "Report đã phát hành"
+    ledger_paths:
+      - "ha:/s/sdm/mlb"
+      - "PLB (Poly Ledger Block)"
+    output: "Value anchor + evidence trail"
+```
+
+---
+
+## 3. Target Policy (CTO Note)
+
+```yaml
+targets:
+  host_std:
+    target_id: x8664-are-linux-gnu
+    rust_triple: x86_64-unknown-linux-gnu
+    usage: "std binaries (server/tools/dev runtime)"
+  edge_no_std:
+    target_id: thumbv7em-are-eabihf
+    rust_triple: thumbv7em-none-eabihf
+    usage: "no_std particles for edge/MCU"
+
+refine_later:
+  - validation
+  - toolchain
+  - linker_script
+  - capability_matrix
+```
+
+---
+
+## 4. Deliverables Checklist
+
+```yaml
+deliverables:
+  - phase_0_context
+  - execution_plan
+  - artifacts (.wasm/.so/.amo/.rco/.ae)
+  - storage_receipt (raw/caw/vaw)
+  - technical_doc
+  - report
+  - ledger_anchor
+```

@@ -1,0 +1,63 @@
+# rcme.orch.boot — Identity Meta
+# RFN: RCME Orchestration Boot (Trái tim điều phối)
+
+```yaml
+header:
+  id: RFN://engine.me.rcme.orch.boot.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  seal: PENDING_NKC
+  date: 2026-03-10
+  author: CSA
+
+metadata:
+  rfn_name: "rcme.orch.boot"
+  rfn_type: "rfn"
+  rfn_class: "core-orchestration"
+  layer: "engine/me/rcme"
+  slot_binding: "ha/e/rcme/core/orch"
+  priority: P0
+
+  description: >
+    Trái tim điều phối của RCME. Boot sequence khởi tạo toàn bộ
+    RCME runtime: load RC artifact, verify seal chain, build
+    dependency graph, allocate AEP, dispatch sang RCVM.
+    Đây là entry-point duy nhất của mọi RC execution.
+
+lineage:
+  parent_rfn: null
+  depends_on:
+    - "rfn://engine.me.rcme.l1.constitution.v1.0"
+    - "rfn://engine.me.rcme.sdm.hot_cache.v1.0"
+  authority_root: "RC-L1"
+
+authority:
+  mode: "asc"
+  execution_class: "deterministic"
+  energy_class: "C2"
+  aop_scopes: [execute, endorse]
+  tee_required: true
+  tee_type: "RTE"
+
+particles:
+  required:
+    - id: "cep:rcme.orch.boot.exec.v1"
+      format: ".wasm"
+      status: PENDING
+      description: "Boot orchestration bytecode — sealed WASM"
+  optional:
+    - id: "kip:rcme.orch.patterns.v1"
+      format: ".kip"
+      status: PENDING
+      description: "Boot pattern knowledge — failure recovery hints"
+
+io:
+  input_schema_ref: "schema.input.ail"
+  output_schema_ref: "schema.output.ail"
+
+lifecycle:
+  status: DRAFT
+  next_step: "Cogen implement x/logic.rs → CSA review → NKC seal"
+```

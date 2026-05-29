@@ -1,0 +1,61 @@
+# x/rfn/rcme.l1.constitution — Draft Zone
+# AIA Cogen workspace — observer hooks only
+
+```yaml
+header:
+  id: "RFN://rcme.l1.constitution.x.draft.v1"
+  status: DRAFT
+  zone: x/
+  locale: vi-85
+  security_note: >
+    CẢNH BÁO: Đây là RFN nhạy cảm nhất trong RCME.
+    x/ chỉ được implement observer — KHÔNG modify logic.
+    Mọi attempt thay đổi verdict = BSME quarantine.
+```
+
+---
+
+## Observer Hook Slots
+
+```yaml
+observer_hooks_only:
+  
+  verdict_log_hook:
+    interface: "fn on_verdict(verdict: ConstitutionVerdict, ctx: ObserverCtx) -> ()"
+    purpose: "Log PASS/DENY verdicts cho audit"
+    constraint:
+      - "KHÔNG thể modify verdict"
+      - "KHÔNG thể cache verdict"
+      - "KHÔNG thể expose DID/lineage details ra ngoài TEE"
+    example_impl: "x/rfn/rcme.l1.constitution/hok/verdict_log.hook"
+  
+  check_metrics_hook:
+    interface: "fn on_check_complete(check_id: u8, passed: bool, latency_ns: u64) -> ()"
+    purpose: "Emit per-check latency metrics"
+    constraint: "KHÔNG thể interfere với check execution"
+  
+  deny_alert_hook:
+    interface: "fn on_deny(reason: AbortReason, rc_id: Hash256) -> ()"
+    purpose: "Alert khi có DENY — forward tới BSME/OSME"
+    constraint: "Fire-and-forget — KHÔNG block constitution execution"
+```
+
+---
+
+## Draft Notes
+
+```
+TODO: verdict_log.hook
+- Log PASS/DENY với timestamp và check_id
+- Forward DENY patterns tới kip:threat_patterns
+- KHÔNG log raw DID hay authority details — privacy rule
+
+TODO: check_metrics.hook
+- Track P99 latency per check (1-8)
+- Alert nếu check_2_lineage_continuity > 10ms threshold
+- Feed vào OSME telemetry
+```
+
+---
+
+*x/ zone — HIGH SECURITY — observer only — CSA + RC-M review required*

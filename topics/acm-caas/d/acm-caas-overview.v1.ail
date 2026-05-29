@@ -1,0 +1,94 @@
+---
+id: "AIL://ha.know.topics.acm-caas.d.caas-overview.v1"
+intent: DECLARE_DRAFT
+status: DRAFT
+topic: "acm-caas"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-26"
+author: "CTO"
+promote_to: c
+sources:
+  - "T:/docs/work/acm-ecosystem-nkc.ail"
+  - "T:/docs/work/acm-html-extract/.../249-4-3-aox-marketplace-caas-consensus-as-a-service..."
+  - "ha:/k/topics/acm-v3/c/acm-v3-core-definition.ail"
+  - "ha:/k/topics/acm-v3/c/acm-v3-nkc-phase-integration.ail"
+---
+
+# ACM CaaS — Consensus as a Service (Draft v1)
+
+## 1) Định nghĩa & vị trí
+
+CaaS là **AoX Marketplace** cung cấp **authority module** như dịch vụ đồng thuận. 
+CaaS tích hợp **trực tiếp vào ACM v3** qua hook Phase B (Authority Composition Gate),
+không bypass NKC/ACM. Mọi module phải deterministic và authority‑bound.
+
+## 2) AoX Module Set (từ docs/work)
+
+```yaml
+aox_modules:
+  AoS:
+    name: "Authority of Share/Space"
+    role: "WEIGHTER"
+    hook: "pre_vote"
+    function: "Territorial / Spatial authority"
+
+  AoF:
+    name: "Authority of Finance"
+    role: "EXECUTOR"
+    hook: "on_finalize"
+    function: "Monetary authority (ALR control)"
+
+  AoL:
+    name: "Authority of Location"
+    role: "SENSOR"
+    hook: "on_voting"
+    function: "GPS / geofence verification"
+
+  AoH:
+    name: "Authority of Human"
+    role: "VALIDATOR"
+    hook: "on_voting"
+    function: "HI validation (HACE)"
+
+  AoE:
+    name: "Authority of Energy"
+    role: "EXECUTOR"
+    hook: "on_finalize"
+    function: "Energy gate control"
+
+  AoR:
+    name: "Authority of Rule"
+    role: "VALIDATOR"
+    hook: "on_proposal"
+    function: "Legal compliance check"
+```
+
+## 3) Trust Model (from docs/work)
+
+```text
+TrustScore = f(ALR_Count, ALR_Level_Weight, AoR_Pass_Ratio, AoE_Zero_Fault, Time_Decay)
+```
+
+## 4) Alignment với ACM v3
+
+- **Phase B**: CaaS module chạy trong authority composition gate (NKC A→B).  
+- **Hook‑bound**: Module phải gắn hook cụ thể (pre_vote/on_voting/on_finalize/on_proposal).  
+- **Deterministic**: Không randomness; cùng input → cùng verdict.  
+- **Evidence**: Evidence emit ở Phase E (ACM), CaaS chỉ produce decision + context.
+
+## 5) Output Contract (đề xuất)
+
+```yaml
+output:
+  consensus_result:
+    decision: allow | deny | modify
+    weight: f32
+    evidence_hint: { module_id, hook_id, trace_hash }
+```
+
+## 6) Boundaries
+
+- CaaS **không** sign evidence.
+- CaaS **không** bypass ACM hooks.
+- CaaS **không** bypass NKC phase gate.

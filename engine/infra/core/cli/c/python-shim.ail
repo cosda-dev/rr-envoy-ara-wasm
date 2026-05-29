@@ -1,0 +1,76 @@
+# Python Shim Particle — Canon Spec
+
+```yaml
+header:
+  id: RC://infra.exec.python.shim.v1
+  type: canon_spec
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  created: 2026-03-25
+  author: CTO
+  owner: [CGE, CTO]
+```
+
+---
+
+## I. Narrative
+
+Mục tiêu: thống nhất giao diện `python` giữa Windows và WSL bằng **execution router**.
+
+```text
+Windows gọi "python" → resolve: py.exe (native)
+WSL gọi "python"     → resolve: python3
+```
+
+Không override kernel, chỉ **intercept tại PATH layer**.
+
+---
+
+## II. Detection Logic
+
+```text
+WSL context:
+  - env: WSL_INTEROP exists
+  - or env: WSL_DISTRO_NAME exists
+
+Windows native:
+  - default fallback
+```
+
+---
+
+## III. Routing Rules
+
+```yaml
+route:
+  windows: py.exe
+  wsl: wsl.exe python3
+```
+
+Optional overrides:
+
+```yaml
+override_env:
+  PYTHON_SHIM_WINDOWS: absolute path to real python
+  PYTHON_SHIM_LINUX: python3 override (e.g., venv)
+```
+
+---
+
+## IV. Safety
+
+- Không rewrite args
+- Không inject command
+- Không tự gọi lại `python.exe`
+
+---
+
+## V. Build & Deploy
+
+```text
+cargo build --release --bin python_shim
+output: target/release/python_shim(.exe)
+rename → python.exe
+place → C:\Users\<you>\bin\ (PATH ưu tiên cao)
+```

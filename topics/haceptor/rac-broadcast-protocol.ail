@@ -1,0 +1,232 @@
+# RAC Broadcasting Protocol — Haceptor Alliance
+# Alliance Intent Language (AIL) v0.1 | hybrid md+yaml | English core · Vietnamese locale
+# Topic: RAC Broadcasting — Coda Wide ↔ Hyda Local
+# Status: DRAFT | Author: CGE (Gà Tổng) | Updated: 2026-03-19
+
+---
+
+## meta
+```yaml
+id: haceptor.rac.broadcast.v1
+domain: haceptor/rac-broadcasting
+locale:
+  core: en
+  display: vi-VN
+layer: architecture
+relates_to:
+  - haceptor.hyda.local
+  - haceptor.coda.wide
+  - openclaw.skill.integration
+```
+
+---
+
+## 1. Intent — Mục tiêu
+
+> **EN:** Define the authoritative broadcast mechanism by which Coda Wide disseminates intents to
+> distributed Hyda nodes without point-to-point polling.
+>
+> **VI:** Định nghĩa cơ chế phát tán thẩm quyền — Coda Wide không gọi từng Node mà ném Intent
+> vào Ant Tubes; Node nào đủ điều kiện sẽ tự Pick-up.
+
+---
+
+## 2. Core Distinction — Phân biệt Cốt lõi
+
+```yaml
+Coda_Wide:
+  layer: Cosda (Cloud / Mirror World)
+  role: "Soul — Cognitive Authority"
+  action: Broadcast (fire-and-forget into Ant Tubes)
+  authority: ASC-signed IntentAtron
+  cannot: touch hardware directly
+
+Hyda_Local:
+  layer: Rosa (On-Device / Real World)
+  role: "Body — Execution Authority"
+  action: Listen → Filter → Pick-up → Execute
+  authority: Local AJO Seal (must re-validate)
+  can: drive mouse, keyboard, sensors, I/O
+```
+
+**Key principle / Nguyên tắc cốt lõi:**
+
+Coda proposes. Hyda enforces. Never reversed.
+*(Coda đề xuất. Hyda thi hành. Không bao giờ đảo ngược.)*
+
+---
+
+## 3. The Resonance Protocol — Giao thức Cộng hưởng
+
+### 3.1 IntentAtron (Hạt Intent)
+
+```yaml
+IntentAtron:
+  target_spec:
+    region: "VN"                    # Geographic filter
+    role: "Accounting_Node"         # Role/capability filter
+    skill_affinity: ["ocr", "pdf"]  # Required skills
+  authority_hash: "<ASC-signed-SHA256>"
+  instruction_payload:
+    action: "scan_tax_documents"
+    params:
+      scope: "all"
+      output: "hagre://reports/tax-q1"
+  priority: NORMAL                  # NORMAL | HIGH | ASC_PRIORITY_MAX
+  ttl_seconds: 300                  # Intent expires if not picked up
+  broadcast_id: "bc-2026-0319-001"
+```
+
+### 3.2 Ant Tubes — Môi trường Truyền dẫn
+
+```yaml
+AntTubes:
+  model: "Authority-based Pub/Sub"  # NOT point-to-point HTTP
+  topology: "Global Bus"
+  transport: "RAC (Remote Actor Call)"  # replaces REST/gRPC
+  guarantees:
+    - at_least_once_delivery
+    - authority_header_preserved
+    - ASC_PRIORITY_MAX preempts normal traffic
+  implementation_hint:
+    # Real-world analogy: NATS JetStream or Kafka with
+    # custom authority-header middleware
+    candidates: ["NATS JetStream", "Redis Streams", "custom QUIC bus"]
+```
+
+### 3.3 Hyda Pick-up Filters — Bộ lọc 3 tầng
+
+```yaml
+HydaPickupFilters:
+  filter_1_authority:
+    check: "Verify ASC signature in IntentAtron.authority_hash"
+    against: "RMB-stored local policy (DNA)"
+    fail_action: SILENT_DROP        # No error, no response — "Từ chối quân tử"
+
+  filter_2_resource:
+    check:
+      cpu_idle_pct: ">= 20"
+      ram_free_mb: ">= 256"
+      battery_pct: ">= 15"
+      owner_active: false           # Don't interrupt HI (human) session
+    fail_action: POSTPONE           # Re-queue after 30s
+
+  filter_3_skill_affinity:
+    check: "node.installed_skills ⊇ IntentAtron.skill_affinity"
+    fail_action: SILENT_DROP        # Let capable node pick up instead
+```
+
+---
+
+## 4. Execution Flow — Luồng Thực thi
+
+```
+Sodina (HI)
+    │  issues command via Hace Studio
+    ▼
+Coda Wide (Cosda)
+    │  ARME maps → target nodes
+    │  packages IntentAtron (ASC-signed)
+    │  pushes into Ant Tubes [Broadcast]
+    ▼
+Ant Tubes ──────────────────────────────────────────────
+    │                         │                         │
+    ▼                         ▼                         ▼
+Hyda Node-A              Hyda Node-B              Hyda Node-C
+  [Filter 1 ✓]             [Filter 1 ✓]             [Filter 1 ✗ → DROP]
+  [Filter 2 ✓]             [Filter 2 ✗ → POSTPONE]
+  [Filter 3 ✓]
+  → EXECUTE
+  → Commit-Log → RockDB
+  → Evidence Bundle
+    │
+    ▼
+AntRelay (Zone Aggregator)
+    │  HACETO Batch (100 reports → 1 Blob)
+    │  Deduplication of common errors
+    ▼
+Coda Wide Reception
+    │  Integrity check (verify Hyda sigs)
+    │  Hagre Injection (Postgres)
+    ▼
+Hace Studio → Sodina sees refined report
+```
+
+---
+
+## 5. Priority Inversion — Ưu tiên Khẩn cấp từ HI
+
+```yaml
+PriorityInversion:
+  trigger: "Sodina issues emergency command"
+  tag: ASC_PRIORITY_MAX
+  effects:
+    - Preempts all NORMAL Ant Tube bandwidth
+    - Hyda pauses ongoing aggregation reports
+    - Hyda shifts to emergency task immediately
+    - Resumes pending reports after emergency completes
+  cascade_kill:
+    trigger: "Sodina presses Emergency Cut-off in Hace Studio"
+    propagation: "Ant Tubes (broadcast, ~ms)"
+    effect: "ALL Rosa Nodes freeze → safe_state"
+```
+
+---
+
+## 6. Implementation Directives — Chỉ thị Triển khai
+
+```yaml
+CTO_tasks:
+  - id: HACEPTOR-RAC-001
+    title: "Implement AntBusSubscriber (Hyda side)"
+    path: "Rosa/hace/Hyda/haceptor/authority/ant_bus_subscriber.rs"
+    lang: Rust
+    notes: "no_std compatible; implement 3-filter pipeline"
+
+  - id: HACEPTOR-RAC-002
+    title: "Implement IntentBroadcaster (Coda side)"
+    path: "Cosda/hace/Coda/haceptor/mirror_sync/intent_broadcaster.py"
+    lang: Python
+    notes: "ARME integration; ASC signing via AJO"
+
+  - id: HACEPTOR-RAC-003
+    title: "Build AntRelay aggregator"
+    path: "Cosda/hace/Coda/haceptor/mirror_sync/ant_relay.py"
+    lang: Python
+    notes: "HACETO Batching; dedup logic; ZE-Proof verification"
+
+  - id: HACEPTOR-RAC-004
+    title: "Commit-Log on each Pick-up"
+    path: "Rosa/hace/Hyda/haceptor/authority/commit_log.rs"
+    notes: "Write to RockDB local; include broadcast_id + timestamp + result"
+```
+
+---
+
+## 7. Security Properties — Thuộc tính Bảo mật
+
+- **Chính danh (Legitimacy):** Every IntentAtron carries ASC signature. Hyda verifies against
+  immutable RMB DNA. Spoofed broadcasts are silently dropped.
+- **Quân tử Refusal:** Hyda may decline any intent that conflicts with local conditions — this
+  is a feature, not a bug.
+- **Regional Isolation:** A compromised node can be excised from Liên minh Coda by revoking
+  its ASC trust entry. Other nodes continue unaffected.
+- **Evidence trail:** Every Pick-up writes an immutable Commit-Log. Sodina can audit the full
+  execution chain post-hoc.
+
+---
+
+## 8. Glossary — Bảng chú giải
+
+| Term | Vietnamese | Meaning |
+|------|-----------|---------|
+| IntentAtron | Hạt Intent | Signed broadcast packet from Coda Wide |
+| Ant Tubes | Ống kiến | The global pub/sub bus (authority-aware) |
+| Pick-up | Tiếp nhận | Hyda self-selects an intent it can handle |
+| ASC | Hội đồng Thẩm quyền | Authority Signing Council |
+| AJO Seal | Con dấu AJO | Local authority binding on Rosa nodes |
+| RMB | Ký ức nền | Resident Memory Base — node's DNA/constitution |
+| ARME | Công cụ Ánh xạ | Association Mapping Engine |
+| HACETO | Gói hàng | Hierarchical Aggregation + Compression Tool |
+| HI | Chủ nhân | Human Intelligence — Sodina |
+| ZE-Proof | Bằng chứng gọn | Zero-Knowledge Evidence (compact proof of completion) |

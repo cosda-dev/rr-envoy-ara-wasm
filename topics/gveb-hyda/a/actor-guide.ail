@@ -1,0 +1,184 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.a.actor-guide.v1"
+intent: DECLARE_SCHEMA
+type: actor_guide
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "a"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CSA"
+seal_status: "UNSEALED"
+---
+
+# GVEB — Actor Guide
+## Quyền hạn và Workflow cho từng Actor
+
+---
+
+## I. Architect (Term Creator)
+
+```yaml
+Architect:
+  role: "Người tạo và duy trì GVE terms"
+  authority_level: "HIGH"
+
+  can:
+    - "put_term(term, None) — ghi core term"
+    - "put_term_locale(term, lang) — ghi locale overlay"
+    - "validate_vector trước khi ghi"
+    - "list_terms(domain) — xem danh sách"
+
+  cannot:
+    - "Bypass domain lock"
+    - "Ghi khi validator fail"
+    - "Delete term đã ACTIVE (cần CRD)"
+
+  workflow:
+    1: "Chuẩn bị Term {tid, vector, title, aliases, refs}"
+    2: "gveb.validate_vector(tid, vector) → check trước"
+    3: "gveb.put_term(term, None) → ghi core"
+    4: "Ghi locale: gveb.put_term(locale_term, 'vi')"
+    5: "Verify: gveb.get_term(tid, Some('vi'))"
+```
+
+---
+
+## II. HI (Human Intelligence — End User)
+
+```yaml
+HI_User:
+  role: "Người dùng cuối — đọc term, không ghi"
+  authority_level: "READ-ONLY"
+
+  can:
+    - "get_term(tid, Some(lang)) — đọc với locale"
+    - "list_terms(domain) — xem danh sách theo domain"
+    - "search (via AIDE UI) — semantic search"
+
+  cannot:
+    - "put_term — không có write permission"
+    - "delete_term"
+    - "modify vector"
+
+  typical_flow:
+    1: "AIDE UI gọi gveb.get_term('RR', Some('vi'))"
+    2: "Nhận Term đầy đủ với title + description tiếng Việt"
+    3: "AIDE render cho HI"
+```
+
+---
+
+## III. AIA (Artificial Intelligence Agent)
+
+```yaml
+AIA:
+  role: "Agent đọc term để reasoning, semantic match"
+  authority_level: "READ + SEARCH"
+
+  can:
+    - "get_term(tid, None) — đọc core (English)"
+    - "search_by_vector(query_vec, k) — semantic ANN search"
+    - "list_terms(domain) — enumerate domain"
+    - "export_terms(tids) — batch read"
+
+  cannot:
+    - "put_term — cần Architect token"
+    - "Modify vector"
+
+  use_cases:
+    SRME_auto_match: "search_by_vector(schema_vec, k=5) → matching schemas"
+    AIDE_reasoning: "get_term(entity_tid) → vector → reasoning context"
+    CGE_math_audit: "list_terms → cross-term vector analysis"
+```
+
+---
+
+## IV. CGE (Central Governance Engine)
+
+```yaml
+CGE:
+  role: "Audit, enforce, governance"
+  authority_level: "AUDIT + ENFORCE"
+
+  can:
+    - "list_terms() — toàn bộ TID"
+    - "flatbase.metadata(tid) — FID integrity check"
+    - "invalidate_cache(tid) — force reload"
+    - "Trigger isolation khi FidCorruption"
+    - "Emit AUDIT_ALERT"
+
+  cannot:
+    - "put_term trực tiếp"
+    - "Modify vectors"
+
+  daily_audit_script:
+    - "tids = gveb.list_terms()"
+    - "for tid in tids: flatbase.metadata(tid) → check FID"
+    - "for tid in tids: check vec_a > 0.9 → verify RMB"
+    - "cross_term_conflict_check()"
+    - "write report to ha:/ha/reports/cge/"
+```
+
+---
+
+## V. CTO (Technical Implementation)
+
+```yaml
+CTO:
+  role: "Build engine, deploy, benchmark"
+  authority_level: "ENGINE BUILD"
+
+  responsibilities:
+    - "Implement GVEI-H5 (HNSW optimized dim=5)"
+    - "Implement L1-L4 multi-layer cache"
+    - "Build DeltaEngine (append-only)"
+    - "Wire HookChain (pre/post write)"
+    - "Build benchmark harness (criterion.rs)"
+    - "Tune until p95 < 5ms"
+    - "Deploy Sandbase Edition (SQLite)"
+
+  build_order:
+    1: "GVEI SimpleIndex (baseline)"
+    2: "L1 DashMap cache"
+    3: "Flatbase adapter stub"
+    4: "DeltaEngine"
+    5: "GvebRuntime façade"
+    6: "Benchmark harness"
+    7: "Replace → HNSW-H5"
+    8: "Replace → real Flatbase"
+    9: "Sandbase (SQLite) variant"
+    10: "Production deployment"
+```
+
+---
+
+## VI. Comet Protocol Integration
+
+```yaml
+Comet_Integration:
+  role: "Transport layer cho teleport"
+
+  flatbase_flow:
+    source_sod:
+      1: "gveb.export_terms(tids) → Vec<Vec<u8>>"
+      2: "gzip compress"
+      3: "send via QUIC (Comet)"
+    target_sod:
+      1: "receive + decompress"
+      2: "for each: gveb.import_term(data)"
+      3: "local Flatbase updated"
+
+  delta_flow:
+    1: "export_delta(since_ts) → Vec<DeltaRecord>"
+    2: "JSON serialize + gzip"
+    3: "send via Comet"
+    4: "target: apply(records)"
+    bandwidth: "~90% saving vs full sync"
+```
+
+---
+
+**END: gveb-hyda/a/actor-guide.ail v1.0.0**
+*Era 5 | Author: CSA | 2026-03-24*

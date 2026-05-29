@@ -1,0 +1,48 @@
+# ROSE ENGINE — CANONICAL ABI SPEC (C + WASM)
+
+```yaml
+header:
+  id: RC://hace.engine.rose.abi.v1
+  intent: DECLARE_ARTIFACT
+  status: ACTIVE
+  locale: en-85
+
+metadata:
+  fractal_name: "hace.engine.rose.abi"
+  lazy_type: "abi_canon"
+  version: "1.0.0"
+  era: "5-CAFE"
+  owner: "hace"
+```
+
+---
+
+abi_goals:
+  - minimal stable FFI surface for embedding Rose
+  - data encoding: CBOR for runtime, AIL/JSON Schema for host tooling
+
+exported_functions:
+  - rose_init(config_blob: bytes) -> ErrorCode
+  - rose_handle_request(input_blob: bytes) -> (ErrorCode, output_blob)
+  - rose_snapshot() -> snapshot_blob
+  - rose_restore(snapshot_blob: bytes) -> ErrorCode
+  - rose_meter(event_blob: bytes) -> ErrorCode
+  - rose_settle(invoices_blob: bytes) -> ErrorCode
+
+error_model:
+  - numeric error codes with optional structured diagnostics
+
+security:
+  - host must provide capability tokens; signer verification hooks present
+
+formats:
+  runtime: "CBOR"
+  docs: "AIL-YAML + JSON Schema"
+
+references:
+  - "ha:/.hace/rosa/rose/x/rose-engine - spec - abi.ail"
+  - "ha:/.know/rosa/rosa/rose_hooks_spec.ail"
+
+next_steps:
+  - generate C header and WASM glue from this canonical artifact
+  - produce JSON Schema for ABI payloads (Request, StateEvent, Invoice)

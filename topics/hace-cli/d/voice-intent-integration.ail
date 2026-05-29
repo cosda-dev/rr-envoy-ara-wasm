@@ -1,0 +1,144 @@
+# HACE CLI — Voice Intent Integration (Draft)
+
+```yaml
+header:
+  id: AIL://hace.cli.voice.intent.d.v1
+  intent: DRAFT
+  zone: d
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: CLO://hace.cli.core.v1.0
+  cross_ref: AVS://srfn.intent-compiler.v1
+```
+
+## I. Narrative
+
+```
+Voice Intent tich hop vao Hace CLI nhu mot modality moi (modality=voice).
+Khong phai tinh nang doc lap — no la "input channel" cho ISTC pipeline.
+
+Voice -> STT -> raw_text -> ISTC -> StateTransition -> SSE -> AVS
+                              ^
+                              Toan bo pipeline co authority + evidence
+```
+
+## II. Commands
+
+### hace voice --listen
+
+```bash
+# Bat dau lang nghe voice, stream to ISTC
+hace voice --listen
+
+# Options:
+hace voice --listen --locale vi-85        # force locale
+hace voice --listen --timeout 10          # stop after 10s silence
+hace voice --listen --actor user://local  # explicit actor
+hace voice --listen --dry-run             # show compiled intent, no execute
+```
+
+### hace intent '<text>'
+
+```bash
+# Compile va execute mot intent tu text
+hace intent 'mở weld tool ở sidebar trái'
+hace intent 'focus editor'
+hace intent 'collapse alliance talks panel'
+hace intent 'enforce target poly_ledger_id'  # requires L3+
+```
+
+### hace surface
+
+```bash
+# Direct SRFN operations
+hace surface mount avs.trae.forge.editor.reg.side.p.weld
+hace surface focus avs.trae.forge.editor.reg.side.p.weld
+hace surface state avs.trae.forge.editor.reg.side.p.weld collapse
+hace surface list --region reg.side.p    # list all mounted in region
+hace surface resolve 'weld tool'         # show SRFN candidates
+```
+
+## III. Voice Pipeline Detail
+
+```
+User speaks: "mở weld tool ở sidebar"
+      |
+STT (Whisper local / whisper-tiny default)
+      |
+raw_text: "mở weld tool ở sidebar"
+      |
+ISTC.parse -> IntentFrame:
+  verb:   "mở" -> "open" -> action=expand
+  target: "weld tool"
+  scope:  "sidebar" -> reg.side.p
+      |
+QIDE.search("weld tool", "reg.side.p")
+  -> candidates: [
+      ("avs.trae.forge.editor.reg.side.p.weld", 0.94),
+      ("avs.cogen.tools.reg.side.p.weld_sim",   0.71)
+     ]
+      |
+ACM.validate(actor, srfn)
+  -> keep: avs.trae.forge.editor.reg.side.p.weld (0.94)
+      |
+confidence=0.94 >= 0.90 -> auto-execute
+      |
+SSE.apply(srfn, action=expand)
+DAGE.emit("intent.execute", ...)
+      |
+AVS: weld_tool panel expands in reg.side.p
+```
+
+## IV. STT Integration
+
+```yaml
+stt_options:
+  default: whisper-tiny (local, no network)
+  high_accuracy: whisper-small (local)
+  cloud: "ho:/ai/stt (fallback only, privacy-aware)"
+
+  supported_locales: [vi-85, en-US, zh-CN]
+
+  activation:
+    push_to_talk: "hace voice --listen"
+    hotkey:       "Ctrl+Shift+V (avs surface shortcut)"
+    cli_trigger:  "hace voice --auto (continuous mode)"
+```
+
+## V. Output Formatting
+
+```bash
+# Normal execution
+ha:/project > hace intent 'mở weld tool'
+> Parsed: verb=open target="weld tool" scope=sidebar
+> Grounded: avs.trae.forge.editor.reg.side.p.weld (confidence=0.94)
+> Authorized: partner://trae ✓
+> Executing: expand
+> ✅ Done — surface.mount emitted
+
+# Low confidence -> confirm
+ha:/project > hace intent 'mở cái cây gõ ở bên trái'
+> Parsed: verb=open target="cây gõ" scope=bên trái
+> Grounded: ambiguous (top candidates):
+    [1] avs.trae.forge.editor.reg.side.p.weld (0.71)
+    [2] avs.hace.surface.leftbar.reg.side.p.workspace_tree (0.68)
+> Confirm? Enter 1, 2, or n to cancel: _
+
+# Unauthorized
+ha:/project > hace intent 'enforce overlay panel'
+> Parsed: verb=enforce target=overlay panel
+> Grounded: avs.core.authority.overlay.reg.overlay.enforce (0.95)
+> ACM: REJECTED — reg.overlay requires authority_weight 100 (Royal)
+> ❌ Authority denied. Current level: L1_Operator (weight=10)
+```
+
+## VI. Authority Requirements
+
+```yaml
+voice_intent_authority:
+  view_focus_expand_collapse: L1_Operator   # any user
+  edit_run:                   L2_Artisan    # partner+
+  enforce:                    L3_Architect  # CSA/CRD/CTO
+  seal_overlay:               L4_Executive  # CEO only
+```

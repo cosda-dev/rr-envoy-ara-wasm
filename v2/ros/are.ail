@@ -1,0 +1,289 @@
+# ARE — Alliance Runtime Environment
+## Tài liệu định nghĩa chuẩn tắc | ROS Era 5
+
+```yaml
+header:
+  id: SMF://ros.are.spec.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2025-02-27"
+  domain: "runtime"
+  source: "HKT-lite Integration Design v1.5"
+  hash_anchor: "{{to_be_sealed}}"
+
+metadata:
+  fractal_name: "ros.are.spec"
+  lazy_type: "concept_definition"
+  authority: "AA (Authority Alliance)"
+  tags: ["ARE", "runtime", "ROS", "HA", "sovereign"]
+```
+
+---
+
+## 🎯 I. Định Nghĩa Cốt Lõi
+
+ARE (**Alliance Runtime Environment**) là **ROS instance chạy trên HA (Hace device)**, đóng vai trò **container runtime cấp hệ thống** cho toàn bộ tầng quản trị RDA.
+
+```yaml
+core_definition:
+  full_name: "Alliance Runtime Environment"
+  abbreviation: "ARE"
+  type: "sovereign_runtime"
+  positioning:
+    vi: "ARE là container runtime cấp hệ thống, không phải RDA."
+    en: "ARE is a system-level container runtime, not an RDA."
+
+  analogy:
+    - "JVM (nhưng deterministic + authority-gated)"
+    - "WASM runtime (nhưng có judicial envelope)"
+    - "modern OS inside classic OS"
+
+  key_statement:
+    vi: "ARE = Sovereign execution substrate chạy bên trong Android / Windows / Linux"
+    en: "ARE = Sovereign execution substrate running inside Android / Windows / Linux"
+```
+
+---
+
+## 🧬 II. Bản Chất Kiến Trúc
+
+ARE được cấu thành từ 4 thành phần bất khả phân:
+
+```yaml
+architecture:
+  components:
+    NKC:
+      full_name: "Native Kernel Core"
+      role: "deterministic executor"
+      vi: "Lõi thực thi tất định"
+
+    CKC:
+      full_name: "Canon Kernel Controller"
+      role: "deterministic orchestrator"
+      vi: "Điều phối tất định theo canon"
+
+    DIM:
+      full_name: "Data Identity Matrix"
+      role: "immutable state graph"
+      vi: "Đồ thị trạng thái bất biến"
+
+    ARA:
+      full_name: "Authority Right Action"
+      role: "judicial envelope"
+      vi: "Lớp bao trùm logic quyền — KHÔNG phải module phụ"
+      critical_note:
+        vi: "Nếu bỏ ARA → chỉ còn sandbox hiệu năng cao. Có ARA → Sovereign Digital Judicial Machine."
+        en: "Without ARA → high-performance sandbox only. With ARA → Sovereign Digital Judicial Machine."
+```
+
+---
+
+## 🏗️ III. Cấu Trúc Nội Tại ARE
+
+```yaml
+internal_structure:
+  layout: |
+    ARE (ROS instance)
+    ├── RDA Runtime Loader (WASM runtime)
+    ├── RDA Manager (instance table)
+    ├── Canon Guard
+    ├── CEP Engine
+    ├── State Store (index.db)
+    ├── Registry Sync Client (HO sync)
+    ├── CEP Router
+    └── AVS Bridge
+         └── RDA instances (A3)
+
+  component_details:
+    rda_loader:
+      type: "WASM runtime"
+      purpose: "Nạp và khởi tạo RDA instances"
+
+    rda_manager:
+      type: "instance table"
+      purpose: "Quản lý vòng đời RDA"
+
+    canon_guard:
+      purpose: "Kiểm tra tính hợp lệ canon trước khi load RDA"
+
+    cep_engine:
+      full_name: "Canonical Execution Pipeline"
+      purpose: "Xử lý các execution events theo chuẩn ROS"
+
+    state_store:
+      implementation: "index.db (SQLite/deterministic)"
+      purpose: "Lưu trạng thái tất định"
+
+    registry_sync_client:
+      target: "HO (Hybrid Operation cloud)"
+      mode: "offline-capable + snapshot"
+
+    avs_bridge:
+      full_name: "Authority Validation Surface Bridge"
+      targets: ["Flutter", "Web", "Desktop"]
+      purpose: "Kết nối UI Surface với ARE actor topology"
+```
+
+---
+
+## 🔄 IV. Vòng Đời ARE
+
+```yaml
+lifecycle:
+  boot_sequence:
+    1: "Boot ROS instance"
+    2: "Sync registry metadata (từ HO nếu online)"
+    3: "Load RDA (qua Canon Guard)"
+    4: "Enforce canon (via Canon Guard + ARA)"
+    5: "Route Intent → Envelope (via CEP Engine)"
+    6: "Emit Observation (audit trail)"
+    7: "Manage upgrade / revoke lifecycle"
+    8: "Handle offline mode"
+
+  constraint:
+    vi: "RDA không thể tự chạy nếu không có ARE."
+    en: "RDA cannot run without ARE."
+```
+
+---
+
+## 🌐 V. Actor Topology (3A Model)
+
+```yaml
+actor_model_3a:
+  A1:
+    name: "Authority"
+    actors: ["HI", "AO", "BZ"]
+    vi: "Thẩm quyền — con người hoặc tổ chức được ủy quyền"
+
+  A2:
+    name: "Agent"
+    actors: ["AIA", "AIA instances"]
+    vi: "Đại lý thực thi — AI hoặc autonomous agent"
+
+  A3:
+    name: "Artifact"
+    actors: ["RDA", "Software systems"]
+    vi: "Hiện vật — ứng dụng và hệ thống phần mềm"
+```
+
+---
+
+## 🖥️ VI. Mapping HA / HO / CO
+
+```yaml
+space_mapping:
+  HA:
+    full_name: "Human Authority (local)"
+    are_role: "Primary execution node — thiết bị người dùng"
+
+  HO:
+    full_name: "Hybrid Operation (cloud)"
+    are_role: "Registry sync + coordination node"
+
+  CO:
+    full_name: "Compute Only (network)"
+    are_role: "Edge compute node — không có Human Authority trực tiếp"
+```
+
+---
+
+## ⚙️ VII. Multi-Runtime Support
+
+```yaml
+multi_runtime:
+  default: "WASM (deterministic layer mặc định)"
+  supported:
+    - name: "WASM"
+      status: "primary"
+      deterministic: true
+    - name: "Python VM sandbox"
+      status: "planned"
+      deterministic: "sandboxed"
+    - name: "Go WASM"
+      status: "planned"
+    - name: "Custom VM"
+      status: "extensible"
+
+  are_responsibility:
+    - "Chuẩn hóa execution envelope"
+    - "Chuẩn hóa CEP format"
+    - "Chuẩn hóa hash validation"
+    - "Chuẩn hóa state snapshot"
+
+  note: "ARE là abstraction layer phía trên runtime cụ thể — không phụ thuộc WASM-only."
+```
+
+---
+
+## 🔐 VIII. Formal Safety Guarantees
+
+```yaml
+guarantees:
+  G1: "No unauthorized mutation possible"
+  G2: "No double mutable authority"
+  G3: "No dangling authority after destroy/transfer"
+  G4: "Every execution is legally traceable"
+  G5: "Royal override cannot be silent"
+```
+
+---
+
+## 📊 IX. ARE vs. Các Khái Niệm Liên Quan
+
+```yaml
+comparison_table:
+  columns: ["Layer", "Vai trò"]
+  rows:
+    - ["ARE", "Container runtime — quản lý RDA instances"]
+    - ["RDA", "Ứng dụng chạy bên trong ARE"]
+    - ["MDA", "Actor entity đa không gian (HA/HO/CO)"]
+    - ["APE", "Engine xử lý Artifact (không có authority)"]
+    - ["HKT-lite", "Canon + rule storage"]
+
+  boundary_rules:
+    - "ARE không phải RDA — ARE là host của RDA"
+    - "ARE không phải OS kernel — ARE là sovereign execution substrate"
+    - "ARE không phải APE — ARE có authority, APE không có"
+```
+
+---
+
+## 🗺️ X. MTO (Mapping to Obsolete)
+
+```yaml
+mto:
+  vi_to_en:
+    "Môi trường chạy": "Runtime Environment"
+    "Thẩm quyền thực thi": "Execution Authority"
+    "Lớp bao quyền": "Judicial Envelope"
+    "Tải định nghĩa": "Canon Loading"
+    "Đồ thị trạng thái": "State Graph"
+```
+
+---
+
+## 🔗 XI. References
+
+```yaml
+references:
+  source_doc: "HKT-lite Integration Design v1.5"
+  related_clo:
+    - "ros-charter.clo"
+    - "authority-boundary-law.clo"
+    - "engine-authority-map.clo"
+  related_ail:
+    - "rda.ail"
+    - "mda.ail"
+    - "ape.ail"
+  future_locales: ["zh", "ar", "pt", "fr", "it"]
+```
+
+---
+
+**END OF ARE SPEC v1.0.0**
+*Domain: ROS Era 5 | Locale: vi-85*
+*Hash: {{to_be_computed}}*

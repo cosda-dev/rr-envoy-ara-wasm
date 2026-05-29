@@ -1,0 +1,162 @@
+---
+id: "AIL://ha.know.topics.stel.readme.v1"
+intent: DECLARE_README
+type: readme
+status: ACTIVE
+topic: "stel"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+---
+
+# STEL — Strategy Landing (Partner Integration Bridge)
+
+> **Topic ID:** `stel`
+> **Owner:** `CSA`
+> **Status:** ACTIVE
+> **Physical root:** `ha:/engine/hace/infra/stel/*`
+> **Knowledge root:** `ha:/k/topics/stel/`
+
+---
+
+## 📖 Định nghĩa
+
+**STEL (Standard Template Execution Landing)** = "Bãi đáp an toàn" — vùng đệm thực thi nơi Big-tech Dina partners tích hợp vào hệ Hace/RR mà không bao giờ chạm trực tiếp vào `rr` root.
+
+```
+Vibe: "Bãi đáp an toàn cho các ông lớn."
+```
+
+STEL chứa:
+- **Adapter layer** — protocol translation giữa partner và hace/rr
+- **RAC converters** — chuyển đổi RAC format của partner về chuẩn rr
+- **Partner invariants** — rules đặc thù của từng Dina partner
+- **Hook stubs** — pre-wired hookpoint implementations để partner bind
+- **SDK scaffolding** — partner-specific SDK (khác với SKEL — không phải Artifact SDK)
+
+---
+
+## 🔑 Phân biệt STEL vs SKEL
+
+```yaml
+stel:
+  là: "Strategy Landing — Partner Runtime Bridge"
+  dành_cho: "Big-tech Dina (L2), Partner Prod (L3)"
+  chứa: [adapters, rac_converters, partner_invariants, hook_stubs, sdk]
+  vibe: "Bãi đáp an toàn cho các ông lớn"
+  physical_home: "ha:/engine/hace/infra/stel/*"
+  partner_hành_động: "land here → bind → extend via hooks"
+  authority_level: L2_L3
+  KHÔNG_phải: "blank templates, Artifact SDK"
+
+skel:
+  là: "SDK / Templates / Structure"
+  dành_cho: "Viber (L5), Partner Ext (L4)"
+  chứa: [dir_structure, Cargo.toml, blank_ail, boilerplate_rs]
+  vibe: "Cái khung — đổ thịt vào"
+  physical_home: "ha:/.hace/skel/*"
+  partner_hành_động: "copy → rename → fill"
+  authority_level: L4_L5
+  KHÔNG_phải: "runtime bridge, adapter, RAC logic"
+
+mapping_rule:
+  SDK_Templates:      "ha:/.hace/skel/*"
+  Partner_Runtime_Bridge: "ha:/engine/hace/infra/stel/*"
+```
+
+---
+
+## 🏗️ STEL Architecture Stack
+
+```
+rr/infra/core/           ← IMMUTABLE ROOT (không bao giờ chạm)
+      ↓
+hace/infra/              ← STRATEGY LAYER (Hace refines rr)
+      ↓
+hace/infra/stel/         ← EXECUTION BUFFER (partner hạ cánh)
+  ├── core/              ←   core contract stubs
+  ├── dna/               ←   DNA templates (trait/struct scaffolding)
+  ├── io/                ←   I/O adapter templates
+  ├── refine/            ←   refine hooks (haceto/hasi + hace_io at rr/infra/io/hace)
+  ├── sdk/               ←   partner SDK scaffolding
+  ├── stub/              ←   default no-op stubs (partner override)
+  ├── template/          ←   copy templates
+  └── structure/         ←   directory layout guides
+      ↓
+<partner>/infra/         ← PARTNER IMPLEMENTATION
+```
+
+---
+
+## 🔄 Partner Integration Protocol
+
+```yaml
+protocol:
+  step_1_copy:
+    action: "Copy từ stel/template/ — KHÔNG copy từ rr root"
+    note: "stel là landing zone, rr là nguồn hiến pháp"
+
+  step_2_declare:
+    action: "Declare dependency trong stel/manifest"
+    required: [partner_id, tier, treaty_ref, abi_version]
+
+  step_3_bind:
+    action: "Bind qua stel/sdk/ contracts"
+    hooks: "Chỉ impl hook đã declared — không tạo hookpoint mới"
+
+  step_4_submit:
+    action: "Submit cho hace review"
+    gate: "CSA/CRD approve"
+
+  step_5_activate:
+    action: "CVA verify → ACTIVE"
+    evidence: "BCA record tạo ra"
+```
+
+---
+
+## 📐 Authority Context
+
+```yaml
+authority:
+  L2_bigtech_stg:
+    role: "System Orchestration"
+    entry_via: "stel/"
+    can: [core_mod_wrap, system_optimize, refine_hace_bounded]
+    cannot: [override_rr_invariants, direct_rr_access]
+
+  L3_partner_prod:
+    role: "Producer — Mod/Atom"
+    entry_via: "stel/ or hookpoints"
+    can: [produce_mod, register_hookpoint, impl_hace_stg_strategy]
+    cannot: [override_L2, kernel_access]
+```
+
+---
+
+## 🗂️ Zones
+
+| Zone | Mục đích |
+|------|---------|
+| `c/` | Canon — concept + partner guide (sealed) |
+| `d/` | Draft — onboarding checklists, partner-specific drafts |
+| `x/` | Extends — Partner/T3C submit adapter/extension templates |
+| `r/` | Runtime → promote → `ha:/e/hace/infra/stel/` |
+
+---
+
+## 🔗 Related
+
+```yaml
+related:
+  topics: ["skel"]
+  canon_refs:
+    - "ha:/k/engine/infra/core/stel/readme.ail"
+    - "ha:/k/engine/infra/dna/authority-ladder.ail"
+    - "ha:/k/engine/infra/dna/evolution-flow.ail"
+    - "ha:/k/engine/infra/hooks/hookpoint-contract.ail"
+  physical:
+    - "ha:/engine/hace/infra/stel/"
+    - "ha:/engine/rr/infra/core/c/manifest.ail"
+```

@@ -1,0 +1,171 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.xaem.canon.v1
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+```
+
+# XAEM — CROSS-ASSET EXECUTION MESH (Canon v1)
+
+## Definition
+
+```
+XAEM = Directed Execution Mesh
+  - ASP (asset) = node
+  - AEB         = edge (trigger + ASTC guard)
+  - AXE         = compute (rust/wasm/python/node)
+  - RAX         = transport (local/shard/teleport)
+
+UI != widget tree
+UI  = Execution Graph (nodes + edges + compute)
+```
+
+## Graph Model
+
+```yaml
+xaem_graph:
+  nodes:
+    type_surface:  "ASO — UI widget node"
+    type_asset:    "ASP — asset particle node"
+    type_compute:  "AXE — execution engine node"
+
+  edges:
+    trigger:  "Event type (on_frame / on_click / on_result / on_load)"
+    astc:     "Per-edge authority + space + time guard"
+    mode:     "sync | async | stream | batch"
+
+  example:
+    nodes:
+      - { id: "asp.video.input",  type: asset }
+      - { id: "axe.cv.detect",   type: compute, runtime: rust }
+      - { id: "asp.overlay.box", type: asset }
+    edges:
+      - { from: "asp.video.input",  to: "axe.cv.detect",   trigger: on_frame }
+      - { from: "axe.cv.detect",    to: "asp.overlay.box", trigger: on_result }
+```
+
+## Topology (Distributed)
+
+```
+Local (ha:/)
+ ├── ASO (UI)
+ ├── ASP (asset)
+ ├── AXE (light compute — wasm/dart)
+ └── SDM (state/log)
+
+       ⇅ RAX teleport
+
+Cloud (ho:/)
+ ├── AXE heavy (GPU/AI models)
+ ├── Asset streaming
+ └── Marda economy engine
+
+       ⇅ CODA mesh
+
+Peers (other ha:/ / IoT / Robot nodes)
+```
+
+## Core Components
+
+```dart
+// 1. MeshRegistry — node + edge registry
+class MeshRegistry {
+  final Map<String, XaemNode> nodes = {};
+  final Map<String, List<XaemEdge>> edges = {};
+
+  void registerNode(XaemNode node) { nodes[node.id] = node; }
+
+  void link(String from, String to, String trigger) {
+    edges.putIfAbsent(from, () => []).add(XaemEdge(to, trigger));
+  }
+}
+
+// 2. MeshExecutor — graph traversal + propagation
+class MeshExecutor {
+  Future<void> trigger(String nodeId, SurfaceSignal signal) async {
+    final edges = registry.edges[nodeId] ?? [];
+    for (var edge in edges) {
+      final result = await aeb.execute(edge.to, signal);
+      await trigger(edge.to, signal.copyWith(payload: result));
+    }
+  }
+}
+
+// 3. RAX Dispatcher — local vs remote shard
+class RaxDispatcher {
+  Future<dynamic> dispatch(String axeId, payload) async {
+    final shard = _selectShard(axeId);
+    if (shard.isLocal) return localAxe.execute(axeId, payload);
+    return await teleport(shard.endpoint, payload);
+  }
+}
+```
+
+## Execution Modes
+
+```yaml
+modes:
+  sync:   "Block UI — real-time result needed"
+  async:  "Background — fire and forget"
+  stream: "Continuous — video/audio frame pipeline"
+  batch:  "Multi-node compute — parallel graph execution"
+```
+
+## Asset Chain
+
+```
+image -> preprocess -> detect -> classify -> render -> store
+  [ASP] -> [AXE] -> [AXE] -> [AXE] -> [ASP] -> [SDM]
+```
+
+## Per-Edge ASTC
+
+```yaml
+edge_astc_example:
+  from: "asp.video.input"
+  to: "axe.cv.detect"
+  astc:
+    authority: { min_weight: 0.6 }
+    space:     { allowed: [local, "ho:/gpu"] }
+    time:      { ttl: 100 }
+    context:   { required_tags: [ai_mode] }
+```
+
+## DIM in XAEM
+
+```yaml
+dim_mapping:
+  core:     "Invariant nodes (identity, auth root)"
+  overlay:  "Runtime graph (UI execution, session)"
+  snapshot: "Replay/audit graph — append-only"
+```
+
+## Economy (Marda Native)
+
+```yaml
+xaem_economy:
+  per_node: "Each node execution = micro-transaction to Poly Ledger"
+  royalty:  "AXE creator receives % per dispatch"
+  graph:    "A XAEM graph = revenue stream"
+```
+
+## Fault Tolerance
+
+```
+AXE.local fail -> fallback ho:/gpu shard -> fallback partner node
+```
+
+## NKC Rules (XAEM)
+
+```yaml
+nkc_rules:
+  XAEM-001: "Every edge must have ASTC guard — no ungated execution"
+  XAEM-002: "Graph is directional — no circular dependencies"
+  XAEM-003: "RAX shard dispatch requires sealed envelope (authority + context)"
+  XAEM-004: "DIM.core nodes cannot be removed from graph at runtime"
+  XAEM-005: "Stream mode requires explicit ttl — infinite streams blocked"
+  XAEM-006: "Snapshot every graph execution result to SDM"
+```

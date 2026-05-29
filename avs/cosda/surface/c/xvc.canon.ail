@@ -1,0 +1,175 @@
+﻿```yaml
+header:
+  id: COSDA://avs.surface.xvc.canon.v1
+  intent: DECLARE_SCHEMA
+  status: SEALED
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+```
+
+# XVC — EXECUTION VISUAL COMPILER (Canon v1)
+
+## Definition
+
+```
+XVC = Visual -> Graph -> ABP Compiler
+
+Input:  Canvas (ASO + ASP + AXE blocks arranged by user)
+Output: XAEM graph + manifest.abp.ail (+ optional .pid seal)
+
+UI     = Compiler interface
+Drag   = Programming
+Connect= Edge declaration
+Run    = Compile + Execute
+```
+
+## Block Types (Visual Primitives)
+
+```yaml
+blocks:
+  ASO_BLOCK:  "UI node — editor, panel, button, display"
+  ASP_BLOCK:  "Asset node — image, video, audio, css, font"
+  AXE_BLOCK:  "Compute node — rust/wasm/python/node/go"
+  FLOW_EDGE:  "Connection arrow — trigger + data type"
+  GUARD:      "ASTC guard overlay — authority/space/time/context"
+  DIM_TAG:    "Layer badge — core / overlay / snapshot"
+```
+
+## Canvas State (JSON IR)
+
+```json
+{
+  "nodes": [
+    {"id": "asp.video",   "type": "ASP", "pos": [120, 80]},
+    {"id": "axe.detect",  "type": "AXE", "runtime": "rust", "pos": [360, 80]},
+    {"id": "asp.overlay", "type": "ASP", "pos": [600, 80]}
+  ],
+  "edges": [
+    {"from": "asp.video",  "to": "axe.detect",  "trigger": "on_frame"},
+    {"from": "axe.detect", "to": "asp.overlay", "trigger": "on_result"}
+  ],
+  "guards": [
+    {
+      "target": "axe.detect",
+      "astc": {
+        "authority": {"min_weight": 0.6},
+        "space":     {"allowed": ["local", "ho:/gpu"]},
+        "time":      {"ttl": 100}
+      }
+    }
+  ],
+  "dim": {
+    "asp.video":   "overlay",
+    "axe.detect":  "overlay",
+    "asp.overlay": "overlay"
+  }
+}
+```
+
+## Compiler Pipeline
+
+```
+Canvas JSON
+  -> XVC Parser      (AST extraction)
+  -> IR              (typed node/edge graph)
+  -> Validator       (ASTC + DIM + type-check)
+  -> Optimizer       (fusion / batching / shard hint)
+  -> Emitter
+      ├── xaem.graph.ail
+      ├── manifest.abp.ail
+      └── (optional) .pid seal
+```
+
+## Validator Rules
+
+```dart
+class XvcValidator {
+  void validate(IR ir) {
+    _checkAstc(ir);    // authority + space + time + context
+    _checkDim(ir);     // no illegal DIM.core mutation
+    _checkTypes(ir);   // payload type compatibility
+    _checkCycles(ir);  // no circular dependencies
+  }
+}
+```
+
+## Optimizer Passes
+
+```yaml
+optimizer:
+  node_fusion:
+    desc: "Merge sequential AXE nodes into single pipeline"
+    example: "[axe.pre, axe.detect] -> axe.cv.pipe"
+
+  stream_coalesce:
+    desc: "Batch edges from same source into single stream call"
+
+  shard_hint:
+    desc: "Annotate heavy-compute nodes for GPU/cloud dispatch"
+    example: "axe.cv.pipe -> shard: ho:/gpu"
+```
+
+## Emitted Artifacts
+
+```yaml
+# xaem.graph.ail (execution graph)
+graph:
+  nodes:
+    - { id: "asp.video" }
+    - { id: "axe.cv.pipe" }   # fused from pre+detect
+    - { id: "asp.overlay" }
+  edges:
+    - { from: "asp.video",  to: "axe.cv.pipe",   trigger: on_frame }
+    - { from: "axe.cv.pipe", to: "asp.overlay",  trigger: on_result }
+
+# manifest.abp.ail (behavior package)
+abp:
+  id: "abp.cv.overlay.v1"
+  entry: "asp.video"
+  runtime:
+    xaem_graph: "xaem.graph.ail"
+  seal: PENDING
+```
+
+## Editor Modules (REDA Surface)
+
+```yaml
+editor_modules:
+  CanvasView:    "Flutter drag-drop canvas"
+  NodePalette:   "ASO / ASP / AXE block library"
+  Inspector:     "ASTC + DIM editor (UI controls)"
+  GraphPreview:  "Live execution preview (AEB hooked)"
+  ExportPanel:   "Export .aso / .abp / .afo for Marda"
+```
+
+## Visual ASTC Controls
+
+```yaml
+astc_ui:
+  authority:  "Slider (0.0-1.0)"
+  space:      "Dropdown (local / ha:/ / ho:/ / public)"
+  time:       "Time window picker"
+  context:    "Tag chips (add/remove)"
+```
+
+## Marda Export
+
+```yaml
+marda_export:
+  .aso: "UI surface object"
+  .abp: "Full behavior package (XAEM + AXE + ASP)"
+  .afo: "Ownership + economy token"
+```
+
+## NKC Rules (XVC)
+
+```yaml
+nkc_rules:
+  XVC-001: "Canvas must have at least 1 entry node (source)"
+  XVC-002: "All AXE_BLOCK must have runtime declared"
+  XVC-003: "GUARD nodes must cover every AXE_BLOCK edge"
+  XVC-004: "Compiled graph must pass XvcValidator before emit"
+  XVC-005: "Optimizer cannot remove ASTC guards"
+  XVC-006: ".abp manifest must have unique id + version"
+```

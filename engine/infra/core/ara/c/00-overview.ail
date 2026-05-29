@@ -1,0 +1,153 @@
+# ARA Greenpaper — 00: Overview
+# AR://authority.ara64.canon.v1
+# Status: DRAFT_FOR_SEAL | Authority: CRD
+
+---
+
+## 1. Problem Statement: The Limits of RBAC
+
+Role-Based Access Control (RBAC) was designed for static, human-centric systems. It
+operates on a simple premise: assign a role to a subject, enumerate permissions per role,
+evaluate at runtime. This model fails under four conditions that define modern distributed
+authority systems:
+
+**1.1 Role Explosion**
+As domains multiply, roles multiply combinatorially. A system with 16 domains × 24
+action types × 3 structural levels produces O(16 × 24 × 3) = 1,152 potential roles
+before any cross-domain composition. RBAC has no algebraic reduction for this space.
+
+**1.2 No Structural Awareness**
+RBAC cannot natively express that an action is *structurally escalating* — i.e., that
+`freeze.cluster` is categorically different from `update.actor`, not just differently
+permitted. Structural semantics collapse into flat role flags.
+
+**1.3 No Deterministic Partial Order**
+RBAC roles have no canonical ordering. There is no formal way to say role A ⊑ role B
+without external policy tables. This makes automated, machine-checkable authority
+evaluation impossible without a runtime engine.
+
+**1.4 Transport Leakage**
+RBAC typically couples authority to API route, HTTP verb, or service endpoint. This
+creates authority drift: the same logical action via different transports may be evaluated
+differently, breaking consistency guarantees in multi-transport clusters.
+
+**Conclusion:** RBAC is a naming convention masquerading as an algebra. ARA replaces
+it with a formal, deterministic, transport-independent authority model.
+
+---
+
+## 2. Deterministic Permission Algebra
+
+ARA (Action Right Authority) is founded on a single principle:
+
+> **Authority is a point in a bounded lattice, not a member of a role set.**
+
+Each authority token is a 64-bit bitmask encoding three orthogonal dimensions:
+
+```
+[ DOMAIN (16-bit) | ACTION (32-bit) | CONTROL (16-bit) ]
+```
+
+Permission evaluation is a single subset comparison:
+
+```
+ALLOW iff (caller_mask & required_mask) == required_mask
+```
+
+No policy engine. No role lookup table. No transport inspection.
+The algebra is closed, deterministic, and verifiable at compile time.
+
+---
+
+## 3. Domain × Action × Control Concept
+
+ARA decomposes authority into three orthogonal axes:
+
+**Domain (D):** *What system boundary does this authority apply within?*
+Domains correspond to Mother Engines — sovereign operational scopes. A token may span
+multiple domains simultaneously (bitset).
+
+**Action (A):** *What operation class is being authorized?*
+Actions form a ranked lattice from observation (`view`) through structural mutation
+(`freeze`, `mint`, `burn`). Actions are not cumulative unions — each bit represents
+a distinct capability class.
+
+**Control (C):** *Under what execution constraints must this authority be exercised?*
+Control flags are independent boolean modifiers — they do not imply action bits, but
+they constrain how and where an action may execute (e.g., `require_hsm`,
+`human_validation_required`, `deterministic_only`).
+
+The three axes are independent. Their product forms the authority space.
+
+---
+
+## 4. Relationship to Mother Engines Era 5
+
+The Domain field maps directly to the canonical Mother Engines set defined in Era 5:
+
+| Domain Bit | Codename | Engine Role                     |
+|------------|----------|---------------------------------|
+| D0         | as       | Sovereign Gate                  |
+| D1         | i        | Identity                        |
+| D2         | a        | Auth                            |
+| D3         | e        | Economy                         |
+| D4         | k        | Kernel                          |
+| D5         | rc       | Constitution                    |
+| D6         | c        | Connectivity                    |
+| D7         | b        | Bridge                          |
+| D8         | u        | Utility                         |
+| D9         | m        | Manifest                        |
+| D10        | g        | Governance                      |
+| D11        | r        | Resource                        |
+| D12        | p        | Particle                        |
+| D13        | v        | Virtualization                  |
+| D14        | s        | Storage / Poly Ledger           |
+| D15        | f        | Fixer                           |
+
+Each engine owns its domain bit. Cross-domain authority requires explicit multi-bit
+domain grants. No engine may self-escalate into another engine's domain without a
+CRD-issued token carrying the target domain bit.
+
+---
+
+## 5. Why Bitmask Beats Role Model
+
+| Property                    | RBAC   | ARA-64 Bitmask       |
+|-----------------------------|--------|----------------------|
+| Deterministic evaluation    | No     | Yes (bitwise AND)    |
+| Partial order               | No     | Yes (subset lattice) |
+| Cross-domain composition    | Manual | Native (bit union)   |
+| Structural awareness        | No     | Yes (CONTROL field)  |
+| Transport independence      | No     | Yes (registry layer) |
+| Machine-verifiable          | No     | Yes                  |
+| Delegation (downgrade)      | Manual | Bitwise AND mask     |
+| Federation scalable         | No     | Yes                  |
+| Freeze-aware                | No     | Yes (ACTION.freeze)  |
+| Audit entropy               | High   | Low (single mask)    |
+
+A bitmask is an algebra. A role table is a data structure. Algebras compose;
+data structures do not.
+
+---
+
+## 6. Design Invariants
+
+```yaml
+ara_invariants:
+  transport_independence:  true        # authority never inferred from HTTP/RPC
+  deterministic_eval:      true        # no runtime policy engine required
+  no_wildcard_grant:       true        # no domain=* or action=* tokens
+  no_implicit_escalation:  true        # superset must be explicitly granted
+  delegation_downgrade:    bitwise_AND # delegation only narrows authority
+  structural_requires_control: true    # DOMAIN.structural implies CONTROL flags
+  canon_version:           v1          # breaking changes require new canon ID
+```
+
+---
+
+## References
+- ARA-32 spec: `02-ara32-spec.ail`
+- ARA-64 spec: `03-ara64-spec.ail`
+- Algebraic model: `01-algebra-model.ail`
+- RAC/RAIC integration: `04-rac-raic-integration.ail`
+- Canon declaration: `99-canon-declaration.ail`

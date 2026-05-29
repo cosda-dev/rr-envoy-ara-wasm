@@ -1,0 +1,363 @@
+---
+header:
+  id: AR://rr.infra.dna.authority_ladder.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  owner: rr
+  layer: infra-dna
+  date: 2026-03-22
+---
+
+# Authority Ladder (Tháp Quyền Lực) — Infra DNA
+
+## Narrative
+
+```yaml
+narrative: |
+  Authority Ladder định nghĩa 5 tầng quyền lực trong hệ Cosda/Rosa.
+  Mỗi tầng có phạm vi mutation, quyền truy cập infra và cơ chế refine rõ ràng.
+
+  Nguyên tắc cốt lõi:
+  - Tầng thấp hơn KHÔNG thể override tầng cao hơn trực tiếp
+  - Refine ngược (L4→L3→L2→L1→L0) phải đi qua hookpoint đã được seal
+  - Mọi mutation phải có CVA verify + evidence bundle
+  - "Thần dân" Viber đủ năng lực + evidence có thể được thăng cấp
+```
+
+---
+
+## I. LADDER DEFINITION
+
+```yaml
+authority_ladder:
+
+  L0_rr:
+    name: "Royal Layer (Rada/Royda)"
+    role: "Constitutional Root"
+    vietnamese: "Gốc rễ bất biến"
+    scope: dna_invariant
+    power_level: 1.00
+
+    capabilities:
+      define:     [dna, abi, interface, trait, canon, unia]
+      seal:       [all_layers]
+      grant:      [l1_hace]
+      forbid:     [self_mutation_without_consensus]
+
+    tech:
+      lang: "Rust no_std"
+      constraint: "no_unsafe except audited core"
+      model: "Luật vật lý của Rosa Node"
+
+    mutation_rights:
+      define_invariant:   true
+      seal_artifact:      true
+      grant_authority:    true
+      runtime_execution:  false    # rr định nghĩa, KHÔNG thực thi
+
+    rac_resource_cap:
+      cpu_weight:         1.00
+      memory_cap:         unlimited
+      hook_depth:         full
+
+  L1_hace:
+    name: "Hace STG Partner (Core Layer)"
+    role: "Executive Leadership — Runtime Authority"
+    vietnamese: "Lãnh đạo thực thi"
+    scope: runtime_strategy
+    power_level: 0.85
+
+    capabilities:
+      execute:    [runtime_bind, infra_refine, core_produce, main_mod]
+      refine:     [rr_bounded]     # refine rr chỉ qua approved hookpoint
+      produce:    [core_mod, main_mod, rosa_node_scale]
+      grant:      [l2_bigtech]
+
+    tech:
+      lang: "Rust (no_std primary) + resource management"
+      constraint: "must align rr invariants"
+      model: "Hace là strategy partner của rr, không fork"
+
+    mutation_rights:
+      impl_rr_contract:   true
+      runtime_binding:    true
+      kernel_adapter:     true
+      rewrite_rr_dna:     false   # phải qua hookpoint + CRD approval
+
+    rac_resource_cap:
+      cpu_weight:         0.85
+      memory_cap:         "governed"
+      hook_depth:         "core + kernel"
+
+  L2_bigtech_stg:
+    name: "Big-tech / STG Partner (Orchestration Layer)"
+    role: "System Orchestration"
+    vietnamese: "Điều phối hệ thống"
+    scope: system_optimize
+    power_level: 0.65
+
+    capabilities:
+      orchestrate:  [core_mod_wrap, system_optimize, performance_bound]
+      produce:      [engine_mod, system_adapter]
+      refine:       [hace_bounded]   # refine hace qua stel landing zone
+      hook:         [declared_hooks_only]
+
+    tech:
+      lang: "Rust + multi-lang bridge"
+      entry_point: "hace/infra/stel/ (partner landing zone)"
+      constraint: "cannot override hace/rr core contracts"
+
+    mutation_rights:
+      system_orchestration:   true
+      core_hook_impl:         true
+      override_hace_core:     false
+      direct_rr_access:       false
+
+    rac_resource_cap:
+      cpu_weight:         0.65
+      memory_cap:         "bounded"
+      hook_depth:         "declared_hooks_only"
+
+  L3_partner_prod:
+    name: "Partner Level 1 (Production Layer)"
+    role: "Producers — Mod/Atom/Registry"
+    vietnamese: "Nhà sản xuất"
+    scope: module_produce
+    power_level: 0.45
+
+    capabilities:
+      produce:      [mod, atom, plugin, adapter]
+      registry:     [hookpoint_register, artifact_bind]
+      refine:       [hace_stg_bounded]   # refine hace stg strategy
+      hook:         [registered_hooks]
+
+    tech:
+      lang: "Multi-language (encapsulation focused)"
+      constraint: "ABI compliance required"
+      model: "Tập trung vào tính đóng gói, registry binding"
+
+    mutation_rights:
+      produce_mod:            true
+      produce_atom:           true
+      register_hookpoint:     true
+      impl_hace_stg_strategy: true
+      override_l2:            false
+
+    rac_resource_cap:
+      cpu_weight:         0.45
+      memory_cap:         "module_bounded"
+      hook_depth:         "registered_hooks"
+
+  L4_partner_ext:
+    name: "Partner Level 2 (Extension Layer)"
+    role: "Extenders — Hook impl/Adapter"
+    vietnamese: "Người mở rộng"
+    scope: hook_extend
+    power_level: 0.25
+
+    capabilities:
+      extend:   [hookpoint_impl, adapter_impl, plugin_api]
+      refine:   [l3_bounded]   # impl/update/refine Partner L1
+      hook:     [public_hooks_only]
+
+    tech:
+      lang: "Plugin/Adapter API (primary)"
+      constraint: "no core override, hookpoint only"
+      model: "Chủ yếu Plugin/Adapter API"
+
+    mutation_rights:
+      impl_hookpoint:         true
+      extend_l3_mod:          true
+      override_l3_core:       false
+      direct_kernel_access:   false
+
+    rac_resource_cap:
+      cpu_weight:         0.25
+      memory_cap:         "plugin_bounded"
+      hook_depth:         "public_hooks_only"
+
+  L5_viber:
+    name: "Viber / AIA Coder (Assembly Layer)"
+    role: "Assemble Only — Thần dân"
+    vietnamese: "Thần dân"
+    scope: assemble_compose
+    power_level: 0.10
+
+    capabilities:
+      assemble:   [existing_artifacts_only, prompt_based]
+      configure:  [declared_config_surface]
+      compose:    [ui_logic, workflow]
+      refine:     false   # không có refine quyền
+
+    tech:
+      lang: "No-code / Low-code / Prompt-based"
+      tool:  "Viber, AIA Cogen/Assemble, IDE plugin"
+      constraint: "assemble only, no code change in core"
+
+    mutation_rights:
+      assemble_artifacts:     true
+      configure_surface:      true
+      write_core_code:        false
+      register_hookpoint:     false
+      direct_api_call:        false
+
+    rac_resource_cap:
+      cpu_weight:         0.10
+      memory_cap:         "session_bounded"
+      hook_depth:         "none"
+```
+
+---
+
+## II. REFINEMENT FLOW (UPWARD CHAIN)
+
+```yaml
+refinement_flow:
+  description: |
+    Refine ngược = tầng cao hơn được cải tiến TỪ đề xuất của tầng thấp hơn.
+    KHÔNG phải override trực tiếp — phải đi qua hookpoint + CVA verify.
+
+  chain:
+    L4_refines_L3:
+      action: "impl / update / refine L3 Partner artifacts"
+      gate: "L3 approved hookpoint"
+      evidence_required: true
+
+    L3_refines_L2:
+      action: "impl / update / refine Hace STG strategy"
+      gate: "hace/infra/stel/ landing zone"
+      evidence_required: true
+
+    L2_refines_L1:
+      action: "impl / update / refine hace core (bounded)"
+      gate: "approved hace hookpoint"
+      evidence_required: true
+      review_required: "CRD"
+
+    L1_refines_L0:
+      action: "impl / update / refine rr invariants (governed)"
+      gate: "rr constitutional hookpoint"
+      evidence_required: true
+      review_required: "CRD + Core Four consensus"
+
+  mutation_path:
+    valid:    "intent → hookpoint → CVA verify → ABI check → execute → evidence_emit"
+    invalid:  "direct file write to tầng cao hơn (REJECTED)"
+```
+
+---
+
+## III. PROMOTION MODEL (THĂNG CẤP)
+
+```yaml
+promotion:
+  description: |
+    Viber/L4 partner đủ năng lực + evidence bundle có thể được thăng cấp.
+    Đây là vòng lặp tiến hoá mở cho ecosystem.
+
+  requirements:
+    L5_to_L4:
+      - evidence_bundles:  3      # 3 bộ evidence từ assembly
+      - code_quality:      reviewed
+      - cva_pass:          true
+      - sponsor:           L3_partner
+
+    L4_to_L3:
+      - evidence_bundles:  10
+      - hookpoint_impls:   5       # 5 hookpoint đã implement thành công
+      - abi_compliance:    verified
+      - sponsor:           L2_stg_or_hace
+
+    L3_to_L2:
+      - evidence_bundles:  50
+      - mod_artifacts:     10      # 10 mod artifacts trong registry
+      - system_knowledge:  certified
+      - sponsor:           hace_stg
+
+    L2_to_L1:
+      - evidence_bundles:  200
+      - core_contributions: reviewed_merged
+      - security_audit:    passed
+      - sponsor:           rr_council
+
+  demotion:
+    trigger:
+      - authority_violation
+      - evidence_tampering
+      - invariant_break
+    process: "CGE verdict → CRD audit → status downgrade"
+```
+
+---
+
+## IV. RAC CALL AUTHORITY LIMITS
+
+```yaml
+rac_authority:
+  description: |
+    Mỗi tầng có resource cap khác nhau cho RAC call.
+    L2 RAC call bị giới hạn hơn so với STG Partner.
+
+  enforcement:
+    mechanism: "authority_token.tier field + ARM check"
+    binding:   "ARM verdict → AuthorityVerdict → haceto execution"
+
+  tier_mapping:
+    L0_rr:          hi_tier    # Human-level authority
+    L1_hace:        hw_tier    # Hardware-level authority
+    L2_bigtech:     sw_tier    # Software-level authority
+    L3_partner:     sw_tier    # Software-level (bounded)
+    L4_ext:         os_tier    # OS-level (sandboxed)
+    L5_viber:       session_tier  # Session-level (minimal)
+
+  token_constraints:
+    L5_viber:
+      max_cpu_units:      100
+      max_memory_mb:      64
+      allowed_rac_types:  [assemble, configure]
+      denied_rac_types:   [kernel, core, authority]
+
+    L4_partner_ext:
+      max_cpu_units:      1000
+      max_memory_mb:      256
+      allowed_rac_types:  [hook_impl, plugin_api]
+      denied_rac_types:   [kernel, core_override]
+
+    L3_partner_prod:
+      max_cpu_units:      10000
+      max_memory_mb:      1024
+      allowed_rac_types:  [produce, registry, hook_register]
+      denied_rac_types:   [kernel_override, rr_access]
+```
+
+---
+
+## V. INTEGRATION REFERENCES
+
+```yaml
+integration:
+  depends_on:
+    - id: "AR://rr.infra.core.authority_boundary.v1"
+      file: "t:/hace/engine/rr/infra/core/authority/authority_boundary.ail"
+    - id: "AR://rr.infra.core.rights.arm.v1"
+      file: "t:/hace/engine/rr/infra/core/rights/arm.ail"
+    - id: "AR://rr.infra.core.governance.acm.v1"
+      file: "t:/hace/engine/rr/infra/core/governance/acm.ail"
+
+  used_by:
+    - id: "AR://rr.infra.dna.execution_contract.v1"
+      note: "execution_contract references ladder for per-level resource cap"
+    - id: "CAEM://execution.map.v1.0"
+      note: "CAEM maps execution nodes to ladder levels"
+    - id: "INFRA://core.hookpoint.contract.v1"
+      note: "hookpoint_contract enforces level_allowed field"
+```
+
+---
+
+**END OF AUTHORITY LADDER v1.0**
+*Tháp Quyền Lực — L0_rr → L5_viber*
+*owner: rr | authority: CRD | status: ACTIVE*

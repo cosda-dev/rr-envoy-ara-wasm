@@ -1,0 +1,110 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.hrh.overview.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: HRH-CANON-00-OVERVIEW
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  extraction_source: "t:/docs/infra/**"
+  canon_type: PRIMARY
+
+---
+
+# HRH — Hook Register Hub: Overview
+
+## Định nghĩa
+
+HRH (Hook Register Hub) là **registry tập trung** cho tất cả hook registrations trong hệ sinh thái Era 5. Mọi NEP loại `hok-*`, mọi hookpoint trong SRM, và mọi RC Frame audit hook đều phải đăng ký qua HRH trước khi có thể fire.
+
+HRH không execute hooks — HRH chỉ quản lý **manifest** của hooks: ai đăng ký hook gì, trong namespace nào, với điều kiện nào.
+
+## Vai trò trong Infra
+
+HRH phục vụ 3 chức năng cốt lõi:
+
+**1. Hook Registration** — Khi NEP `hok-*` được install vào Engine, NEP phải register hook manifest vào HRH dưới namespace của Engine RFN. HRH verify: hook implementation hợp lệ? Không conflict với hook đã đăng ký? Pure function?
+
+**2. Hook Discovery** — Reality Reactor query HRH trước mỗi Apply! để biết Engine nào có hook nào registered. Discovery phải deterministic — cùng RFN namespace → cùng hook list tại cùng epoch.
+
+**3. Hook Ordering** — HRH enforce thứ tự execution của hooks khi nhiều hooks cùng fire tại một event. Ordering phải deterministic (xem `deterministic-ordering.ail`).
+
+## Quan hệ với SRM
+
+SRM có 4 hookpoints chuẩn (pre-validate, post-commit, proof-export, anchor-sync). Mỗi hookpoint implementation phải đăng ký trong HRH dưới SRM namespace:
+
+```
+hrh_namespace: "srm.infra.core"
+hooks:
+  - hook_id: "srm.pre_validate.acme_policy"
+    trait_bound: PreValidateHook
+    registered_by: "acme.policy.validator.v2"
+  - hook_id: "srm.post_commit.audit_log"
+    trait_bound: PostCommitHook
+    registered_by: "u.logs.infra.v1"
+```
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: HrhEntry
+  fields:
+    hook_id:
+      type: string
+      label: "Định danh hook (globally unique trong namespace)"
+      pattern: "^[a-z][a-z0-9.]+\\.[a-z][a-z0-9_]+$"
+      example: "srm.pre_validate.acme_policy"
+    namespace:
+      type: string
+      label: "RFN namespace của Engine sở hữu hook"
+      example: "u.str.slug"
+    hook_type:
+      type: string
+      label: "Loại hook"
+      values: [PRE_EXECUTE, POST_EXECUTE, PRE_VALIDATE, POST_COMMIT, PROOF_EXPORT, ANCHOR_SYNC, CUSTOM]
+    implementation_rfn:
+      type: string
+      label: "RFN của component implement hook"
+    is_pure:
+      type: boolean
+      label: "Hook có phải pure function không"
+      default: true
+    no_std_compatible:
+      type: boolean
+      label: "Compatible với no_std runtime"
+      default: true
+    failure_mode:
+      type: string
+      label: "Behavior khi hook fail"
+      values: [ABORT_PIPELINE, LOG_AND_CONTINUE, SILENT_SKIP]
+    registered_at_epoch:
+      type: u64
+      label: "Epoch khi hook được register"
+    registration_signature:
+      type: bytes64
+      label: "Signature của registrant"
+
+cross_links:
+  rfn:
+    doc: "t:/hace/.know/infra/core/rfn/overview.ail"
+    relationship: "namespace and implementation_rfn MUST be valid RFN entries"
+  srm_hooks:
+    doc: "t:/hace/.know/infra/core/srm/05-modular-hookpoints.ail"
+    relationship: "SRM hookpoints are registered in HRH"
+  feh:
+    doc: "t:/hace/.know/infra/core/feh/overview.ail"
+    relationship: "Hook registration triggers FEH binding check for implementation"
+
+validation:
+  is_pure:
+    rule: "PRE_VALIDATE and PROOF_EXPORT hooks MUST be pure"
+    failure: IMPURE_HOOK_REGISTERED
+  no_std_compatible:
+    rule: "MUST be true when target Engine runs no_std profile"
+    failure: STD_HOOK_IN_NOSTD_ENGINE
+```

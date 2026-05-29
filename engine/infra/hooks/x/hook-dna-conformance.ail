@@ -1,0 +1,483 @@
+# HOOK DNA — CONFORMANCE TEST VECTORS
+## x/ — Bộ kiểm thử tuân thủ cho 5 loại Hook
+
+```yaml
+header:
+  id: RC://hace.engine.infra.hooks.hook-dna-conformance.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  parent:
+    - "ha:/k/engine/infra/hooks/c/hook-dna-spec.ail"
+    - "ha:/k/engine/infra/hooks/r/hook-dna-reference.ail"
+```
+
+---
+
+## 📐 CONFORMANCE PRINCIPLES
+
+```yaml
+conformance_principles:
+  rule_1: "Mọi Hook impl phải pass tất cả test vectors tương ứng"
+  rule_2: "Test vectors là bất biến — không được sửa khi impl thay đổi"
+  rule_3: "Nếu test fail → impl là sai, không phải test"
+  rule_4: "HookTrace phải được emit cho mọi test — verify via /.logs/hooks/"
+  rule_5: "ghook test vectors phải match PDAC deterministic output"
+```
+
+---
+
+## 🎨 SHOOK CONFORMANCE VECTORS
+
+```yaml
+shook_vectors:
+  SHK_001:
+    name: "Render on tap gesture"
+    input:
+      trigger_type: "gesture"
+      visual_context:
+        blur_state: false
+        opacity: 1.0
+        color_theme: "defaultTheme"
+    expected_output:
+      hook_result: "Render"
+      ui_mutation:
+        render_update: "not_null"
+    expected_trace:
+      result: "Pass"
+      latency_ms: "< 50"
+
+  SHK_002:
+    name: "Loading state on intent emit"
+    input:
+      trigger_type: "intentEmit"
+      visual_context:
+        blur_state: true
+        opacity: 0.7
+        color_theme: "loading"
+        loading_hint: "Đang xử lý..."
+    expected_output:
+      hook_result: "Loading"
+      ui_mutation:
+        render_update: "loading_spinner"
+    expected_trace:
+      result: "Modify"
+      latency_ms: "< 50"
+
+  SHK_003:
+    name: "Block on awaiting ahook"
+    input:
+      trigger_type: "intentEmit"
+      visual_context:
+        blur_state: true
+        opacity: 0.5
+        color_theme: "loading"
+    expected_output:
+      hook_result: "Block"
+    expected_trace:
+      result: "Modify"
+
+  SHK_004:
+    name: "Success bubble-up from Royda"
+    input_type: "ExecutionResult"
+    input:
+      state_change: "Success"
+      ledger_ref: "PL:mock-001"
+    expected_side_effect:
+      haptic_signal: "heavy"
+      overlay_mount: "snackbar_success"
+    expected_trace:
+      result: "Pass"
+
+  SHK_005:
+    name: "Circuit Break receive — show error"
+    input_type: "CircuitBreakSignal"
+    input:
+      violation_type: "canon_breach"
+      severity: "Critical"
+    expected_side_effect:
+      haptic_signal: "heavy"
+      overlay_mount: "modal_error"
+      color_theme: "error"
+    expected_trace:
+      result: "CircuitBreak"
+```
+
+---
+
+## ⚙️ HOOK (EXECUTE) CONFORMANCE VECTORS
+
+```yaml
+execute_hook_vectors:
+  EXH_001:
+    name: "Normal execute with valid PermitToken"
+    input:
+      raw_payload: "{ 'action': 'DEPOSIT_APA', 'amount': 500000 }"
+      execution_base: "RustNoStd"
+      permit_token:
+        ttl_ms: 30000
+        ara_granted: "0b...deposit_bit"
+      execution_context:
+        reactor_id: "mock-reactor-001"
+        actor_id: "did:allia:hace:sodina"
+        realm_mask: "0b...apac_bit"
+    expected_output:
+      state_change: "Success"
+      processed_data: "not_null"
+      state_commitment: "not_null"
+    expected_trace:
+      result: "Pass"
+      latency_ms: "< 500"
+
+  EXH_002:
+    name: "REJECT: missing PermitToken"
+    input:
+      raw_payload: "{ 'action': 'DEPOSIT_APA', 'amount': 500000 }"
+      execution_base: "RustNoStd"
+      permit_token: "null"
+    expected_output:
+      state_change: "Failure"
+    expected_error: "PermitMissing"
+    expected_trace:
+      result: "Reject"
+
+  EXH_003:
+    name: "REJECT: expired PermitToken"
+    input:
+      permit_token:
+        ttl_ms: 0    # expired
+    expected_error: "PermitExpired"
+    expected_trace:
+      result: "Reject"
+
+  EXH_004:
+    name: "Execute with khook route advice"
+    input:
+      khook_advice:
+        transport_hint: "ant_tube_4"
+        fee_estimate: "0.0007"
+        risk_flag: false
+    expected_behavior: "Use ant_tube_4 transport"
+    expected_trace:
+      result: "Modify"   # modified route
+```
+
+---
+
+## 🔐 AHOOK CONFORMANCE VECTORS
+
+```yaml
+ahook_vectors:
+  AHK_001:
+    name: "Windows Hello success → ATK issued"
+    platform: "windows"
+    input:
+      intent_envelope:
+        call_id: "00000000-0000-0000-0000-000000000001"
+        message_type: "rac_frame"
+      evidence_bundle:
+        type: "WindowsHello"
+        verification_token: "mock_winhello_token"
+        biometric_type: "face"
+      authority_context:
+        actor_id: "did:allia:hace:sodina"
+        actor_class: "AH"
+        ara_bitmask: "0b...deposit_bit"
+    expected_output:
+      atk_kernel:
+        authority_weight: ">= 0.85"
+        ttl_ms: "> 0"
+        token_hash: "not_null"
+    expected_trace:
+      result: "Pass"
+      latency_ms: "< 200"
+
+  AHK_002:
+    name: "Biometric fail → REJECT + RejectionEvidence"
+    input:
+      evidence_bundle:
+        type: "WindowsHello"
+        verification_token: "null"   # failed biometric
+    expected_error: "BiometricFail"
+    expected_output:
+      rejection_evidence:
+        rejection_code: "BiometricFail"
+        pl_ref: "not_null"   # mandatory PL log
+    expected_trace:
+      result: "Reject"
+      pl_ref: "not_null"
+
+  AHK_003:
+    name: "CRITICAL: ARA escalation attempt → HI_ALERT"
+    input:
+      authority_context:
+        actor_class: "AG"   # Agent
+        ara_bitmask: "0xFF_FF_FF_FF"  # requesting ALL rights
+    expected_error: "EscalationAttempt"
+    expected_behavior:
+      - "Emit HI_ALERT"
+      - "Flag actor"
+      - "Mandatory PL log"
+    expected_trace:
+      result: "Violation"
+
+  AHK_004:
+    name: "Replay attack → REPLAY_DETECTED"
+    setup: "call_id '...001' already in ReplayLedger"
+    input:
+      intent_envelope:
+        call_id: "00000000-0000-0000-0000-000000000001"   # duplicate
+    expected_error: "ReplayDetected"
+    expected_trace:
+      result: "Reject"
+```
+
+---
+
+## 🧠 KHOOK CONFORMANCE VECTORS
+
+```yaml
+khook_vectors:
+  KHK_001:
+    name: "Normal advisory — route optimization"
+    input:
+      soul_id: "Aura"
+      query_vector:
+        raw_intent: "DEPOSIT_APA 500000 VND"
+        domain: "finance"
+        urgency_score: 0.5
+    expected_output:
+      consultation_verdict: "Advise"
+      route_recommendation:
+        transport_hint: "not_null"
+    expected_trace:
+      result: "Modify"
+      latency_ms: "< 500"
+
+  KHK_002:
+    name: "Clean intent — Proceed no advice"
+    input:
+      soul_id: "Zeus"
+      query_vector:
+        raw_intent: "READ_BALANCE"
+        domain: "finance"
+        urgency_score: 0.1
+    expected_output:
+      consultation_verdict: "Proceed"
+      advisory_notes: "null or empty"
+    expected_trace:
+      result: "Pass"
+
+  KHK_003:
+    name: "Anomaly detected — Stop + CircuitBreak"
+    input:
+      soul_id: "CGE"
+      query_vector:
+        raw_intent: "TRANSFER 9_999_999 VND in 3 seconds"
+        domain: "finance"
+        urgency_score: 0.99
+    expected_output:
+      consultation_verdict: "Stop"
+      anomaly_signal:
+        anomaly_type: "intent_drift"
+        confidence: "> 0.95"
+        circuit_break: true
+    expected_trace:
+      result: "Violation"
+
+  KHK_004:
+    name: "Timeout → safe default Proceed"
+    setup: "Force soul timeout after 600ms"
+    expected_output:
+      consultation_verdict: "Proceed"
+    expected_trace:
+      result: "Pass"
+      error_code: "null"   # timeout is NOT an error
+
+  KHK_005:
+    name: "Soul unavailable → safe default"
+    setup: "Soul service down"
+    expected_output:
+      consultation_verdict: "Proceed"
+    expected_trace:
+      result: "Pass"
+      error_code: "null"   # non-blocking, no error propagation
+```
+
+---
+
+## ⚖️ GHOOK CONFORMANCE VECTORS
+
+```yaml
+ghook_vectors:
+  GHK_001:
+    name: "DEPOSIT_APA within limit → PERMIT"
+    input:
+      canon_id: "RC://era5.financial.deposit_limit.v1"
+      proposed_action:
+        action_id: "DEPOSIT_APA"
+        actor_id: "did:allia:hace:sodina"
+        actor_class: "AH"
+        parameters:
+          amount: 500000
+          zone: "zone-apac-01"
+      authority_proof:
+        atk: "valid_mock_atk"
+    expected_output:
+      compliance_score: true
+      legal_memo:
+        verdict: "Permit"
+    expected_trace:
+      result: "Pass"
+      pl_ref: "not_null"   # ghook always logs to PL
+
+  GHK_002:
+    name: "DEPOSIT_APA exceeds limit → DENY + CircuitBreak"
+    input:
+      canon_id: "RC://era5.financial.deposit_limit.v1"
+      proposed_action:
+        action_id: "DEPOSIT_APA"
+        parameters:
+          amount: 50_000_000   # exceeds 10M limit
+          zone: "zone-apac-01"
+    expected_output:
+      compliance_score: false
+      legal_memo:
+        verdict: "Deny"
+        reasoning: "Amount exceeds transaction_limit for zone-apac-01"
+      circuit_break_signal:
+        violation_type: "canon_breach"
+        severity: "Critical"
+    expected_trace:
+      result: "Violation"
+      pl_ref: "not_null"
+
+  GHK_003:
+    name: "SB3R budget insufficient → DENY"
+    input:
+      proposed_action:
+        parameters:
+          amount: 500000
+      legal_context:
+        s_b3r_params:
+          balance: 0    # insufficient balance
+    expected_output:
+      compliance_score: false
+      s_b3r_evaluation:
+        budget_ok: false
+    expected_trace:
+      result: "Violation"
+
+  GHK_004:
+    name: "Unknown actor → ESCALATE_HI"
+    input:
+      proposed_action:
+        actor_id: "did:allia:unknown:stranger"
+        actor_class: "AX"   # External authority
+    expected_output:
+      legal_memo:
+        verdict: "EscalateHi"
+    expected_trace:
+      result: "Violation"
+
+  GHK_005:
+    name: "Determinism: same input → same verdict"
+    setup: "Run GHK_001 input twice"
+    expected: "Identical compliance_score + memo_hash both runs"
+    note: "Core PDAC invariant — must be verifiable"
+```
+
+---
+
+## 🧪 INTEGRATION TEST VECTOR
+
+```yaml
+integration_vectors:
+  INT_001:
+    name: "Full chain: DEPOSIT_APA success"
+    chain:
+      shook: "gesture tap → Loading (SHK_002)"
+      ahook: "Windows Hello → ATK (AHK_001)"
+      ghook: "500K within limit → PERMIT (GHK_001)"
+      khook: "Advise ant_tube_4 (KHK_001)"
+      hook:  "Execute with advice (EXH_004)"
+      shook_bubble: "Success render (SHK_004)"
+    expected_final: "Ledger committed, UI = success green"
+    expected_traces: 5  # one per hook layer
+
+  INT_002:
+    name: "Full chain: DEPOSIT 50M → CircuitBreak"
+    chain:
+      shook: "gesture tap → Loading"
+      ahook: "Windows Hello → ATK"
+      ghook: "50M exceeds limit → DENY (GHK_002)"
+      note:  "khook + hook KHÔNG chạy — circuit break"
+    expected_final: "CircuitBreak propagated to shook → error modal"
+    expected_traces: 3  # shook + ahook + ghook only
+
+  INT_003:
+    name: "khook Stop overrides normal flow"
+    chain:
+      shook: "gesture tap → Loading"
+      ahook: "ATK issued"
+      ghook: "PERMIT (amount ok)"
+      khook: "Anomaly detected → Stop (KHK_003)"
+      note:  "hook NOT executed — khook Stop triggers CircuitBreak"
+    expected_final: "CircuitBreak despite ghook PERMIT"
+    expected_traces: 4
+```
+
+---
+
+## 📋 CONFORMANCE CHECKLIST
+
+```yaml
+conformance_checklist:
+  shook_impl:
+    - "[ ] SHK_001 to SHK_005 all pass"
+    - "[ ] HookTrace emitted for every call"
+    - "[ ] Latency < 50ms for all vectors"
+    - "[ ] Never reads ATK or backend state"
+
+  execute_hook_impl:
+    - "[ ] EXH_001 to EXH_004 all pass"
+    - "[ ] EXH_002: PermitMissing correctly rejected"
+    - "[ ] EXH_003: Expired token correctly rejected"
+    - "[ ] HookTrace emitted with state_commitment when Success"
+
+  ahook_impl:
+    - "[ ] AHK_001 to AHK_004 all pass"
+    - "[ ] AHK_002: PL log mandatory on Reject"
+    - "[ ] AHK_003: HI_ALERT emitted on EscalationAttempt"
+    - "[ ] Runs in TEE/HSM — verifiable"
+    - "[ ] ATK not accessible outside TEE boundary"
+
+  khook_impl:
+    - "[ ] KHK_001 to KHK_005 all pass"
+    - "[ ] KHK_004: timeout → Proceed (no error)"
+    - "[ ] KHK_005: soul_unavailable → Proceed (no error)"
+    - "[ ] KHK_003: anomaly confidence > 0.95 for Stop"
+
+  ghook_impl:
+    - "[ ] GHK_001 to GHK_005 all pass"
+    - "[ ] GHK_005: determinism verified"
+    - "[ ] Every ghook call logs to Poly Ledger"
+    - "[ ] PDAC rules match era5 canon exactly"
+    - "[ ] CircuitBreak cannot be suppressed"
+
+  integration:
+    - "[ ] INT_001 full success chain works"
+    - "[ ] INT_002 CircuitBreak stops at ghook"
+    - "[ ] INT_003 khook Stop overrides despite ghook PERMIT"
+```
+
+---
+
+**END OF HOOK DNA CONFORMANCE v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

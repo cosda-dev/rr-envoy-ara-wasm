@@ -1,0 +1,407 @@
+# RACE — MODULE ARCHITECTURE
+## RAC / RAB / RAM / RAX — Kiến trúc 4 Module Comet
+
+```yaml
+header:
+  id: RC://race.module-architecture.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "ros.race.module.architecture"
+  lazy_type: "knowledge_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  domain: "race"
+  created: "2026-03-16"
+  author: "CSA"
+
+dependencies:
+  knowledge:
+    - "ha:/k/engine/me/race/c/race-comet-layer.ail"
+    - "ha:/k/topics/rac/r/rac-type-system.ail"
+    - "ha:/k/topics/rac/r/rac-security-invariants.ail"
+```
+
+---
+
+## 🎯 TỔNG QUAN 4 MODULE
+
+Comet Layer gồm 4 module chức năng rõ ràng, xếp thành stack dọc từ protocol đến fabric:
+
+```yaml
+module_stack:
+  diagram: |
+    ┌─────────────────────────────────┐
+    │  RAC — Protocol Adapter         │  ← L4: Intent protocol
+    ├─────────────────────────────────┤
+    │  RAB — Actor Binding            │  ← L3: Capability binding
+    ├─────────────────────────────────┤
+    │  RAM — Address Resolution       │  ← L2: Addressing / routing
+    ├─────────────────────────────────┤
+    │  RAX — Exchange Network         │  ← L1: Transport fabric
+    └─────────────────────────────────┘
+
+  separation_principle:
+    - "Mỗi module có trách nhiệm duy nhất (Single Responsibility)"
+    - "Module trên KHÔNG biết chi tiết module dưới"
+    - "Module dưới KHÔNG parse intent của module trên"
+```
+
+---
+
+## 📦 MODULE 1 — RAC (Remote Actor Call)
+
+```yaml
+rac_module:
+  name: "Remote Actor Call"
+  abbreviation: "RAC"
+  analogous: "TCP (transport protocol)"
+  layer: "L4 — Protocol"
+
+  three_call_modes:
+    call:
+      pattern: "synchronous request/response"
+      use_case: "Query, function invocation, data fetch"
+      timeout: "Configurable, default 30s"
+
+    command:
+      pattern: "async fire-and-track"
+      use_case: "State mutation, workflow trigger"
+      ack_required: true
+      result_via: "event"
+
+    stream:
+      pattern: "bidirectional long-lived channel"
+      use_case: "Real-time data, subscription, hook feed"
+      protocol: "WebSocket / SSE / gRPC stream"
+
+  rac_frame_structure:
+    header:
+      call_id:         "UUID (16 bytes) — replay protection key"
+      envelope_version: "uint8"
+      message_type:    "'rac_frame' — type discriminator"
+    body_opaque:
+      actor_id:        "DID (hidden from carrier)"
+      rc_id:           "Rule Contract ID (hidden)"
+      ipo_payload:     "Action data (hidden)"
+      authority_token: "ARA token (NEVER exposed to carrier)"
+    signatures:
+      actor_signature: "ED25519 — signs full body"
+      rc_t_signature:  "ED25519 — RC binding"
+      merkle_root:     "SHA256 (optional)"
+
+  carrier_mode:
+    rule: "Carrier thấy: call_id + message_type ONLY"
+    forward: "Bytes unchanged đến RACE gateway"
+    mcp_variant: "rac.call tool — base64 encoded rac_frame"
+
+  adapter_types:
+    mcp_carrier:
+      mode: "carrier_only"
+      tool: "rac.call"
+      use_case: "AI agent integration (Claude Desktop, Trae)"
+    grpc_native:
+      proto: "RAC.proto"
+      use_case: "High-performance service-to-service"
+    a2a_direct:
+      mode: "in-process or IPC"
+      use_case: "Same node, ultra-low latency"
+    websocket:
+      mode: "stream"
+      use_case: "Long-lived connections"
+```
+
+---
+
+## 📦 MODULE 2 — RAB (Reality Actor Binding)
+
+```yaml
+rab_module:
+  name: "Reality Actor Binding"
+  abbreviation: "RAB"
+  analogous: "ABI + Capability system"
+  layer: "L3 — Binding"
+
+  purpose: |
+    RAB bind mỗi Actor class với tập capability phù hợp.
+    Đảm bảo rằng khi một Actor thực hiện RAC call,
+    khung ability của nó đã được xác định trước khi
+    gửi đến RACE để compile/execute.
+
+  actor_capability_bindings:
+    AH:
+      actor_type: "Human (Alliah)"
+      capabilities: ["governance", "consent", "delegation", "override_with_hi"]
+      ara_base: "OWNER (A1) by default"
+      rust_analog: "T: Send + Sync + HumanConsent"
+
+    AG:
+      actor_type: "Agent/AIA (Alliag)"
+      capabilities: ["compute", "knowledge_query", "rac_emit", "tool_use"]
+      ara_base: "OPERATOR (A2) — delegated from AH"
+      rust_analog: "T: Send + Sync + Compute"
+
+    AT:
+      actor_type: "Tech Artifact / Software (Alliat)"
+      capabilities: ["transaction", "state_read", "event_emit"]
+      ara_base: "OWNER (A1) for its own state, OPERATOR (A2) for external"
+      rust_analog: "T: 'static + Send + artifact_sealed"
+
+    AR:
+      actor_type: "Robot / IoT / Hardware (Alliar)"
+      capabilities: ["resource_control", "sensor_read", "actuator_write"]
+      ara_base: "Owner of physical resource"
+      rust_analog: "T: Resource + PhysicalBound"
+
+    AO:
+      actor_type: "Organization / Allio"
+      capabilities: ["org_policy", "member_auth", "resource_allocation"]
+      ara_base: "Hierarchical — AO > AC > AN > individual"
+      rust_analog: "T: Org + ConsensusRequired"
+
+    AC:
+      actor_type: "Actor Cluster (Alliac)"
+      capabilities: ["cluster_consensus", "load_balance", "failover"]
+      ara_base: "Federated — mutual consent"
+      rust_analog: "T: Cluster + QuorumBound"
+
+    AN:
+      actor_type: "Actor Network (Allian)"
+      capabilities: ["network_routing", "topology_manage", "peer_discovery"]
+      ara_base: "Network topology authority"
+      rust_analog: "T: Network + Routable"
+
+    AS:
+      actor_type: "Swarm / Multi-Agent (Allias)"
+      capabilities: ["swarm_coordinate", "collective_decide", "emergent_behave"]
+      ara_base: "Emergent consensus — no single owner"
+      rust_analog: "T: Swarm + EmergentConsensus"
+
+    AX:
+      actor_type: "External Authority (Alliax)"
+      capabilities: ["external_policy", "cross_system_auth", "legal_compliance"]
+      ara_base: "External — verified via federation contract"
+      rust_analog: "T: External + FederationVerified"
+
+  binding_contract:
+    compile_time: "RAB type checked at ARME compile (ABC proof)"
+    runtime: "ARE enforces capability bounds"
+    violation: "REJECT + HI_ALERT + flag actor"
+```
+
+---
+
+## 📦 MODULE 3 — RAM (Reality Actor Mesh)
+
+```yaml
+ram_module:
+  name: "Reality Actor Mesh / Address"
+  abbreviation: "RAM"
+  analogous: "IP + DNS"
+  layer: "L2 — Addressing"
+
+  purpose: |
+    RAM giải quyết địa chỉ Actor trong không gian phân tán Cosda.
+    Từ actor_id (DID) → physical Rosa node endpoint.
+
+  address_schemes:
+    actor_address:
+      format: "actor://<actor_id>"
+      example: "actor://did:allia:hace:0x1234abcd"
+      resolves_to: "Rosa node + local actor instance"
+
+    node_address:
+      format: "node://<rosa_node_id>"
+      example: "node://hace-node-vn-01"
+      resolves_to: "IP:port of Rosa node"
+
+    zone_address:
+      format: "zone://<realm_zone>"
+      example: "zone://allia.vn.hace"
+      resolves_to: "Set of nodes in realm zone"
+
+    federation_address:
+      format: "fed://<allio_id>/<actor_id>"
+      example: "fed://olympia/did:allia:go:charter"
+      resolves_to: "Cross-space federated endpoint"
+
+  resolution_layers:
+    local_cache:
+      description: "In-process cache (sub-millisecond)"
+      ttl: "60s"
+
+    rosa_registry:
+      description: "Local Rosa node actor registry"
+      latency: "~1ms"
+
+    comet_dht:
+      description: "Distributed Hash Table across Comet nodes"
+      latency: "~10-50ms"
+      algorithm: "Kademlia-based"
+
+    federation_resolver:
+      description: "Cross-space resolution via GO space"
+      latency: "~50-200ms"
+      requires: "Federation contract"
+
+  qpid_integration:
+    note: "RAM uses QPID (Queryable Position ID) for spatial actor addressing"
+    format: "actor_id + spatial_context → QPID"
+    use_case: "Location-aware routing (IoT, AR/VR)"
+```
+
+---
+
+## 📦 MODULE 4 — RAX (Reality Actor eXchange)
+
+```yaml
+rax_module:
+  name: "Reality Actor eXchange"
+  abbreviation: "RAX"
+  analogous: "Network fabric / physical layer"
+  layer: "L1 — Fabric"
+
+  purpose: |
+    RAX là lớp vận chuyển vật lý — bytes on wire.
+    RAX không hiểu payload — chỉ chuyển bytes đến đúng endpoint.
+    Tương đương L1-L2 trong OSI model nhưng cho Actor Internet.
+
+  transport_tiers:
+    local_bus:
+      scope: "Same Rosa node (in-process / IPC)"
+      latency: "< 0.1ms"
+      protocol: "Shared memory / Unix socket"
+      use_case: "Actor-to-Actor same device"
+
+    p2p:
+      scope: "Direct peer connection"
+      latency: "~1-10ms (local network)"
+      protocol: "libp2p / QUIC"
+      use_case: "Trusted peer devices"
+
+    cluster:
+      scope: "Rosa cluster (same datacenter)"
+      latency: "~1-5ms"
+      protocol: "gRPC over HTTP/2 + mTLS"
+      use_case: "Helio cloud cluster nodes"
+
+    global:
+      scope: "Cross-space federation (HA ↔ HO ↔ GO ↔ AO)"
+      latency: "~50-500ms"
+      protocol: "Federated RAC + ACM consensus"
+      use_case: "Cross-civilization Actor calls"
+
+  mcp_as_rax_variant:
+    description: |
+      MCP (Model Context Protocol) là một RAX transport variant
+      cho AI agent integration. RAC-over-MCP sử dụng RAX MCP tier.
+    mode: "carrier_only"
+    tool: "rac.call"
+    constraint: "KHÔNG parse envelope — forward bytes only"
+
+  rax_macro_engine:
+    me_id: "RAX"
+    path: "ha:/k/engine/me/rax/"
+    role: "Federation and inter-RACE exchange engine"
+    functions:
+      - federation_protocol_handling
+      - inter_race_coordination
+      - cross_domain_resolution
+      - exchange_validation
+      - federation_state_management
+    output: "federation_exchange_results → RACE | DAGE | COME"
+```
+
+---
+
+## 🔄 MODULE INTERACTION FLOW
+
+```yaml
+module_interaction:
+  outbound_flow:
+    step_1: "Actor builds RAC intent (application layer)"
+    step_2: "RAB checks Actor-Capability binding"
+    step_3: "RAM resolves target actor address"
+    step_4: "RAC serializes intent → rac_frame (opaque envelope)"
+    step_5: "RAX selects transport tier + sends bytes"
+    step_6: "Remote RAX receives bytes"
+    step_7: "RACE receives on remote node"
+
+  inbound_flow:
+    step_1: "RAX receives raw bytes"
+    step_2: "RAX verifies message_type == 'rac_frame'"
+    step_3: "RACE receives rac_frame"
+    step_4: "RACE extracts call_id (replay check)"
+    step_5: "RACE → ARME compile"
+    step_6: "RACE → ARE execute"
+    step_7: "RACE → Poly Ledger commit"
+    step_8: "RACE responds via RAX"
+
+  module_boundaries:
+    RAC_boundary: "Sees: full intent (pre-seal) | sealed rac_frame (post-seal)"
+    RAB_boundary: "Sees: Actor class + capability map"
+    RAM_boundary: "Sees: actor_id → endpoint mapping"
+    RAX_boundary: "Sees: bytes + endpoint — NOTHING else"
+```
+
+---
+
+## 🦀 RUST TYPE MAPPING
+
+```yaml
+rust_type_mapping:
+  rac_envelope_trait:
+    code: |
+      pub trait RacEnvelope: Send + Sync {
+          fn call_id(&self) -> CallId;          // RAM: 16 bytes for routing
+          fn serialize(&self) -> Vec<u8>;        // RAC: canonical encoding
+          fn message_type(&self) -> &'static str; // RAX: "rac_frame"
+      }
+
+  actor_binding_trait:
+    code: |
+      pub trait ActorBinding: Send + Sync {
+          type Capabilities: CapabilitySet;
+          fn actor_class(&self) -> ActorClass;   // RAB: AH|AG|AT|AR|AO|AC|AN|AS|AX
+          fn verify_capability(&self, action: &AraAction) -> bool; // RAB check
+      }
+
+  address_resolver_trait:
+    code: |
+      pub trait AddressResolver: Send + Sync {
+          async fn resolve(&self, actor_id: &ActorId) -> Result<Endpoint, RamError>;
+          async fn register(&self, actor_id: ActorId, endpoint: Endpoint);
+      }
+
+  transport_trait:
+    code: |
+      pub trait RaxTransport: Send + Sync {
+          async fn send(&self, endpoint: Endpoint, frame: &[u8]) -> Result<(), RaxError>;
+          async fn recv(&self) -> Result<(Endpoint, Vec<u8>), RaxError>;
+          fn tier(&self) -> TransportTier; // LOCAL | P2P | CLUSTER | GLOBAL
+      }
+```
+
+---
+
+## 📊 MTO (MAPPING TO OBSOLETE)
+
+```yaml
+mto:
+  vi_to_en:
+    "Bộ chuyển đổi giao thức": "Protocol Adapter (RAC)"
+    "Ràng buộc tác nhân": "Actor Binding (RAB)"
+    "Phân giải địa chỉ": "Address Resolution (RAM)"
+    "Mạng trao đổi": "Exchange Network (RAX)"
+    "Kết cấu vận chuyển": "Transport Fabric"
+    "Phong bì opaque": "Opaque Envelope"
+    "Tầng vận chuyển": "Transport Layer"
+    "Tầng giao thức": "Protocol Layer"
+```
+
+---
+
+**END: race/c/race-module-architecture.ail v1.0.0**
+*Era: 5-CAFE | Author: CSA | 2026-03-16*

@@ -1,0 +1,68 @@
+aid: storage-filesystem-provider
+name: Filesystem Storage MCP Provider
+version: v1.0.0
+translate:
+  vi: "Nhà cung cấp MCP Storage Filesystem"
+  zh: "文件系统存储 MCP 提供者"
+  ar: "موفّر تخزين نظام الملفات MCP"
+mcp:
+  transport: stdio
+  command: ha:/bin/mcp-fs
+  tools:
+    - id: fs.describe
+      mode: readonly
+      intent: "Liệt kê thư mục/tệp, metadata để AIA hiểu cấu trúc"
+    - id: fs.read
+      mode: readonly
+      intent: "Đọc nội dung file văn bản/nhị phân an toàn (no exec)"
+    - id: fs.search
+      mode: readonly
+      intent: "Tìm kiếm theo mẫu/regex trong phạm vi sandbox"
+security:
+  readonly_default: true
+  path_root: ha:/data
+  allowlist:
+    enabled: true
+    paths:
+      - ha:/data/canon/**
+      - go:/.olym/**
+env:
+  FS_ROOT: "ha:/data"
+reference:
+  canon_master: go:/.olym/aia/master-rules.md
+  online_docs:
+    - ho:/gh/hugaalfatech/ros-uepa-v1/refs/heads/main/readme.md
+usage:
+  examples:
+    - tool: fs.describe
+      path: "ha:/data/canon"
+    - tool: fs.read
+      path: "go:/.olym/aia/master-rules.md"
+    - tool: fs.search
+      root: "ha:/data/canon"
+      pattern: "aid:\\s+.*"
+policy:
+  enforce:
+    - "Không đọc ngoài sandbox path_root"
+    - "Chỉ sử dụng ha:/ ho:/ go:/; cấm path vật lý"
+---
+
+# Filesystem Storage MCP – Hybrid AIL
+
+Mục tiêu: Cho phép AIA đọc dữ liệu từ filesystem một cách an toàn, sandbox, chỉ readonly. Thích hợp để preload Canon/NEP/NFP và tài liệu tham chiếu.
+
+Tỷ lệ ngôn ngữ: 80% Việt (Hồn) – 20% English terms (Kỹ thuật).
+
+## Phạm vi
+- Sandbox tại `path_root: ha:/data`.
+- Cho phép include `go:/.olym/**` để nạp luật thống nhất.
+- Không hỗ trợ thực thi, không ghi (write) mặc định.
+
+## Cách dùng
+- fs.describe: khám phá cây thư mục canon.
+- fs.read: nạp nội dung file (Markdown/AIL/JSON/…).
+- fs.search: lọc nhanh theo pattern trong vùng sandbox.
+
+## Tuân thủ
+- Địa chỉ ảo: ha:/ ho:/ go:/.
+- Slug-styled cho tên file/hạt; không CamelCase.

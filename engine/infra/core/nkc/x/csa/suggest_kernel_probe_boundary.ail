@@ -1,0 +1,80 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.nkc.x.csa.suggest_kernel_probe_boundary.v1_0
+  intent: EXECUTE_LOGIC
+  status: DRAFT
+  locale: vi-85
+  canon_type: REFINEMENT
+  is_canonical: false
+  created_by: CSA
+  requires_review_by: [CRD, CGE]
+  target_domain: nkc
+  action: suggest
+  subject: kernel_probe_boundary
+
+---
+# ⚠️ NON-CANONICAL — CSA Suggestion Artifact
+# Đây là conceptual extension đề xuất, KHÔNG phải canon.
+
+---
+
+# NKC Suggestion: Kernel Probe Boundary
+
+## Bối cảnh
+
+Trong Fractal Engine Model (FEM-v2.0), `k` (Kernel — Reality Crystallizer) là Mother Engine TI với quyền truy cập thấp nhất vào PI và AS. Khi NKC computation cần probe Kernel-level data (ví dụ: k.sec.auth để verify session), cần có ranh giới rõ ràng.
+
+## Vấn đề hiện tại
+
+NKC spec chưa define rõ: computation có thể probe Kernel-level Engine (k.*) ở mức nào? Ranh giới giữa "no-knowledge computation" và "kernel probe" chưa được formalized.
+
+## Đề xuất
+
+### Kernel Probe Boundary Rule
+
+```
+NKC computation MAY probe k.* engines IF AND ONLY IF:
+  1. Probe is READ-ONLY (no state mutation in k.* engine)
+  2. Probe RFN is explicitly listed in ARA grant permission_mask
+  3. Probe result is NOT stored outside EC scope
+  4. Probe does NOT include k.* private keys or seals
+```
+
+### Probe Permission Encoding trong ARA
+
+```
+ARA permission_mask bit 18: KERNEL_READ_PROBE
+  → Allows: k.*.query(), k.*.verify(), k.*.validate()
+  → Denies: k.*.write(), k.*.seal(), k.*.mutate()
+```
+
+Bit 18 phải được explicitly set trong ARA_FEH_Grant — không có implicit KERNEL_READ.
+
+### Evidence Enhancement
+
+Khi NKC probe k.*, evidence record phải include:
+```yaml
+kernel_probes:
+  - target_rfn: "k.sec.auth"
+    probe_type: "READ_ONLY"
+    probe_result_hash: "SHA3_256(probe_result)"
+    ara_bit_18: true
+```
+
+## Không đề xuất
+
+- Không cho phép NKC write vào k.* — này là hard boundary từ FEM-v2.0
+- Không cho phép NKC hold k.* private keys
+- Không cho phép cross-session kernel probe cache
+
+---
+
+```yaml
+suggestion_metadata:
+  confidence: MEDIUM
+  rationale: "Inferred from FEM isolation principles and ARA bitmask design"
+  depends_on_canon:
+    - "t:/hace/.know/infra/core/feh/ara-encoding.ail"
+    - "t:/docs/pager/fractal-engine-model-era5.txt"
+  risk: "May need CRD constitutional review if kernel boundary extends outside TI domain"
+```

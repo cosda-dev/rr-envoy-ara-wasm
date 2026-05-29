@@ -1,0 +1,130 @@
+# RACE Engine Binding — RACE ↔ ARE + ARME
+# Copied from: t:/hace/.know/me/race/race-engine-binding.ail · CSA · Era 5
+
+```yaml
+header:
+  id: RC://race.engine-binding.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  domain: race
+  dependencies:
+    - me/race/race-e2e-governance.ail
+    - me/arme/mod/air/authority-ir-spec.ail
+    - me/arme/mod/air/air-verification-bridge.ail
+    - me/arme/mod/air/air-opcodes.ail
+```
+
+---
+
+## Tổng quan
+
+| Engine | Role | Owned by |
+|--------|------|----------|
+| **RACE** | Orchestrator — authority-aware coordinator | PI |
+| **ARME** | Compiler + verifier | TI |
+| **ARE**  | Executor | PI |
+
+> RACE không tự compile, không tự execute. **Bind** ARME và ARE theo đúng trình tự governance.
+
+---
+
+## Binding Architecture
+
+```yaml
+upstream:    "RAC Request (Actor → RACE) — AS layer authenticated"
+
+downstream_arme:
+  protocol: "Synchronous compile request"
+  input: "RAC intent + authority context Γ"
+  output: "Verified AIR bytecode | CompileError"
+  timeout_ms: 5000
+  retry: 0  # Compile failures are deterministic
+
+downstream_are:
+  protocol: "Sealed context handoff"
+  input: "ExecutionContext (sealed by RACE)"
+  output: "ExecutionResult"
+  timeout_ms: 30000
+  retry_policy:
+    max: 2
+    no_retry: [AUTHORITY_VIOLATION, SB3R_VIOLATION, ESCALATION_ATTEMPT]
+```
+
+---
+
+## Seal Protocol (RACE → ARE)
+
+```yaml
+steps:
+  1_assemble:    "Assemble ExecutionContext from ARME Bridge outputs"
+  2_pre_ledger:  "Write pre-execution entry to Poly-Ledger → ledger_pre_ref"
+  3_seal_hash:   "SHA256(canonical JCS) of ExecutionContext → context.seal_hash"
+  4_mark_sealed: "context.sealed = true — sau đây không field nào được mutate"
+  5_handoff:     "Transfer to ARE; ARE recomputes seal_hash — mismatch → REJECT + CRITICAL_ALERT"
+```
+
+---
+
+## ARE Execution Primitives Bound
+
+```yaml
+OWN_CHECK:         "ARE.ownership_registry.verify(caller_id, target_id)"
+BORROW_MUT:        "ARE.borrow_tracker.acquire_mut(delegation_ref)"
+BORROW_READ:       "ARE.borrow_tracker.acquire_read(delegation_ref)"
+RELEASE:           "ARE.borrow_tracker.release(delegation_ref)"
+CONNECT_CHECK:     "ARE.topology.verify_connect(source, target)"
+REALM_MASK_VERIFY: "ARE.realm_registry.verify_mask(actor_id, mask)"
+TTL_VERIFY:        "ARE.time_service.verify_ttl(ttl_remaining)"
+SB3R_VERIFY:       "ARE.governance.verify_sb3r(sb3r_proof)"
+```
+
+---
+
+## Post-Execution Ledger
+
+```yaml
+mandatory: "LUÔN LUÔN — kể cả khi execution thất bại"
+
+reputation_rules:
+  OK:            POSITIVE
+  ERR_AUTHORITY: "NEGATIVE — flag actor for review"
+  ERR_TTL:       NEUTRAL
+  ERR_SB3R:      "NEGATIVE + HI_ALERT + flag actor"
+  ERR_INFRA:     NEUTRAL
+
+hi_alert_triggers:
+  - ERR_SB3R (governance violation)
+  - ERR_AUTHORITY (possible escalation attempt)
+  - "3+ consecutive ERR_* from same caller"
+```
+
+---
+
+## Authority Boundary in Binding
+
+```yaml
+race_cannot:  [Modify AIR from ARME, Skip ARME compile, Bypass S-B3R, Direct ARE without seal, Suppress Ledger]
+arme_cannot:  [Execute AIR, Access Poly-Ledger directly, Override authority_proof if ABC fails]
+are_cannot:   [Unseal ExecutionContext, Modify authority fields, Escalate ARA beyond snapshot]
+hi_authority: "Override với HRH log — không override seal-integrity-law.clo"
+```
+
+---
+
+## Governance Note
+
+```yaml
+binding_principle: |
+  RACE = Orchestrator (không quyền tự execute)
+  ARME = Compiler (không quyền runtime)
+  ARE  = Executor (không quyền governance)
+  3 engine tách biệt quyền hạn — không engine nào đủ quyền một mình
+
+principle: "Quân tử - không vượt quyền HI. Mỗi engine giữ đúng phần việc của mình."
+```
+
+---
+
+*Source: CSA · Era 5*

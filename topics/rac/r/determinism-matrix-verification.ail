@@ -1,0 +1,561 @@
+---
+id: AIL://hace.k.topics.rac.determinism-matrix-verification.v1
+intent: SPECIFY_VERIFICATION_CHECKLIST
+status: REFERENCE
+locale: vi-85
+lang_core: en
+version: 1.0.0
+title:
+  en: "Determinism Matrix Verification Checklist"
+  vi: "Checklist xác minh ma trận deterministic"
+canon:
+  level: r
+  sealed: false
+dependencies:
+  sources:
+    - "t:/docs/gpt/rac/RAC-over-MCP Adapter Analysis.html"
+  related:
+    - "ha:/k/topics/rac/r/canonical-envelope-spec.ail"
+---
+
+# Determinism Matrix Verification Checklist
+
+## Purpose
+
+This document provides a cross-runtime verification checklist. Use this to ensure all RAC implementations (Python, Rust, Wasm, Go, etc.) maintain deterministic compatibility.
+
+## The Determinism Guarantee
+
+**Promise**: Given identical inputs, all RAC runtime implementations must produce:
+- Identical canonical byte sequences
+- Identical signatures
+- Identical federation merkle roots
+- Identical fee proofs
+
+**Verification**: This checklist confirms each component meets determinism requirements.
+
+## Component 1: RC Resolve
+
+### What It Does
+Loads Reality Contract specification and computes hashes
+
+### Determinism Requirements
+
+✓ **RC Hash is Identical**
+- Input: RC specification bytes
+- Process: SHA256(spec_bytes)
+- Output: 32-byte hash
+- Verification:
+  ```
+  For each test vector:
+    Python_rc_hash == Rust_rc_hash == Wasm_rc_hash
+    All must byte-identical
+  ```
+
+✓ **Schema Hash is Identical**
+- Input: RC schema bytes
+- Process: SHA256(schema_bytes)
+- Output: 32-byte hash
+- Verification:
+  ```
+  For each test vector:
+    Python_schema_hash == Rust_schema_hash
+    All must byte-identical
+  ```
+
+✓ **Specification Loading is Deterministic**
+- Input: RC identifier (string)
+- Process: Load from database/file
+- Output: Specification bytes
+- Verification:
+  ```
+  Same RC_id → Same bytes
+  Call 100 times → 100 identical loads
+  ```
+
+### Test Vector for RC Resolve
+
+```
+Input:
+  rc_id: "payment.transfer"
+  
+Expected Output:
+  rc_bytes: "0x..." (8KB JSON/protobuf)
+  rc_hash: "0x<64-hex-bytes>"         # 32 bytes (SHA256)
+  schema_hash: "0x<64-hex-bytes>"     # 32 bytes (SHA256)
+
+Validation:
+  Python: compute hashes from rc_bytes
+  Rust: compute hashes from rc_bytes
+  Wasm: compute hashes from rc_bytes
+  All must produce identical hashes
+```
+
+### Failure Modes
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Different schema version | Hashes don't match | Use same schema version globally |
+| JSON field reordering | Different hash | Canonicalize JSON order |
+| Floating-point in spec | Hash varies by runtime | Use integers only |
+| Time-dependent load | Different bytes on retry | Load specs from immutable store |
+
+---
+
+## Component 2: Authority Binding
+
+### What It Does
+Binds authority credentials (keys, attestations) to the calling actor
+
+### Determinism Requirements
+
+✓ **Authority Bytes are Identical**
+- Input: (actor_id, private_key)
+- Process: Serialize credentials deterministically
+- Output: authority_bytes
+- Verification:
+  ```
+  Same actor_id + same key → Same authority_bytes
+  Python format == Rust format == Wasm format
+  ```
+
+✓ **Key Loading is Deterministic**
+- Input: actor_id
+- Process: Load private key from secure store
+- Output: key bytes
+- Verification:
+  ```
+  Same actor → Same key bytes
+  Key store returns identical bytes each time
+  ```
+
+✓ **Serialization Format is Fixed**
+- Input: (public_key, attestation, delegation_chain, ...)
+- Process: Canonical serialization
+- Output: authority_bytes
+- Verification:
+  ```
+  No optional fields that vary
+  No dict ordering variations
+  Order of fields is fixed
+  ```
+
+### Test Vector for Authority Binding
+
+```
+Input:
+  actor_id: "alice_trading"
+  private_key: "0xabcd1234..." (32 bytes)
+  
+Expected Output:
+  authority_bytes: "0x..." (variable length)
+  authority_length: 256
+
+Validation:
+  Python: serialize authority
+  Rust: serialize authority
+  Both must produce identical bytes
+  Both must use same length encoding
+```
+
+### Failure Modes
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Different key version | Different authority bytes | Use same key version |
+| Attestation ordering | Serialization varies | Define canonical order |
+| Optional fields | Some runtimes include, others omit | Make all fields mandatory |
+| Floating-point timestamps | Authority varies by runtime | Use integers or omit timestamps |
+
+---
+
+## Component 3: Canonical Encoding
+
+### What It Does
+Encodes envelope into fixed byte sequence
+
+### Determinism Requirements
+
+✓ **Field Order is Identical Across Runtimes**
+- 13 fields in fixed order
+- No runtime reordering
+- No conditional field skipping/addition
+- Verification:
+  ```
+  For each field position:
+    Python_bytes[0:16] == Rust_bytes[0:16]  (call_id)
+    Python_bytes[16:32] == Rust_bytes[16:32]  (correlation_id)
+    ... all 13 fields
+  ```
+
+✓ **Endianness is Identical**
+- All integers: LITTLE-ENDIAN
+- All hashes: Big-endian representation (native bytes)
+- No runtime variations
+- Verification:
+  ```
+  For u64 field with value 256:
+    Python: bytes([0, 1, 0, 0, 0, 0, 0, 0])  (little-endian)
+    Rust: bytes([0, 1, 0, 0, 0, 0, 0, 0])    (little-endian)
+    Both identical
+  ```
+
+✓ **Variable-Length Fields are Correct**
+- authority_length: correct byte count
+- payload_length: correct byte count
+- No padding or alignment
+- Verification:
+  ```
+  If authority_bytes = 256 bytes:
+    authority_length field = 256 (as u64, little-endian)
+    Next 256 bytes = authority_bytes
+    If authority was 255, then 257, encoding differs
+  ```
+
+✓ **Conditional Fields are Handled Identically**
+- federation_flag == 0x00: NO federation_merkle field
+- federation_flag == 0x01: federation_merkle field PRESENT (32 bytes)
+- Verification:
+  ```
+  Test 1: federation_flag = 0x00
+    Python_bytes[129:161] skipped (no merkle)
+    Rust_bytes[129:161] skipped (no merkle)
+    Total length differs
+  
+  Test 2: federation_flag = 0x01
+    Python_bytes[129:161] = merkle (32 bytes)
+    Rust_bytes[129:161] = merkle (32 bytes)
+    Total length identical
+  ```
+
+### Test Vector for Canonical Encoding
+
+```
+Input:
+  call_id: 0x550e8400e29b41d4a716446655440000
+  correlation_id: 0x6ba7b810e29b41d4a716446655440000
+  rc_hash: 0x...1234... (32 bytes)
+  schema_hash: 0x...5678... (32 bytes)
+  profile_hash: 0x...9abc... (32 bytes)
+  federation_flag: 0x01
+  federation_merkle: 0x...def0... (32 bytes)
+  authority_length: 256
+  authority_bytes: 0x... (256 bytes)
+  payload_length: 512
+  payload_bytes: 0x... (512 bytes)
+
+Expected Output:
+  canonical_bytes: "0x550e8400e29b41d4a716...xyz" (1161 bytes total)
+
+Validation:
+  Python: compute canonical_bytes
+  Rust: compute canonical_bytes
+  Wasm: compute canonical_bytes
+  All must produce IDENTICAL byte sequences
+  Byte-for-byte comparison must match
+```
+
+### Failure Modes
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Function uses dict (Python) | Field order varies | Use explicit serialization |
+| Big-endian in Rust, little-endian in Python | Bytes don't match | Enforce consistent endianness |
+| Floating-point federation_merkle | Precision varies | Use fixed-size bytes only |
+| Optional payload field | Some runtimes omit if empty | Always include, use 0-length if empty |
+| JSON serialization | Dict ordering varies | Use binary encoding spec |
+
+---
+
+## Component 4: Signature Computation
+
+### What It Does
+Signs the canonical envelope bytes using deterministic signature algorithm
+
+### Determinism Requirements
+
+✓ **Signature Algorithm is Deterministic**
+- Algorithm: Ed25519 (deterministic by design)
+- NOT ECDSA (randomized)
+- NOT RSA with padding (can vary)
+- Verification:
+  ```
+  Same private_key + Same envelope_bytes
+    → Same signature (always, no randomness)
+  ```
+
+✓ **Signature Input is Identical**
+- All bytes before signature field
+- Includes: call_id through payload_bytes
+- Does NOT include: signature field itself
+- Verification:
+  ```
+  Python_envelope_to_sign == Rust_envelope_to_sign
+  Then:
+    Python_signature == Rust_signature
+  ```
+
+✓ **Private Key is Loaded Identically**
+- All runtimes load same key bytes
+- No key derivation variations
+- No key format conversions
+- Verification:
+  ```
+  Python_key_bytes == Rust_key_bytes
+  Both loaded from same secure store
+  ```
+
+### Test Vector for Signature
+
+```
+Input:
+  envelope_bytes: "0x550e8400e29b41d4..." (1097 bytes)
+  private_key: "0xabcd1234..." (32 bytes Ed25519 secret)
+
+Expected Output:
+  signature: "0x..." (64 bytes)
+
+Validation:
+  Python: signature = ed25519_sign(envelope_bytes, private_key)
+  Rust: signature = ed25519::sign(&envelope_bytes, &private_key)
+  Both must produce IDENTICAL 64-byte signature
+  
+  Verification (all runtimes):
+    ed25519_verify(signature, envelope_bytes, public_key) = true
+```
+
+### Failure Modes
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Randomized signature algorithm | Different signature each time | Use Ed25519 only |
+| Key format mismatch | Rust expects different key format | Canonicalize key format |
+| Different envelope_bytes feed to signer | Signatures differ | Verify envelope encoding first |
+
+---
+
+## Component 5: Federation Merkle Computation
+
+### What It Does
+Computes deterministic merkle root of federation path
+
+### Determinism Requirements
+
+✓ **Hash Function is Identical**
+- SHA256 only (no algorithm variation)
+- All runtimes use same SHA256
+- Verification:
+  ```
+  SHA256("hello") in all runtimes
+    = 0x2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+  ```
+
+✓ **Merkle Tree Structure is Identical**
+- Leaf nodes: SHA256(hop_address || hop_params || tier)
+- Internal nodes: SHA256(left_child || right_child)
+- Root computation: deterministic binary tree
+- Verification:
+  ```
+  Path = [hop_0, hop_1, hop_2]
+  
+  Python merkle:
+    leaf_0 = SHA256(hop_0_bytes)
+    leaf_1 = SHA256(hop_1_bytes)
+    leaf_2 = SHA256(hop_2_bytes)
+    node_01 = SHA256(leaf_0 || leaf_1)
+    root = SHA256(node_01 || leaf_2)
+  
+  Rust merkle: (same structure)
+    leaf_0 = sha256(hop_0_bytes)
+    leaf_1 = sha256(hop_1_bytes)
+    leaf_2 = sha256(hop_2_bytes)
+    node_01 = sha256(leaf_0 || leaf_1)
+    root = sha256(node_01 || leaf_2)
+  
+  Python_root == Rust_root
+  ```
+
+✓ **Hop Serialization is Identical**
+- Each hop: address (UTF8) || params_hash || tier (u8)
+- No JSON encoding (order varies)
+- No protobuf version skew
+- Verification:
+  ```
+  hop_0 = {
+    address: "gateway.ny",
+    routing_params: {...},
+    tier: 2
+  }
+  
+  hop_0_bytes = "gateway.ny" || SHA256(params) || [2]
+  (same across all runtimes)
+  ```
+
+### Test Vector for Federation Merkle
+
+```
+Input:
+  path = [
+    {address: "gate1", params: {...}, tier: 1},
+    {address: "gate2", params: {...}, tier: 1},
+    {address: "exec1", params: {...}, tier: 2}
+  ]
+
+Expected Output:
+  federation_merkle: "0x..." (32 bytes)
+
+Validation:
+  Python: merkle = compute_federation_merkle(path)
+  Rust: merkle = compute_federation_merkle(&path)
+  Both must produce IDENTICAL 32-byte merkle root
+```
+
+### Failure Modes
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Different SHA256 | Hashes don't match | Use SHA256 only |
+| Hop order confusion | Tree structure differs | Define canonical order |
+| Floating-point in routing params | Precision varies | Use integers only |
+
+---
+
+## Component 6: Fee Proof Reproducibility
+
+### What It Does
+Computes deterministic fee for a call
+
+### Determinism Requirements
+
+✓ **Fee Computation is Deterministic**
+- Input: (rc_id, payload_size, federation_hops, ...)
+- Process: Deterministic fee formula
+- Output: integer fee value
+- Verification:
+  ```
+  Same inputs always produce same fee
+  Python_fee == Rust_fee == Wasm_fee
+  ```
+
+✓ **No Floating-Point in Fees**
+- All fees: integers (micro-units)
+- No floating-point percentage calculations
+- No exchange rate variations
+- Verification:
+  ```
+  Fee = 100 (integer, milli-units)
+  NOT Fee = 1.00 (floating-point)
+  ```
+
+✓ **Fee Formula Includes All Factors**
+- Base fee per call
+- Payload size multiplier
+- Federation hop count multiplier
+- RC complexity factor
+- Verification:
+  ```
+  Python_formula == Rust_formula
+  All coefficients identical
+  ```
+
+### Test Vector for Fees
+
+```
+Input:
+  rc_id: "payment.transfer"
+  payload_size: 512 bytes
+  federation_hops: 3
+  actor_tier: 1
+
+Expected Output:
+  base_fee: 1000 (micro-units)
+  payload_fee: 2 * 512 = 1024
+  federation_fee: 3 * 500 = 1500
+  total_fee: 1000 + 1024 + 1500 = 3524
+
+Validation:
+  Python_total_fee == 3524
+  Rust_total_fee == 3524
+  Both computed identically
+```
+
+### Failure Modes
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Exchange rate varies by runtime | Fee differs | Use fixed coefficients |
+| Floating-point arithmetic | Fee rounds differently | Use integer math only |
+| Time-dependent fee adjustment | Fee varies on retry | No time-based adjustments |
+
+---
+
+## Master Test Vector Checklist
+
+Run these tests for each runtime (Python, Rust, Wasm, Go):
+
+```
+✓ Test 1: RC Resolve
+  Input: rc_id
+  Python output == Rust output == Wasm output == Go output
+
+✓ Test 2: Authority Binding
+  Input: actor_id, private_key
+  All runtimes produce identical authority_bytes
+
+✓ Test 3: Canonical Encoding
+  Input: all envelope fields
+  All runtimes produce identical canonical_bytes
+  Byte-for-byte verification
+
+✓ Test 4: Signature
+  Input: canonical_bytes, private_key
+  All runtimes produce identical signature
+  Byte-for-byte verification
+
+✓ Test 5: Federation Merkle
+  Input: federation path
+  All runtimes produce identical merkle root
+
+✓ Test 6: Total Fee
+  Input: call parameters
+  All runtimes compute identical fee
+
+✓ Test 7: Complete Envelope
+  Input: all call parameters
+  All runtimes produce identical complete envelope + signature
+  End-to-end verification
+```
+
+## CI/CD Determinism Check
+
+```
+for each test_vector in canonical_test_vectors:
+    for each runtime in [python, rust, wasm, go]:
+        result = runtime.test(test_vector)
+        store(runtime, test_vector, result)
+    
+    # Compare all runtimes
+    python_result == rust_result?
+    rust_result == wasm_result?
+    wasm_result == go_result?
+    
+    if any mismatch:
+        FAIL BUILD
+        Report: "Runtime {X} doesn't match canonical"
+        Required: Fix {X} to match Rust
+```
+
+## Implementation Checklist
+
+- [ ] All 6 components verified for determinism
+- [ ] Test vectors generated from Rust
+- [ ] All runtimes pass all test vectors
+- [ ] No floating-point in deterministic paths
+- [ ] Endianness consistent across runtimes
+- [ ] Field ordering identical across runtimes
+- [ ] Canonical encoding produces identical bytes
+- [ ] Signatures are byte-for-byte identical
+- [ ] Federation merkles are byte-for-byte identical
+- [ ] Fees are deterministically computed
+- [ ] CI/CD enforces cross-runtime verification
+- [ ] Production deploys only after all tests pass

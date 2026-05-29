@@ -1,0 +1,309 @@
+# ROSA: Reality Reactor & Execution Design
+# SMF://csa.rosa-executor.v1.0
+# LOCALE: vi-85
+
+---
+
+## Reality Reactor Overview
+
+**Reality Reactor** (Layer 6) is the **isolated mutation engine** that executes state changes deterministically.
+
+### Core Principle
+
+```
+Traditional:   Execution → State mutation → Logging
+ROSA:          Reactor isolation → Deterministic mutation → Causality proof
+```
+
+---
+
+## Five-Phase Reactor Lifecycle
+
+```
+┌─────────────────────────────────────────────┐
+│  RealityReactor::spawn(authorized_action)   │
+└────────────────────┬────────────────────────┘
+                     │
+        ┌────────────┴────────────┐
+        │                         │
+        ↓                         ↓
+    ┌────────────┐           ┌────────────┐
+    │   REH      │           │   RAD      │
+    │Event       │──────────→│Accretion   │
+    │Horizon     │           │Disk        │
+    └────────────┘           └─────┬──────┘
+         phase_1                   │ phase_2
+                                   │
+                                   ↓
+                            ┌──────────────┐
+                            │  RSC         │
+                            │Singularity   │
+                            │Core          │
+                            └──────┬───────┘
+                                   │ phase_3
+                                   │
+                  ┌────────────┬────┴────┬────────────┐
+                  │            │         │            │
+                  ↓            ↓         ↓            ↓
+            ┌────────┐  ┌────────┐ ┌────────┐  ┌────────┐
+            │RMB     │  │state   │ │causality
+│RHB    │
+            │Cleanup │  │commit  │ │proof   │  │Hawking │
+            └─┬──────┘  └────┬───┘ └───┬────┘  └───┬────┘
+              │              │         │            │
+              └──────────────┼─────────┼────────────┘
+                             │         │
+                    phase_4  │ phase_5 │
+                             │         │
+                             ↓         ↓
+                        ┌───────────────────┐
+                        │  RealityResult    │
+                        │  + EvidenceBundle │
+                        └───────────────────┘
+```
+
+---
+
+## Phase 1: REH (Reality Event Horizon)
+
+**Purpose**: Capture execution boundary
+
+```rust
+struct REH {
+    /// Boundary ID
+    boundary_id: Hash256,
+    
+    /// Authorized action entering reactor
+    action: AuthorizedAction,
+    
+    /// Captured constraints
+    constraints: Vec<Constraint>,
+    
+    /// Initial state hash
+    initial_state: Hash256,
+    
+    /// Execution timeout
+    deadline: Timestamp,
+}
+
+impl REH {
+    fn validate(&self) -> bool {
+        // Verify:
+        // 1. Action is authorized
+        // 2. Constraints are valid
+        // 3. Deadline is reasonable
+        // 4. No cross-reactor contamination
+    }
+}
+```
+
+### Enforcement
+- ✓ Boundary is sealed (no leakage)
+- ✗ Cannot exit and re-enter reactor
+- ✗ Cannot access outside state
+
+---
+
+## Phase 2: RAD (Reality Accretion Disk)
+
+**Purpose**: Prepare state for mutation
+
+```rust
+struct RAD {
+    /// State snapshot before mutation
+    before_snapshot: StateSnapshot,
+    
+    /// Resource allocations
+    resource_budget: ResourceBudget,
+    
+    /// Execution context
+    context: ExecutionContext,
+    
+    /// Pre-allocated memory overlay
+    memory_overlay: MemorySnapshot,
+}
+
+struct ResourceBudget {
+    cpu_time_ms: u32,
+    memory_bytes: u64,
+    io_ops: u32,
+    network_calls: u32,
+}
+```
+
+---
+
+## Phase 3: RSC (Singularity Core)
+
+**Purpose**: Deterministic mutation execution
+
+```rust
+struct RSC {
+    /// Execution result
+    execution_output: ExecutionOutput,
+    
+    /// All state mutations
+    mutations: Vec<Mutation>,
+    
+    /// Side effects (I/O, network)
+    side_effects: Vec<SideEffect>,
+    
+    /// Determinism guarantee
+    is_deterministic: bool,
+}
+
+enum SideEffect {
+    FileWrite(PathBuf, Data),
+    NetworkCall(Request, Response),
+    TimerSet(Duration, Callback),
+    SignalSend(SignalType, Payload),
+}
+
+impl RSC {
+    fn verify_determinism(&self) -> bool {
+        // Re-run with same input
+        // Must produce identical output
+        // Timestamp, randomness, threading must be controlled
+    }
+}
+```
+
+### Determinism Rules
+- ✓ Same input → same output (always)
+- ✓ Time controlled (no wall-clock)
+- ✓ Random controlled (seeded)
+- ✓ Threading deterministic (phase ordered)
+
+---
+
+## Phase 4: RMB (Micro Blackhole)
+
+**Purpose**: Cleanup & resource reclamation
+
+```rust
+struct RMB {
+    /// Deallocate memory overlays
+    memory_reclaim: u64,
+    
+    /// Close file handles
+    handles_closed: u32,
+    
+    /// Terminate threads
+    threads_killed: u32,
+    
+    /// Reclaim timestamp
+    reclaim_time_ms: u32,
+}
+
+impl RMB {
+    fn cleanup(&self) {
+        // 1. Release all temp allocations
+        // 2. Close all file handles
+        // 3. Terminate all threads
+        // 4. Zero-fill sensitive memory
+        // 5. Release locks
+    }
+}
+```
+
+---
+
+## Phase 5: RHB (Hawking Bridge)
+
+**Purpose**: Emit result & causality proof
+
+```rust
+struct RHB {
+    /// Final state hash
+    final_state: Hash256,
+    
+    /// Causality proof (complete lineage)
+    causality_proof: CausalityChain,
+    
+    /// Evidence bundle ready for sealing
+    evidence: EvidenceBundle,
+    
+    /// Poly ledger entry prepared
+    ledger_entry: LedgerEntry,
+}
+
+impl RHB {
+    fn emit_result(&self) -> RealityResult {
+        RealityResult {
+            reactor_id: self.reactor_id,
+            execution_outcome: ExecutionOutcome::Success,
+            state_snapshot: StateSnapshot {
+                before_hash: self.before,
+                after_hash: self.final_state,
+                mutations: self.mutations,
+            },
+            causality_proof: self.causality_proof.clone(),
+        }
+    }
+}
+```
+
+---
+
+## RealityResult Structure
+
+```rust
+struct RealityResult {
+    /// Unique reactor instance
+    reactor_id: ReactorID,
+    
+    /// Success/error status
+    execution_outcome: ExecutionOutcome,
+    
+    /// State before/after  
+    state_snapshot: StateSnapshot,
+    
+    /// Causality proof
+    causality_proof: EvidenceBundle,
+    
+    /// Reactor sealed (no replay)
+    seal_proof: Signature,
+}
+
+enum ExecutionOutcome {
+    Success,
+    Partial(ErrorCode),
+    Failed(String),
+    Reverted,
+    OutOfResources,
+}
+```
+
+---
+
+## Isolation Properties
+
+| Property | Guarantee | Mechanism |
+|----------|-----------|-----------|
+| **Determinism** | Same input → same output | Timestamp control, seeded RNG |
+| **Isolation** | No cross-reactor state | Boundary sealing (REH) |
+| **Reversibility** | Can replay from bundle | Complete causality proof |
+| **Atomicity** | All-or-nothing mutation | RMB cleanup on error |
+| **Bounded** | Must complete in time | Deadline check |
+
+---
+
+## Error Handling
+
+```yaml
+if execution_fails_in_RSC:
+  1_capture_error: "Save error code and stack trace"
+  2_cleanup_RMB: "Release all resources"
+  3_rollback: "Revert to initial state (if applicable)"
+  4_emit_failed: "ExecutionOutcome::Failed"
+  5_preserve_evidence: "EvidenceBundle still created (with error)"
+```
+
+---
+
+## Cross-References
+
+- [Authority Layer](../c/csa-authority-system.ail)
+- [Data Types](../d/csa-datatypes.ail)
+- [Governance Integration](../g/csa-governance-decision.ail)
+- [Strategy Layer](./csa-strategy-selection.ail)

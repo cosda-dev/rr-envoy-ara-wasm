@@ -1,0 +1,289 @@
+---
+id: "AIL://ha.know.topics.hasi-router.g.authority-boundary-rules.v1"
+intent: DECLARE_POLICY
+type: governance
+status: DRAFT
+topic: "hasi-router"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-27"
+authority: "CGE"
+promote_target: "go:/c/infra-authority/"
+---
+
+# Authority Boundary Rules — HASI Router / RFN Layer
+
+## Purpose
+
+Định nghĩa governance rules cho authority boundaries trong HASI Router RFN layer.
+Đảm bảo constitutional compliance Era 5 theo Canon 17 Mother Engines framework.
+
+---
+
+## Rule Set: HASI-ROUTER-GOV-v1
+
+### Rule HR-001: Canon ME Exclusivity
+
+```yaml
+rule_id: HR-001
+title: "Canon Mother Engines are the only valid ME namespace"
+type: MANDATORY
+enforcement: COMPILE_TIME
+
+statement: |
+  Chỉ 17 Canon Mother Engines (a, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r)
+  được phép làm namespace root cho RFN features.
+  
+  Technical OS concepts (kernel, network, storage, security, compute...)
+  KHÔNG ĐƯỢC PHÉP là ME namespace.
+
+validation:
+  pass: "ha:/e/rr/infra/rfn/c/mod/tcp"       # c = canon ME
+  fail: "ha:/e/rr/infra/rfn/network/mod/tcp"  # network = not a canon ME
+
+penalty: "Feature registration rejected by URG"
+```
+
+### Rule HR-002: Seal Level Non-Escalation
+
+```yaml
+rule_id: HR-002
+title: "Feature seal cannot escalate beyond Mother Engine ceiling"
+type: MANDATORY
+enforcement: COMPILE_TIME + RUNTIME
+
+statement: |
+  Seal level của RFN feature PHẢI nhỏ hơn hoặc bằng seal ceiling
+  của Mother Engine chứa nó.
+  
+  feature_seal <= mother_engine_seal_ceiling
+  
+  Downward restriction được phép (Core ME → Mod feature ✓)
+  Upward escalation bị cấm (Mod ME → Core feature ✗)
+
+examples:
+  allowed:
+    - ME: "c (connectivity, seal=Core)"
+      feature_seal: Core    # == ME ceiling ✓
+    - ME: "c (connectivity, seal=Core)"
+      feature_seal: Mod     # < ME ceiling ✓
+  forbidden:
+    - ME: "m (monitoring, seal=Mod)"
+      feature_seal: Core    # > ME ceiling ✗
+
+penalty: "SealEscalation error at compile time"
+```
+
+### Rule HR-003: ME Non-Executability
+
+```yaml
+rule_id: HR-003
+title: "Mother Engines cannot execute directly"
+type: MANDATORY
+enforcement: RUNTIME
+
+statement: |
+  Canon Mother Engines là authority containers, không phải executable units.
+  Chỉ leaf-level RFN features mới được phép thực thi.
+  
+  Execution target PHẢI là full feature path, không phải ME path.
+
+validation:
+  pass:
+    path: "ha:/e/rr/infra/rfn/c/mod/tcp"       # leaf feature ✓
+  fail:
+    path: "ha:/e/rr/infra/me/c"                  # ME root ✗
+    path: "ha:/e/rr/infra/rfn/c"                 # ME namespace root ✗
+
+penalty: "AuthorityViolation error — execution blocked"
+```
+
+### Rule HR-004: DNA Derivation Mandatory
+
+```yaml
+rule_id: HR-004
+title: "All RFN features must derive AgmeEngine + CecDNA"
+type: MANDATORY
+enforcement: COMPILE_TIME
+
+statement: |
+  Mọi RFN feature PHẢI:
+  1. Derive AgmeEngine trait
+  2. Implement CecDNA traits
+  3. Auto-register trong URG (via DNA)
+  
+  Manual registration KHÔNG được phép.
+  Missing DNA = feature không được xem là constitutional.
+
+required_derives:
+  - AgmeEngine
+  - CecDNA
+
+required_registrations:
+  - URG (auto via DNA)
+
+penalty: "Feature excluded from constitutional compliance"
+```
+
+### Rule HR-005: FAP Canonical Format
+
+```yaml
+rule_id: HR-005
+title: "All execution paths must follow FAP canonical format"
+type: MANDATORY
+enforcement: VALIDATION
+
+statement: |
+  Feature Authority Path (FAP) phải tuân theo format chuẩn:
+  
+  ha:/e/<partner>/<domain>/rfn/<canon_me>/<module>/<feature>
+  
+  Các fields bắt buộc:
+    - partner: partner identifier (vd: rr)
+    - domain: "infra"
+    - rfn: literal string "rfn"
+    - canon_me: single letter from {a,c,d,e,f,g,h,i,j,k,l,m,n,o,p,q,r}
+    - module: module name (thường là "mod")
+    - feature: feature name
+
+format_regex: "ha:/e/[a-z]+/infra/rfn/[acdefghijklmnopqr]/[a-z]+/[a-z]+"
+
+examples:
+  valid:
+    - "ha:/e/rr/infra/rfn/c/mod/tcp"
+    - "ha:/e/rr/infra/rfn/d/mod/fs"
+    - "ha:/e/rr/infra/rfn/p/mod/auth"
+  invalid:
+    - "ha:/e/rr/infra/rfn/network/mod/tcp"  # Technical name ✗
+    - "ha:/e/rr/infra/rfn/c/tcp"             # Missing module ✗
+    - "ha:/e/rr/infra/c/mod/tcp"             # Missing rfn ✗
+
+penalty: "Path rejected by routing layer"
+```
+
+### Rule HR-006: Authority Scope Containment
+
+```yaml
+rule_id: HR-006
+title: "Feature authority must be contained within ME authority scope"
+type: MANDATORY
+enforcement: RUNTIME + AUDIT
+
+statement: |
+  Authority scope của RFN feature PHẢI là subset của
+  authority scope của Mother Engine chứa nó.
+  
+  feature_authority ⊆ mother_engine_authority
+  
+  Cross-ME authority leakage KHÔNG được phép.
+
+examples:
+  valid:
+    me_c_authority: "Network connectivity decisions"
+    rfn_c_tcp_authority: "TCP connection management"  # ⊆ ME ✓
+    
+    me_d_authority: "Data storage decisions"
+    rfn_d_fs_authority: "Filesystem operations"       # ⊆ ME ✓
+  invalid:
+    me_m_authority: "Monitoring decisions"
+    rfn_m_metrics_authority: "Network routing decisions"  # NOT ⊆ ME ✗
+
+penalty: "AuthorityViolation — capability request denied"
+```
+
+### Rule HR-007: No Wildcard Execution
+
+```yaml
+rule_id: HR-007
+title: "Wildcard execution patterns are forbidden"
+type: MANDATORY
+enforcement: RUNTIME
+
+statement: |
+  Execution paths KHÔNG được chứa wildcards.
+  Mọi execution phải target một specific feature.
+  
+  Lý do: Wildcard execution bypass authority boundary checks.
+
+forbidden_patterns:
+  - "ha:/e/rr/infra/rfn/c/*"
+  - "ha:/e/rr/infra/rfn/*/mod/tcp"
+  - "ha:/e/rr/infra/rfn/c/mod/*"
+
+penalty: "Execution request rejected — wildcard not permitted"
+```
+
+---
+
+## Compliance Checklist
+
+Trước khi submit RFN feature, verify:
+
+```yaml
+checklist:
+  - [ ] Path uses Canon ME letter (not technical name)
+  - [ ] Feature seal <= ME seal ceiling
+  - [ ] Struct derives AgmeEngine
+  - [ ] Struct derives CecDNA
+  - [ ] FAP format matches canonical pattern
+  - [ ] Authority scope contained within ME scope
+  - [ ] No wildcard in execution path
+  - [ ] URG auto-registration via DNA (no manual)
+  - [ ] Unit tests pass: seal_inheritance, authority_boundaries, dna_derivation
+```
+
+---
+
+## Violation Response Matrix
+
+```yaml
+violations:
+  HR-001_wrong_me_namespace:
+    response: "Reject at registration — path invalid"
+    escalate: false
+    
+  HR-002_seal_escalation:
+    response: "Compile error — SealEscalation thrown"
+    escalate: true
+    notify: [CRD, CSA]
+    
+  HR-003_me_direct_execution:
+    response: "Runtime block — AuthorityViolation"
+    escalate: true
+    notify: [CRD]
+    
+  HR-004_missing_dna:
+    response: "Feature excluded from constitutional registry"
+    escalate: false
+    
+  HR-005_invalid_fap:
+    response: "Path rejected by router"
+    escalate: false
+    
+  HR-006_scope_leakage:
+    response: "Capability request denied — audit logged"
+    escalate: true
+    notify: [CRD, CGE]
+    
+  HR-007_wildcard_execution:
+    response: "Execution rejected immediately"
+    escalate: true
+    notify: [CRD, CSA]
+```
+
+---
+
+## Review & Approval
+
+```yaml
+approval:
+  status: DRAFT
+  requires: [CGE, CRD, CSA]
+  promote_to: "go:/c/infra-authority/hasi-router-rules.ail"
+  review_date: null
+  approved_by: null
+```
+
+---
+
+*Draft: 2026-03-27 | Prepared by Claude (hace/partners/claude) based on CRD Audit findings*

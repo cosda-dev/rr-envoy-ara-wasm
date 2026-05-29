@@ -1,0 +1,311 @@
+---
+# 🌉 ros/infra/bridge/* — Ngoại giao Đa-runtime
+# AIL Artifact — CSA Audition Output
+# Định dạng: Hybrid Markdown + YAML (AIL v1.0)
+---
+
+metadata:
+  id: "ros-infra-v2-bridge-diplomacy"
+  version: "2.0.0"
+  status: "CANONICAL DRAFT"
+  date: "2026-02-20"
+  author: "CSA (Claude System Audition)"
+  parent: "ros-infra-v2-index"
+  seal: "CSA-INFRA-V2-BRIDGE-2026-0220"
+  physical_path: "t:/aa/infra/bridge/*"
+  crd_verdict: "rust_dart TRƯỚC — Phase 1 Safe Visibility"
+
+---
+
+## I. Bridge Security Doctrine (Học thuyết Bảo mật Bridge)
+
+### Tại sao Bridge là tầng nguy hiểm nhất?
+
+Bridge là **ranh giới thấm thẩm quyền** — nơi thực tại bên ngoài (Dart/Python/Go)
+tiếp xúc với Reality Reactor bên trong. Nếu không khóa đúng cách:
+
+- Bridge sẽ **bypass Core**
+- Bridge sẽ **phá vỡ Fractal Invariance**
+- Authority leak xảy ra → hệ thống mất tính chính danh
+
+### Quy tắc Cứng — Bridge KHÔNG được
+
+```yaml
+bridge_forbidden:
+  - "Gọi trực tiếp core/acm"
+  - "Tạo AID"
+  - "Ghi SDM"
+  - "Load AMO (Authority Management Object)"
+  - "Cầm Hacetime trực tiếp"
+  - "Giữ AID private key"
+  - "Gọi SDM trực tiếp"
+  - "Bypass Authority Gate"
+```
+
+### Bridge CHỈ được
+
+```yaml
+bridge_allowed:
+  - "Gọi facade interface do NKC expose"
+  - "Nhận data đã qua Authority Gate"
+  - "Expose stream token (đã qua ACM check)"
+  - "Expose state (đã qua RC policy)"
+```
+
+> **Bridge là View Layer, không phải Execution Layer.**
+
+---
+
+## II. Cấu trúc Bridge Layer
+
+```
+infra/bridge/
+├── shared/
+│   └── error.rs      → BridgeError taxonomy (dùng chung)
+├── rust_dart/        → Phase 1: Safe Visibility ✅
+│   ├── facade.rs     → ZeusFacade (điểm tiếp xúc duy nhất)
+│   └── stream.rs     → Token streaming (copy-based)
+├── rust_python/      → Phase 2: Heavy Tasks (TODO)
+└── rust_go/          → Phase 3: Network Teleport (TODO)
+```
+
+---
+
+## III. CRD Verdict: Thứ tự Triển khai
+
+```yaml
+deployment_order:
+  rationale: "Ít nguy cơ Authority leak nhất → làm trước"
+  
+  phase_1:
+    module: "rust_dart"
+    reason:
+      - "Dart không có raw pointer control"
+      - "Flutter runtime sandbox tương đối an toàn"
+      - "Dễ kiểm soát stream boundary"
+      - "Không có direct filesystem hoặc network syscall"
+    goal: "Safe Visibility — Studio nhìn thấy nhịp tim, không chạm động mạch"
+  
+  phase_2:
+    module: "rust_python"
+    prerequisite:
+      - "Token Gate hoàn thiện"
+      - "SDM có Evidence sealing"
+      - "NKC lifecycle stable"
+    risk:
+      - "GIL + C-API → dễ memory unsound"
+      - "Reference cycle"
+      - "Panic unwind crossing FFI"
+      - "Python script có thể mutate state ngoài Authority gate"
+  
+  phase_3:
+    module: "rust_go"
+    prerequisite:
+      - "Shared ABI layer chuẩn hóa"
+      - "C struct memory layout freeze"
+    risk:
+      - "CGO + Rust → UB nếu struct layout mismatch"
+      - "Go GC không biết Rust ownership"
+      - "Zero-copy buffer nguy cơ double free"
+```
+
+---
+
+## IV. rust_dart — Phase 1 Design
+
+### Kiến trúc Boundary
+
+```
+Dart UI
+   ↓
+rust_dart (FFI wrapper)
+   ↓
+ZeusFacade (core-controlled)
+   ↓
+NKC
+```
+
+### ZeusFacade — Facade Duy nhất
+
+```rust
+pub struct ZeusFacade {
+    runtime: Arc<Nkc<AscTable>>,
+}
+
+impl ZeusFacade {
+    pub async fn execute(&self, prompt: String) -> Result<String, BridgeError> {
+        // Đi qua Authority + Refine — KHÔNG bypass
+    }
+
+    pub fn subscribe_state(&self) -> impl Stream<Item = ZeusState> {
+        // Watch channel từ haceto
+    }
+}
+```
+
+### Stream Token — Safe Pattern
+
+```yaml
+stream_rules:
+  phase_1: "Copy-based string streaming only"
+  phase_3: "Zero-copy chỉ unlock ở Phase 3"
+  token_gate:
+    - "ACM check"
+    - "RC policy"
+    - "Token gate"
+```
+
+---
+
+## V. ABI Rules (Bắt buộc Thực thi)
+
+### Rule 1: No Shared Mutable Memory
+
+```yaml
+abi_rule_1:
+  name: "Không Shared Mutable Memory"
+  forbidden:
+    - "raw pointer to Vec<u8>"
+    - "zero-copy tensor pointer (Phase 1 & 2)"
+  allowed: "Copy-based string streaming"
+  zero_copy_unlock: "Phase 3 only"
+```
+
+### Rule 2: Error Mapping (Explicit)
+
+```rust
+// Rust side
+pub enum BridgeError {
+    AuthorityDenied,
+    ExecutionFault,
+}
+
+// Dart side
+class AuthorityException implements Exception {}
+class ExecutionFaultException implements Exception {}
+```
+
+### Rule 3: No Long-lived Rust Object in Dart
+
+```yaml
+abi_rule_3:
+  opaque_pointer_rules:
+    - "Phải được Wrapped"
+    - "Phải Drop-safe"
+    - "Phải Owned by Rust"
+  dart_holds: "handle id only (không phải raw pointer)"
+```
+
+---
+
+## VI. rust_python — Phase 2 Spec (Preview)
+
+### Rủi ro Cần Giải quyết Trước
+
+```yaml
+rust_python_risks:
+  gil_deadlock: "GIL + C-API → dễ deadlock"
+  reference_cycle: "Python object cycle → memory leak"
+  panic_unwind: "Panic unwind crossing FFI → UB"
+  state_mutation: "Python script có thể mutate state ngoài Authority gate"
+```
+
+### Điều kiện Mở khóa
+
+```yaml
+rust_python_prerequisites:
+  - condition: "Token Gate hoàn thiện"
+    owner: "infra/core/rc"
+  - condition: "SDM có Evidence sealing"
+    owner: "infra/core/sdme"
+  - condition: "NKC lifecycle stable"
+    owner: "infra/core/nkc"
+```
+
+---
+
+## VII. rust_go — Phase 3 Spec (Preview)
+
+### Mục đích
+rust_go dành cho **Network Teleport** — kết nối ROS nodes qua Go networking layer.
+
+### Điều kiện Mở khóa
+
+```yaml
+rust_go_prerequisites:
+  - condition: "Shared ABI layer chuẩn hóa"
+    owner: "infra/bridge/shared"
+  - condition: "C struct memory layout freeze"
+    owner: "CRD sign-off"
+  - condition: "Zero-copy tensor transfer spec"
+    owner: "Phase 3 security audit"
+```
+
+---
+
+## VIII. Bridge Interaction Check với Loader
+
+```yaml
+bridge_loader_interaction:
+  correct:
+    flow: "Dart → ZeusFacade → Loader → NKC"
+    description: "Authority luôn đi qua Core"
+  
+  forbidden:
+    flow: "Dart → Loader → Refine"
+    reason: "Bypass Authority Gate"
+```
+
+---
+
+## IX. Chiến lược "Safe Visibility"
+
+> **Phase 1 mục tiêu:**
+> Studio nhìn thấy nhịp tim của Zeus
+> nhưng không thể chạm vào động mạch.
+
+```yaml
+safe_visibility:
+  phase_1_capabilities:
+    - "Dart xem state của hệ thống (subscribe_state)"
+    - "Dart gửi prompt qua ZeusFacade"
+    - "Dart nhận token stream"
+  
+  phase_1_prohibited:
+    - "Dart tạo AID"
+    - "Dart ghi SDM"
+    - "Dart load Royal artifact trực tiếp"
+    - "Dart gọi ACM trực tiếp"
+  
+  visibility_progression:
+    phase_1: "Visibility only (Dart)"
+    phase_2: "Controlled capability (Python heavy tasks)"
+    phase_3: "Network teleport (Go mesh)"
+```
+
+---
+
+## X. Phiên bản Roadmap
+
+```yaml
+bridge_roadmap:
+  v2_0_0:
+    phase_1: "rust_dart minimal bridge (ZeusFacade + Stream)"
+    status: "ACTIVE"
+  
+  v2_1_0:
+    phase_2: "rust_python controlled bridge"
+    status: "PENDING — chờ Token Gate"
+  
+  v2_2_0:
+    phase_3: "rust_go network teleport + zero-copy tensor"
+    status: "FUTURE — chờ ABI freeze"
+```
+
+---
+
+**FAP:** `ros:/infra/v2/bridge-diplomacy`
+**Relates-to:** `ros:/infra/v2/index`, `ros:/infra/v2/core-spine`
+**CRD-Verdict:** rust_dart Phase 1 — APPROVED
+**Status:** CANONICAL DRAFT
+

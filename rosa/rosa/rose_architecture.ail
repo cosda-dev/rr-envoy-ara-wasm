@@ -1,0 +1,781 @@
+# ROSE ARCHITECTURE
+## Rosa Engine - Core Architecture Specification
+
+```yaml
+# HEADER (100% EN)
+header:
+  id: RC://rose.engine.architecture.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  
+metadata:
+  fractal_name: "rose.engine.architecture"
+  lazy_type: "engine_specification"
+  version: "1.0.0"
+  era: "5-CAFE"
+  artifact_group: "rose_engine"
+  layer: "execution"
+  
+dependencies:
+  knowledge:
+    - "RC://rosa.knowledge.overview.v1"
+  constitution:
+    - "ros-charter.clo"
+    - "core-four-governance.clo"
+  
+i18n:
+  primary: vi
+  fallback: en
+  ready_for:
+    - zh
+    - ar
+    - it
+```
+
+---
+
+## 🎯 ENGINE MISSION
+
+### Rose là gì?
+
+Rose (Rosa Sovereignty Engine) là tầng thực thi (execution layer) của Rosa, chịu trách nhiệm runtime execution, state management, và enforcement của Rosa Knowledge specifications.
+
+```yaml
+mission:
+  statement: "Execution engine for Rosa sovereignty architecture"
+  
+  scope:
+    runtime: "State machine execution"
+    enforcement: "Authority boundary validation"
+    integration: "AMO loader, Hook system, ABI surface"
+    
+  non_scope:
+    business_logic: "Defined in Rosa Knowledge only"
+    legal_interpretation: "Defined in rosa_legal_model.ail"
+    economic_formula: "Defined in rosa_economic_model.ail"
+```
+
+---
+
+## 🏗️ ARCHITECTURE OVERVIEW
+
+### High-Level Structure
+
+```yaml
+architecture:
+  paradigm: "Rust no_std + Hook-based execution"
+  
+  layers:
+    core:
+      name: "Rose Core"
+      responsibility: "State machine, Transaction processor"
+      technology: "Rust no_std"
+      
+    hooks:
+      name: "Hook System"
+      responsibility: "Extension points, Metering, Audit"
+      technology: "Trait-based dispatch"
+      
+    abi:
+      name: "ABI Surface"
+      responsibility: "FFI boundary, WASM compatibility"
+      technology: "C-compatible ABI + WASM bindings"
+      
+    adapters:
+      name: "External Adapters"
+      responsibility: "Poly-Ledger, AMO, External compliance"
+      technology: "Pluggable via trait objects"
+```
+
+---
+
+## 🧭 RUNTIME PLACEMENT
+
+### Rose trong hệ Rora → Rada → Royda
+
+```yaml
+runtime_placement:
+  rora:
+    role: "Windows territory host OS"
+  rada:
+    role: "Modern OS layer (Actor OS)"
+  royda:
+    role: "Reality Executor (ARE runtime)"
+    alias: "ARE"
+  rose:
+    role: "Execution engine in Royda reactor pipeline"
+```
+
+---
+
+## ♻️ SHARED ARTIFACT REUSE
+
+### Engine/AVS dùng chung cho Rada + Redas/Hydas
+
+```yaml
+reuse_policy:
+  engine_artifacts:
+    sources:
+      - "ha:/e/rr/infra/*"
+      - "ha:/e/me/*"
+    shared_with:
+      - "Rada (Royal modern OS)"
+      - "Redas/Hydas (partners)"
+  avs_surface:
+    sources:
+      - "ha:/e/rr/infra/avs/*"
+      - "ha:/e/avs/*"
+    shared_with:
+      - "Rada surface"
+      - "Redas/Hydas mini-programs"
+```
+
+---
+
+## 📐 MODULE GRAPH
+
+### Core Modules
+
+```yaml
+module_graph:
+  core_modules:
+    state_machine:
+      name: "rose_state_machine"
+      responsibility: "Transaction và concession lifecycle"
+      dependencies: []
+      exports:
+        - "StateMachine trait"
+        - "State enum"
+        - "Transition logic"
+      
+    registry:
+      name: "rose_registry"
+      responsibility: "Allix và AID registry"
+      dependencies: ["state_machine"]
+      exports:
+        - "Registry trait"
+        - "Allix storage"
+        - "AID lookup"
+      
+    concession:
+      name: "rose_concession"
+      responsibility: "Concession lifecycle management"
+      dependencies: ["state_machine", "registry"]
+      exports:
+        - "Concession struct"
+        - "Grant/Revoke logic"
+        - "Transfer protocol"
+      
+    metering:
+      name: "rose_metering"
+      responsibility: "Resource measurement"
+      dependencies: ["state_machine"]
+      exports:
+        - "Metering trait"
+        - "Resource units"
+        - "Consumption tracking"
+      
+    settlement:
+      name: "rose_settlement"
+      responsibility: "Financial settlement engine"
+      dependencies: ["metering", "concession"]
+      exports:
+        - "Settlement trait"
+        - "Fee calculation (S-B3R)"
+        - "Revenue distribution"
+      
+    hooks:
+      name: "rose_hooks"
+      responsibility: "Hook point definitions"
+      dependencies: ["state_machine"]
+      exports:
+        - "Hook trait"
+        - "Hook registry"
+        - "Pre/Post execution points"
+      
+    abi:
+      name: "rose_abi"
+      responsibility: "FFI + WASM bindings"
+      dependencies: ["ALL_CORE"]
+      exports:
+        - "C-compatible functions"
+        - "WASM exports"
+        - "Error codes"
+  
+  adapter_modules:
+    poly_ledger:
+      name: "rose_poly_adapter"
+      responsibility: "Poly-Ledger state anchoring"
+      
+    amo:
+      name: "rose_amo_adapter"
+      responsibility: "AMO module loading"
+      
+    compliance:
+      name: "rose_compliance_adapter"
+      responsibility: "Zone-specific legal compliance"
+```
+
+---
+
+## 🔄 STATE MACHINE OVERVIEW
+
+### Core State Flow
+
+```yaml
+state_machine:
+  purpose: "Manage transaction và concession lifecycle"
+  
+  states:
+    transaction:
+      - PENDING
+      - VALIDATING
+      - EXECUTING
+      - SETTLING
+      - COMPLETED
+      - FAILED
+      
+    concession:
+      - DRAFT
+      - ISSUED
+      - ACTIVE
+      - SUSPENDED
+      - REVOKED
+      - TRANSFERRED
+      - EXPIRED
+  
+  transitions:
+    transaction_flow:
+      PENDING → VALIDATING: "Authority check"
+      VALIDATING → EXECUTING: "Pre-execution hooks pass"
+      EXECUTING → SETTLING: "State mutation complete"
+      SETTLING → COMPLETED: "Settlement finalized"
+      
+    concession_flow:
+      DRAFT → ISSUED: "AA approval"
+      ISSUED → ACTIVE: "Payment confirmed"
+      ACTIVE → SUSPENDED: "Compliance violation"
+      ACTIVE → REVOKED: "Termination trigger"
+      ACTIVE → TRANSFERRED: "Transfer protocol"
+  
+  note:
+    detail: "Full state machine spec in rose_state_machine.ail"
+```
+
+---
+
+## 🪝 HOOK SYSTEM
+
+### Extension Architecture
+
+```yaml
+hook_system:
+  purpose: "Extensibility without core modification"
+  
+  hook_points:
+    pre_execution:
+      name: "PreExecutionHook"
+      when: "Before state mutation"
+      use_case:
+        - "Authority validation"
+        - "Balance check"
+        - "Compliance screening"
+      
+    post_execution:
+      name: "PostExecutionHook"
+      when: "After state mutation"
+      use_case:
+        - "Event emission"
+        - "Notification"
+        - "State replication"
+      
+    metering:
+      name: "MeteringHook"
+      when: "During execution"
+      use_case:
+        - "Resource consumption tracking"
+        - "Real-time cost calculation"
+      
+    audit:
+      name: "AuditHook"
+      when: "Any critical operation"
+      use_case:
+        - "Compliance logging"
+        - "Forensic trail"
+        - "Dispute evidence"
+  
+  trait_signature:
+    rust_example: |
+      trait Hook {
+          fn execute(&self, context: &Context) -> Result<(), HookError>;
+          fn priority(&self) -> u8;
+          fn can_abort(&self) -> bool;
+      }
+  
+  note:
+    detail: "Full hook spec in rose_hooks_spec.ail"
+```
+
+---
+
+## ⚡ AUTHORITY SEPARATION
+
+### Implementation Layer
+
+```yaml
+authority_separation:
+  principle: "Engine enforces authority boundaries defined in Knowledge"
+  
+  boundary_enforcement:
+    knowledge_reference:
+      file: "RC://rosa.knowledge.overview.v1"
+      section: "7 Uni-AO Governance"
+      
+    implementation:
+      registry_ao:
+        module: "rose_registry"
+        authority: "AA-Registry-AO"
+        enforcement: "Only Registry-AO can modify Allix records"
+        
+      issuance_ao:
+        module: "rose_concession"
+        authority: "Concession-Issuance-AO"
+        enforcement: "Only Issuance-AO can grant concessions"
+        
+      settlement_ao:
+        module: "rose_settlement"
+        authority: "Settlement-AO"
+        enforcement: "Only Settlement-AO can finalize payments"
+        
+      metering_ao:
+        module: "rose_metering"
+        authority: "Metering-AO"
+        enforcement: "Only Metering-AO can certify resource usage"
+        
+      termination_ao:
+        module: "rose_concession"
+        authority: "Termination-AO"
+        enforcement: "Only Termination-AO can revoke concessions"
+        
+      audit_ao:
+        module: "rose_hooks (audit)"
+        authority: "Audit-AO"
+        enforcement: "Only Audit-AO can access full audit trail"
+        
+      dispute_ao:
+        module: "rose_dispute (future)"
+        authority: "Dispute-Resolution-AO"
+        enforcement: "Only Dispute-AO can override locked states"
+  
+  validation_flow:
+    step_1: "Extract caller AID from transaction"
+    step_2: "Lookup caller authority from Knowledge Canon"
+    step_3: "Check operation against authority boundary"
+    step_4: "REJECT if unauthorized, PROCEED if authorized"
+```
+
+---
+
+## 🦀 RUST NO_STD DESIGN
+
+### Memory Safety without Standard Library
+
+```yaml
+rust_design:
+  profile: "no_std"
+  
+  rationale:
+    embedded_support: "Run on resource-constrained devices"
+    determinism: "No heap allocation non-determinism"
+    security: "Smaller attack surface"
+    portability: "Cross-platform without libc dependency"
+  
+  constraints:
+    allowed:
+      - "core library"
+      - "alloc (with custom allocator)"
+      - "Static allocation"
+      - "Stack-only data structures"
+      
+    forbidden:
+      - "std library"
+      - "File I/O"
+      - "Network I/O"
+      - "Threading (via std)"
+      - "println! macro"
+  
+  memory_strategy:
+    state_storage:
+      method: "Pre-allocated arena"
+      size: "Configurable at compile-time"
+      
+    transaction_buffer:
+      method: "Fixed-size ring buffer"
+      overflow: "Backpressure protocol"
+      
+    string_handling:
+      method: "heapless::String or stack arrays"
+      max_length: "Defined in rose_rust_blueprint.ail"
+  
+  error_handling:
+    strategy: "Result<T, E> - No panics in release"
+    error_type: "Custom RoseError enum"
+    propagation: "? operator + explicit handling"
+```
+
+---
+
+## 🔌 ABI SURFACE
+
+### Foreign Function Interface
+
+```yaml
+abi_surface:
+  purpose: "C-compatible + WASM exports"
+  
+  c_abi:
+    convention: "#[no_mangle] + extern C"
+    example_functions:
+      - "rose_init(config: *const Config) -> ErrorCode"
+      - "rose_process_tx(tx: *const Transaction) -> ErrorCode"
+      - "rose_query_state(aid: *const AID) -> *const State"
+      - "rose_shutdown() -> ErrorCode"
+    
+    error_codes:
+      success: 0
+      invalid_input: 1
+      unauthorized: 2
+      insufficient_balance: 3
+      internal_error: 255
+  
+  wasm_exports:
+    module_name: "rose_engine"
+    exports:
+      - "init()"
+      - "process_transaction(bytes)"
+      - "query_state(aid)"
+      - "get_last_error()"
+    
+    memory_model:
+      import: "memory (shared with host)"
+      allocation: "Via custom allocator"
+  
+  note:
+    detail: "Full ABI spec in rose_abi_surface.ail"
+```
+
+---
+
+## 📊 METERING INTEGRATION
+
+### Resource Measurement
+
+```yaml
+metering_integration:
+  knowledge_reference:
+    file: "RC://rosa.economic_model.v1 (future)"
+    formula: "S-B3R"
+    
+  implementation:
+    units:
+      compute: "Compute Units (CU)"
+      storage: "Storage Delta (bytes)"
+      bandwidth: "Network bytes (in/out)"
+      
+    measurement_points:
+      transaction_entry: "Start metering"
+      state_mutation: "Record state delta"
+      hook_execution: "Add hook overhead"
+      transaction_exit: "Finalize total cost"
+    
+    metering_hook:
+      trait: "MeteringHook"
+      method: "measure_resources(context: &Context) -> ResourceUsage"
+      
+    cost_calculation:
+      formula: "Defined in rosa_economic_model.ail"
+      engine_role: "Measure resources, delegate pricing to Settlement module"
+  
+  note:
+    detail: "Full metering spec in rose_metering.ail"
+```
+
+---
+
+## 💰 SETTLEMENT ENGINE
+
+### Financial Settlement Flow
+
+```yaml
+settlement_engine:
+  knowledge_reference:
+    file: "RC://rosa.economic_model.v1"
+    formula: "S-B3R"
+    
+  implementation:
+    fee_waterfall:
+      step_1:
+        name: "Base fee (Simple)"
+        calculation: "Fixed overhead"
+        
+      step_2:
+        name: "Resource fee (Bandwidth)"
+        calculation: "Metered units × unit price"
+        
+      step_3:
+        name: "Risk premium (Risk)"
+        calculation: "Total fee × risk multiplier"
+        
+      step_4:
+        name: "Balance check (Balance)"
+        validation: "Ensure sufficient balance"
+        
+      step_5:
+        name: "Benefit adjustment (Benefit)"
+        calculation: "Apply discount if high-value Allix"
+    
+    revenue_distribution:
+      network_treasury: "30%"
+      zone_treasury: "20%"
+      service_provider: "40%"
+      protocol_reserve: "10%"
+    
+    settlement_hook:
+      trait: "SettlementHook"
+      method: "distribute_revenue(amounts: &RevenueBreakdown) -> Result<()>"
+  
+  note:
+    detail: "Full settlement spec in rose_settlement_engine.ail"
+```
+
+---
+
+## 🔗 EXTERNAL ADAPTERS
+
+### Integration Points
+
+```yaml
+adapters:
+  poly_ledger:
+    purpose: "Anchor Rose state to Poly-Ledger"
+    module: "rose_poly_adapter"
+    
+    operations:
+      anchor_state:
+        when: "Transaction completed"
+        data: "State root hash + metadata"
+        
+      verify_anchor:
+        when: "Dispute resolution"
+        data: "Historical state proof"
+    
+    trait: "PolyLedgerAdapter"
+  
+  amo:
+    purpose: "Load Rose modules as AMO"
+    module: "rose_amo_adapter"
+    
+    operations:
+      load_module:
+        input: "AMO manifest + artifact bundle"
+        output: "Loaded module handle"
+        
+      verify_integrity:
+        input: "Module hash"
+        validation: "Compare with poly-ledger anchor"
+    
+    trait: "AMOAdapter"
+  
+  compliance:
+    purpose: "Zone-specific legal compliance"
+    module: "rose_compliance_adapter"
+    
+    operations:
+      check_transaction:
+        input: "Transaction + zone_id"
+        output: "Compliance result"
+        
+      get_termination_rules:
+        input: "zone_id"
+        output: "Legal constraints"
+    
+    trait: "ComplianceAdapter"
+```
+
+---
+
+## 🚦 RUNTIME BOUNDARY
+
+### Engine Scope Enforcement
+
+```yaml
+runtime_boundary:
+  principle: "Engine CANNOT override Knowledge definitions"
+  
+  allowed:
+    - "Implement state machine logic"
+    - "Measure resources"
+    - "Execute hooks"
+    - "Enforce authority boundaries"
+    - "Settle transactions"
+  
+  forbidden:
+    - "Redefine Allix classes"
+    - "Modify AID structure"
+    - "Change S-B3R formula"
+    - "Override Uni-AO separation"
+    - "Reinterpret legal constraints"
+  
+  validation:
+    method: "Knowledge Canon ID verification"
+    enforcement: "Compile-time + runtime checks"
+    error: "PANIC if canon mismatch detected"
+```
+
+---
+
+## 📦 MODULE PACKAGING
+
+### AMO Bundle Structure
+
+```yaml
+amo_packaging:
+  bundle_name: "rose-engine.sio"
+  
+  manifest:
+    modules:
+      - "rose_core.wasm"
+      - "rose_state_machine.wasm"
+      - "rose_metering.wasm"
+      - "rose_settlement.wasm"
+      - "rose_hooks.wasm"
+      
+    dependencies:
+      - "RC://rosa.knowledge.overview.v1"
+      - "RC://rosa.economic_model.v1"
+      
+    hashes:
+      merkle_root: "SHA256:..."
+  
+  seal:
+    method: "Digital signature + timestamp"
+    authority: "Rosa Release Authority"
+```
+
+---
+
+## 🧪 TESTING STRATEGY
+
+### Verification Approach
+
+```yaml
+testing:
+  unit_tests:
+    coverage: "> 80%"
+    focus: "State transitions, Authority checks"
+    
+  integration_tests:
+    scenarios:
+      - "Full transaction lifecycle"
+      - "Concession grant/revoke"
+      - "Multi-zone compliance"
+      
+  property_tests:
+    tools: "proptest, quickcheck"
+    properties:
+      - "State machine determinism"
+      - "Authority boundary enforcement"
+      - "No unauthorized state mutation"
+  
+  fuzz_testing:
+    tool: "cargo-fuzz"
+    targets:
+      - "Transaction deserialization"
+      - "ABI function inputs"
+      - "Hook execution"
+```
+
+---
+
+## 🚀 DEPLOYMENT MODELS
+
+### Runtime Environments
+
+```yaml
+deployment:
+  standalone:
+    description: "Rose as standalone binary"
+    use_case: "Server deployment"
+    
+  embedded:
+    description: "Rose in embedded system"
+    use_case: "IoT, edge devices"
+    constraint: "no_std mandatory"
+    
+  wasm:
+    description: "Rose as WASM module"
+    use_case: "Browser, lightweight clients"
+    runtime: "wasmtime, wasmer"
+    
+  enclave:
+    description: "Rose in secure enclave"
+    use_case: "High-security zones"
+    technology: "Intel SGX, ARM TrustZone"
+```
+
+---
+
+## 📚 TERMINOLOGY (Quick Reference)
+
+```yaml
+mto:
+  rose: "Rosa Sovereignty Engine - Động cơ thực thi Rosa"
+  state_machine: "Máy trạng thái - Transaction lifecycle manager"
+  hook: "Điểm móc - Extension point"
+  abi: "Bề mặt giao diện - Foreign function interface"
+  no_std: "Rust không thư viện chuẩn - Embedded-friendly profile"
+  amo: "Artifact Manifest Object - Module packaging format"
+```
+
+---
+
+## 🚦 STATUS & GOVERNANCE
+
+```yaml
+artifact_status:
+  current_status: "ACTIVE"
+  version: "1.0.0"
+  seal_status: "UNSEALED (editable .ail)"
+  
+governance:
+  owner: "Rose Engine Team"
+  reviewer: "CSA (Chief System Architect)"
+  approver: "CGE (Chief Governance Engine)"
+  
+  amendment_process:
+    trigger: "Material change in execution model or security"
+    approval: "Core Four consensus"
+    version_bump: "Major version (1.x → 2.0)"
+```
+
+---
+
+## 📌 NEXT STEPS
+
+Để hiểu sâu hơn về Rose Engine:
+
+1. **rose_state_machine.ail** - Chi tiết state transitions
+2. **rose_hooks_spec.ail** - Hook system specification
+3. **rose_metering.ail** - Resource measurement details
+4. **rose_settlement_engine.ail** - Financial settlement logic
+5. **rose_abi_surface.ail** - FFI + WASM bindings
+6. **rose_rust_blueprint.ail** - Rust implementation guide
+
+---
+
+**END OF ROSE ARCHITECTURE**
+*Artifact ID: RC://rose.engine.architecture.v1*
+*Status: ACTIVE*
+*Version: 1.0.0*
+*Era: 5-CAFE*

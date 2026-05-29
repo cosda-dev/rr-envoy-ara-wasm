@@ -1,0 +1,61 @@
+---
+id: AIL://ha.specs.avs.binding-event.v1
+intent: DECLARE_SPEC
+status: DRAFT-STABLE
+entity: AVS Binding And Event Specification
+language: en-core_vi-85
+---
+
+# AVS Binding And Event Specification
+
+```yaml
+binding_targets:
+  - atom
+  - ape
+  - cap
+  - event_bus
+binding_schema:
+  required:
+    - source
+    - target
+    - operation
+    - mode
+  optional:
+    - query
+    - command
+    - refresh
+    - projection
+    - policy
+event_classes:
+  ui_event:
+    examples: [click, submit, select, resize]
+  engine_event:
+    examples: [state_update, cap_loaded, node_down]
+  actor_event:
+    examples: [order_executed, task_assigned, policy_blocked]
+  system_event:
+    examples: [session_expired, auth_changed, theme_switched]
+dispatch_rules:
+  - Widget action must resolve to exactly one declared target contract.
+  - APE commands require actor class and command verb in manifest.
+  - ATOM reads may be polled, subscribed, or snapshot-based.
+  - CAP invocations must carry version and abi profile.
+  - Engine and actor events must be mappable into render-safe payloads.
+security_rules:
+  - No direct widget binding to privileged runtime internals.
+  - Binding policy must declare read, write, or invoke capability.
+  - Event replay must be disabled by default unless flow policy allows it.
+example:
+  bind:
+    source: widget/order-table
+    target: atom/kv
+    operation: query
+    query: get_open_orders
+    refresh: 1s
+  action:
+    source: panel/orderbook
+    target: ape/trading
+    operation: command
+    command: place_order
+    mode: governed
+```

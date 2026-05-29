@@ -1,0 +1,172 @@
+# AVS ENGINEERING — Cross-System Bindings (Consolidated)
+
+```yaml
+header:
+  id: AVS://engineering.bindings.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  note: "Consolidates: adapter-spec + GSC surface binding + plugin runtime"
+```
+
+## I. AVS ↔ GSC (Global State Consensus) Binding
+
+```yaml
+gsc_surface_binding:
+  problem: >
+    Poly Ledger commits must surface immediately on AVS.
+    Example: Enforce freezes account -> AVS shows frozen state < 500ms.
+
+  flow:
+    1: "GSC commits Block (Poly Ledger anchor)"
+    2: "DAGE emits event: poly.block.committed"
+    3: "ARS event_dispatcher receives event"
+    4: "Dispatcher maps poly event -> SRFN state update"
+    5: "SSE.apply(transition: {frozen: true})"
+    6: "DAGE.emit(surface.state.change)"
+    7: "Flutter: Riverpod state invalidated -> widget rebuilds"
+```
+
+```rust
+// execution/event_dispatcher.rs
+pub struct EventDispatcher {
+    sse:  SurfaceStateEngine,
+    dage: DageEmitter,
+}
+
+impl EventDispatcher {
+    /// Called when DAGE event arrives from Poly Ledger
+    pub async fn on_dage_event(&self, event: DageEvent) {
+        match event.event_type.as_str() {
+            "poly.block.committed" => self.handle_poly_commit(event).await,
+            "intent.execute"       => self.handle_intent_result(event).await,
+            "i18n.resolve"         => { /* log only */ }
+            _                      => tracing::debug!("Unhandled: {}", event.event_type),
+        }
+    }
+
+    async fn handle_poly_commit(&self, event: DageEvent) {
+        // Extract affected accounts from block payload
+        if let Some(frozen_qid) = event.payload.get("frozen_account") {
+            let srfn = format!("avs.hace.surface.account.{}.reg.main.balance", frozen_qid);
+            let _ = self.sse.apply_raw(&srfn, "freeze", "system://poly");
+            self.dage.emit("surface.account.frozen",
+                &format!("qid={},block={}", frozen_qid, event.block_hash));
+        }
+    }
+}
+```
+
+## II. AVS Plugin Runtime (.aso hot-plug)
+
+```yaml
+plugin_runtime:
+  problem: >
+    MardaManager.ingest() -> AsoLoader -> SRS hot-register.
+    WASM plugin sandboxing at AVS level.
+
+  flow:
+    1: "User: hace surface install <asoId>"
+    2: "MardaManager.fetch(asoId) from ho:/marda/"
+    3: "AsoLoader.verify_seal(bundle) -- Alue check"
+    4: "AsoLoader.validate_authority(bundle.manifest)"
+    5: "WasmSandbox.load(bundle.payload/aqpi.wasm)"
+    6: "SrsRegistry.register_hot(AsoParticle)"
+    7: "DAGE.emit(surface.plugin.installed)"
+    8: "AVS refreshes affected regions"
+```
+
+```rust
+// execution/plugin_loader.rs
+pub struct PluginLoader {
+    sandbox: WasmSandbox,
+    srs:     SrsRegistry,
+    dage:    DageEmitter,
+}
+
+impl PluginLoader {
+    pub async fn install(&self, bundle: AsoBundle) -> Result<(), PluginError> {
+        // 1. Verify Alue seal
+        if !verify_alue_seal(&bundle.seal, &bundle.payload) {
+            return Err(PluginError::InvalidSeal);
+        }
+
+        // 2. Authority check
+        let weight = authority_weight(&bundle.manifest.authority);
+        if weight < bundle.manifest.min_authority_level {
+            return Err(PluginError::AuthorityDenied);
+        }
+
+        // 3. Load WASM in sandbox
+        let module = self.sandbox.load(&bundle.payload_wasm).await?;
+
+        // 4. Register in SRS
+        self.srs.register_hot(AsoParticle {
+            id:          bundle.manifest.id.clone(),
+            layout_hint: bundle.manifest.layout_hint.clone(),
+            hooks:       bundle.manifest.hooks.clone(),
+            wasm_module: Some(module),
+        });
+
+        // 5. Evidence
+        self.dage.emit("surface.plugin.installed",
+            &format!("id={}", bundle.manifest.id));
+
+        Ok(())
+    }
+}
+```
+
+## III. Error Recovery Spec
+
+```yaml
+error_recovery:
+
+  dage_pipeline_failure:
+    trigger: "DAGE stage fails mid-execution"
+    surface_behavior:
+      - "Timeline shows failed stage (red)"
+      - "Alert overlay appears if HI authority"
+      - "ARS returns ArsError::ExecutionFailed"
+    recovery:
+      - "SSE.rollback() to last stable state"
+      - "DAGE.emit(surface.recovery.rollback)"
+
+  srfn_mount_collision_unresolvable:
+    trigger: "Two nodes tied after all collision rules"
+    surface_behavior:
+      - "Show disambiguation UI (top 2 options)"
+      - "ARS returns ArsError::Ambiguous with candidates"
+    recovery:
+      - "User selects; selection stored in SSE history"
+
+  authority_downgrade_mid_session:
+    trigger: "ACM revokes authority during active session"
+    surface_behavior:
+      - "Affected SRFN nodes collapse/lock immediately"
+      - "HI alert: 'Authority changed — some panels hidden'"
+      - "ARS re-validates all mounted nodes"
+    recovery:
+      - "Re-evaluate all active SurfaceNodes against new authority"
+
+  rax_t_tick_drift:
+    trigger: "RAX-T shard tick drift > TickWindow.max"
+    surface_behavior:
+      - "Bottombar shows: 'Sync degraded (drift Δ=N ticks)'"
+      - "Surface enters local-only mode temporarily"
+    recovery:
+      - "RAX-T reschedules at target_tick + 1"
+      - "Surface syncs when drift recovered"
+
+  adapter_timeout:
+    trigger: "Rosa/QPI/SDME adapter > 5s"
+    surface_behavior:
+      - "Show loading spinner in affected panel"
+      - "After 5s: show 'Connection delayed' — not error"
+      - "Retry 3x with exponential backoff"
+    recovery:
+      - "ARS falls back to cached adapter response"
+      - "DAGE.emit(surface.adapter.timeout)"
+```

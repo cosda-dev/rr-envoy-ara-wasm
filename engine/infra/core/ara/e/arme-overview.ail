@@ -1,0 +1,124 @@
+# HEADER
+```yaml
+header:
+  id: ROS://arme.overview.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  layer: authority_governance
+  domain: TIE
+  version: "1.0.0"
+  authors: ["CSA"]
+  source: RIPE_AVS_Architecture.html
+  created: "2026-02-28"
+
+entity:
+  name: ARME
+  full_name: Authority Right Action Macro Engine
+  class: macro_engine
+  role: policy_authority_engine
+  authority_model: externalized
+  execution_type: pure_function
+  sandbox_required: true
+  side_effects: false
+  deterministic: true
+```
+
+---
+
+# ARME — Authority Right Action Macro Engine
+
+## Định nghĩa (Overview)
+
+**ARME** là bộ máy thẩm quyền trung tâm trong hệ ROS/AVS — không phải một engine thực thi (compute), mà là **Policy Authority Engine**: engine thuần túy đánh giá chính sách, quyết định ai được đọc gì, ai được thực hiện intent nào, dựa trên ngữ cảnh Actor + ASO State tại thời điểm gọi.
+
+> **Cốt lõi triết học:** Lấy cảm hứng từ Rust memory safety — ARME đảm bảo **Authority Safety**: không có action nào xảy ra nếu không được policy cấp phép, không có authority escalation, không có side effect ẩn.
+
+```
+Rust memory model:       ARME authority model:
+  ownership rules     →    policy rules
+  borrow checker      →    context evaluator
+  lifetime bounds     →    ARA scope limits
+  no dangling ptr     →    no orphan authority
+  no data race        →    no authority conflict
+```
+
+---
+
+## Vị trí trong Surface Stack
+
+```
+ASO State (snapshot)
+       ↓
+ARME(policy, context)       ← pure function, không IO, không clock
+       ↓
+View Envelope               ← readable_fields, writable_intents
+       ↓
+AVS builds projection       ← render, không decision
+       ↓
+ALPE (UI adapter)           ← interaction, không authority
+```
+
+**ARME không:**
+- Render bất kỳ thứ gì
+- Gọi AMO / ALPE / AVS
+- Lưu state
+- Có clock hoặc random
+- Có IO bên ngoài
+
+---
+
+## Quan hệ với các Engine trong hệ thống
+
+| Engine    | Quan hệ với ARME                        |
+|-----------|----------------------------------------|
+| RIPE      | RIPE output đi qua ARME gate trước khi vào AVS |
+| ALPE-U    | ALPE không có authority; chỉ render ViewEnvelope từ ARME |
+| AVSE      | AVSE consume ViewEnvelope do ARME produce |
+| RCME      | RCME thực thi rule contract; ARME là policy layer phía trên |
+| AIA/CIE   | AIA bị gate 2 lần: pre-think và pre-reply |
+| AENER     | ARME kiểm soát FuelGovernor — không actor nào tiêu energy khi thiếu authority |
+| HCE       | ACME (trong HCE) dùng ARME làm policy root cho mọi consensus |
+| ECHE      | Settlement chỉ commit sau khi ARME policy check pass |
+
+---
+
+## Fractal Position trong ROS
+
+```
+Layer       Engine      Authority     Execution
+-------------------------------------------------
+Input       RIPE        ❌             ✔ (clean)
+Core        NKC         ✔             ❌
+Refine      WASM        ❌             ✔
+Surface     AVSE        ❌             Render only
+Authority   ARME        ✔✔✔           ❌ (pure eval)
+```
+
+ARME là **engine duy nhất không thực thi compute** nhưng **có thẩm quyền cao nhất** trong hệ — tương tự Rust borrow checker: không chạy lúc runtime nhưng quyết định tất cả.
+
+---
+
+## Canonical Guarantee
+
+```yaml
+arme_guarantees:
+  pure_function_over: [policy, context]
+  idempotent: true
+  order_stable: true
+  no_hidden_state: true
+  no_side_effects: true
+  no_external_reference: true
+  no_clock: true
+  no_randomness: true
+  no_recursion: true
+  deterministic_output: true
+```
+
+---
+
+## Tóm tắt (vi-85)
+
+ARME là bộ não thẩm quyền của toàn hệ engine. Nó không làm gì cả ngoài một việc: **đọc policy + đọc ngữ cảnh → quyết định quyền truy cập**. Giống như Rust's borrow checker bảo đảm memory safety tại compile-time, ARME bảo đảm **authority safety** tại runtime — không có gì được phép trừ khi policy nói được phép.
+
+Mọi engine khác (RIPE, ALPE, AIA, AVSE, AENER, ECHE, HCE) đều phải đi qua hoặc phụ thuộc vào ARME. Đây là lý do ARME được xem là **root of all authority** trong kiến trúc ROS.

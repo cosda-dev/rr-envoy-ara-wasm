@@ -1,0 +1,232 @@
+# AEPE RC FRAME
+# AIL://ha.know.engine.me.aepe.rc-frame.v1
+# intent: EXECUTE_LOGIC | status: CANON_SEALED | locale: vi-85
+# ref: ha:/k/rc/240 (RC v2.4.0) | authority: CSA | 2026-03-31
+
+---
+
+## Mo ta
+
+RC Frame nay dinh nghia AEPE Hook Registry nhu mot
+**Legal Market Layer** theo chuan RC v2.4.0.
+Moi Hook = tai san co stake, FEH = dinh danh bat bien,
+Execution = giao dich co tien phi, ALR = bang chung phap ly.
+
+---
+
+## RC FRAME STRUCTURE
+
+```yaml
+rc_frame:
+  rc_id: "RC.AEPE.HOOK.REGISTRY.v1"
+  version: "1.0.0"
+  class: "95.88 (Energy Governance)"
+  ref_spec: "ha:/k/rc/240"
+
+  actors:
+    HI:
+      role: "Chu quyen — cap PHI_H factor, zero-cost pass, A-tax"
+    AEPE_ENGINE:
+      role: "Execution gate — metering, settlement"
+    HOOK_OWNER:
+      role: "Deploy signed hook (FEH + stake)"
+    EXECUTOR:
+      role: "Actor thuc thi WASM, tra phi AEP"
+    VALIDATOR:
+      role: "Verify ZE proof, sync RAC node"
+
+  resources:
+    HOOK_ARTIFACT: "Signed WASM/SO hook voi FEH"
+    STAKE_POOL:    "AEP locked khi dang ky hook"
+    ENERGY_POOL:   "AEP cua Actor Executor"
+
+  states:
+    REGISTERED: "Hook da dang ky, stake locked"
+    ACTIVE:     "Hook duoc RC cho phep chay"
+    SUSPENDED:  "Tam ngung — vi pham minor"
+    SLASHED:    "Bi phat — stake bi cat"
+    REVOKED:    "Thu hoi hoan toan"
+```
+
+---
+
+## ACTIONS (ARA Binding)
+
+```yaml
+actions:
+
+  REGISTER_HOOK:
+    input:   [binary, feh, signature, stake]
+    validate:
+      - "FEH_MATCH: recompute SHA256 == declared"
+      - "SIGNATURE_VALID: ED25519 verify ok"
+      - "MIN_STAKE: stake >= rc_policy.min_stake"
+    effect:
+      - "state -> REGISTERED"
+      - "lock_stake in STAKE_POOL"
+
+  ACTIVATE_HOOK:
+    input:   [hook_id]
+    validate:
+      - "feh in rc_policy.allowed_hooks[]"
+    effect:
+      - "state -> ACTIVE"
+
+  EXECUTE_HOOK:
+    input:   [feh, ctx_AepeCtx]
+    validate:
+      - "state == ACTIVE"
+      - "signature_valid (re-verify)"
+      - "energy_cap sufficient"
+    effect:
+      - "run_hook(ctx)"
+      - "charge_energy(e)"
+
+  SETTLE_HOOK:
+    input:   [execution_result]
+    effect:
+      - "distribute_revenue(70/20/10)"
+      - "update_reputation(hook_id)"
+      - "emit HOOK_EVENT -> Poly-Ledger"
+
+  SLASH_HOOK:
+    input:   [hook_id, violation_type]
+    violations:
+      - "invalid_signature"
+      - "feh_mismatch"
+      - "deterministic_violation"
+      - "overcharge_attempt"
+    effect:
+      - "stake = stake * (1 - slash_ratio)"
+      - "state -> SLASHED"
+
+  REVOKE_HOOK:
+    input:   [hook_id]
+    requires: "HI or CGE authority"
+    effect:
+      - "state -> REVOKED"
+      - "unlock remaining stake (partial)"
+```
+
+---
+
+## POLY-LEDGER BINDING
+
+```yaml
+poly_ledger:
+  append_only: true
+  entry_schema:
+    type: "HOOK_EVENT"
+    fields:
+      hook_id:   "string"
+      feh:       "bytes32"
+      action:    "REGISTER | EXECUTE | SETTLE | SLASH | REVOKE"
+      actor:     "AID"
+      energy:    "u64"
+      timestamp: "u64"
+    hash:
+      formula:   "SHA256(prev_hash || serialized_entry)"
+      purpose:   "Chain integrity"
+
+  alr_extension:
+    energy_used: "u64"
+    ze_proof:    "bytes32 | receipt.seal"
+    feh:         "bytes32"
+    dage_root:   "bytes32"
+```
+
+---
+
+## DAGE INTEGRATION
+
+```yaml
+dage:
+  rolling_root:
+    formula: "new_root = SHA256(prev_root || entry_hash)"
+    includes:
+      - "hook_registry_root"
+      - "execution_root"
+      - "energy_root"
+      - "ze_root"
+
+  feh_binding:
+    chain: "feh -> execution_trace -> dage_root"
+    guarantee: "Hook execution khong the sua sau khi commit"
+```
+
+---
+
+## RAC SYNC (Multi-Node)
+
+```yaml
+rac_sync:
+  channel: "HOOK_REGISTRY"
+  protocol: "Gossip (broadcast toi tat ca peers)"
+
+  messages:
+    REGISTER: "Phat broadcast khi hook moi REGISTERED"
+    EXECUTE:  "Phat khi EXECUTE_HOOK thanh cong"
+    SLASH:    "Phat khi SLASH_HOOK thi hanh"
+
+  conflict_resolution:
+    rule: "Cao nhat: highest_stake_weight + latest_dage_root"
+    finality: "DAGE root dong thuan"
+```
+
+---
+
+## SECURITY ATTACK MAP
+
+```yaml
+security:
+  attack_defense:
+    "fake_hook":      "FEH + signature verify"
+    "code_tamper":    "FEH mismatch -> REJECT"
+    "double_spend":   "Poly-Ledger append-only"
+    "fork_state":     "DAGE root alignment"
+    "rogue_node":     "RAC consensus + stake slashing"
+    "replay_old":     "Nonce monotonic check"
+
+  invariants:
+    - "Hook co FEH mismatch: NEVER execute"
+    - "Hook khong trong RC allowlist: NEVER execute"
+    - "Executor het AEP: NEVER complete"
+    - "DAGE root: NEVER rollback"
+```
+
+---
+
+## RC ENTRY SCHEMA
+
+```yaml
+rc_entry_schema:
+  energy_cap:     "u64  -- AEP cap cho execution nay"
+  allowed_hooks:
+    - feh:        "bytes32"
+  actor_id:       "AID"
+  timeout:        "u64  -- max block count"
+  h_factor:       "f32  -- PHI(H) override (HI only)"
+```
+
+---
+
+## ALR OUTPUT SCHEMA
+
+```yaml
+alr_schema:
+  status:       "OK | OUT_OF_ENERGY | ERROR"
+  energy:
+    used:       "u64"
+    cap:        "u64"
+    refund:     "u64"
+  ze:
+    proof:      "bytes32 | receipt.seal"
+    trace_hash: "bytes32"
+    feh:        "bytes32"
+    dage_root:  "bytes32"
+  timestamp:    "u64"
+  actor_id:     "AID"
+```
+
+---
+*CSA | CANON_SEALED | 2026-03-31 | ref: ha:/k/rc/240*

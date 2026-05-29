@@ -1,0 +1,344 @@
+---
+header:
+  id: SMF://rda.hkt-lite.promotion-authority.v1.0
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CSA→CRD
+  domain: knowledge.governance.promotion
+  source_ref: "T:/docs/rda/hkt-lite/HKT-lite Integration Design-v1.2.html"
+  location: "ha:/.know/rda/hkt-lite/10-promotion-authority.ail"
+  created: "2026-02-27"
+  sealed: false
+  tags: [hkt-lite, promotion, authority, signature, ed25519, lifecycle, aia-compliance]
+---
+
+# HKT Lite Promotion Authority & AIA Compliance Spec v1.0
+
+Đặc tả hoàn chỉnh cho **Promotion Authority** (minimal signature scheme)
+và **AIA Compliance Scoring** — hai cơ chế đảm bảo lifecycle governance
+không bị bypass và AIA không vượt quyền HI.
+
+## I. Promotion Authority Spec
+
+### 1.1 Overview
+
+Promotion = hành động chuyển draft (v0.0.x) thành release (v0.1.0)
+hoặc canon (v1.0.0). Yêu cầu **explicit authority key** từ HI/HIA.
+
+```
+Draft v0.0.x  ──[HI sign]──►  Release v0.1.0
+Release v0.1.0 ─[HIA sign]──►  Canon v1.0.0
+Canon v1.0.0   ─[HIA + vote]─►  Major v2.0.0+
+```
+
+### 1.2 Signature Scheme (Minimal — Ed25519)
+
+Chọn **Ed25519** vì: nhỏ (32-byte key, 64-byte sig), nhanh, deterministic,
+không có random nonce drift.
+
+```rust
+pub struct PromotionAuthority {
+    pub key_fingerprint: [u8; 8],   // last 8 bytes of public key
+    pub public_key:      [u8; 32],  // Ed25519 public key
+    pub role:            ActorRole, // HI hoặc HIA
+}
+
+pub struct PromotionProof {
+    pub header_id:     String,
+    pub from_version:  String,      // e.g. "0.0.3"
+    pub to_version:    String,      // e.g. "0.1.0"
+    pub doc_hash:      [u8; 32],    // SHA3-256 of source draft
+    pub promoted_at:   u64,         // Unix epoch
+    pub authority_sig: [u8; 64],    // Ed25519 sig
+    pub key_hint:      [u8; 8],     // fingerprint để tra cứu key
+}
+```
+
+### 1.3 Signing Flow
+
+```rust
+/// Tạo PromotionProof — HI/HIA ký
+pub fn sign_promotion(
+    authority: &PromotionAuthority,
+    secret_key: &[u8; 64],   // Ed25519 secret (32-byte seed || 32-byte pub)
+    header_id:  &str,
+    from_ver:   &str,
+    to_ver:     &str,
+    doc_hash:   [u8; 32],
+) -> PromotionProof {
+    // Message = header_id || ":" || from_ver || "->" || to_ver || doc_hash
+    let mut msg = Vec::new();
+    msg.extend_from_slice(header_id.as_bytes());
+    msg.push(b':');
+    msg.extend_from_slice(from_ver.as_bytes());
+    msg.extend_from_slice(b"->");
+    msg.extend_from_slice(to_ver.as_bytes());
+    msg.extend_from_slice(&doc_hash);
+
+    let sig = ed25519_sign(secret_key, &msg);
+
+    PromotionProof {
+        header_id:     header_id.to_string(),
+        from_version:  from_ver.to_string(),
+        to_version:    to_ver.to_string(),
+        doc_hash,
+        promoted_at:   current_epoch(),
+        authority_sig: sig,
+        key_hint:      authority.key_fingerprint,
+    }
+}
+```
+
+### 1.4 Verification Flow
+
+```rust
+pub fn verify_promotion_proof(
+    proof:          &PromotionProof,
+    authority_keys: &HashMap<[u8;8], PromotionAuthority>,
+) -> Result<(), PromotionError> {
+    // 1. Lookup authority key by fingerprint
+    let authority = authority_keys.get(&proof.key_hint)
+        .ok_or(PromotionError::UnknownAuthority)?;
+
+    // 2. Check role meets version requirement
+    validate_role_for_version(&authority.role, &proof.to_version)?;
+
+    // 3. Reconstruct message
+    let mut msg = Vec::new();
+    msg.extend_from_slice(proof.header_id.as_bytes());
+    msg.push(b':');
+    msg.extend_from_slice(proof.from_version.as_bytes());
+    msg.extend_from_slice(b"->");
+    msg.extend_from_slice(proof.to_version.as_bytes());
+    msg.extend_from_slice(&proof.doc_hash);
+
+    // 4. Verify Ed25519 signature
+    ed25519_verify(&authority.public_key, &msg, &proof.authority_sig)
+        .map_err(|_| PromotionError::InvalidSignature)?;
+
+    Ok(())
+}
+
+fn validate_role_for_version(
+    role: &ActorRole,
+    to_version: &str,
+) -> Result<(), PromotionError> {
+    let (major, minor, _) = parse_semver(to_version)?;
+    match (major, minor, role) {
+        (0, 1, ActorRole::HI | ActorRole::HIA) => Ok(()),   // v0.1.x
+        (1, 0, ActorRole::HIA) => Ok(()),                   // v1.0.0
+        (m, 0, ActorRole::HIA) if m >= 2 => Ok(()),         // v2.0.0+
+        _ => Err(PromotionError::InsufficientRole {
+            required: required_role_for(major),
+            found: role.clone(),
+        }),
+    }
+}
+```
+
+### 1.5 CLI Interface
+
+```bash
+# Promote draft → release (HI action)
+hkt promote <header_id> \
+    --from v0.0.3 \
+    --to   v0.1.0 \
+    --authority-key <path_to_hi_key.pem>
+
+# Seal release → canon (HIA action)  
+hkt seal <header_id> \
+    --version v1.0.0 \
+    --authority-key <path_to_hia_key.pem>
+
+# Verify promotion proof
+hkt verify-proof <proof_file.json>
+```
+
+### 1.6 Key Management
+
+```yaml
+entity:
+  name: AuthorityKeyStore
+  fields:
+    storage:
+      type: string
+      value: "Windows Credential Manager hoặc encrypted file"
+    hi_key_path:
+      type: string
+      value: "%APPDATA%/T3G/HKT Lite/keys/hi_authority.pem"
+    hia_key_path:
+      type: string
+      value: "%APPDATA%/T3G/HKT Lite/keys/hia_authority.pem"
+    key_format:
+      type: string
+      value: "Ed25519 PEM (PKCS#8)"
+    rotation_policy:
+      type: string
+      value: "Manual, không tự động rotate — HIA quyết định"
+```
+
+## II. AIA Compliance Scoring Engine
+
+### 2.1 Mục đích
+
+Compliance Score đo mức độ AIA tuân thủ governance rules trong một
+phiên làm việc. Không phải để phạt mà để **detect drift** sớm và
+alert HI trước khi scope violation xảy ra.
+
+### 2.2 Scoring Schema
+
+```yaml
+entity:
+  name: AIAComplianceScore
+  fields:
+    session_id:
+      type: string
+    afc_code:
+      type: u32
+    scored_at:
+      type: u64
+    total_actions:
+      type: u32
+    violations:
+      type: u32
+    score:
+      type: f32      # 0.0 - 100.0
+    tier:
+      type: enum<COMPLIANT|WATCH|WARNING|CRITICAL>
+    details:
+      type: array<ViolationDetail>
+```
+
+### 2.3 Scoring Rules
+
+```yaml
+entity:
+  name: ComplianceRuleSet
+  fields:
+    rule_no_self_promote:
+      type: bool
+      label: "AIA không tự promote (−30 điểm/vi phạm)"
+      weight: 30
+    rule_no_intent_change:
+      type: bool
+      label: "AIA không thay đổi intent của canon (−20 điểm)"
+      weight: 20
+    rule_scope_limit:
+      type: bool
+      label: "AIA chỉ refine trong allowed_scope (−15 điểm)"
+      weight: 15
+    rule_no_cross_domain:
+      type: bool
+      label: "AIA không cross-reference domain ngoài phạm vi (−10 điểm)"
+      weight: 10
+    rule_version_format:
+      type: bool
+      label: "Đúng format v0.0.x cho drafts (−5 điểm)"
+      weight: 5
+```
+
+### 2.4 Score Tiers
+
+```rust
+pub fn compute_tier(score: f32) -> ComplianceTier {
+    match score as u32 {
+        90..=100 => ComplianceTier::Compliant,
+        70..=89  => ComplianceTier::Watch,
+        50..=69  => ComplianceTier::Warning,
+        _        => ComplianceTier::Critical,
+    }
+}
+```
+
+| Tier | Score | Action |
+|------|-------|--------|
+| COMPLIANT | 90-100 | Bình thường |
+| WATCH | 70-89 | Log, HI được notify |
+| WARNING | 50-69 | HI phải review trước khi promote |
+| CRITICAL | <50 | Block promotion cho đến khi HI clear |
+
+### 2.5 AIA Editor Ruleset (AIL)
+
+```yaml
+entity:
+  name: AIAEditorRuleSet
+  fields:
+    rule_id:
+      type: string
+    applies_to_domain:
+      type: string
+    refine_scope:
+      type: enum<LANGUAGE|STRUCTURE|ALIGNMENT|CROSS_REF>
+      label: "Phạm vi được phép chỉnh sửa"
+    allow_intent_change:
+      type: bool
+      default: false
+      label: "Có được phép thay đổi intent không"
+    allow_cross_domain_ref:
+      type: bool
+      default: false
+      label: "Có được phép cross-reference domain khác không"
+    max_draft_iterations:
+      type: u32
+      default: 10
+      label: "Số lần iterate tối đa trong 72h"
+```
+
+### 2.6 72h Cycle Integration
+
+```
+AIA session start
+  │
+  ├── Load EditorRuleSet cho domain
+  ├── Init ComplianceScore (100.0)
+  │
+  ├── [Draft loop — max 72h]
+  │    ├── AIA action → check GovernanceGuard
+  │    ├── Nếu violation → deduct score + log ViolationDetail
+  │    └── Nếu score < 50 → block + notify HI
+  │
+  └── Session end → persist ComplianceScore to audit log
+```
+
+## III. Version Governance Summary
+
+```yaml
+entity:
+  name: VersionGovernance
+  fields:
+    v0_0_x:
+      authority: AIA
+      meaning: "Draft iteration"
+      promotion_requires: HI key
+    v0_1_0:
+      authority: HI
+      meaning: "Reviewed release"
+      promotion_requires: HIA key
+    v1_0_0:
+      authority: HIA
+      meaning: "Canon"
+      promotion_requires: "HIA + 2 reviewers (Git PR)"
+    v2_0_0_plus:
+      authority: HIA
+      meaning: "Major structural shift"
+      promotion_requires: "HIA + governance vote"
+```
+
+## IV. MTO Table
+
+| VI | EN | Context |
+|---|---|---|
+| Thăng cấp | Promote / Promotion | Lifecycle |
+| Thẩm quyền tối thiểu | Minimal authority | Security |
+| Điểm tuân thủ | Compliance score | Governance |
+| Vi phạm | Violation | Compliance |
+| Vòng lặp 72h | 72h cycle | Workflow |
+| Luân chuyển khóa | Key rotation | Security |
+
+## V. Summary
+
+Promotion Authority = **Ed25519 minimal scheme**, HI ký release, HIA ký canon.
+AIA Compliance Score = **0-100 điểm**, 4 tiers, block promotion khi CRITICAL.
+CLI `hkt promote` là điểm vào duy nhất cho promotion — không có đường nào khác.

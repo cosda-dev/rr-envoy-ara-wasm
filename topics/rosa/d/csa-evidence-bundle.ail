@@ -1,0 +1,243 @@
+# ROSA: Evidence Bundle & Proof Model
+# SMF://csa.rosa-evidence.v1.0
+# LOCALE: vi-85
+
+---
+
+## Purpose
+
+An **EvidenceBundle** is a cryptographically sealed audit package containing:
+- Original intent (ActorEnvelope)
+- Authority verification
+- Governance decision
+- Execution result
+- Causality proof
+
+**Key Property**: Once sealed, immutable. Provides civilization-grade audit trail.
+
+---
+
+## Bundle Structure
+
+```yaml
+EvidenceBundle:
+  bundle_id: Hash256                    # Unique identifier
+  actor_envelope: ActorEnvelope         # Original intent
+  
+  # Verdicts
+  authority_verdict: AuthorityVerdict   # ACE/HKCS/ARM result
+  governance_decision: GovernanceDecision # ACM/RCM/BCA result
+  
+  # Execution
+  reality_result: RealityResult         # Mutation outcome
+  
+  # Causality
+  causality_lineage: Vec<EventID>       # Event chain
+  causality_proof: CausalityChain       # Formal proof
+  
+  # Sealing
+  seal_timestamp: Timestamp
+  seal_signature: Signature             # ROSA runtime signature
+  seal_status: SealStatus               # SEALED | TEMP | REJECTED
+```
+
+---
+
+## Causality Proof
+
+```rust
+struct CausalityChain {
+    /// All actors involved
+    actor_lineage: Vec<ActorID>,
+    
+    /// Event dependencies
+    causality_links: Vec<CausalityLink>,
+    
+    /// TEE-Generated attestation
+    tee_attestation: Signature,
+    
+    /// Time ordering
+    chronological_order: Vec<Timestamp>,
+}
+
+struct CausalityLink {
+    /// Dependent event
+    parent_event: EventID,
+    
+    /// Caused event
+    child_event: EventID,
+    
+    /// Proof of cause
+    proof_type: CausalProofType,
+}
+
+enum CausalProofType {
+    DirectCall,         // Parent directly called child
+    StateWrite,         // Parent mutation triggered child
+    Governance,         // Governance decision caused execution
+    Reactor,            // Reality reactor phase ordering
+}
+```
+
+---
+
+## Immutability Guarantee
+
+```yaml
+sealing_process:
+  1_collect: "Gather all evidence from execution"
+  2_hash: "Create primary hash of bundle"
+  3_sign: "ROSA runtime signs with sealed key"
+  4_store: "Store in Poly Ledger (append-only)"
+  5_distribute: "Replicate via consensus"
+
+invariant_01_immutable:
+  rule: "Once sealed, CANNOT be modified"
+  enforce: "seal_signature fails verification if content changes"
+
+invariant_02_no_deletion:
+  rule: "Once sealed, CANNOT be deleted"
+  enforce: "Poly Ledger in append-only mode"
+
+invariant_03_chain_integrity:
+  rule: "Causality chain CANNOT be broken"
+  enforce: "Hash chain verification blocks attempts"
+
+invariant_04_complete_audit:
+  rule: "All evidence MUST be preserved"
+  enforce: "Reject partial or truncated bundles"
+```
+
+---
+
+## Usage in Governance
+
+EvidenceBundle serves as:
+
+1. **Audit Trail**: Complete record for accountability
+2. **Forensic Evidence**: Restore state or prove violations
+3. **Governance Input**: Governance layer reviews evidence
+4. **Ledger Entry**: Sealed into Poly Ledger
+
+```
+┌─────────────────────────────────────┐
+│    Execution Complete               │
+│    (RealityResult generated)         │
+└────────────┬────────────────────────┘
+             │
+             ↓
+┌─────────────────────────────────────┐
+│  EvidenceBundle Created             │
+│  - Seal timestamp                   │
+│  - Bundle ID                        │
+│  - All verdicts                     │
+└────────────┬────────────────────────┘
+             │
+             ↓
+┌─────────────────────────────────────┐
+│  ROSA Runtime Seals                 │
+│  - Signs with sealed key            │
+│  - Status = SEALED                  │
+└────────────┬────────────────────────┘
+             │
+             ↓
+┌─────────────────────────────────────┐
+│  Store in Poly Ledger               │
+│  (Append-only, replicated)          │
+└─────────────────────────────────────┘
+```
+
+---
+
+## JSON Example
+
+```json
+{
+  "bundle_id": "0x1a2b3c4d5e6f...",
+  "actor_envelope": {
+    "intent_hash": "0x9f8d7c6b5a49...",
+    "actor_id": "alice@alliance.ai",
+    "action": "transfer 100 APA"
+  },
+  "authority_verdict": {
+    "verdict": "APPROVED",
+    "authority_level": 1.0,
+    "ace_verdict": true,
+    "hkcs_verdict": true,
+    "arm_verdict": true
+  },
+  "governance_decision": {
+    "verdict": true,
+    "consensus_score": 0.95
+  },
+  "reality_result": {
+    "reactor_id": 42,
+    "execution_outcome": "Success",
+    "mutations": [
+      {
+        "object_id": 1001,
+        "field": "balance",
+        "before": 1000,
+        "after": 900
+      }
+    ]
+  },
+  "causality_proof": {
+    "actor_lineage": ["alice@alliance.ai", "transfer-executor", "ledger-service"],
+    "tee_attestation": "0x..."
+  },
+  "seal_status": "SEALED",
+  "seal_timestamp": 1709741000000,
+  "seal_signature": "0x..."
+}
+```
+
+---
+
+## Poly Ledger Integration
+
+Each sealed EvidenceBundle becomes a **ledger entry**:
+
+```yaml
+poly_ledger:
+  entry_type: "EXECUTION_EVIDENCE"
+  bundle_id: "0x1a2b3c4d5e6f..."
+  timestamp: 1709741000000
+  hash: "0x..." # Merkle tree position
+  
+  search_indexes:
+    by_actor: "alice@alliance.ai"
+    by_object: "1001"
+    by_time: [1709741000, 1709741001]
+    by_cause: "governance_decision_42"
+```
+
+---
+
+## Forensic Queries
+
+```yaml
+# Audit trail for actor
+query: "All bundles for alice@alliance.ai"
+result: "Vec<EvidenceBundle>"
+
+# State reconstruction
+query: "Mutations for object 1001 from time T1 to T2"
+result: "Vec<Mutation> with causality proof"
+
+# Violation detection
+query: "Bundles violating right INV-01"
+result: "Vec<(EvidenceBundle, ViolationType)>"
+
+# Causality analysis
+query: "Events caused by governance decision 42"
+result: "Vec<(EventID, ChainProof)>"
+```
+
+---
+
+## Cross-References
+
+- [DataTypes](./csa-datatypes.ail)
+- [Reality Reactor](../x/csa-executor-design.ail)
+- [Poly Ledger](../g/csa-governance-decision.ail)

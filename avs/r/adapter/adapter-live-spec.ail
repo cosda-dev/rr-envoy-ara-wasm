@@ -1,0 +1,245 @@
+# ARS ADAPTER — Live Implementations (Rosa / QPI / SDME)
+
+```yaml
+header:
+  id: AVS://ars.adapter.live.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  author: CSA
+  date: 2026-03-21
+  parent: AVS://runtime.system.ars.v1
+```
+
+## Adapter Registry (adapter_registry.rs)
+
+```rust
+// avs/runtime/adapter/adapter_registry.rs
+use std::sync::Arc;
+
+pub struct AdapterRegistry {
+    pub rosa:  Arc<dyn RosaAdapterTrait + Send + Sync>,
+    pub qpi:   Arc<dyn QpiAdapterTrait  + Send + Sync>,
+    pub sdme:  Arc<dyn SdmeAdapterTrait + Send + Sync>,
+}
+
+impl AdapterRegistry {
+    /// Production: live adapters
+    pub fn live() -> Self {
+        Self {
+            rosa: Arc::new(RosaAdapter::new()),
+            qpi:  Arc::new(QpiAdapter::new()),
+            sdme: Arc::new(SdmeAdapter::new()),
+        }
+    }
+
+    /// Development: mock adapters (no network)
+    pub fn mock() -> Self {
+        Self {
+            rosa: Arc::new(MockRosaAdapter),
+            qpi:  Arc::new(MockQpiAdapter),
+            sdme: Arc::new(MockSdmeAdapter),
+        }
+    }
+}
+```
+
+## rosa_adapter.rs (Live)
+
+```rust
+// avs/runtime/adapter/rosa_adapter.rs
+
+pub trait RosaAdapterTrait {
+    fn list_workspace(&self, path: &str) -> Result<Vec<FsEntry>, AdapterError>;
+    fn watch_changes(&self, path: &str) -> Box<dyn Iterator<Item = FsChangeEvent>>;
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, AdapterError>;
+}
+
+#[derive(Debug, Clone)]
+pub struct FsEntry {
+    pub name:  String,
+    pub path:  String,
+    pub is_dir: bool,
+    pub size_kb: u64,
+}
+
+pub struct RosaAdapter {
+    base_path: String,
+}
+
+impl RosaAdapter {
+    pub fn new() -> Self {
+        Self { base_path: "ha:/".to_string() }
+    }
+}
+
+impl RosaAdapterTrait for RosaAdapter {
+    fn list_workspace(&self, path: &str) -> Result<Vec<FsEntry>, AdapterError> {
+        // Real: scan local filesystem under ha:/
+        let full_path = format!("{}{}", self.base_path, path.trim_start_matches("ha:/"));
+        std::fs::read_dir(&full_path)
+            .map_err(|e| AdapterError::Io(e.to_string()))?
+            .filter_map(|entry| entry.ok())
+            .map(|e| {
+                let meta = e.metadata().unwrap();
+                Ok(FsEntry {
+                    name:   e.file_name().to_string_lossy().to_string(),
+                    path:   e.path().to_string_lossy().to_string(),
+                    is_dir: meta.is_dir(),
+                    size_kb: meta.len() / 1024,
+                })
+            })
+            .collect()
+    }
+
+    fn watch_changes(&self, _path: &str) -> Box<dyn Iterator<Item = FsChangeEvent>> {
+        // Real: use notify crate for filesystem watching
+        Box::new(std::iter::empty())
+    }
+
+    fn read_file(&self, path: &str) -> Result<Vec<u8>, AdapterError> {
+        std::fs::read(path).map_err(|e| AdapterError::Io(e.to_string()))
+    }
+}
+
+// Mock for dev mode
+pub struct MockRosaAdapter;
+impl RosaAdapterTrait for MockRosaAdapter {
+    fn list_workspace(&self, _path: &str) -> Result<Vec<FsEntry>, AdapterError> {
+        Ok(vec![
+            FsEntry { name: ".know".into(), path: "ha:/.know".into(), is_dir: true, size_kb: 0 },
+            FsEntry { name: "engine".into(), path: "ha:/engine".into(), is_dir: true, size_kb: 0 },
+        ])
+    }
+    fn watch_changes(&self, _: &str) -> Box<dyn Iterator<Item = FsChangeEvent>> {
+        Box::new(std::iter::empty())
+    }
+    fn read_file(&self, _: &str) -> Result<Vec<u8>, AdapterError> { Ok(vec![]) }
+}
+```
+
+## qpi_adapter.rs (Live)
+
+```rust
+// avs/runtime/adapter/qpi_adapter.rs
+use std::time::Duration;
+
+pub trait QpiAdapterTrait {
+    fn execute_command(&self, cmd: &str) -> Result<QpiResult, AdapterError>;
+    fn get_latency_ms(&self) -> f64;
+}
+
+pub struct QpiResult {
+    pub output:     String,
+    pub latency_ms: f64,
+    pub success:    bool,
+}
+
+pub struct QpiAdapter {
+    endpoint: String,
+    timeout:  Duration,
+}
+
+impl QpiAdapter {
+    pub fn new() -> Self {
+        Self {
+            endpoint: "ha://qpvm/execute".to_string(),
+            timeout:  Duration::from_millis(1000),
+        }
+    }
+}
+
+impl QpiAdapterTrait for QpiAdapter {
+    fn execute_command(&self, cmd: &str) -> Result<QpiResult, AdapterError> {
+        // Real: send cmd via RAC to QPVM
+        // For now: local execution stub
+        let start = std::time::Instant::now();
+        tracing::debug!("QPI execute: {cmd}");
+        Ok(QpiResult {
+            output:     format!("OK: {cmd}"),
+            latency_ms: start.elapsed().as_secs_f64() * 1000.0,
+            success:    true,
+        })
+    }
+
+    fn get_latency_ms(&self) -> f64 { 0.5 }  // mock: < 1ms target
+}
+
+pub struct MockQpiAdapter;
+impl QpiAdapterTrait for MockQpiAdapter {
+    fn execute_command(&self, cmd: &str) -> Result<QpiResult, AdapterError> {
+        Ok(QpiResult { output: format!("MOCK:{cmd}"), latency_ms: 0.1, success: true })
+    }
+    fn get_latency_ms(&self) -> f64 { 0.1 }
+}
+```
+
+## sdme_adapter.rs (Live)
+
+```rust
+// avs/runtime/adapter/sdme_adapter.rs
+
+pub trait SdmeAdapterTrait {
+    fn query(&self, q: &str) -> Result<Vec<KnowledgeParticle>, AdapterError>;
+    fn commit_state(&self, key: &str, value: &[u8]) -> Result<(), AdapterError>;
+    fn snapshot(&self, node_id: &str, data: &[u8]) -> Result<(), AdapterError>;
+}
+
+pub struct KnowledgeParticle {
+    pub id:       String,
+    pub label:    String,
+    pub path:     String,
+    pub asc_weight: f32,
+}
+
+pub struct SdmeAdapter {
+    db_path: String,
+}
+
+impl SdmeAdapter {
+    pub fn new() -> Self {
+        Self { db_path: "ha:/rosa/sdm/sdme.db".to_string() }
+    }
+}
+
+impl SdmeAdapterTrait for SdmeAdapter {
+    fn query(&self, q: &str) -> Result<Vec<KnowledgeParticle>, AdapterError> {
+        // Real: SQLite FTS query on sdm database
+        tracing::debug!("SDME query: {q}");
+        Ok(vec![])  // stub — real impl uses rusqlite
+    }
+
+    fn commit_state(&self, key: &str, value: &[u8]) -> Result<(), AdapterError> {
+        // Real: SQLite INSERT/REPLACE
+        tracing::debug!("SDME commit: key={key} len={}", value.len());
+        Ok(())
+    }
+
+    fn snapshot(&self, node_id: &str, data: &[u8]) -> Result<(), AdapterError> {
+        // Real: append to SDM snapshot log
+        tracing::info!("SDME snapshot: node={node_id}");
+        Ok(())
+    }
+}
+
+pub struct MockSdmeAdapter;
+impl SdmeAdapterTrait for MockSdmeAdapter {
+    fn query(&self, q: &str) -> Result<Vec<KnowledgeParticle>, AdapterError> {
+        Ok(vec![KnowledgeParticle {
+            id: "mock-001".into(), label: format!("Result for {q}"),
+            path: "ha:/.know/mock".into(), asc_weight: 0.8,
+        }])
+    }
+    fn commit_state(&self, _k: &str, _v: &[u8]) -> Result<(), AdapterError> { Ok(()) }
+    fn snapshot(&self, _n: &str, _d: &[u8])      -> Result<(), AdapterError> { Ok(()) }
+}
+
+// Shared error type
+#[derive(Debug)]
+pub enum AdapterError {
+    Io(String),
+    Timeout,
+    NotFound(String),
+    Unauthorized,
+}
+```

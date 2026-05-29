@@ -1,0 +1,115 @@
+---
+header:
+  id: AVS://hooks.kernel.v1
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  locale: vi-85
+  version: 1.0.0
+---
+
+# Surface Hook Kernel Canon (SHK) v1.0
+
+## Tổng quan
+
+**SHK** là governance kernel của AVS Surface Runtime. Mọi artifact execution phải đi qua SHK để intercept, verify và enforce policy.
+
+## SHK Responsibilities
+
+```yaml
+responsibilities:
+  hook_registry: Quản lý toàn bộ hooks
+  hook_dispatch: Kích hoạt hooks
+  policy_enforcement: Áp dụng rules
+  runtime_guard: Bảo vệ runtime
+```
+
+## Hook Events
+
+```yaml
+hook_events:
+  artifact_resolve: Resolve artifact graph
+  artifact_load: Load artifact payload
+  artifact_execute: Execute artifact
+  artifact_resource: Access resources
+  artifact_render: Render UI
+```
+
+## Hook Lifecycle
+
+```yaml
+lifecycle_stages:
+  pre_resolve: Before resolution
+  post_resolve: After resolution
+  pre_load: Before load
+  post_load: After load
+  pre_execute: Before execution
+  post_execute: After execution
+  pre_resource: Before resource access
+  post_resource: After resource access
+```
+
+## Hook Priority System
+
+```yaml
+priority:
+  core: 1 (cannot override)
+  system: 2 (override by core only)
+  organization: 3
+  local: 4 (lowest)
+  
+principle: "Core always wins"
+```
+
+## Hook Dispatch Pipeline
+
+```
+Event triggered
+   ↓
+Find hooks
+   ↓
+Sort by priority
+   ↓
+Execute hooks
+   ↓
+Aggregate decision
+```
+
+## Hook ABI
+
+```yaml
+hook_input:
+  - event_context
+  - artifact_metadata
+  - runtime_state
+  - resource_request
+
+hook_output:
+  - decision: allow | deny | modify | observe
+  - reason: string
+  - log_entry: object
+```
+
+## Hook Isolation
+
+```yaml
+restrictions:
+  cannot:
+    - Modify artifact
+    - Modify runtime core
+    - Access undeclared resources
+    
+  can:
+    - Inspect context
+    - Return decision
+    - Emit logs
+```
+
+## Canonical Principles
+
+1. Hook Before Execution
+2. Policy Before Action
+3. Runtime Protected by Kernel
+4. Extension Without Modification
+
+---
+**Canon ID:** `RC://avs.hook-kernel.v1.0.canon`

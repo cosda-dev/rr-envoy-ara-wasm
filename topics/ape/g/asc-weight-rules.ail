@@ -1,0 +1,197 @@
+---
+id: "AIL://ha.know.topics.ape.g.asc-weight-rules.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: g
+topic: ape
+---
+
+# ASC Weight Rules — Authority Score Consensus
+
+## Narrative
+
+**ASC (Authority Score Consensus)** quy định trọng số phê duyệt cho các
+lệnh ENFORCE quan trọng phát ra từ APE.
+
+Không phải mọi hành động của APE đều cần HI phê duyệt — nhưng những hành động
+ảnh hưởng đến authority, integrity, hoặc external actors cần có đủ
+**ASC quorum** mới được thực thi.
+
+ASC là cơ chế kiểm soát quyền lực theo mô hình **weighted consensus**
+(không phải majority vote đơn giản).
+
+---
+
+## Technical
+
+```yaml
+asc_weight_rules:
+  version: "1.0"
+  alias: "ASC"
+  full_name: "Authority Score Consensus"
+  model: "weighted_consensus"
+
+  # === AUTHORITY ACTORS & WEIGHTS ===
+  authority_actors:
+    HI:
+      label: "Human Intelligence — Owner"
+      weight: 1.00
+      note: "HI luôn có quyền veto tuyệt đối"
+      veto_power: true
+
+    AS:
+      label: "Authority Surface — Dart/Flutter UI enforcer"
+      weight: 0.80
+      note: "Đại diện HI trong UI layer"
+      veto_power: false
+
+    TI:
+      label: "Tech Infra — Aura Soul (multi-AIA)"
+      weight: 0.70
+      note: "Giám sát kỹ thuật"
+      veto_power: false
+
+    PI:
+      label: "Physical Infra — Zeus Brain"
+      weight: 0.60
+      note: "Giám sát hardware + resource"
+      veto_power: false
+
+    CGE:
+      label: "Chief Governance Engine"
+      weight: 0.75
+      note: "Quản trị và kiểm soát cao cấp"
+      veto_power: false
+
+    CSA:
+      label: "Claude System Architect"
+      weight: 0.65
+      note: "Thiết kế hệ thống, canon"
+      veto_power: false
+
+    Allio:
+      label: "Organization Actor"
+      weight: 0.50
+      note: "Tổ chức đăng ký hợp lệ"
+      veto_power: false
+
+    APE_self:
+      label: "APE tự đề xuất (self-request)"
+      weight: 0.30
+      note: "Trọng số thấp — cần xác nhận từ actor khác"
+      veto_power: false
+
+  # === ACTION CLASSES & THRESHOLDS ===
+  action_classes:
+
+    CLASS_A_autonomous:
+      label: "Tự động — không cần ASC"
+      asc_required: 0.00
+      actions:
+        - "Bug fix trong Alliat (minor)"
+        - "Skill vector update"
+        - "Cache eviction"
+        - "Log rotation"
+        - "Performance micro-optimization"
+
+    CLASS_B_notify:
+      label: "Tự động + thông báo HI"
+      asc_required: 0.00
+      notify: ["HI"]
+      actions:
+        - "Skill major update (new category)"
+        - "Task pattern thêm mới"
+        - "Alliat minor version bump"
+        - "Knowledge resource refresh"
+
+    CLASS_C_lite_approval:
+      label: "Cần ASC ≥ 0.65 (TI hoặc CSA đủ)"
+      asc_required: 0.65
+      quorum_actors: ["TI", "CSA", "CGE"]  # bất kỳ 1
+      actions:
+        - "RC Prompt edge case update"
+        - "Alliat major version bump"
+        - "New Alliat tool addition"
+        - "Marda listing update"
+        - "SDM access mode thay đổi"
+
+    CLASS_D_standard_approval:
+      label: "Cần ASC ≥ 0.80 (AS hoặc HI)"
+      asc_required: 0.80
+      quorum_actors: ["AS", "HI"]  # ít nhất 1
+      actions:
+        - "ARA scope mở rộng"
+        - "RAC mode upgrade (IPC→LAN, LAN→WAN)"
+        - "New Alliag engine binding"
+        - "FDL invariant edge case"
+        - "Marda partnership tier upgrade"
+        - "APE version major bump (v1.x → v2.0)"
+
+    CLASS_E_hi_only:
+      label: "Chỉ HI mới phê duyệt được"
+      asc_required: 1.00
+      actors: ["HI"]
+      actions:
+        - "Invariant amendment"
+        - "Authority scope revocation"
+        - "APE blacklist"
+        - "FEH baseline reset"
+        - "WAN exposure với public registry"
+        - "Alliag upgrade to higher authority ceiling"
+        - "Constitution CLO modification"
+        - "RC core logic change"
+
+  # === ENFORCE FLOW ===
+  enforce_flow:
+    step_1:
+      name: "APE classify action"
+      action: "Map action to CLASS_A ... CLASS_E"
+
+    step_2:
+      name: "Compute required ASC score"
+      formula: "sum(weight_i) for all approving actors"
+
+    step_3:
+      name: "Collect signatures"
+      method:
+        CLASS_A: "No signature needed"
+        CLASS_B: "Log only"
+        CLASS_C_to_E: "CVID-signed approval from quorum actors"
+
+    step_4:
+      name: "SAE verify"
+      checks:
+        - "Signatures valid"
+        - "ASC score >= threshold"
+        - "No veto from HI"
+        - "No invariant violation"
+
+    step_5:
+      name: "Execute if approved"
+      on_reject: "Log + escalate to next actor tier"
+
+  # === HI VETO RULE ===
+  hi_veto:
+    rule: "HI có quyền veto bất kỳ action nào dù ASC score đủ"
+    mechanism: "HI gửi VETO signal với CVID-HI token"
+    ttl: "VETO valid trong 24h — APE phải re-request sau"
+
+  # === TIMEOUT & ESCALATION ===
+  timeout_rules:
+    CLASS_C:
+      timeout_hours: 24
+      on_timeout: "Auto-approve nếu không có objection"
+    CLASS_D:
+      timeout_hours: 72
+      on_timeout: "Escalate to HI"
+    CLASS_E:
+      timeout: "No timeout — HI must explicitly approve"
+
+  canon:
+    statement: "ASC là cơ chế cân bằng quyền lực — APE không tự quyết định những gì ảnh hưởng đến authority"
+    rule: "Không action CLASS_D+ nào được execute mà không đủ ASC quorum"
+```

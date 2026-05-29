@@ -1,0 +1,282 @@
+# RFN: rcme.sdm.hot_cache — Identity & Blueprint
+# Canon Spec | CSA-sealed | RCME State/Delta Memory Hot Cache
+
+```yaml
+header:
+  id: RFN://rcme.sdm.hot_cache.v1.0
+  intent: DECLARE_SCHEMA
+  status: CANONICAL
+  version: "1.0.0"
+  locale: vi-85
+  layer: engine.me.rcme
+  authority: CSA → CGE
+  seal_required: true
+  date: 2026-03-10
+```
+
+---
+
+## I. IDENTITY
+
+```yaml
+rfn_identity:
+  name: "rcme.sdm.hot_cache"
+  type: rfn
+  role: "Bộ nhớ thực thi siêu tốc — SDM Hot Cache Layer"
+  
+  tagline: >
+    Layer bộ nhớ tốc độ cao cho RCME execution pipeline:
+    cache RC artifacts đã verify, execution plans đã build,
+    delta_buffers in-flight, và sealed results chờ emit.
+    Là cầu nối tốc độ giữa rcme.orch.boot và RCVM Dispatcher.
+  
+  sdm_meaning: "State Delta Memory — không phải generic cache"
+  
+  slot_binding: "ha/e/rr/me/rcme/core/sdm"
+  authority_mode: "ara"       # Actor-Right Actions — không cần asc level
+  priority: "P0"
+  execution_class: "deterministic"
+  complexity_class: "C1"
+  energy_limit: 2000          # AEP units
+  
+  memory_model: >
+    Hot cache là gravitational well (theo Rosa RMB model):
+    Mọi execution artifacts bị hút vào SDM trong suốt vòng đời
+    của một composite execution. Khi execution kết thúc →
+    SDM purge toàn bộ (zero-copy eviction).
+```
+
+---
+
+## II. SDM ZONES
+
+```yaml
+sdm_zones:
+  
+  zone_A_artifact_cache:
+    name: "Verified RC Artifact Cache"
+    stores: "LoadedRC objects đã verify seal"
+    key: "rc_id (Hash256)"
+    ttl: "1 execution epoch"
+    eviction: "On execution complete hoặc ABORTED"
+    max_entries: 64
+    purpose: "Tránh re-verify cùng RC artifact nhiều lần"
+  
+  zone_B_execution_plan:
+    name: "Execution Plan Cache"
+    stores: "TopologicalOrder + ParallelGroups từ rcme.orch.boot"
+    key: "composite_rc_id"
+    ttl: "1 execution epoch"
+    eviction: "On execution complete"
+    max_entries: 1  # Mỗi composite execution có 1 plan
+    purpose: "RCVM Dispatcher đọc plan từ đây"
+  
+  zone_C_delta_buffer:
+    name: "In-flight Delta Buffer"
+    stores: "Staged mutations từ RCVM (DELTA_SET / DELTA_DELETE instructions)"
+    key: "branch_rc_id + instruction_counter"
+    commit_trigger: "Branch COMPLETED + postcondition PASS"
+    rollback_trigger: "Branch ABORTED"
+    isolation: "Mỗi branch có delta_buffer riêng — không share"
+    purpose: "Staged writes — không commit tới state cho tới khi safe"
+  
+  zone_D_sealed_results:
+    name: "Sealed Execution Results"
+    stores: "BranchEvidence objects chờ emit lên Poly Ledger"
+    key: "branch_rc_id"
+    eviction: "On emit confirmed"
+    max_retention: "100 blocks (safety window)"
+    purpose: "Buffer trước khi Poly Ledger writer pick up"
+  
+  zone_E_oracle_snapshots:
+    name: "Oracle Data Snapshots"
+    stores: "Sealed RC-K oracle payloads đã inject"
+    key: "oracle_ref_hash"
+    ttl: "1 execution epoch"
+    eviction: "On execution complete"
+    purpose: "Replay support — oracle values tại thời điểm execute"
+```
+
+---
+
+## III. IPO CONTRACT
+
+```yaml
+ipo_contract:
+
+  input_schema:
+    sdm_operation:
+      type: "SDMOp"
+      variants:
+        CACHE_ARTIFACT:
+          rc_id: Hash256
+          loaded_rc: LoadedRC
+        
+        STORE_PLAN:
+          composite_rc_id: Hash256
+          execution_plan: ExecutionPlan
+        
+        WRITE_DELTA:
+          branch_rc_id: Hash256
+          delta_entry: DeltaEntry
+        
+        COMMIT_DELTA:
+          branch_rc_id: Hash256
+        
+        ROLLBACK_DELTA:
+          branch_rc_id: Hash256
+          reason: AbortReason
+        
+        STORE_RESULT:
+          branch_rc_id: Hash256
+          evidence: BranchEvidence
+        
+        CACHE_ORACLE:
+          oracle_ref_hash: Hash256
+          payload: SealedOraclePayload
+        
+        PURGE_ALL:
+          composite_rc_id: Hash256
+          reason: "COMPLETED | ABORTED"
+
+  output_schema:
+    sdm_response:
+      type: "SDMResponse"
+      fields:
+        op_status: "OK | REJECTED | ZONE_FULL | TTL_EXPIRED"
+        cached_hit: bool
+        zone: "A | B | C | D | E"
+        entry_key: "Hash256 | null"
+```
+
+---
+
+## IV. PEG CONTRACT
+
+```yaml
+peg_contract:
+  port:
+    accepts: "SDMOp từ rcme.orch.boot, RCVM Dispatcher, Seal Aggregator"
+    concurrent_writers: "Nhiều branches write zone_C đồng thời — OK (branch-isolated)"
+  
+  execute:
+    CACHE_ARTIFACT:
+      check: "Seal đã verify (từ rcme.orch.boot) — SDM KHÔNG re-verify"
+      action: "Store vào Zone A với TTL binding"
+    
+    STORE_PLAN:
+      action: "Overwrite Zone B (chỉ 1 plan tại một thời điểm)"
+    
+    WRITE_DELTA:
+      check: "branch_rc_id tồn tại trong Zone A"
+      action: "Append-only write vào Zone C[branch_rc_id]"
+      isolation: "Strict — branch không read delta của branch khác"
+    
+    COMMIT_DELTA:
+      check: "Postcondition đã PASS (từ RCME Execution Coordinator)"
+      action: "Finalize Zone C entry → move to Zone D as evidence"
+    
+    ROLLBACK_DELTA:
+      action: "Wipe Zone C[branch_rc_id] hoàn toàn (zero-fill)"
+    
+    PURGE_ALL:
+      trigger: "Composite execution terminal (COMPLETED | ABORTED)"
+      action: "Zero-fill Zone A, B, C. Keep Zone D until emit confirmed."
+  
+  gate:
+    on_ZONE_FULL: "→ Reject với ZONE_FULL — RCME scale down batch"
+    on_TTL_EXPIRED: "→ Return TTL_EXPIRED — caller phải re-fetch"
+```
+
+---
+
+## V. MEMORY SAFETY RULES
+
+```yaml
+memory_safety:
+  
+  zero_on_eviction:
+    rule: "Mọi eviction đều zero-fill — không leave residual data"
+    rationale: "SDM chứa execution artifacts — không được leak giữa executions"
+  
+  branch_isolation:
+    rule: "Zone C được partitioned per branch_rc_id"
+    enforcement: "RCVM instance chỉ được write vào partition của mình"
+    cross_read: FORBIDDEN
+  
+  no_persistence:
+    rule: "SDM là ephemeral — không persist qua execution boundary"
+    exception: "Zone D giữ sealed evidence cho tới emit confirmed"
+  
+  max_memory_bounds:
+    zone_A: "64 entries × max_rc_size (16KB) = 1MB"
+    zone_B: "1 plan × max_plan_size (4KB)"
+    zone_C: "64 branches × max_delta_size (64KB) = 4MB"
+    zone_D: "256 evidence entries × max_evidence_size (4KB) = 1MB"
+    zone_E: "32 oracle snapshots × max_oracle_size (8KB) = 256KB"
+    total_max: "~6.25MB — fit trong L3 cache cho most hardware"
+```
+
+---
+
+## VI. PARTICLES REQUIRED
+
+```yaml
+particles:
+  
+  cep:
+    - id: "cep:rcme.sdm.hot_cache.core.v1"
+      desc: "Core SDM operations (.wasm)"
+      target: ".wasm"
+      status: SPEC_ONLY
+      rust_requirement: "no_std, fixed-size arena allocator"
+  
+  lip:
+    - id: "lip:rcme.sdm.hot_cache.eviction.v1"
+      desc: "TTL-based eviction + zero-fill logic"
+      status: SPEC_ONLY
+  
+  lip:
+    - id: "lip:rcme.sdm.hot_cache.isolation.v1"
+      desc: "Branch partition isolation enforcement"
+      status: SPEC_ONLY
+```
+
+---
+
+## VII. DEPENDENCIES
+
+```yaml
+dependencies:
+  upstream:
+    - "rcme.orch.boot (STORE_PLAN, CACHE_ARTIFACT)"
+    - "RCVM Dispatcher (WRITE_DELTA per branch)"
+    - "RCME Execution Coordinator (COMMIT_DELTA | ROLLBACK_DELTA)"
+    - "Seal Aggregator (STORE_RESULT)"
+    - "RC-K (CACHE_ORACLE)"
+  
+  downstream:
+    - "RCVM Dispatcher — đọc Zone B (execution plan)"
+    - "RCVM instances — đọc Zone A (artifacts) + write Zone C (deltas)"
+    - "Poly Ledger Writer — pick up Zone D (sealed evidence)"
+    - "Replay Engine — đọc Zone E (oracle snapshots)"
+
+refs:
+  rcme_spec: "SMF://era5.rcme-rcvm.spec.v1.0"
+  rosa_rmb: "Rosa RMB (Reactor Micro Blackhole) — gravitational container model"
+  rc_framework: "SMF://era5.rc-framework.greenpaper.v2.4.0"
+```
+
+---
+
+```yaml
+footer:
+  status: CANONICAL
+  sealed: false
+  spec_author: CSA
+  build_owner: "Alliance Cogen (ha:/e/<partner>/me/rcme/)"
+  build_note: >
+    SPECS ONLY. SDM là memory layer — implementation
+    yêu cầu fixed-size arena allocator (không heap).
+    Phải đảm bảo zero-fill on eviction tại hardware level.
+```

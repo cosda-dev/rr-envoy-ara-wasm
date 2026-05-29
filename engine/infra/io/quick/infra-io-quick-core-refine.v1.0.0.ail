@@ -1,0 +1,243 @@
+---
+header:
+  id: COMET://infra.io.quick.core.v1
+  intent: DEFINE_SYSTEM_ARCHITECTURE
+  status: ACTIVE
+  locale: vi-85
+  version: 1.0.0
+  authority: [CTO, CGE]
+  updated_at: "2026-03-17"
+  source_ref:
+    - "user://chat/2026-03-17"
+    - "ha:/k/cosda/comet/quick/c/quic-fn-teleport.ail"
+---
+
+# INFRA/IO/QUICK — Core Refine v1.0.0
+
+## Narrative (VI)
+
+Quinn hien tai la **transport library (network-centric)**. Comet-Quick can phai tro thanh **execution transport kernel (execution-centric)**.
+
+Refine nay bien QUIC tu:
+
+- gui bytes
+
+thanh:
+
+- **teleport function** (Atrino → Aton)
+
+### Transformation Map (Quinn → Quick)
+
+```yaml
+mapping:
+  quinn_connection: quick_session
+  quinn_stream: fn_channel
+  send_bytes: emit_atrino
+  recv_bytes: receive_aton
+  endpoint: quick_node
+```
+
+### Target Architecture
+
+```
+infra/
+└── io/
+    └── quick/
+        ├── core/           # refined QUIC kernel
+        ├── session/        # connection lifecycle
+        ├── stream/         # fn-channel abstraction
+        ├── teleport/       # fn-teleport API
+        ├── pool/           # connection reuse
+        ├── codec/          # Atrino/Aton encoding
+        └── security/       # TLS + AOP
+```
+
+### Core Module Breakdown
+
+1. **quick::core**
+   - wrap quinn endpoint
+   - enforce config (0-RTT, keep_alive, stream limits)
+   - expose unified API
+
+2. **quick::session**
+   - 0-RTT reuse
+   - keep_alive
+   - multiplex streams
+
+3. **quick::stream (FnChannel)**
+   - 1 stream = 1 teleport
+   - function_execution_lane
+
+4. **quick::teleport**
+   - API: `fn_teleport(actor_id, payload)`
+   - hide stream + session + encoding
+
+5. **quick::pool**
+   - eliminate reconnect
+   - pool key: rna_id (va shard_id trong phase tiep)
+
+6. **quick::codec**
+   - Atrino/Aton encode/decode
+   - format: bincode v1, upgrade path: protobuf/flatbuffers
+
+7. **quick::security**
+   - TLS (rustls)
+   - AOP gates: token verify, RC hash match
+
+### Performance Profile
+
+```yaml
+performance:
+  cold_start:
+    handshake: 1-RTT
+  warm:
+    0rtt: enabled
+  latency_target:
+    local: "<1ms"
+    lan: "<5ms"
+    wan: "<30ms"
+  throughput:
+    streams_per_conn: "10k+"
+```
+
+### Key Refinements over Raw Quinn
+
+| Area | Quinn | Comet-Quick |
+|---|---|---|
+| API | stream-level | function-level |
+| Reuse | manual | built-in pool |
+| Encoding | raw bytes | Atrino/Aton |
+| Routing | external | shard-aware |
+| Security | TLS only | TLS + AOP/RC |
+
+### Critical Insight
+
+Refine nay tao ra "**QUIC as Execution Bus**".
+Khong con la network layer, ma la **Actor transport + Reactor input channel + execution fabric backbone**.
+
+### Integration with Shard Router
+
+```yaml
+flow:
+  router:
+    - resolve RNA
+  quick_pool:
+    - get session
+  teleport:
+    - open fn_channel
+  rr:
+    - execute
+```
+
+### Next Layer (High Value)
+
+1. quick-multiplexer (reuse stream window, batch teleport)
+2. quick-observability (trace CID, latency per stream)
+3. quick-shard-aware-pool (pool keyed by shard_id)
+
+---
+
+## Technical (EN)
+
+### Core Endpoint Wrapper (Sketch)
+
+```rust
+pub struct QuickEndpoint {
+    inner: quinn::Endpoint,
+}
+
+impl QuickEndpoint {
+    pub async fn connect(&self, addr: &str) -> Result<QuickSession> {
+        let conn = self.inner.connect(addr.parse()?, "comet")?.await?;
+        Ok(QuickSession::new(conn))
+    }
+}
+```
+
+### Session → FnChannel
+
+```rust
+pub struct QuickSession {
+    conn: quinn::Connection,
+}
+
+impl QuickSession {
+    pub async fn open_fn_channel(&self) -> Result<FnChannel> {
+        let (send, recv) = self.conn.open_bi().await?;
+        Ok(FnChannel::new(send, recv))
+    }
+}
+```
+
+### FnChannel Send/Recv
+
+```rust
+pub struct FnChannel {
+    send: quinn::SendStream,
+    recv: quinn::RecvStream,
+}
+
+impl FnChannel {
+    pub async fn send_atrino(&mut self, data: Vec<u8>) -> Result<()> {
+        self.send.write_all(&data).await?;
+        self.send.finish().await?;
+        Ok(())
+    }
+
+    pub async fn recv_aton(&mut self) -> Result<Vec<u8>> {
+        let res = self.recv.read_to_end(1024 * 1024).await?;
+        Ok(res)
+    }
+}
+```
+
+### Teleport API
+
+```rust
+pub async fn fn_teleport(
+    session: &QuickSession,
+    payload: Vec<u8>,
+) -> Result<Vec<u8>> {
+    let mut ch = session.open_fn_channel().await?;
+    ch.send_atrino(payload).await?;
+    let result = ch.recv_aton().await?;
+    Ok(result)
+}
+```
+
+### Session Pool
+
+```rust
+use dashmap::DashMap;
+
+pub struct SessionPool {
+    pool: DashMap<String, QuickSession>,
+}
+
+impl SessionPool {
+    pub async fn get_or_connect(&self, addr: &str) -> Result<QuickSession> {
+        if let Some(s) = self.pool.get(addr) {
+            return Ok(s.clone());
+        }
+
+        let session = QuickEndpoint::default().connect(addr).await?;
+        self.pool.insert(addr.to_string(), session.clone());
+        Ok(session)
+    }
+}
+```
+
+### Codec (Atrino/Aton)
+
+```rust
+pub fn encode_atrino(payload: &ExecutionPayload) -> Vec<u8> {
+    bincode::serialize(payload).unwrap()
+}
+
+pub fn decode_aton(data: &[u8]) -> ReactorResult {
+    bincode::deserialize(data).unwrap()
+}
+```
+
+---
+**Status:** ACTIVE

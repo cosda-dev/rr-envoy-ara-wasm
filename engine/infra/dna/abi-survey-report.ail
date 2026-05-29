@@ -1,0 +1,126 @@
+---
+header:
+  id: CSA://report.abi.survey.v1
+  intent: EXECUTE_LOGIC
+  status: ACTIVE
+  locale: vi-85
+  created: 2026-03-23
+  author: CSA
+  cge_directive: "A01/A02 ABI Survey — Cửa khẩu thực tại"
+---
+
+# ABI Survey Report — infra/io/ (A01/A02)
+
+## Executive Summary
+
+```yaml
+verdict: "ABI đã có nền tảng tốt — schema canon đầy đủ, load pipeline rõ ràng"
+gaps:
+  red:    1  # no_mangle / extern C unsafe boundary
+  yellow: 3  # AbiVersion stub, FfiBoundary empty, no Interface Guard
+  green:  5  # no_std, canonical profiles, 6-step loader, abi_profile.ail sealed
+```
+
+---
+
+## A01 — Source Map
+
+```
+infra/io/
+├── Cargo.toml          (rr-infra-io, dep: rr-infra-dna)
+├── abi/
+│   └── abi_profile.ail ✅ EXCELLENT — 6-step loader, 4 profiles, 6 binding rules
+└── src/
+    ├── lib.rs           no_std, re-exports
+    ├── abi.rs           AbiVersion(u16, u16) — stub newtype 🟡
+    ├── ffi.rs           FfiBoundary — EMPTY struct 🔴
+    ├── bridge.rs        BridgeAdapter trait — static dispatch ✅
+    ├── load.rs          CanonicalLoader — ABI check pipeline ✅
+    ├── rac.rs           RacPolicy trait + 5 modes ✅
+    ├── wasm_bridge.rs   WasmBridge impl BridgeAdapter ✅
+    ├── net_adapter.rs   (not read — peripheral)
+    └── storage_adapter.rs (not read — peripheral)
+```
+
+---
+
+## A01 — Key Findings
+
+### Positive (GREEN)
+
+```yaml
+abi_profile.ail:
+  verdict: "EXCELLENT CANON — production-grade"
+  highlights:
+    - "ABI Frame binary format v1.0 (48B header + CBOR schema + SHA3 checksum)"
+    - "6-step validation pipeline (magic/version/mca/cbor/profile/checksum)"
+    - "4 execution profiles: core/governed/edge/partner"
+    - "6 binding rules (ABR-001..006)"
+    - "APOPTOSIS on checksum mismatch — zero tolerance"
+    - "Forbidden patterns catalogue (ABI-F001..006)"
+
+CanonicalLoader (load.rs):
+  verdict: "GOOD — static dispatch, no_std, check_abi + build_capsule separation"
+  note: "load_with_rac() properly gates ABI through RacPolicy"
+
+RacPolicy (rac.rs):
+  verdict: "CLEAN — trait-based, no dyn Box in hot path"
+  note: "allow_bridge uses &dyn RacPolicy in BridgeAdapter — 🟡 one dyn ref"
+```
+
+### Issues (YELLOW/RED)
+
+```yaml
+AbiVersion_stub:
+  file: "io/src/abi.rs"
+  code: "pub struct AbiVersion(pub u16, pub u16);"
+  flag: "🟡 ABI_STUB"
+  problem: "Bare newtype — no validation, no magic check, no profile binding"
+  fix: "Implement AbiFrame struct with 48B header layout from abi_profile.ail"
+
+FfiBoundary_empty:
+  file: "io/src/ffi.rs"
+  code: "pub struct FfiBoundary;"
+  flag: "🔴 ABI_BOUNDARY_MISSING"
+  problem: |
+    FfiBoundary is EMPTY — no #[no_mangle] guard, no extern C wrapper,
+    no Interface Guard (DNA struct validation before crossing boundary).
+    Any code can call across ABI without authority check.
+  fix: "Implement FfiBoundary with validate_frame() + authority_check()"
+
+BridgeAdapter_dyn:
+  file: "io/src/bridge.rs"
+  code: "fn allow(&self, rac: &dyn RacPolicy) -> bool"
+  flag: "🟡 DYN_DISPATCH"
+  problem: "Single dyn in BridgeAdapter::allow() — minor overhead"
+  fix: "Make generic: allow<R: RacPolicy>(&self, rac: &R) — P5 optimization"
+
+AbiPacket_uses_Vec:
+  file: "io/abi/abi_profile.ail (Rust reference types)"
+  code: "pub payload: Vec<u8>"
+  flag: "🟡 HEAP_IN_ABI_PACKET"
+  problem: "abi_profile.ail defines AbiPacket with Vec<u8> — conflicts with no_std DNA"
+  fix: "Replace with &[u8] slice ref or fixed [u8;N] — A02 fix"
+```
+
+---
+
+## A02 — Interface Guard Design
+
+```yaml
+interface_guard:
+  purpose: "Single choke point: DNA struct → ABI Frame → Authority check → execution"
+  rule: "If DNA struct ≠ ABI Frame schema → REJECT before execute"
+
+  pipeline:
+    1_frame_parse:   "AbiFrame::parse(bytes) → verify magic + version"
+    2_schema_check:  "AbiFrame::validate_schema() → CBOR canonical check"
+    3_profile_match: "AbiFrame::check_profile(actor_level) → L0..L5 gate"
+    4_checksum:      "AbiFrame::verify_checksum() → SHA3 stub now / BLAKE3 P5"
+    5_execute:       "only if all 4 pass → AbiPacket emitted"
+
+  zero_copy:
+    current:  "load.rs copies bytes into ExecutionCapsule (small structs — OK)"
+    t42_ptr:  "AbiPtrBridge in infra/hooks handles large payloads without copy"
+    verdict:  "Zero-copy achieved for payload — struct headers are small (Copy)"
+```

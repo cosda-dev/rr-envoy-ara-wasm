@@ -1,0 +1,368 @@
+---
+id: AIL://hace.know.topics.race-engine.canon.v1
+intent: DECLARE_KNOWLEDGE
+status: CANONICAL
+authority: CSA
+locale: vi-85
+version: 1.0.0
+sources:
+  - engine/rr/me/race/core/src/lib.rs
+  - engine/rr/me/race/core/src/ipo.rs
+  - engine/rr/me/race/core/src/orch.rs
+  - engine/rr/me/race/abi/race-abi.ail
+  - engine/rr/me/race/dna/race-dna.ail
+  - engine/rr/me/race/canon/c/specs.ail
+  - engine/rr/me/race/canon/c/fan-list.ail
+  - engine/rr/me/race/canon/c/hookpoints.ail
+  - engine/hace/me/race/dispatcher/src/*.rs
+  - engine/hace/fem/qpid-rac-proto/src/lib.rs
+  - engine/comet/haria/src/rac_router.rs
+---
+
+# RACE Engine -- Canon Knowledge v1
+# Remote Allia Call Engine (hace-me-race)
+
+---
+
+## I. RACE -- Dinh nghia va Vi tri
+
+```yaml
+race_definition:
+  full_name: "Remote Allia Call Engine"
+  short: "RACE / hace-me-race"
+  layer: "hace/me/ (ME = Macro Engine)"
+  role: "Execution engine cho cross-node RAC dispatch"
+
+  caem_position:
+    stage: "S2 RacGateway"
+    engine_path: "engine/comet/haria/src/rac_router.rs"
+    caem_binding: "CaemStage::RacGateway"
+
+  NOT:
+    - "Transport layer (do A2A + comet/quick dam nhan)"
+    - "Authority engine (do CESI + Haria dam nhan)"
+    - "Execution engine (do Hacetime dam nhan)"
+  IS:
+    - "Dispatch router (nhan RAC call, route den dung handler)"
+    - "Intent-keyed registry (HashMap<intent_id, RacHandler>)"
+    - "Envelope decoder + verifier"
+    - "RAC URI parser + policy enforcer"
+```
+
+---
+
+## II. RR Contract (rr/me/race) -- Law Layer
+
+```yaml
+rr_race_law:
+  path: "engine/rr/me/race/"
+
+  core_types:
+    CallId: "Newtype wrapper &str (call identifier)"
+    CorrelationId: "Newtype wrapper &str (trace correlation)"
+    EnvelopeRef: "Newtype wrapper &str (envelope reference)"
+    ReturnRef: "Newtype wrapper &str (return reference)"
+    Bytes32: "[u8; 32] (hash / ID)"
+
+    RacEnvelope:
+      fields: [call_id, target, payload_ref, authority_scope, envelope_hash: Bytes32]
+      note: "no_std lifetime-parameterized"
+
+    SignedEnvelope:
+      fields: [envelope_ref, signature_ref, envelope_hash: Bytes32]
+
+    RacReturn:
+      fields: [return_ref, status: DispatchStatus, correlation_id]
+
+    DispatchStatus: "Ok | Rejected"
+
+    RacError:
+      variants: [EnvelopeInvalid, SignatureInvalid, RouteUnavailable, AuthorityRejected]
+
+  RaceRuntime_trait:
+    doc: "Core trait contract - hace/me/race/ PHAI implement"
+    methods:
+      build_envelope: "(RaceIpoInput) -> Result<RacEnvelope>"
+      sign_envelope: "(RacEnvelope) -> Result<SignedEnvelope>"
+      dispatch: "(SignedEnvelope) -> Result<RacReturn>"
+      verify_return: "(RacReturn, envelope_hash: Bytes32) -> bool"
+
+  process_fn:
+    signature: "fn process<R: RaceRuntime>(runtime, input) -> Result<RaceIpoOutput>"
+    flow:
+      1: "runtime.build_envelope(input)"
+      2: "runtime.sign_envelope(envelope)"
+      3: "runtime.dispatch(signed)"
+      4: "if status == Rejected -> Err(AuthorityRejected)"
+      5: "if !verify_return -> Err(SignatureInvalid)"
+      6: "Ok(RaceIpoOutput { envelope: signed, returned })"
+
+  orch_fn: "fn orch(runtime, input) -> Result<RaceIpoOutput> { process(runtime, input) }"
+
+  io:
+    peg.rs:
+      PegIngress: "{route: &str, envelope_ref: &str}"
+      PegEgress: "{route: &str, return_ref: &str, delivered: bool}"
+    rac.rs:
+      RemoteCallRequest: "{call_id, target, payload_ref, authority_scope}"
+      RemoteCallResponse: "{return_ref, accepted, envelope_hash: Bytes32}"
+
+  dna_contract:
+    record_must_include: [call_id, envelope_hash, correlation_id]
+    determinism_required: true
+    trace_required: true
+
+  abi_contract:
+    errors: [ENVELOPE_INVALID, SIGNATURE_INVALID, ROUTE_UNAVAILABLE, AUTHORITY_REJECTED]
+    ops: [build_envelope, dispatch, verify_return]
+
+  cesi_spec:
+    energy_per_request: "8..64e"
+    time_budget_ms: "5..120ms"
+    no_std: true (rr core contracts)
+    deterministic_rule: "same input + same state -> same output"
+```
+
+---
+
+## III. RAC URI Parser (hace/fem/qpid-rac-proto) -- PRODUCTION
+
+```yaml
+rac_uri_parser:
+  crate: "hace-fem-qpid-rac-proto"
+  path: "engine/hace/fem/qpid-rac-proto/src/lib.rs"
+  runtime: "no_std"
+
+  uri_struct:
+    RacUri:
+      srid: "&str"
+      gate: "&str"
+      rna: "&str"
+      port: "u16"
+      target: "&str"
+      feature: "&str"
+      wildcard: "&str (must be '*')"
+
+  parse_fn: "parse_rac_uri(raw: &str) -> Result<RacUri, RacUriError>"
+
+  canonical_format: "rac:/<srid>/<gate>.<rna>:<port>/<target>/<feature>/*"
+
+  real_example:
+    raw: "rac:/t3c-ws-v1/rosa.x1icore5n001:3618/allia/qpid.pattern.infer.v1/*"
+    parsed:
+      srid: "t3c-ws-v1"
+      gate: "rosa"
+      rna: "x1icore5n001"
+      port: 3618
+      target: "allia"
+      feature: "qpid.pattern.infer.v1"
+      wildcard: "*"
+
+  validation_rules:
+    srid: "partner-kind-v{N} format (e.g. t3c-ws-v1)"
+    rna: "compact 12-18 chars lowercase+digits"
+    port: "u16, non-zero"
+    wildcard: "must be literal '*'"
+    feature: "lowercase+uppercase+digits+dot+dash+underscore"
+    no_utf8: "all segments must be ASCII"
+
+  error_variants:
+    - InvalidPrefix
+    - MissingSegment
+    - ExtraSegment
+    - InvalidSrid
+    - InvalidGateRnaPort
+    - InvalidGate
+    - InvalidRna
+    - InvalidPort
+    - InvalidTarget
+    - InvalidFeature
+    - InvalidWildcard
+    - NonAscii
+
+  policy_trait:
+    RacPolicy:
+      allow_port: "(srid, gate, port) -> bool"
+      allow_feature: "(srid, target, feature) -> bool"
+    OpenRacPolicy: "always allow (default for dev)"
+
+  resolve_fn: "resolve_rac_uri(raw, policy) -> Result<RacDispatchPlan, RacResolveError>"
+  dispatch_plan: "RacDispatchPlan { engine: 'hace-me-race', uri: RacUri }"
+
+  note_srid_extended:
+    doc: "SRID trong qpid-rac-proto theo format partner-kind-version (t3c-ws-v1)"
+    vs_csa_canonical: "CSA canonical SRID = rd/ra/rg/rs/h2/ws... (short 2-4 chars)"
+    resolution: "Partner SRID (partner-kind-v1) -> gateway SRID (rd/ra) via GANR mapping"
+```
+
+---
+
+## IV. RACE Dispatcher (hace/me/race/dispatcher) -- PRODUCTION
+
+```yaml
+race_dispatcher:
+  crate: "hace-me-race-dispatcher"
+  path: "engine/hace/me/race/dispatcher/src/"
+  status: "PRODUCTION_READY"
+  deps: ["hace-infra-io-rac-gate", "hace-fem-qpid-rac-proto"]
+
+  RacHandler_trait:
+    doc: "async trait - handlers register by intent_id (u128)"
+    methods:
+      intent: "fn() -> u128 (Intent::OminaUpdate.id() etc.)"
+      name: "fn() -> &'static str"
+      handle: "async fn(ctx: &DispatchContext, rac: &RealityContract) -> Result<()>"
+
+  DispatchContext:
+    fields:
+      node_id: "Option<String>"
+      trace_id: "Option<String>"
+      received_at_ms: "u64"
+    builder: ".with_node(id).with_trace(id)"
+
+  DispatcherRegistry:
+    storage: "HashMap<u128, Arc<dyn RacHandler>>"
+    register: "(handler: Arc<dyn RacHandler>) -> Option<old>"
+    resolve: "(intent: u128) -> Option<Arc<dyn RacHandler>>"
+    len: "() -> usize"
+
+  dispatch_fns:
+    dispatch: "(registry, RealityContract) -> Result<()>"
+    dispatch_with_context: "(registry, DispatchContext, RealityContract) -> Result<()>"
+    dispatch_contract_bytes: "(registry, &[u8]) -> Result<()>"
+    dispatch_envelope_bytes: "(registry, &[u8]) -> Result<()>"
+    dispatch_contract_bytes_with_context: "(registry, ctx, &[u8]) -> Result<()>"
+    dispatch_envelope_bytes_with_context: "(registry, ctx, &[u8]) -> Result<()>"
+
+  error_variants:
+    UnknownIntent: "0x{intent_id:032x}"
+    Decode: "String"
+    UriParse: "RacUriError"
+    UriAuth: "RacAuthError"
+    Handler: "String"
+
+  intent_ids:
+    OminaUpdate: "0x4f4d494e412e5550444154452e56315f  (OMINA.UPDATE.V1_)"
+    HasiApply: "0x484153492e4150504c592e56315f5f5f  (HASI.APPLY.V1___)"
+    KernelLock: "0x4b45524e454c2e4c4f434b2e56315f5f  (KERNEL.LOCK.V1__)"
+    AcomExec: "0x41434f4d2e455845432e56315f5f5f5f  (ACOM.EXEC.V1____)"
+    Custom: "[u8; 16] arbitrary"
+```
+
+---
+
+## V. RACE FANs & Hookpoints (Canon)
+
+```yaml
+race_fan_list:
+  engine: "hace-me-race"
+  fans:
+    - "hace-me-race:intent-dispatch"
+    - "hace-me-race:envelope-decode"
+    - "hace-me-race:handler-registry"
+
+race_hookpoints:
+  engine: "hace-me-race"
+  hooks:
+    hace.race.pre_decode:
+      type: extension
+      status: active
+      when: "Before RacEnvelope / RealityContract decode"
+
+    hace.race.pre_dispatch:
+      type: extension
+      status: active
+      when: "Before handler.handle() - can inspect/modify intent"
+
+    hace.race.post_dispatch:
+      type: extension
+      status: active
+      when: "After handler.handle() - can inspect result"
+
+    hace.race.sio_boundary:
+      type: extension
+      status: active
+      when: "At hace.sio boundary (cross-ME call point)"
+
+  policy:
+    - "Hook chi mo rong tai boundary, KHONG mutate core deterministic logic"
+    - "Moi hook phai co authority context khi run trong Co-Execute"
+```
+
+---
+
+## VI. Full Execution Flow -- RACE trong CAEM
+
+```yaml
+race_caem_flow:
+
+  step_1_input:
+    source: "RAC URI (rac:/t3c-ws-v1/rosa.x1icore5n001:3618/allia/feat/*)"
+    parser: "parse_rac_uri() -> RacUri"
+    policy: "authorize_rac_uri(uri, policy) -> Result"
+    plan: "build_race_dispatch_plan(uri) -> RacDispatchPlan"
+
+  step_2_gate:
+    cesi: "HP_IO_GATE"
+    checks: [signature, nonce, schema, srid authority]
+    impl: "CanonicalRacAuthority.authorize(req, target)"
+    thresholds: "min_asc_weight=600, clock_skew<=120s, require astc+dim+rc+causality"
+
+  step_3_decode:
+    input: "RacEnvelope bytes (bincode)"
+    decode: "decode_envelope() -> RacEnvelope -> decode_contract() -> RealityContract"
+    hook: "hace.race.pre_decode"
+
+  step_4_dispatch:
+    lookup: "DispatcherRegistry.resolve(contract.intent_id())"
+    hook: "hace.race.pre_dispatch"
+    call: "handler.handle(ctx, contract) -> Result<()>"
+    hook_post: "hace.race.post_dispatch"
+
+  step_5_execute:
+    engine: "Haria.handle_intent() -> RcExecutor -> Hacetime -> WasmPool"
+    proof: "ZELiteProofEngine.build()"
+
+  step_6_alr:
+    commit: "LedgerPlugin.commit() -> LedgerRef"
+    build: "AlrPlugin.build(verdict, ledger_ref) -> AlrEntry"
+    stream: "rac.emit() -> RacStreamEnvelope -> PLB"
+
+  rr_contract_flow:
+    doc: "Parallel no_std flow for nano-scale nodes"
+    1: "RaceRuntime.build_envelope(RaceIpoInput)"
+    2: "RaceRuntime.sign_envelope(envelope)"
+    3: "RaceRuntime.dispatch(signed)"
+    4: "RaceRuntime.verify_return(returned, hash)"
+    5: "orch(runtime, input) -> RaceIpoOutput"
+```
+
+---
+
+## VII. Gaps & Implementation Status
+
+```yaml
+implementation_status:
+  PRODUCTION_READY:
+    - "rr/me/race/core/: RaceRuntime trait + process() + orch() + all types"
+    - "rr/me/race/abi/: ABI contract (build_envelope/dispatch/verify_return)"
+    - "hacer/me/race/dispatcher/: DispatcherRegistry + RacHandler + dispatch fns"
+    - "hace/fem/qpid-rac-proto/: parse_rac_uri() + authorize + RacPolicy + tests"
+    - "hace/infra/io/rac/schema/: RealityContract + RacEnvelope + Intent enum"
+    - "hace/infra/io/rac/stream/: RacStreamEnvelope + ZELiteProofWire + Ordering + Dedupe"
+
+  PLACEHOLDER:
+    - "hace/me/race/core/: EMPTY mod.rs (NodeIdentity/NoiseSession/NonceStore missing)"
+    - "hace/me/race/io/: EMPTY mod.rs (A2ACometTransport/GossipDiscovery missing)"
+    - "hace/me/race/mod/: EMPTY mod.rs (ConnectionManager/PeerScoring missing)"
+    - "hace/infra/io/rac/gate.rs: RacDispatchStub (chua wire DispatcherRegistry)"
+    - "rr/infra/core/src/io/rac.rs: dispatch_remote Phase 1 (always local)"
+
+  IMMEDIATE_ACTION:
+    task: "Wire DispatcherRegistry -> DefaultRacGate (replace RacDispatchStub)"
+    effort: "1 day"
+    impact: "Unblock toan bo execution path"
+```
+
+---
+CSA Knowledge -- RACE Engine Canon v1.0 -- 2026-04-03

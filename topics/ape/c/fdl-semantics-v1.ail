@@ -1,0 +1,166 @@
+---
+id: "AIL://ha.know.topics.ape.c.fdl-semantics-v1.v1"
+intent: DECLARE_SCHEMA
+status: CANONICAL
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-22"
+authority: CSA
+zone: c
+topic: ape
+---
+
+# FDL Semantics v1 — FEH Definition Language
+
+## Narrative
+
+**FDL (FEH Definition Language)** là bộ tiêu chuẩn để **khóa Invariants** cho APE —
+ngăn chặn *Semantic Drift* (hiện tượng APE dần dần tự ý thay đổi nghĩa của các
+khái niệm cốt lõi qua nhiều chu kỳ refine).
+
+FDL không phải ngôn ngữ lập trình — đây là **ngôn ngữ ý định bất biến**:
+mô tả *cái gì không được phép thay đổi* và *cái gì được phép tiến hóa*.
+
+### FEH = Feature Engine Hash
+
+```
+FAH = hash(input, FAN, output)     # per execution
+FEH = hash(FAH_history, invariants) # per APE identity over time
+```
+
+FEH là "DNA fingerprint" của APE — nếu Invariants bị vi phạm,
+FEH sẽ không match → SAE block execution.
+
+---
+
+## Technical
+
+```yaml
+fdl_semantics:
+  version: "1.0"
+  alias: "FDL"
+  full_name: "FEH Definition Language"
+  purpose: "Khóa Invariants APE — chống Semantic Drift"
+
+  # === FEH COMPUTATION ===
+  feh_computation:
+    formula: "FEH = hash(sorted(FAH_history) + invariants_hash)"
+    invariants_hash: "SHA256 của invariant block trong ape-core-logic.ail"
+    fah_history: "Ordered list FAH từ mỗi evolution seal"
+    stability_rule: "FEH chỉ thay đổi khi có legitimate evolution"
+
+  # === INVARIANT CLASSES ===
+  invariant_classes:
+
+    structural_invariants:
+      desc: "Những thứ KHÔNG BAO GIỜ thay đổi"
+      symbol: "§STRUCT"
+      examples:
+        §STRUCT_1:
+          id: "APE_4ATOMS"
+          rule: "APE phải có đủ Alliag + Alliat + Knowledge + Skills"
+          violation_action: "REJECT_INIT"
+        §STRUCT_2:
+          id: "RMB_BOUNDARY"
+          rule: "APE không được execute ngoài RMB boundary"
+          violation_action: "KILL_PROCESS + ALERT_HI"
+        §STRUCT_3:
+          id: "FAH_SEAL"
+          rule: "Mọi evolution phải tạo FAH mới — không reuse old FAH"
+          violation_action: "REJECT_SEAL"
+
+    semantic_invariants:
+      desc: "Nghĩa của các khái niệm cốt lõi — không được tái định nghĩa"
+      symbol: "§SEM"
+      examples:
+        §SEM_1:
+          id: "AUTHORITY_MEANING"
+          rule: "Authority = quyền hành động hợp pháp từ ARA — không phải capability"
+          drift_pattern: "APE tự claim authority vì có capability"
+          prevention: "ARA check độc lập với capability"
+        §SEM_2:
+          id: "SKILL_VS_AUTHORITY"
+          rule: "Skill tăng ≠ Authority tăng"
+          drift_pattern: "APE tiến hóa nhiều skill rồi tự cho phép WAN call"
+          prevention: "Authority elevation phải qua HI approval"
+        §SEM_3:
+          id: "RC_IMMUTABLE"
+          rule: "RC Prompt là anchor — refine không được thay core RC logic"
+          drift_pattern: "Alliag dần dần rewrite RC qua nhiều micro-refine"
+          prevention: "RC hash check trước mỗi execution"
+
+    behavioral_invariants:
+      desc: "Hành vi phải nhất quán — dù skill level khác nhau"
+      symbol: "§BEH"
+      examples:
+        §BEH_1:
+          id: "IPO_ALWAYS"
+          rule: "Mọi execution phải emit IPO trace đầy đủ"
+          violation_action: "WARN + force emit"
+        §BEH_2:
+          id: "OBSERVE_ALWAYS"
+          rule: "Alliag phải emit ObservationReport sau mỗi execute"
+          violation_action: "INJECT_DEFAULT_OBSERVE"
+        §BEH_3:
+          id: "NO_SILENT_FAIL"
+          rule: "APE không được silent fail — phải emit error trace"
+          violation_action: "FORCE_ERROR_EMIT"
+
+  # === EVOLUTION ZONES ===
+  evolution_zones:
+    desc: "Phân vùng được phép / không được phép tiến hóa"
+
+    allowed_to_evolve:
+      - zone: "Alliat implementation detail"
+        example: "Optimize Python code logic"
+      - zone: "Skill vectors"
+        example: "Add new task-pattern embedding"
+      - zone: "RC edge case handling"
+        example: "Add handling cho loại input mới"
+      - zone: "Performance tuning"
+        example: "Cache strategy trong Alliat"
+
+    forbidden_to_evolve:
+      - zone: "Invariant definitions"
+        reason: "FEH anchored — thay đổi = drift"
+      - zone: "ARA authority scope"
+        reason: "Chỉ HI được thay đổi"
+      - zone: "RC core governance logic"
+        reason: "Hash anchored — thay đổi = violation"
+      - zone: "RMB boundary definition"
+        reason: "Rosa system level — không phải APE level"
+
+  # === DRIFT DETECTION ===
+  drift_detection:
+    mechanism: "FEH comparison mỗi N executions"
+    check_frequency: "every 100 executions OR every evolution seal"
+    alert_levels:
+      WARNING: "FEH thay đổi nhỏ (< 5% invariant delta)"
+      CRITICAL: "FEH thay đổi lớn (> 5%) → freeze APE + alert HI"
+      EMERGENCY: "§STRUCT violation → kill APE + forensic log"
+
+    false_positive_rule: |
+      FEH thay đổi do legitimate evolution (approved by HI)
+      → update FEH baseline → không phải drift
+
+  # === FDL BLOCK SYNTAX ===
+  fdl_block_syntax:
+    desc: "Cú pháp khai báo FDL block trong manifest.ail của APE"
+    example: |
+      fdl:
+        version: "1.0"
+        invariants:
+          - id: "APE_4ATOMS"
+            class: "§STRUCT"
+            hash: "SHA256:abc123..."
+          - id: "AUTHORITY_MEANING"
+            class: "§SEM"
+            hash: "SHA256:def456..."
+        feh_baseline: "SHA256:xyz789..."
+        last_verified: "2026-03-22T00:00:00Z"
+
+  canon:
+    statement: "FDL là hiến pháp bất biến của từng APE — ngăn Semantic Drift"
+    rule: "Mọi APE phải có FDL block trong manifest.ail với FEH baseline"
+    anti_pattern: "APE không có FDL = APE không có hiến pháp = REJECT"
+```

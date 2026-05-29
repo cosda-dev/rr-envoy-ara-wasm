@@ -1,0 +1,244 @@
+---
+id: AIL://ha.know.topics.release-workflow.v1
+intent: DECLARE_WORKFLOW
+status: CANON
+version: "1.0.0"
+locale: vi-85
+date: 2026-03-14
+authority: CSA
+---
+
+# Topics Release Workflow — Weekly/Monthly Cadence
+
+> Quy trình release nội dung từ `/d`, `/x` → `/c`, `/g`, `/r`, `/a`  
+> Tích hợp GitHub Actions + ho:/hkt/tank + ho:/think
+
+---
+
+## Release Pipeline Overview
+
+```
+ha:/k/topics/<topic>/{d,x,r,g,a}/
+        │
+        │  [Actor submit]
+        ▼
+   PR / Notify Topic Owner
+        │
+        │  [Weekly Review — Topic Owner]
+        ▼
+   Audit Gate (CSA / CGE / CTO tùy zone)
+        │
+     ┌──┴──────────────────────────────┐
+     │                                 │
+  Approved                         Rejected
+     │                                 │
+     ▼                                 ▼
+  Promote                        Feedback → /d
+     │
+     ├── d/x → c/   (monthly,  CSA+CEO seal)
+     ├── r/  → ha:/e (sprint,   CSA+CTO build)
+     ├── g/  → go:/  (monthly,  CGE+CEO deploy)
+     └── a/  → ao:/  (monthly,  CGE+CEO deploy)
+        │
+        ▼
+  GitHub Actions trigger
+  ho:/hkt/tank → validate → ho:/think → deploy
+        │
+        ▼
+  PLB (Poly Ledger) — FAH ghi immutable
+```
+
+---
+
+## GitHub Actions Spec
+
+```yaml
+github_actions:
+  repo: "ho:/hkt/tank"
+  branch_model:
+    main:    "production — trigger deploy"
+    staging: "ho:/think validation"
+    topic/*: "per-topic work branches"
+
+  triggers:
+    on_pr_merge:
+      - run: validate_ail_schema
+      - run: audit_gate_check
+      - run: promote_pipeline
+      - run: deploy_to_target
+
+  workflows:
+
+    validate_ail_schema:
+      tool: "ho:/think → AIL linter"
+      checks:
+        - header_required_fields
+        - zone_compliance (c/d/x/r/g/a)
+        - naming_convention
+        - no_hardcoded_paths
+      output: "pass | fail + error list"
+
+    audit_gate_check:
+      rules:
+        c_zone:  "CSA signature required"
+        g_zone:  "CGE + CEO signature"
+        a_zone:  "CGE + CEO signature"
+        r_zone:  "CSA + CTO signature"
+        d_x_zone: "Topic Owner review"
+      output: "gate_passed | gate_blocked"
+
+    promote_pipeline:
+      steps:
+        - detect_zone: "read file header → intent + promote_to"
+        - validate_target: "target path exists + authority ok"
+        - copy_to_target:
+            d_x → c:   "seal + copy to c/"
+            r → ha:/e: "trigger engine build pipeline"
+            g → go:/:  "sync to Gopia policy store"
+            a → ao:/:  "register in Allio registry"
+        - update_index: "update topic INDEX.ail"
+        - write_ledger: "write FAH to PLB"
+
+    deploy_to_target:
+      targets:
+        canon:   "ha:/k/topics/<topic>/c/ → immutable"
+        engine:  "ha:/e/<partner>/<domain>/<engine>/ → build"
+        gopia:   "go:/c/<policy-domain>/ → policy store"
+        allio:   "ao:/<allia-type>/<actor-id>/ → actor registry"
+      notification: "Notify Topic Owner + affected Actors via CO (Comet)"
+```
+
+---
+
+## ho:/think — Cloud Validation Engine
+
+```yaml
+ho_think:
+  role: "Cloud-side validation + AI-assist review"
+  location: "ho:/think"
+  capabilities:
+    - ail_schema_validation
+    - semantic_consistency_check  # "nội dung /d có consistent với /c không?"
+    - conflict_detection          # "extension /x có xung đột với canon /c không?"
+    - promote_recommendation      # AI suggest: "ready to promote? score: 8/10"
+    - diff_generation             # show what changed vs current /c
+
+  integration:
+    input:  "ha:/k/topics/<topic>/{d,x,r,g,a}/<file>.ail"
+    output: "validation_report.json + promote_decision"
+    webhook: "POST ho:/think/validate → response trong 30s"
+
+  think_pipeline:
+    step_1: "Parse AIL header + content"
+    step_2: "Compare với /c canon (conflict scan)"
+    step_3: "Score readiness (0-10)"
+    step_4: "Generate audit_report.ail"
+    step_5: "Return: {score, conflicts, recommendation, diff}"
+```
+
+---
+
+## ho:/hkt/tank — Knowledge Tank
+
+```yaml
+ho_hkt_tank:
+  role: "Centralized knowledge aggregation + sync hub"
+  location: "ho:/hkt/tank"
+  
+  structure:
+    topics/:    "Mirror của ha:/k/topics/ trên cloud"
+    staging/:   "Pre-promote staging area"
+    archive/:   "Obsolete drafts — never delete, archive only"
+    ledger/:    "PLB entries per topic"
+
+  sync_model:
+    ha_to_ho:
+      trigger: "PR merge → GitHub Actions push"
+      direction: "one-way (ha → ho)"
+      frequency: "on-commit"
+    
+    ho_to_go:
+      trigger: "g/ promote approved"
+      target: "go:/c/<policy-domain>/"
+      frequency: monthly
+    
+    ho_to_ao:
+      trigger: "a/ promote approved"
+      target: "ao:/<allia-type>/<actor-id>/"
+      frequency: monthly
+
+  tank_api:
+    POST /submit:   "Submit draft/extends for review"
+    GET  /status:   "Check file review status"
+    POST /promote:  "Trigger promote pipeline (authenticated)"
+    GET  /diff:     "Get diff vs current canon"
+    GET  /ledger:   "Get PLB entries for topic"
+```
+
+---
+
+## Release Calendar
+
+```yaml
+release_calendar:
+
+  daily:
+    actors: [T3C, AIA_Cogen, Partners]
+    zones: [d, x]
+    action: "Submit drafts/extensions"
+    tool: "hace:write_file + PR"
+
+  weekly:
+    actors: [Topic Owner, CRD, CSA]
+    zones: [d, x] → review
+    action:
+      - Review submissions in /d và /x
+      - Run ho:/think validation
+      - Gate: approve or reject with feedback
+      - Update INDEX.ail
+
+  sprint_biweekly:
+    actors: [CSA, CTO]
+    zones: [r] → ha:/e
+    action:
+      - Promote ready runtime specs → engine build
+      - Trigger build pipeline (GitHub Actions)
+      - Deploy artifacts → ha:/e/<partner>/...
+      - Seal → CAW
+
+  monthly:
+    actors: [CSA, CGE, CEO]
+    zones: [d/x → c, g → go:/, a → ao:/]
+    action:
+      - Promote stable drafts → Canon (/c)
+      - CEO seal + FAH → PLB
+      - Sync g/ → Gopia policy store
+      - Sync a/ → Allio actor registry
+      - Publish release notes
+
+  quarterly:
+    actors: [CSA, CRD, CGE]
+    action:
+      - Full topic audit
+      - Archive obsolete drafts
+      - Roadmap update
+      - Performance review (CAEM stats)
+```
+
+---
+
+## Skill Update cho CSA (ha:/ha)
+
+```yaml
+ha_ha_artifacts:
+  location: "ha:/ha/.claude/skills/"
+
+  allia-workflow.ail:
+    update: "Add topics workflow integration (Phase 0 + Phase 4)"
+    note: "CSA now reads /d để discover new knowledge trước khi spec"
+
+  topics-workflow.ail:
+    create: true
+    content: "Skill hướng dẫn Claude navigate ha:/k/topics/ system"
+    zones_awareness: true
+```

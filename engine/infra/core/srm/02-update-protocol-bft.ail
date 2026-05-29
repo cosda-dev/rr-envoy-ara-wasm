@@ -1,0 +1,142 @@
+# HEADER (100% EN)
+header:
+  id: RC://infra.core.srm.update_protocol_bft.v1_0
+  intent: DECLARE_SCHEMA
+  status: DRAFT
+  locale: vi-85
+  canon_ref: SRM-GREENPAPER-02-BFT
+  authority: CRD / Infra
+  seal_state: DRAFT
+  created_by: CSA
+  standards: [RC-2.4.0, NKC-1.5.0, ACM-3.0, ROS-UEPA, ACME-BFT]
+
+---
+
+# SRM — BFT Update Protocol
+
+## Tổng quan
+
+Mọi thay đổi schema trong SRM phải đi qua BFT (Byzantine Fault Tolerant) update protocol 4-phase. Không có shortcut, không có single-authority override (trừ ACME emergency veto). Protocol đảm bảo rằng ngay cả khi `f` node trong cluster bị compromise hoặc fail, schema update vẫn đạt consensus đúng.
+
+Điều kiện safety: cluster gồm `N = 3f+1` node, cần `≥ 2f+1` vote để commit.
+
+## 4-Phase Lifecycle
+
+### Phase 1: PROPOSED
+
+Một node (hoặc ACME authority) tạo `SrmUpdateProposal` với:
+- `proposal_id`: bytes32 unique (hash của nội dung + timestamp)
+- `shard_id`: shard mục tiêu
+- `new_root`: Merkle root mới sau khi áp dụng schema change
+- `epoch`: epoch hiện tại (monotonic)
+
+Proposal được broadcast tới tất cả validator node. Tại giai đoạn này, proposal **chưa được áp dụng**. Các node verify:
+- Proposal có signature hợp lệ không?
+- `epoch` có đúng không (không reuse)?
+- `shard_id` có thuộc scope của proposer không?
+
+### Phase 2: PREPARED
+
+Mỗi validator node verify proposal và gửi `PREPARE vote`. Một proposal đạt PREPARED khi nhận đủ `≥ 2f+1 PREPARE votes`. Tại giai đoạn này:
+- Proposal được lock vào round hiện tại
+- Không có proposal khác cho cùng shard được chấp nhận trong round này
+- Validator cam kết sẽ không vote cho proposal xung đột
+
+### Phase 3: COMMITTED
+
+Sau khi PREPARED, validators gửi `COMMIT vote`. Khi đạt `≥ 2f+1 COMMIT votes`:
+- Schema change được apply vào shard storage
+- Merkle root được cập nhật
+- Global root được recalculate
+- Epoch tăng (monotonic, không skip)
+
+### Phase 4: SEALED
+
+Sau COMMITTED, root được seal với BFT certificate (tập hợp `≥ 2f+1` signatures). SEALED state là **immutable** — không có update nào có thể thay đổi schema record trong epoch này trừ khi epoch advance được trigger bởi ACME.
+
+```
+PROPOSED ──(≥2f+1 PREPARE)──► PREPARED
+           ──(≥2f+1 COMMIT)──► COMMITTED
+           ──(BFT cert)──────► SEALED
+```
+
+## Quorum Rule (≥ 2f+1)
+
+Với N = 3f+1 total validators:
+- f = số node Byzantine tối đa được tolerate
+- ≥ 2f+1 votes cần thiết cho mọi phase transition
+- Nếu không đạt quorum sau timeout: proposal expire, không được retry cùng epoch
+
+Ví dụ: N=7 (f=2) → cần ≥ 5 votes để commit.
+
+## Replay Resistance
+
+Mỗi proposal có `epoch` field (u64, monotonic). Node reject mọi proposal có epoch ≤ current_epoch. Không có epoch reuse. Không có proposal được commit hai lần.
+
+---
+
+## Entity Schema
+
+```yaml
+entity:
+  name: SrmUpdateProposal
+  fields:
+    proposal_id:
+      type: bytes32
+      label: "Định danh proposal (hash duy nhất)"
+    shard_id:
+      type: bytes32
+      label: "Shard mục tiêu"
+    new_root:
+      type: bytes32
+      label: "Merkle root mới sau schema change"
+    epoch:
+      type: u64
+      label: "Epoch monotonic, không được reuse"
+    proposer_signature:
+      type: bytes64
+      label: "Chữ ký của proposer (ACME-authorized)"
+    state:
+      type: string
+      label: "Trạng thái hiện tại của proposal"
+      values: [PROPOSED, PREPARED, COMMITTED, SEALED]
+    prepare_votes:
+      type: u32
+      label: "Số PREPARE votes nhận được"
+    commit_votes:
+      type: u32
+      label: "Số COMMIT votes nhận được"
+    expires_at_epoch:
+      type: u64
+      label: "Epoch hết hạn nếu không đạt quorum"
+
+entity:
+  name: BftQuorum
+  fields:
+    cluster_size:
+      type: u32
+      label: "Tổng số validator node (N = 3f+1)"
+    max_faulty:
+      type: u32
+      label: "Số node Byzantine tối đa chịu đựng (f)"
+    quorum_threshold:
+      type: u32
+      label: "Số vote tối thiểu (≥ 2f+1)"
+    current_epoch:
+      type: u64
+      label: "Epoch hiện tại (monotonic)"
+    validator_set:
+      type: string
+      label: "Hash của tập validator hiện tại"
+
+validation:
+  epoch:
+    rule: "MUST be strictly greater than last committed epoch"
+    failure: EPOCH_REPLAY_REJECTED
+  state_transition:
+    rule: "MUST follow PROPOSED→PREPARED→COMMITTED→SEALED only"
+    failure: INVALID_STATE_TRANSITION
+  quorum_threshold:
+    rule: "MUST be >= (2 * max_faulty + 1)"
+    failure: QUORUM_MISCONFIGURED
+```

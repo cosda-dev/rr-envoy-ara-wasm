@@ -1,0 +1,902 @@
+# ROSA HOOKS SYSTEM
+## Hệ Thần Kinh của Rosa Node — Authority-Layered Hook Chain
+
+```yaml
+header:
+  id: RC://hace.engine.infra.hooks.rosa-hooks-system.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+
+metadata:
+  fractal_name: "hace.engine.infra.hooks.rosa_hooks_system"
+  lazy_type: "engine_spec"
+  version: "1.0.0"
+  era: "5-CAFE"
+  created: "2026-03-16"
+  author: "CSA"
+  seal_state: "CANON"
+
+dependencies:
+  constitution:
+    - "go:/c/ros/ros-charter.clo"
+    - "go:/c/ros/authority-boundary-law.clo"
+    - "go:/c/ros/override-precedence-law.clo"
+  build_rules:
+    - "ha:/ha/rules/engine-build/ipo-engine-model.ail"
+    - "ha:/ha/rules/engine-build/unified-supra-constitution-v1.ail"
+  knowledge:
+    - "ha:/k/engine/infra/hooks/c/hookpoint-system-reference.md"
+    - "ha:/k/engine/infra/hooks/c/chg-v1-hook-grammar.md"
+    - "ha:/k/engine/infra/hooks/c/hcm-capability-model.md"
+    - "ha:/k/rosa/rosa/rose_hooks_spec.ail"
+    - "ha:/k/rosa/are/c/execution-flow-spec-v1.0.ail"
+    - "ha:/k/rosa/are/c/reactor-execution-spec-v1.0.ail"
+    - "ha:/k/rosa/are/c/authority-injection-v1.0.ail"
+    - "ha:/k/engine/me/race/c/race-comet-layer.ail"
+    - "ha:/k/engine/me/race/c/race-actor-oae.ail"
+```
+
+---
+
+## 🎯 TRIẾT LÝ CỐT LÕI
+
+> **"Hooks là hệ thần kinh của Rosa Node."**
+> Chúng cho phép các tầng thẩm quyền phản ứng với nhau mà không phá vỡ
+> ranh giới kiến trúc. Càng vào sâu lõi, tính thực thi càng cao.
+> Càng ra ngoài vỏ, tính tùy biến càng rộng.
+
+```yaml
+hook_philosophy:
+  metaphor: "Hệ thần kinh (nervous system)"
+  direction: "Downstream-to-Upstream (Partner → Royda)"
+  principle_inward:
+    rule: "Càng vào sâu → tính thực thi (Execution) càng cao"
+    enforcement: "RR/Royda hooks là tối thượng — không thể override"
+  principle_outward:
+    rule: "Càng ra ngoài → tính tùy biến (Refinement) càng rộng"
+    freedom: "ME/Partner hooks có thể override lẫn nhau trong scope"
+  circuit_breaker:
+    rule: "Nếu Hook tại Royda (Royal) trả về Violation → toàn mạch ngắt"
+    corollary: "Dù Partner/ME cho phép, Royda veto là tuyệt đối"
+    rationale: "Bảo vệ Rosa Kingdom khỏi logic ngoại lai thao túng"
+```
+
+---
+
+## 🏛️ BỐN TẦNG HOOK — MẠCH THẦN KINH
+
+```yaml
+four_layer_overview:
+  table: |
+    | Tầng        | Loại Hook              | Vai trò                       | Trách nhiệm                              |
+    |-------------|------------------------|-------------------------------|------------------------------------------|
+    | Partner (ME)| Extension Hook         | Tinh chỉnh nghiệp vụ          | `on_refine`, `on_ext_validate`           |
+    | Hace (Bridge)| Platform Hook         | Kết nối phần cứng             | `on_platform_init`, `on_io_event`        |
+    | Rada (ARE)  | Authority Hook         | Kiểm tra ATK + đóng dấu       | `on_intent_received`, `on_verify`        |
+    | Royda (RR)  | Deterministic Hook     | Biến đổi trạng thái Reactor   | `on_state_transition`, `on_dna_match`    |
+
+  execution_direction: |
+    Incoming intent:
+    ME → Hace → Rada → Royda   (depth = authority escalation)
+
+    Response propagation:
+    Royda → Rada → Hace → ME   (on_success / on_failure bubbling)
+```
+
+---
+
+## 📐 TẦNG 1 — PARTNER / ME (Extension Hooks)
+
+```yaml
+partner_me_layer:
+  location: "ha:/e/me/<engine_id>/x/hok/"
+  authority_class: "VENDOR — T2+"
+  seal_level: "VENDOR (hookable, not sealable)"
+
+  hook_types:
+    on_refine:
+      description: "Tinh chỉnh logic nghiệp vụ riêng trước khi dispatch"
+      timing: "Pre-dispatch"
+      can_modify_input: true
+      can_cancel: true
+      example_use: "Kiểm tra cú pháp AIL, thêm metadata riêng"
+
+    on_ext_validate:
+      description: "Validation ngoại vi theo nghiệp vụ partner"
+      timing: "Pre-dispatch"
+      can_modify_input: false
+      can_cancel: true
+      example_use: "KYC check, domain-specific policy"
+
+    on_pre_dispatch:
+      description: "Hook cuối cùng trước khi gói tin đi vào Hace"
+      timing: "Pre-dispatch (last)"
+      can_add_metadata: true
+      example_use: "Thêm partner trace headers, timing markers"
+
+    on_success_receive:
+      description: "Nhận kết quả thành công từ chain ngược về"
+      timing: "Post-commit (bubbled from Royda)"
+      side_effects_allowed: true
+      example_use: "Cập nhật UI state, kích hoạt next workflow"
+
+  rust_trait:
+    code: |
+      // engine/me/<engine_id>/x/hok/partner_hooks.rs
+      // [CANON] Verified by Sodina - Era 5.
+
+      pub trait PartnerExtensionHooks: Send + Sync {
+          /// Tinh chỉnh input trước khi dispatch
+          fn on_refine(&self, input: &mut DispatchInput) -> HookResult;
+
+          /// Validation nghiệp vụ partner
+          fn on_ext_validate(&self, input: &DispatchInput) -> HookResult;
+
+          /// Pre-dispatch: thêm metadata, không thay đổi payload
+          fn on_pre_dispatch(&self, packet: &mut Packet) -> HookResult;
+
+          /// Nhận kết quả thành công (on_success bubble-up)
+          fn on_success_receive(&self, result: &ExecutionResult);
+      }
+
+  constraints:
+    - "KHÔNG được gọi API của Hace layer trực tiếp"
+    - "KHÔNG được mutate state ngoài packet metadata"
+    - "Timeout mặc định: 50ms"
+    - "Isolation: WASM sandbox recommended"
+    - "Capability required: emit_event, read_config (T2+)"
+```
+
+---
+
+## 📐 TẦNG 2 — HACE (Platform Hooks)
+
+```yaml
+hace_layer:
+  location: "ha:/e/hace/infra/core/<engine_id>/src/refine/"
+  authority_class: "TI (Technical Infrastructure)"
+  seal_level: "CERTIFIED — limited partner override"
+
+  hook_types:
+    on_platform_init:
+      description: "Khởi tạo platform-specific resources (biometrics, keys)"
+      timing: "Session init"
+      platform_specific: true
+      examples:
+        windows: "WindowsHello.RequestVerificationAsync()"
+        android: "BiometricPrompt.authenticate()"
+        ios: "LAContext.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics)"
+        linux: "libpam authentication"
+
+    on_inject_authority:
+      description: "Đính kèm ATK (Authority Token) vào gói tin"
+      timing: "Pre-Rada"
+      produces: "AuthorityToken (ATK)"
+      critical: true
+      example_use: "Windows Hello seal → ATK đính kèm vào packet"
+
+    on_io_event:
+      description: "Phản ứng với raw IO events từ OS"
+      timing: "Any (event-driven)"
+      triggers: ["HW signal", "Network event", "System interrupt"]
+
+    on_platform_refine:
+      description: "Tối ưu hóa execution path cho platform hiện tại"
+      timing: "Pre-execution"
+      example_use: "nano: trim allocation; mega: enable caching"
+
+    on_ffi_seal:
+      description: "Gọi FFI để 'seal' gói tin theo platform"
+      timing: "Pre-Rada"
+      example_use: "Ký DPAPI trên Windows, Keystore trên Android"
+
+  rust_trait:
+    code: |
+      // engine/hace/infra/core/<engine_id>/src/refine/hooks.rs
+      // [CANON] Verified by Sodina - Era 5.
+
+      use super::super::super::rr_core::dna::hooks::RacCoreHooks;
+
+      /// Platform Hooks — kế thừa từ RacCoreHooks (RR)
+      /// PHẢI giữ đúng deterministic constraint trên canonical paths
+      pub trait HacePlatformHooks: RacCoreHooks + Send + Sync {
+          /// Init platform resources (biometrics, secure storage)
+          fn on_platform_init(&mut self) -> Result<(), PlatformError>;
+
+          /// Inject ATK vào packet
+          fn on_inject_authority(
+              &self,
+              packet: &mut Packet,
+          ) -> Result<AuthorityToken, PlatformError>;
+
+          /// Phản ứng hardware/OS signal
+          fn on_io_event(&self, signal: IoSignal);
+
+          /// FFI seal (platform-specific signing)
+          fn on_ffi_seal(&self, packet: &mut Packet) -> Result<(), PlatformError>;
+      }
+
+  constraints:
+    - "Có thể dùng alloc + OS facilities"
+    - "Canonical paths (fee, signing, merkle) vẫn phải deterministic"
+    - "Không được mutate RR DNA types"
+    - "KHÔNG được expose ATK ra ngoài Hace boundary"
+    - "Timeout: on_platform_init = 5s, on_inject_authority = 200ms"
+```
+
+---
+
+## 📐 TẦNG 3 — RADA / ARE (Authority Hooks)
+
+```yaml
+rada_are_layer:
+  location: "ha:/e/rr/infra/core/<engine_id>/src/abi/"
+  authority_class: "TI/PI (Authority Runtime Executor)"
+  seal_level: "CANONICAL — no mod override"
+
+  hook_types:
+    on_intent_received:
+      description: "Nhận Intent từ Hace, parse ExecutionIntent"
+      timing: "Phase 0 — Intent Submission"
+      input: "ExecutionIntent + AuthorityContext (Aconx) + ATK"
+      output: "ParsedIntent hoặc REJECT"
+      no_execution_yet: true
+
+    on_verify:
+      description: "Xác minh chính danh: kiểm tra ATK, ARA, RC"
+      timing: "Phase 1 — Authority Evaluation"
+      performs:
+        - "Intent classification"
+        - "ASC weight validation"
+        - "ATK signature verify"
+        - "ARA check (Actor Right Actions)"
+        - "RC resolve (Rule Contract)"
+      output: "PermitToken hoặc REJECT"
+      critical: true
+
+    on_filter:
+      description: "Kiểm tra xem Intent có 'Chính danh' không"
+      timing: "Phase 1 — Post verify"
+      performs:
+        - "Map Intent → EFC (Engine Function Class)"
+        - "Realm mask check"
+        - "S-B3R budget check"
+      output: "FilteredIntent + ExecutionPlan"
+
+    on_dispatch_engine:
+      description: "Route đến đúng Macro Engine / APE"
+      timing: "Phase 2 — Dispatch"
+      uses: "EFC → AFN/RFN routing"
+
+    on_authority_fail:
+      description: "Xử lý khi authority verification thất bại"
+      timing: "Phase 1 fail path"
+      actions:
+        - "Emit rejection evidence"
+        - "Log to Poly Ledger"
+        - "Bubble REJECT up chain"
+      circuit_break: "Stops at Royda — không bubble lên ME"
+
+  rust_trait:
+    code: |
+      // engine/rr/infra/core/<engine_id>/src/abi/authority_hooks.rs
+      // [CANON] Verified by Sodina - Era 5.
+      //
+      // Authority Hooks — tầng Rada/ARE
+      // Không được gọi bởi tầng Partner/ME trực tiếp.
+
+      pub trait RadaAuthorityHooks: Send + Sync {
+          /// Nhận và parse Intent
+          fn on_intent_received(
+              &self,
+              intent: ExecutionIntent,
+              ctx: AuthorityContext,
+          ) -> Result<ParsedIntent, AuthorityError>;
+
+          /// Verify ATK + ARA + RC — trả về PermitToken
+          fn on_verify(
+              &self,
+              intent: &ParsedIntent,
+              atk: &AuthorityToken,
+          ) -> Result<PermitToken, AuthorityError>;
+
+          /// Filter: map Intent → EFC, realm check
+          fn on_filter(
+              &self,
+              intent: &ParsedIntent,
+              permit: &PermitToken,
+          ) -> Result<ExecutionPlan, AuthorityError>;
+
+          /// Route sang đúng engine
+          fn on_dispatch_engine(
+              &self,
+              plan: ExecutionPlan,
+          ) -> Result<EngineHandle, AuthorityError>;
+
+          /// Xử lý authority failure
+          fn on_authority_fail(&self, err: &AuthorityError) -> RejectionEvidence;
+      }
+
+  constraints:
+    - "no_std cho các hook critical path"
+    - "PermitToken PHẢI có TTL"
+    - "ATK không được lưu sau on_verify"
+    - "Mọi rejection PHẢI emit RejectionEvidence"
+    - "KHÔNG được bypass on_verify dù bất kỳ lý do gì"
+```
+
+---
+
+## 📐 TẦNG 4 — ROYDA / RR (Deterministic Hooks) — TỐI THƯỢNG
+
+```yaml
+royda_rr_layer:
+  location: "ha:/e/rr/infra/core/<engine_id>/src/dna/"
+  authority_class: "PI (Physical Infrastructure) — Tối thượng"
+  seal_level: "SEALED — never overridable"
+  veto_power: "ABSOLUTE — Royda REJECT ngắt toàn mạch"
+
+  hook_types:
+    on_dna_verify:
+      description: "Kiểm tra DNA integrity của engine trước execution"
+      timing: "Pre-reactor spawn"
+      constraint: "PHẢI deterministic — không clock, không floats"
+      invariant: "Same DNA → same hash → pass"
+
+    on_state_transition:
+      description: "Thực thi biến đổi trạng thái trong Reactor"
+      timing: "Reactor EXECUTING phase"
+      properties:
+        deterministic: true
+        isolated: true
+        context_bound: true
+        short_lived: true
+      reactor_lifecycle: "CREATED → READY → EXECUTING → COMMITTED → CLOSED"
+
+    on_dna_match:
+      description: "Xác nhận DNA identity match trước khi commit"
+      timing: "Pre-commit"
+      outcome_if_mismatch: "HALT + CIRCUIT_BREAK + HI_ALERT"
+
+    on_reactor_spawn:
+      description: "Tạo execution container (Reactor / RMB)"
+      timing: "Phase: Reactor creation"
+      creates: "Deterministic execution capsule"
+
+    on_commit:
+      description: "Commit kết quả vào Poly Ledger — không thể hoàn tác"
+      timing: "Post-execution"
+      mandatory: true
+      includes:
+        - "State delta hash"
+        - "CausalityRef"
+        - "OrderingProof"
+
+    on_circuit_break:
+      description: "Ngắt toàn mạch khi Royda phát hiện Violation"
+      trigger_conditions:
+        - "DNA mismatch"
+        - "Authority escalation attempt"
+        - "SB3R invariant violation"
+        - "Reactor escape attempt"
+      propagation: "Bubbles CIRCUIT_BREAK lên toàn chain"
+      partner_cannot_override: true
+
+    on_success_emit:
+      description: "Kích hoạt on_success bubble-up về phía ME"
+      timing: "Post-commit (thành công)"
+      propagates_to: ["Rada", "Hace", "ME/Partner"]
+
+  rust_trait:
+    code: |
+      // engine/rr/infra/core/<engine_id>/src/dna/hooks.rs
+      // [CANON] Verified by Sodina - Era 5.
+      //
+      // Royda Core Hooks — TUYỆT ĐỐI không được override bởi bất kỳ tầng nào.
+      // Đây là lớp hook tối thượng. Violation → Circuit Break toàn mạch.
+
+      #![no_std]
+
+      pub trait RacCoreHooks: Send + Sync {
+          /// DNA Hook: PHẢI deterministic (bất biến)
+          /// Không clock, không floats, không hashmap ordering dependency
+          fn on_dna_verify(&self, envelope: &Envelope) -> Result<(), RacError>;
+
+          /// State transition trong Reactor (deterministic capsule)
+          fn on_state_transition(
+              &self,
+              state: &mut ReactorState,
+              delta: StateDelta,
+          ) -> Result<StateCommitment, RacError>;
+
+          /// DNA match trước commit
+          fn on_dna_match(
+              &self,
+              dna_hash: &DnaHash,
+              expected: &DnaHash,
+          ) -> Result<(), RacError>;
+
+          /// Spawn Reactor (RMB isolation container)
+          fn on_reactor_spawn(
+              &self,
+              permit: &PermitToken,
+          ) -> Result<ReactorHandle, RacError>;
+
+          /// Commit đến Poly Ledger — mandatory, no rollback
+          fn on_commit(
+              &self,
+              commitment: StateCommitment,
+              proof: OrderingProof,
+          ) -> Result<LedgerRef, RacError>;
+
+          /// Circuit Breaker — ngắt toàn mạch, bubble up CIRCUIT_BREAK
+          fn on_circuit_break(&self, violation: Violation) -> CircuitBreakSignal;
+      }
+
+  constraints:
+    - "no_std: true — tuyệt đối"
+    - "no_alloc: true (trừ ReactorHandle)"
+    - "deterministic: true — same input → same output always"
+    - "on_circuit_break KHÔNG được bị suppress bởi bất kỳ hook nào"
+    - "on_commit KHÔNG có rollback path"
+    - "Royda hooks KHÔNG biết Partner hooks tồn tại"
+```
+
+---
+
+## 🔗 CƠ CHẾ TRUYỀN DẪN — THE HOOK CHAIN
+
+```yaml
+hook_chain:
+  scenario: "Sodina bấm nút Build trong Studio"
+
+  forward_chain:
+    step_1_me:
+      stage: "ME/Partner (Studio)"
+      hooks: ["on_pre_dispatch"]
+      actions:
+        - "Kiểm tra cú pháp AIL"
+        - "Partner thêm metadata (trace_id, timing)"
+      output: "Packet với partner metadata"
+
+    step_2_hace:
+      stage: "Hace (The Refiner)"
+      hooks: ["on_inject_authority", "on_ffi_seal"]
+      actions:
+        - "Gọi Windows Hello (FFI) để xác thực biometric"
+        - "Đính kèm ATK vào packet"
+        - "Seal packet bằng platform key"
+      output: "Sealed packet + ATK"
+
+    step_3_rada:
+      stage: "Rada/ARE (The Dispatcher)"
+      hooks: ["on_intent_received", "on_verify", "on_filter"]
+      actions:
+        - "Parse ExecutionIntent từ sealed packet"
+        - "Verify ATK signature"
+        - "Kiểm tra ARA + RC"
+        - "Map Intent → EFC (Engine Function Class)"
+      output: "PermitToken + ExecutionPlan + EngineHandle"
+
+    step_4_royda:
+      stage: "Royda/RR (The Reactor)"
+      hooks: ["on_dna_verify", "on_reactor_spawn", "on_state_transition", "on_commit"]
+      actions:
+        - "Verify DNA integrity"
+        - "Spawn Reactor (RMB isolation)"
+        - "Execute state transition (forge AMO)"
+        - "Commit OrderingProof → Poly Ledger"
+      output: "LedgerRef + StateCommitment"
+
+  success_bubble_up:
+    direction: "Royda → Rada → Hace → ME"
+    hook: "on_success_emit (Royda) → on_success_receive (ME)"
+    effect: "Studio đổi màu sang xanh Cyan (Ready)"
+
+  violation_circuit_break:
+    trigger: "Royda.on_circuit_break(Violation)"
+    propagation: "CIRCUIT_BREAK signal propagates UP through all layers"
+    final_effect: "Toàn mạch ngắt — ME nhận CircuitBreakSignal, KHÔNG nhận result"
+    partner_bypass: "KHÔNG CÓ — Partner không thể ignore CircuitBreakSignal"
+
+  diagram: |
+    [ME/Studio] ─pre_dispatch──────────────────────────────────► [Hace]
+                                                                      │
+    [ME/Studio] ◄──────────────────────────────on_success_receive─── │
+                                                                      │
+    [Hace] ─on_inject_authority + on_ffi_seal──────────────────► [Rada/ARE]
+                                                                      │
+    [Hace] ◄──────────────────────────────────── (bubble success) ── │
+                                                                      │
+    [Rada/ARE] ─on_verify + on_filter + on_dispatch────────────► [Royda/RR]
+                                                                      │
+    [Rada/ARE] ◄──────────────────────────────── on_success_emit ─── │
+                                                                      │
+    [Royda/RR] ─on_dna_verify + on_state_transition + on_commit────► [Poly Ledger]
+                                                                      │
+    [CIRCUIT_BREAK if Violation] ◄────────────────────────────────── │
+```
+
+---
+
+## 🛡️ PRIORITY + VETO MODEL
+
+```yaml
+priority_model:
+  royda_rr:
+    priority_class: "SOVEREIGN"
+    priority_value: "∞ (không thể override)"
+    veto: "ABSOLUTE — Violation = Circuit Break"
+
+  rada_are:
+    priority_class: "AUTHORITY"
+    priority_value: "900–1000"
+    veto: "STRONG — reject stops forward chain"
+
+  hace_bridge:
+    priority_class: "PLATFORM"
+    priority_value: "400–899"
+    veto: "MEDIUM — can reject if ATK fails"
+
+  me_partner:
+    priority_class: "VENDOR"
+    priority_value: "0–399"
+    veto: "WEAK — can cancel input, not execution"
+
+  override_rules:
+    rule_1: "Lower layer NEVER overrides higher layer decision"
+    rule_2: "CIRCUIT_BREAK from Royda propagates unconditionally"
+    rule_3: "PermitToken from Rada required for Royda to proceed"
+    rule_4: "ATK from Hace required for Rada to verify"
+    rule_5: "ME pre_dispatch cannot bypass Hace injection"
+```
+
+---
+
+## 📦 HOOK ABI (BINARY CONTRACT)
+
+```yaml
+hook_abi:
+  chg_v1_address_format: "hook:<engine>.<module>.<feature>@<stage>"
+
+  canonical_hooks:
+    royda:
+      - "hook:royda.dna.envelope@before_verify"
+      - "hook:royda.reactor.state@transition"
+      - "hook:royda.reactor.dna@match"
+      - "hook:royda.ledger.commit@pre"
+      - "hook:royda.circuit@break"
+    rada_are:
+      - "hook:rada.intent@received"
+      - "hook:rada.authority@verify"
+      - "hook:rada.intent@filter"
+      - "hook:rada.engine@dispatch"
+      - "hook:rada.authority@fail"
+    hace:
+      - "hook:hace.platform@init"
+      - "hook:hace.authority@inject"
+      - "hook:hace.io@event"
+      - "hook:hace.ffi@seal"
+    me_partner:
+      - "hook:me.<engine_id>.input@refine"
+      - "hook:me.<engine_id>.input@ext_validate"
+      - "hook:me.<engine_id>.dispatch@pre"
+      - "hook:me.<engine_id>.result@success_receive"
+
+  wasm_abi_functions:
+    code: |
+      // WASM ABI cho hooks chạy trong sandbox
+      extern "C" {
+          fn hook_init(config_blob: *const u8, config_len: usize) -> i32;
+          fn hook_run(
+              input_blob: *const u8,
+              input_len: usize,
+              output_ptr: *mut u8,
+              output_len: *mut usize,
+          ) -> i32; // 0=Pass, 1=Modify, 2=Cancel, 3=CircuitBreak
+          fn hook_metrics(
+              metrics_ptr: *mut u8,
+              metrics_len: *mut usize,
+          ) -> i32;
+      }
+
+  hook_result_enum:
+    code: |
+      // Kết quả của mọi hook — bất kể tầng nào
+      #[repr(i32)]
+      pub enum HookResult {
+          Pass        = 0, // Không can thiệp, tiếp tục
+          Modify      = 1, // Đã modify input, tiếp tục
+          Cancel      = 2, // Hủy — dừng forward chain (ME/Hace only)
+          Reject      = 3, // Authority reject (Rada only)
+          Violation   = 4, // Circuit Break (Royda only)
+      }
+      // Invariant: Royda chỉ có thể emit Pass | Violation
+      // Invariant: ME chỉ có thể emit Pass | Modify | Cancel
+```
+
+---
+
+## 🔒 CAPABILITY MODEL (HCM)
+
+```yaml
+hook_capability_model:
+  principle: "Hook = Function + Capability Set + Sandbox"
+
+  capability_by_layer:
+    me_partner:
+      required: ["emit_event", "read_config"]
+      optional: ["write_metadata", "read_state"]
+      forbidden: ["write_state", "access_atk", "call_royda_direct"]
+      authority: "T2+"
+
+    hace_bridge:
+      required: ["platform_io", "ffi_call", "atk_inject"]
+      optional: ["cache_write", "biometric_read"]
+      forbidden: ["access_poly_ledger_direct", "mutate_rr_dna"]
+      authority: "TI"
+
+    rada_are:
+      required: ["verify_atk", "read_rc", "emit_permit"]
+      optional: ["read_dim", "query_ara"]
+      forbidden: ["write_state_direct", "bypass_permit"]
+      authority: "TI/PI"
+
+    royda_rr:
+      required: ["dna_access", "reactor_spawn", "ledger_commit"]
+      optional: []
+      forbidden: ["external_network", "partner_hook_call"]
+      authority: "PI (sovereign)"
+      note: "Royda không biết Partner hooks tồn tại"
+
+  sandbox_rules:
+    isolation: "WASM recommended cho ME/Hace"
+    memory_limit: "16MB default per hook WASM"
+    timeout:
+      me_refine: "50ms"
+      hace_inject: "200ms"
+      rada_verify: "500ms"
+      royda_transition: "unbounded (deterministic)"
+    network_io: "FORBIDDEN tại mọi hook — chỉ qua approved adapters"
+```
+
+---
+
+## 🦀 TRAIT HIERARCHY (RUST)
+
+```yaml
+trait_hierarchy:
+  diagram: |
+    RacCoreHooks (RR/Royda - no_std)        ← TỐI THƯỢNG
+          │
+          └─ HacePlatformHooks (Hace)        ← inherits RacCoreHooks
+                    │
+                    └─ RadaAuthorityHooks    ← uses HacePlatformHooks output (ATK)
+                              │
+                              └─ PartnerExtensionHooks  ← uses Rada output (PermitToken)
+
+  rust_full_hierarchy:
+    code: |
+      // Tầng RR — tối thượng, no_std
+      pub trait RacCoreHooks: Send + Sync { ... }       // RR layer
+
+      // Tầng Hace — kế thừa RR
+      pub trait HacePlatformHooks: RacCoreHooks { ... } // Hace layer
+
+      // Tầng Rada — dùng output của Hace (ATK)
+      pub trait RadaAuthorityHooks: Send + Sync { ... } // Rada/ARE layer
+
+      // Tầng ME — dùng output của Rada (PermitToken)
+      pub trait PartnerExtensionHooks: Send + Sync { ... } // ME/Partner layer
+
+      // Full hook chain orchestrator (HRHE)
+      pub trait HookChainOrchestrator {
+          fn run_chain<P, H, R, Roy>(
+              partner: &P,
+              hace: &H,
+              rada: &R,
+              royda: &Roy,
+              input: ChainInput,
+          ) -> ChainResult
+          where
+              P: PartnerExtensionHooks,
+              H: HacePlatformHooks,
+              R: RadaAuthorityHooks,
+              Roy: RacCoreHooks;
+      }
+
+  circuit_break_enforcement:
+    code: |
+      // Circuit Breaker — Royda veto ngắt toàn mạch
+      impl HookChainOrchestrator for DefaultChain {
+          fn run_chain<P, H, R, Roy>(
+              partner: &P,
+              hace: &H,
+              rada: &R,
+              royda: &Roy,
+              input: ChainInput,
+          ) -> ChainResult {
+              // 1. ME pre_dispatch
+              let packet = match partner.on_pre_dispatch(&mut input.packet) {
+                  HookResult::Cancel => return ChainResult::Cancelled,
+                  _ => input.packet,
+              };
+
+              // 2. Hace inject authority
+              let atk = hace.on_inject_authority(&mut packet)?;
+
+              // 3. Rada verify
+              let permit = match rada.on_verify(&input.intent, &atk) {
+                  Ok(p) => p,
+                  Err(e) => {
+                      let evidence = rada.on_authority_fail(&e);
+                      return ChainResult::Rejected(evidence);
+                  }
+              };
+
+              // 4. Royda execute — TUYỆT ĐỐI
+              let result = match royda.on_state_transition(&mut state, delta) {
+                  Ok(commitment) => {
+                      let ledger_ref = royda.on_commit(commitment, proof)?;
+                      royda.on_success_emit();  // bubble up
+                      ChainResult::Success(ledger_ref)
+                  }
+                  Err(violation) => {
+                      // CIRCUIT BREAK — không thể suppress
+                      let signal = royda.on_circuit_break(violation);
+                      ChainResult::CircuitBreak(signal)
+                      // Partner KHÔNG nhận result — chỉ nhận CircuitBreakSignal
+                  }
+              };
+              result
+          }
+      }
+```
+
+---
+
+## 📊 ROSA HOOK INTEGRATION MAP
+
+```yaml
+integration_map:
+  hrh:
+    name: "Hook Registry Hub"
+    location: "ha:/e/rr/infra/core/hrh/"
+    role: "Storage + indexing của tất cả registered hooks"
+    stores: ["hook manifest", "capability declarations", "version info"]
+
+  hrhe:
+    name: "Hook Runtime Execution Engine"
+    location: "ha:/k/engine/me/hrhe/"
+    role: "Orchestrates hook chain execution"
+    implements: "HookChainOrchestrator"
+
+  rose_hooks:
+    location: "ha:/k/rosa/rosa/rose_hooks_spec.ail"
+    relationship: "Rosa hooks (PreValidate/PostExecute/Audit) build ON TOP OF rosa-hooks-system"
+    phases_mapping:
+      PreValidate: "ME on_ext_validate + Rada on_verify"
+      PreExecute: "Rada on_filter + Royda on_reactor_spawn"
+      PostExecute: "Royda on_commit + bubble on_success"
+      Audit: "Royda on_commit → Poly Ledger anchor"
+
+  avs_surface_hooks:
+    location: "ha:/k/avs/c/hooks.kernel.v1.ail"
+    relationship: "AVS Surface Hook Kernel (SHK) = ME layer Extension Hooks"
+    events_mapping:
+      artifact_resolve: "ME on_pre_dispatch"
+      artifact_execute: "→ full hook chain"
+      artifact_render:  "ME on_success_receive"
+
+  race_integration:
+    description: "RAC calls đi qua hook chain tại mỗi hop"
+    rac_carrier_hooks:
+      on_rac_receive: "Royda on_dna_verify + replay check"
+      on_rac_forward: "Hace on_ffi_seal (optional)"
+    note: "RAC carrier (MCP) không có hooks — carrier_only mode"
+```
+
+---
+
+## 📋 IMPLEMENTATION CHECKLIST
+
+```yaml
+implementation_checklist:
+  step_1_rr_dna_hooks:
+    title: "RacCoreHooks trong rr/infra/core/<engine_id>/src/dna/hooks.rs"
+    tasks:
+      - "Implement on_dna_verify (no_std, deterministic)"
+      - "Implement on_state_transition (Reactor capsule)"
+      - "Implement on_dna_match"
+      - "Implement on_reactor_spawn (RMB)"
+      - "Implement on_commit (Poly Ledger)"
+      - "Implement on_circuit_break (unconditional)"
+
+  step_2_hace_hooks:
+    title: "HacePlatformHooks trong hace/infra/core/<engine_id>/src/refine/hooks.rs"
+    tasks:
+      - "Impl on_platform_init (platform-specific)"
+      - "Impl on_inject_authority (ATK generation)"
+      - "Impl on_io_event (OS signal handler)"
+      - "Impl on_ffi_seal (platform signing)"
+      - "Add platform modules: win.rs / android.rs / ios.rs / linux.rs"
+
+  step_3_rada_hooks:
+    title: "RadaAuthorityHooks trong rr/infra/core/<engine_id>/src/abi/authority_hooks.rs"
+    tasks:
+      - "Impl on_intent_received (parse ExecutionIntent)"
+      - "Impl on_verify (ATK + ARA + RC check → PermitToken)"
+      - "Impl on_filter (Intent → EFC mapping)"
+      - "Impl on_dispatch_engine (EFC routing)"
+      - "Impl on_authority_fail (emit RejectionEvidence)"
+
+  step_4_me_hooks:
+    title: "PartnerExtensionHooks trong me/<engine_id>/x/hok/"
+    tasks:
+      - "Impl on_refine (business logic tuning)"
+      - "Impl on_ext_validate (domain validation)"
+      - "Impl on_pre_dispatch (metadata injection)"
+      - "Impl on_success_receive (UI update trigger)"
+
+  step_5_orchestrator:
+    title: "HookChainOrchestrator trong me/<engine_id>/orch.rs"
+    tasks:
+      - "Wire 4-layer chain: ME → Hace → Rada → Royda"
+      - "Implement circuit_break propagation"
+      - "Implement success bubble-up"
+      - "Register hooks vào HRH"
+      - "Configure HRHE execution order"
+```
+
+---
+
+## 📚 THAM KHẢO
+
+```yaml
+references:
+  existing_hooks_knowledge:
+    - "ha:/k/engine/infra/hooks/c/hookpoint-system-reference.md"
+    - "ha:/k/engine/infra/hooks/c/chg-v1-hook-grammar.md"
+    - "ha:/k/engine/infra/hooks/c/hcm-capability-model.md"
+    - "ha:/k/engine/infra/hooks/index.ail"
+
+  rosa_runtime:
+    - "ha:/k/rosa/rosa/rose_hooks_spec.ail"
+    - "ha:/k/rosa/are/c/execution-flow-spec-v1.0.ail"
+    - "ha:/k/rosa/are/c/reactor-execution-spec-v1.0.ail"
+    - "ha:/k/rosa/are/c/authority-injection-v1.0.ail"
+
+  engine_structure:
+    - "ha:/ha/skel/partner-engine-structure.ail"
+    - "ha:/ha/rules/engine-build/ipo-engine-model.ail"
+    - "ha:/ha/rules/engine-build/unified-supra-constitution-v1.ail"
+
+  rac_comet:
+    - "ha:/k/engine/me/race/c/race-comet-layer.ail"
+    - "ha:/k/engine/me/race/c/race-actor-oae.ail"
+
+  mto:
+    vi_to_en:
+      "Hệ thần kinh": "Nervous System (Hooks)"
+      "Tầng vỏ": "Partner Layer (ME)"
+      "Lớp cầu nối": "Platform Bridge (Hace)"
+      "Bộ phát thẩm quyền": "Authority Dispatcher (Rada/ARE)"
+      "Lõi thực thi": "Deterministic Core (Royda/RR)"
+      "Ngắt mạch": "Circuit Breaker"
+      "Token thẩm quyền": "Authority Token (ATK)"
+      "Lệnh thực thi": "Permit Token"
+      "Bằng chứng từ chối": "Rejection Evidence"
+      "Cam kết trạng thái": "State Commitment"
+      "Điểm neo sổ cái": "Ledger Anchor"
+```
+
+---
+
+**END OF ROSA HOOKS SYSTEM v1.0.0**
+
+*"Hook của Royda là tối thượng. Dù Partner có cho phép,*
+*Royda REJECT là tuyệt đối — Rosa Kingdom không bị thao túng bởi logic ngoại lai."*
+
+*Era: 5-CAFE | Author: CSA | 2026-03-16*
+*Tuân thủ: Unified Supra Constitution v1 + RacCoreHooks + CHG-v1*

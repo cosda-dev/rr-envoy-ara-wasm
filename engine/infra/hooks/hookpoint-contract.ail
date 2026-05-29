@@ -1,0 +1,300 @@
+---
+header:
+  id: INFRA://core.hookpoint.contract.v1
+  intent: DECLARE_SCHEMA
+  status: ACTIVE
+  locale: vi-85
+  version: "1.0.0"
+  authority: CRD
+  owner: rr
+  layer: infra-core
+  date: 2026-03-22
+---
+
+# Hookpoint Contract — Infra Core
+
+## Narrative
+
+```yaml
+narrative: |
+  Hookpoint = "controlled injection point" — điểm duy nhất hợp lệ để
+  tầng thấp hơn tương tác với tầng cao hơn trong hệ thống.
+
+  Không có hookpoint = không có mutation vào layer đó.
+  Hookpoint không đúng level = REJECTED.
+
+  Đây là "Laravel middleware nhưng có Authority":
+  - Hook không chỉ transform data
+  - Hook có thể chặn execution
+  - Hook tiêu hao energy (APA)
+  - Hook tạo evidence
+  - Hook tuân thủ authority boundary
+
+  Lifecycle: register → validate → bind → execute → observe → seal
+```
+
+---
+
+## I. HOOKPOINT SCHEMA
+
+```yaml
+hookpoint:
+
+  identity:
+    id:             "string — globally unique (UUID or RFN-scoped)"
+    rfn:            "target feature name (RFN)"
+    owner_level:    enum[L0_rr, L1_hace, L2_bigtech, L3_partner, L4_ext]
+    hook_type:      enum[pre_exec, post_exec, transform, observe, gate, intercept]
+    version:        semver
+
+  access_control:
+    level_allowed:  "list of levels that MAY bind this hook"
+    level_forbidden: "list of levels that CANNOT bind"
+    require_sponsor: bool    # true = phải có sponsor từ higher level
+    max_depth:       int     # tối đa bao nhiêu level được chain
+
+  contracts:
+    input:
+      type:     abi_packet
+      schema:   "CBOR canonical schema ref"
+    output:
+      type:     abi_packet
+      schema:   "CBOR canonical schema ref"
+
+  constraints:
+    - no_invariant_break:     true
+    - evidence_required:      true
+    - deterministic:          true
+    - no_authority_escalation: true
+    - energy_bounded:         true
+
+  energy_cost:
+    worst_case_units:  u64
+    memory_cost_bytes: u64
+
+  status: enum[OPEN, BOUND, SEALED, DEPRECATED]
+```
+
+---
+
+## II. HOOK TYPES
+
+```yaml
+hook_types:
+
+  pre_exec:
+    trigger: "Trước khi kernel execute"
+    allowed_actions: [validate_input, transform_input, gate_check]
+    forbidden: [mutate_authority, skip_kernel]
+    level_access: [L4_ext, L3_partner, L2_bigtech, L1_hace]
+
+  post_exec:
+    trigger: "Sau khi kernel execute (trước evidence emit)"
+    allowed_actions: [transform_output, enrich_evidence, notify]
+    forbidden: [modify_evidence_hash, suppress_evidence]
+    level_access: [L3_partner, L2_bigtech, L1_hace]
+
+  transform:
+    trigger: "Trong quá trình data transformation"
+    allowed_actions: [normalize, enrich, filter]
+    forbidden: [authority_check, kernel_bypass]
+    level_access: [L4_ext, L3_partner, L2_bigtech]
+
+  observe:
+    trigger: "Read-only observation point"
+    allowed_actions: [log, metric_capture, telemetry_emit]
+    forbidden: [state_mutation, authority_decision]
+    level_access: [L5_viber, L4_ext, L3_partner, L2_bigtech, L1_hace]
+    note: "Observe hooks = CAH (Classic Adapter Hooks)"
+
+  gate:
+    trigger: "Authority decision point"
+    allowed_actions: [permit, deny, defer]
+    forbidden: [execution, state_mutation]
+    level_access: [L2_bigtech, L1_hace, L0_rr]
+    note: "Gate hooks có thể CHẶN execution"
+
+  intercept:
+    trigger: "Intercept + redirect execution flow"
+    allowed_actions: [reroute, transform_intent, escalate]
+    forbidden: [authority_escalation, kernel_bypass]
+    level_access: [L1_hace, L0_rr]
+    requires_sponsor: true
+```
+
+---
+
+## III. HOOK LIFECYCLE
+
+```yaml
+lifecycle:
+
+  register:
+    actor:    "owner_level (L0..L3)"
+    action:   "Declare hookpoint + schema + access_control"
+    output:   hook_registry_entry
+    checks:
+      - rfn_unique: true
+      - schema_valid: true
+      - owner_level_appropriate: true
+
+  validate:
+    actor:    CVA
+    action:   "Verify hookpoint không break invariants"
+    checks:
+      - no_authority_escalation_path
+      - abi_compatible
+      - deterministic_guaranteed
+    output:   cva_verdict [PERMIT | REJECT]
+
+  bind:
+    actor:    "binder (must be within level_allowed)"
+    action:   "Bind implementation to hookpoint"
+    checks:
+      - binder_level in level_allowed
+      - implementation_abi_match
+      - energy_cost_declared
+    output:   hook_binding + bound_hook_id
+
+  execute:
+    actor:    "kernel or hook_pipeline"
+    trigger:  "execution_contract pipeline step 3"
+    output:   hook_result [PASS | ABORT | TRANSFORM]
+    on_abort: "execution REJECTED + evidence emitted"
+
+  observe:
+    actor:    hacetime
+    action:   "Record hook execution in evidence chain"
+    output:   hook_execution_record
+    storage:  "ALR (Authority Log Record)"
+
+  seal:
+    actor:    "owner_level (L0 for core hooks)"
+    action:   "Seal hookpoint — no further binding allowed"
+    trigger:  "T3C enable gate OR explicit seal command"
+    output:   sealed_hook (status = SEALED)
+    effect:   "level_allowed becomes frozen"
+```
+
+---
+
+## IV. HOOK REGISTRY
+
+```yaml
+hook_registry:
+  storage:    poly_ledger_anchor
+  format:     append_only
+
+  entry:
+    hook_id:            string
+    rfn:                string
+    owner_level:        enum
+    hook_type:          enum
+    abi_profile_ref:    "INFRA://io.abi.profile.v1"
+    verification_status: enum[PENDING, CVA_PASSED, ACTIVE, SEALED]
+    bindings:
+      - binder_level:   enum
+        binder_id:      string
+        bound_at:       timestamp
+        evidence_hash:  SHA256
+
+  rules:
+    - append_only:      true   # không delete, không retroactive edit
+    - rfn_unique:       true
+    - cva_required:     true   # phải pass CVA trước khi ACTIVE
+    - evidence_chain:   "mọi binding đều có evidence"
+```
+
+---
+
+## V. CORE HOOK CONTRACTS (from rr)
+
+```yaml
+core_hooks:
+  description: |
+    8 hooks cốt lõi từ rr/infra/core/hooks/core_hook_contracts.ail
+    Đây là hooks ở tầng L0_rr — được seal sau T3C enable.
+
+  pre_event_admission:
+    type: gate
+    trigger: "Trước khi event vào NKC"
+    owner: L0_rr
+    level_allowed: [L1_hace]
+
+  post_event_admission:
+    type: observe
+    trigger: "Sau khi NKC accept event"
+    owner: L0_rr
+    level_allowed: [L1_hace, L2_bigtech]
+
+  pre_authority_check:
+    type: pre_exec
+    trigger: "Trước ARM check"
+    owner: L0_rr
+    level_allowed: [L1_hace]
+
+  post_authority_check:
+    type: observe
+    trigger: "Sau ARM verdict"
+    owner: L0_rr
+    level_allowed: [L1_hace, L2_bigtech]
+
+  pre_execution:
+    type: pre_exec
+    trigger: "Trước kernel execute"
+    owner: L0_rr
+    level_allowed: [L1_hace, L2_bigtech, L3_partner]
+
+  post_execution:
+    type: post_exec
+    trigger: "Sau kernel execute"
+    owner: L0_rr
+    level_allowed: [L1_hace, L2_bigtech, L3_partner]
+
+  pre_commit:
+    type: gate
+    trigger: "Trước poly-ledger anchor"
+    owner: L0_rr
+    level_allowed: [L1_hace]
+
+  post_commit:
+    type: observe
+    trigger: "Sau poly-ledger anchor"
+    owner: L0_rr
+    level_allowed: [L1_hace, L2_bigtech, L3_partner, L4_ext]
+
+  global_rules:
+    - "hook cannot mutate authority"
+    - "hook cannot bypass kernel"
+    - "hook must produce evidence log"
+```
+
+---
+
+## VI. INTEGRATION REFERENCES
+
+```yaml
+integration:
+  depends_on:
+    - id: "AR://rr.infra.core.core_hook_contracts.v1"
+      file: "rr/infra/core/hooks/core_hook_contracts.ail"
+    - id: "AR://rr.infra.core.hooks.cah.v1"
+      file: "rr/infra/core/hooks/cah.ail"
+    - id: "AR://rr.infra.dna.authority_ladder.v1"
+    - id: "AR://rr.infra.dna.evolution_flow.v1"
+      note: "step 3 hook_bind trong mutation pipeline"
+
+  used_by:
+    - id: "AR://rr.infra.dna.execution_contract.v1"
+      note: "execution_contract hook_pipeline stage"
+    - id: "CAEM://execution.map.v1.0"
+      note: "CAEM hook_orchestration section"
+    - id: "INFRA://ime.system.v1"
+      note: "IME resolver là observe hook"
+```
+
+---
+
+**END OF HOOKPOINT CONTRACT v1.0**
+*Controlled injection point system*
+*owner: rr | authority: CRD | status: ACTIVE*

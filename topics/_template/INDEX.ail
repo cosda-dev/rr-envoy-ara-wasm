@@ -1,0 +1,257 @@
+---
+id: AIL://ha.know.topics._template.index.v1
+intent: DECLARE_TEMPLATE
+status: ACTIVE
+version: "1.0.0"
+locale: vi-85
+date: 2026-03-14
+authority: CSA
+---
+
+# TOPIC TEMPLATE — ha:/k/topics/<topic>/
+
+> Copy folder `_template/` → rename thành `<your-topic>/`  
+> Điền các field `{{PLACEHOLDER}}` theo hướng dẫn.
+
+---
+
+## Cấu trúc thư mục
+
+```
+<topic>/
+  c/        ← Canon    — CSA+CEO seal, immutable
+  d/        ← Draft    — mọi Actor có thể submit
+  x/        ← Extends  — Partner/T3C/AIA Cogen
+  r/        ← Runtime  → promote → ha:/e (engine)
+  g/        ← Gov      → promote → go:/ (Gopia)
+  a/        ← Actors   → promote → ao:/ (Allia)
+  INDEX.ail ← topic index (file này sau khi rename)
+  README.ail
+```
+
+---
+
+## INDEX.ail (copy & fill)
+
+```yaml
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.index.v1"
+intent: DECLARE_INDEX
+status: ACTIVE
+topic: "{{TOPIC_NAME}}"
+topic_id: "{{TOPIC_ID}}"
+owner: "{{OWNER_ROLE}}"    # CSA | CRD | CTO | CGE
+locale: vi-85
+created: "{{YYYY-MM-DD}}"
+version: "1.0.0"
+
+zones:
+  c: {files: [], last_sealed: null}
+  d: {files: [], last_updated: null}
+  x: {files: [], contributors: []}
+  r: {files: [], target_engine: null}
+  g: {files: [], target: "go:/c/{{POLICY_DOMAIN}}/"}
+  a: {files: [], target: "ao:/{{ALLIA_TYPE}}/"}
+
+promote_schedule:
+  d_x_to_c: monthly
+  r_to_engine: sprint
+  g_to_gopia: monthly
+  a_to_allio: monthly
+
+github_sync:
+  enabled: false
+  repo: "ho:/hkt/tank"
+  branch: "main"
+  ci: "ho:/think"
+```
+
+---
+
+## README.ail (copy & fill)
+
+```markdown
+# Topic: {{TOPIC_NAME}}
+
+**ID:** {{TOPIC_ID}}  
+**Owner:** {{OWNER_ROLE}}  
+**Status:** ACTIVE  
+**Created:** {{YYYY-MM-DD}}
+
+## Mô tả
+{{TOPIC_DESCRIPTION}}
+
+## Zones
+- `c/` — Canon specs đã sealed
+- `d/` — Drafts đang review
+- `x/` — Extensions từ Partners/T3C
+- `r/` — Runtime specs → engine
+- `g/` — Gov policies → Gopia
+- `a/` — Actor specs → Allio
+
+## Cách contribute
+1. Tạo file trong `d/` (draft) hoặc `x/` (extend)
+2. Submit PR hoặc notify Topic Owner
+3. Review → promote theo cadence
+```
+
+---
+
+## d/ — Draft file template
+
+```
+# {{TOPIC_ID}}-{{SUBTOPIC}}-draft-v1.ail
+---
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.d.{{SUBTOPIC}}.v1"
+intent: DECLARE_DRAFT
+status: DRAFT
+topic: "{{TOPIC_ID}}"
+author: "{{ACTOR_ROLE}}"
+date: "{{YYYY-MM-DD}}"
+promote_to: c
+review_by: "{{OWNER_ROLE}}"
+---
+
+# {{SUBTOPIC}} Draft
+
+## Intent
+{{WHAT_THIS_DRAFT_PROPOSES}}
+
+## Rationale
+{{WHY_THIS_IS_NEEDED}}
+
+## Proposed Content
+{{CONTENT}}
+
+## Open Questions
+- [ ] {{QUESTION_1}}
+- [ ] {{QUESTION_2}}
+```
+
+---
+
+## x/ — Extends file template
+
+```
+# {{PARTNER}}-{{FEATURE}}-ext-v1.ail
+---
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.x.{{PARTNER}}.{{FEATURE}}.v1"
+intent: DECLARE_EXTENSION
+status: DRAFT
+topic: "{{TOPIC_ID}}"
+contributor: "{{PARTNER_OR_T3C}}"
+date: "{{YYYY-MM-DD}}"
+cert_required: true
+promote_to: c
+---
+
+# {{FEATURE}} Extension by {{PARTNER}}
+
+## What this extends
+{{BASE_CANON_REF}}
+
+## Extension content
+{{CONTENT}}
+
+## Compatibility
+{{BACKWARD_COMPAT_NOTES}}
+```
+
+---
+
+## r/ — Runtime spec template
+
+```
+# {{ENGINE}}-{{RFN}}-spec-v1.ail
+---
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.r.{{ENGINE}}.{{RFN}}.v1"
+intent: DECLARE_RUNTIME_SPEC
+status: DRAFT
+topic: "{{TOPIC_ID}}"
+target_engine: "ha:/e/{{PARTNER}}/{{DOMAIN}}/{{ENGINE}}/"
+promote_to: "ha:/e"
+author: "{{CSA_OR_CTO}}"
+date: "{{YYYY-MM-DD}}"
+---
+
+# Runtime Spec: {{ENGINE}} / {{RFN}}
+
+## IPO Contract
+input:  {{INPUT_SCHEMA}}
+process: {{LOGIC}}
+output: {{OUTPUT_SCHEMA}}
+
+## Artifact Output
+format: [.wasm | .so | .amo | .rco]
+energy: {{AEP_BUDGET}}
+tee: [RTE | ATE]
+
+## Invariants
+- {{INVARIANT_1}}
+- {{INVARIANT_2}}
+```
+
+---
+
+## g/ — Government policy template
+
+```
+# {{POLICY_CODE}}-{{DOMAIN}}-pol-v1.ail
+---
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.g.{{POLICY_CODE}}.v1"
+intent: DECLARE_POLICY
+status: DRAFT
+topic: "{{TOPIC_ID}}"
+promote_to: "go:/c/{{POLICY_DOMAIN}}/"
+authority: [CGE, CEO]
+date: "{{YYYY-MM-DD}}"
+---
+
+# Policy: {{POLICY_NAME}}
+
+## Scope
+{{APPLIES_TO}}
+
+## Rules
+1. {{RULE_1}}
+2. {{RULE_2}}
+
+## Enforcement
+{{HOW_ENFORCED}}
+
+## Review cycle
+{{MONTHLY | QUARTERLY}}
+```
+
+---
+
+## a/ — Actor/Civilization spec template
+
+```
+# {{ALLIA_TYPE}}-{{ACTOR_ID}}-spec-v1.ail
+---
+id: "AIL://ha.know.topics.{{TOPIC_ID}}.a.{{ALLIA_TYPE}}.{{ACTOR_ID}}.v1"
+intent: DECLARE_ACTOR_SPEC
+status: DRAFT
+topic: "{{TOPIC_ID}}"
+promote_to: "ao:/{{ALLIA_TYPE}}/"
+authority: [CGE, CEO]
+date: "{{YYYY-MM-DD}}"
+---
+
+# Actor Spec: {{ACTOR_ID}} ({{ALLIA_TYPE}})
+
+## Identity
+type: {{Alliah | Alliag | Alliab | Alliar | Alliav | Alliac | Allio}}
+dna: {{PARENT_CREATOR}}
+ara: {{ACTOR_RIGHT_ACTIONS}}
+
+## Capabilities
+{{CAPABILITY_LIST}}
+
+## Obligations (ARA)
+{{ARA_DUTIES}}
+
+## Economy
+a_tax: {{TAX_RATE}}
+fees: {{FEE_STRUCTURE}}
+```

@@ -1,0 +1,395 @@
+---
+id: AIL://hace.know.topics.mcp-adapter.canon.v1
+intent: DECLARE_KNOWLEDGE
+status: CANONICAL
+authority: CSA
+locale: vi-85
+version: 1.0.0
+sources:
+  - engine/comet/x/adt-mcp/src/*.rs
+  - engine/comet/io/src/intent.rs
+  - engine/comet/io/src/model.rs
+  - engine/hace/infra/io/rac/src/client.rs
+  - partners/hacex/engine/mcp/rac-carrier/provider.ail
+  - partners/hacex/engine/mcp/wf-engine/provider.ail
+---
+
+# MCP Adapter -- Canon Knowledge v1
+# Model Context Protocol Integration trong Cosda/RACE
+
+---
+
+## I. MCP trong Cosda -- Vi tri va Vai tro
+
+```yaml
+mcp_position:
+  full_name: "Model Context Protocol"
+  origin: "Anthropic / industry standard cho AI tool integration"
+  cosda_role: "SRID wrapper -- bridge external AI tools vao RAC authority chain"
+
+  caem_position:
+    layer: "io/rac transport (data plane, KHONG execute)"
+    srid: "mcp (hoac cu the: mcp-stdio, mcp-sse)"
+    pattern: "carrier_only (forward blob, khong parse/execute)"
+
+  NOT:
+    - "Execution engine (authority phai o RAC Gateway)"
+    - "Authority verifier (do CESI/Haria dam nhan)"
+    - "Protocol replacement (MCP la bridge, khong thay RAC)"
+  IS:
+    - "Transport adapter (MCP messages -> RAC envelopes)"
+    - "Tool gateway (expose RAC capabilities as MCP tools)"
+    - "Session bridge (MCP session_id -> RAC context)"
+
+  ingest_protocol:
+    haria_ingest: "Protocol::Mcp (enum trong haria/src/ingest.rs)"
+    comet_io: "IngressProtocol::Rac (sau khi MCP adapter chuyen doi)"
+```
+
+---
+
+## II. comet-x-adt-mcp -- Rust Implementation (PRODUCTION)
+
+```yaml
+adt_mcp:
+  crate: "comet-x-adt-mcp"
+  path: "engine/comet/x/adt-mcp/src/"
+  status: "PRODUCTION (core wired, McpAdapter.handle() tra Unsupported)"
+  deps: ["async-trait", "rr-infra-core"]
+
+  structs:
+    McpContext:
+      fields:
+        tool_name: "String (MCP tool being called)"
+        session_id: "String (MCP session identifier)"
+        model_id: "String (which AI model)"
+        user_intent: "String (natural language intent)"
+
+    McpRequest:
+      fields:
+        context: "McpContext"
+        method: "String (MCP method name)"
+        payload: "Vec<u8> (request body)"
+        signature: "Vec<u8> (caller signature)"
+
+    McpResponse:
+      fields:
+        payload: "Vec<u8> (response body)"
+
+    AuthorityIdentity:
+      fields:
+        qia_hash: "[u8; 32] (qualified identity anchor)"
+        actor_id: "[u8; 32] (actor identity for RAC envelope)"
+
+    AuditEvent:
+      fields:
+        operation: "&'static str (mcp.handle / mcp.gateway)"
+        session_id: "String"
+        size_bytes: "usize"
+
+    CometError:
+      variants: [Io, Unauthorized, Invalid, Unsupported]
+
+  McpAdapter:
+    generic: "McpAdapter<A: AuditSink>"
+    fields: [auth: AuthorityIdentity, audit: A]
+
+    into_rac_fn:
+      doc: "Convert McpRequest -> RacEnvelope (bridge point)"
+      output: RacEnvelope
+      maps:
+        actor_id: "auth.actor_id -> RacHeader.actor_id"
+        method: "req.method -> RacPayload.method"
+        body: "req.payload -> RacPayload.body"
+        origin: "RacOrigin::External"
+      gaps: "request_id/nonce/timestamp_ms/intent_hash = 0 (chua implement)"
+
+    handle_fn:
+      1: "audit.emit(AuditEvent{operation: mcp.handle})"
+      2: "into_rac(req) -- convert to RacEnvelope"
+      3: "Err(CometError::Unsupported)  <- STUB, chua wire toi RacGate"
+
+  McpGateway:
+    generic: "McpGateway<G: RacGate, H: HookBus, A: AuditSink>"
+    fields: [adapter: McpAdapter<A>, rac: G, hooks: H]
+    flow:
+      1: "audit.emit(AuditEvent{operation: mcp.gateway})"
+      2: "hooks.run_pre_authority(hook_ctx)"
+      3: "if Abort/Rejected -> Err(Unauthorized)"
+      4: "if UpdatePayload -> update payload"
+      5: "adapter.into_rac(req) -> env"
+      6: "rac.handle(env) -> rac_resp"
+      7: "hooks.run_post_authority(post_ctx)"
+      8: "Ok(McpResponse{ payload: post_ctx.payload })"
+
+  hook_integration:
+    pre_authority: "HookBus.run_pre_authority(ctx) before RAC dispatch"
+    post_authority: "HookBus.run_post_authority(ctx) after RAC response"
+    hook_results: [Continue, Success, UpdatePayload(Vec<u8>), Abort(msg), Rejected(msg)]
+
+  AuditSink_trait:
+    emit: "(AuditEvent) -> Result<(), CometError>"
+    default: "NoopAuditSink (emit -> Ok(()))"
+
+  rac_error_mapping:
+    RacGateError::AuthFailed: "CometError::Unauthorized"
+    RacGateError::AscRejected: "CometError::Unauthorized"
+    RacGateError::IsolationBlocked: "CometError::Unauthorized"
+    RacGateError::InvalidEnvelope: "CometError::Invalid"
+    "other": "CometError::Io"
+
+  gaps:
+    - "McpAdapter.handle() returns Unsupported (chua wire toi RacGate)"
+    - "RacHeader fields (request_id/nonce/timestamp) = 0 (chua sign)"
+    - "McpGateway.handle() dung STUB rac gate (chi co trong test)"
+```
+
+---
+
+## III. Comet IO Intent Model
+
+```yaml
+comet_io_intent:
+  path: "engine/comet/io/src/"
+  purpose: "Semantic duality layer (input/output, source/target, caller/callee)"
+
+  IngressProtocol:
+    variants: [Http3, Http, Quic, Rac, Ws, Unknown]
+    mcp_maps_to: "Rac (sau khi MCP adapter chuyen doi)"
+
+  ExternalIntent:
+    fields:
+      asker: "String"
+      source: "String"
+      target: "String"
+      method: "String"
+      path: "String"
+      payload: "Bytes"
+      protocol: "IngressProtocol"
+      authority: "Option<AuthorityContext>"
+    bind: "ExternalIntent.bind() -> BoundIntent"
+
+  BoundIntent:
+    same_as: ExternalIntent
+    note: "Bound = ready for execution (authority verified)"
+
+  AuthorityContext:
+    fields:
+      level: "u8"
+      verified: "bool"
+      signature: "Option<Bytes>"
+
+  CometReply:
+    fields: [status_code: u16, content_type, payload: Bytes, retry_after_ms: Option<u64>]
+    constructors: [accepted(payload), with_status(code, payload), with_retry_after(ms)]
+
+  CometIngressPort_trait:
+    execute: "(BoundIntent) -> Result<CometReply, IngressError>"
+    default: "EchoIngressPort (echo back payload)"
+
+  CometIo:
+    fields: [input, source, target, caller, callee, requester, responder, client, server]
+    class_hint: "system->Ctrl, audit->Evid, sync->Sync, other->Data"
+
+  IngressError:
+    kinds: [InvalidRequest, Unauthorized, Backpressure, Internal]
+
+  StreamClassHint:
+    variants: [Ctrl, Evid, Sync, Data]
+    mapping:
+      requester_system: Ctrl
+      requester_audit: Evid
+      requester_sync: Sync
+      other: Data
+```
+
+---
+
+## IV. RAC Carrier (hacex/mcp) -- Python hacex extension
+
+```yaml
+rac_carrier:
+  path: "partners/hacex/engine/mcp/rac-carrier/"
+  type: "hacex extension (Layer 3)"
+  status: "ACTIVE (Python MCP server)"
+  transport: "stdio"
+  command: "py ext/mcp/rac-carrier/server.py"
+
+  mode: "carrier_only"
+  tool_exposed: "rac.call (mode=write)"
+  intent: "Gui RAC envelope opaque qua MCP carrier"
+
+  rules:
+    require_rac_frame: true
+    enforce_single_tool: true
+    reject_non_rac_message: true
+    require_signature: true
+    payload_max_bytes: 1048576  # 1MB
+
+  behavior:
+    receive: "RAC envelope (base64 blob)"
+    does_NOT:
+      - "Parse noi dung envelope"
+      - "Resolve RC"
+      - "Execute IPO lifecycle"
+      - "Make authority decisions"
+    does:
+      - "Type filter (phai la valid RAC frame)"
+      - "Size guard (<= 1MB)"
+      - "Replay guard (check call_id da dung chua)"
+      - "Forward blob -> RAC Gateway"
+      - "Return response opaque"
+
+  design_principle: "Authority stays in RAC Gateway, NOT in MCP adapter"
+  caem_position: "io/rac layer - transport carrier only"
+
+  files:
+    server.py: "MCP server entry (stdio transport)"
+    adapter.py: "RAC envelope adapter logic"
+    config.py: "Configuration (size limits, policy)"
+    ledger.py: "Call_id replay ledger (simple dedup)"
+    transport.py: "Forward to RAC Gateway"
+
+  mcp_tool_definition:
+    id: "rac.call"
+    mode: "write"
+    intent: "Forward sealed RAC envelope"
+    input: "base64 encoded RAC blob"
+    output: "base64 encoded RAC response blob"
+```
+
+---
+
+## V. wf-engine MCP (hacex/mcp) -- Workflow
+
+```yaml
+wf_engine:
+  path: "partners/hacex/engine/mcp/wf-engine/"
+  type: "hacex MCP extension"
+  status: "EARLY STAGE"
+  files: [server.py, provider.ail]
+  role: "Workflow orchestration via MCP tools"
+  note: "Chua co implementation chi tiet"
+```
+
+---
+
+## VI. RacGateClient -- Rust RAC caller
+
+```yaml
+rac_gate_client:
+  crate: "hace-infra-io-rac-gate (client module)"
+  path: "engine/hace/infra/io/rac/src/client.rs"
+
+  RacClientConfig:
+    fields: [actor_id: [u8;32], node_id: [u8;32], gate_id: [u8;16], origin: RacOrigin]
+    constructor: "RacClientConfig::external(actor_id, node_id, gate_id)"
+
+  RacGateClient:
+    generic: "RacGateClient<G: RacGate>"
+    fields: [gate: G, cfg: RacClientConfig]
+
+    call_fn:
+      signature: "async fn call(method, payload) -> Result<(), RacGateError>"
+      builds: "RacEnvelope{header, context, payload, signature}"
+      submits: "gate.handle(env)"
+      maps: "Ok = RacResultCode::Ok, other = Err(InternalError)"
+
+  RacEnvelope_wire:
+    RacHeader:
+      request_id: "[u8; 16]  # 0 = stub"
+      actor_id: "[u8; 32]"
+      node_id: "[u8; 32]"
+      timestamp_ms: "u64  # 0 = stub"
+      nonce: "u64  # 0 = stub"
+    RacContext:
+      intent_hash: "[u8; 32]"
+      authority_level: "u8"
+      asc_weight: "u32 (0-1000, 1000=1.0)"
+      gate_id: "[u8; 16]"
+      origin: "RacOrigin::External | Internal"
+    RacPayload:
+      method: "&str"
+      args_hash: "[u8; 32]"
+      body: "&[u8]"
+    RacSignature:
+      alue_sig: "[u8; 64]  # Alue authority signature"
+
+  used_in:
+    fem_serve: "bootstrap_node() uses RacGateClient to handshake with HASI pipeline"
+    mcp: "McpAdapter.into_rac() builds equivalent RacEnvelope"
+```
+
+---
+
+## VII. MCP Integration trong CAEM -- Full Flow
+
+```yaml
+mcp_caem_flow:
+
+  external_ai_tool_call:
+    trigger: "AI model (Claude/GPT/Qwen) calls MCP tool: rac.call"
+    payload: "base64(RacEnvelope bytes)"
+
+  rac_carrier_layer:
+    step: "hacex/mcp/rac-carrier receives via stdio"
+    check: [type_filter, size_guard, replay_guard]
+    forward: "blob -> RAC Gateway (port 3618)"
+
+  comet_adt_mcp_layer:
+    step: "McpGateway receives McpRequest"
+    pre_hook: "hooks.run_pre_authority(hook_ctx)"
+    convert: "adapter.into_rac(req) -> RacEnvelope"
+    dispatch: "rac_gate.handle(env) -> RacResponse"
+    post_hook: "hooks.run_post_authority(post_ctx)"
+    reply: "McpResponse{ payload: response }"
+
+  haria_layer:
+    ingress: "Protocol::Mcp -> handle_intent(intent)"
+    authority: "CanonicalRacAuthority.authorize(req, target)"
+    execute: "RcExecutor -> Hacetime -> WasmPool"
+    proof: "ZELiteProofEngine.build()"
+    alr: "LedgerPlugin.commit() -> AlrEntry"
+
+  invariants:
+    - "MCP adapter KHONG execute (authority o RAC Gateway)"
+    - "McpAdapter.into_rac() PHAI set valid actor_id (khong dung 0 khi prod)"
+    - "Replay guard (call_id / nonce) la bat buoc"
+    - "Moi MCP call tao ALR record (audit trail)"
+```
+
+---
+
+## VIII. Implementation Gaps -- MCP
+
+```yaml
+mcp_gaps:
+  CRITICAL:
+    McpAdapter_handle_stub:
+      issue: "McpAdapter.handle() returns Unsupported (chua wire RacGate)"
+      fix: "Inject DefaultRacGate vao McpAdapter, replace Unsupported"
+      effort: "1 day"
+
+    RacHeader_zeros:
+      issue: "request_id/nonce/timestamp_ms = 0 trong into_rac()"
+      fix: "Generate proper nonce + timestamp + request_id"
+      effort: "0.5 day"
+
+  MEDIUM:
+    rac_carrier_ledger:
+      issue: "Replay guard (call_id dedup) can check persistent ledger"
+      current: "In-memory only (reset on restart)"
+      fix: "Wire toi SDM SQLite (haforce-reality-map.json pattern)"
+
+    mcp_signature_verify:
+      issue: "McpRequest.signature chua duoc verify"
+      fix: "Verify signature truoc khi into_rac()"
+
+  LOW:
+    wf_engine:
+      issue: "wf-engine chua co implementation"
+      status: "Backlog P3"
+```
+
+---
+CSA Knowledge -- MCP Adapter Canon v1.0 -- 2026-04-03

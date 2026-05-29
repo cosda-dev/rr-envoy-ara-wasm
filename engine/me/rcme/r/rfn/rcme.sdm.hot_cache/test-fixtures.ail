@@ -1,0 +1,64 @@
+# RFN: rcme.sdm.hot_cache — Runtime (r/)
+
+```yaml
+header:
+  status: RUNTIME
+  purpose: "SDM operation test scenarios + memory benchmarks"
+```
+
+---
+
+## Test Scenarios
+
+```yaml
+test_scenarios:
+
+  T01_cache_and_retrieve:
+    desc: "Cache RC artifact rồi retrieve"
+    ops: [CACHE_ARTIFACT(rc_id_1), GET(rc_id_1)]
+    expected: [OK, HIT]
+    priority: P0
+  
+  T02_delta_write_commit:
+    desc: "Write delta → commit → verify in Zone D"
+    ops: [WRITE_DELTA(branch_1), COMMIT_DELTA(branch_1)]
+    expected: [OK, OK → Zone_D_entry_created]
+    priority: P0
+  
+  T03_delta_write_rollback:
+    desc: "Write delta → rollback → verify zero-fill"
+    ops: [WRITE_DELTA(branch_1), ROLLBACK_DELTA(branch_1)]
+    expected: [OK, OK → Zone_C_partition_zeroed]
+    verify: "Memory range of branch_1 partition = all zeros"
+    priority: P0
+  
+  T04_branch_isolation_violation:
+    desc: "Branch 2 cố đọc delta của Branch 1"
+    ops: [WRITE_DELTA(branch_1), CROSS_READ_ATTEMPT(branch_2 → branch_1)]
+    expected: [OK, REJECTED]
+    verify: "No data exposed"
+    priority: P0
+  
+  T05_zone_full:
+    desc: "Zone A overflow — 65th artifact"
+    ops: "CACHE_ARTIFACT × 65"
+    expected: "[OK × 64, ZONE_FULL × 1]"
+    priority: P1
+  
+  T06_purge_all:
+    desc: "Composite execution complete → PURGE_ALL"
+    pre_state: "Zone A: 5 entries, Zone B: 1 plan, Zone C: 3 deltas"
+    ops: [PURGE_ALL(COMPLETED)]
+    post_state:
+      zone_A: "empty (zeroed)"
+      zone_B: "empty (zeroed)"
+      zone_C: "empty (zeroed)"
+      zone_D: "intact until emit_confirmed"
+    priority: P0
+
+benchmarks:
+  zone_A_lookup_p99: "< 100ns (hash map O(1))"
+  zone_C_write_p99: "< 50ns (sequential append)"
+  purge_all_latency: "< 1ms (zero-fill 6MB)"
+  concurrent_branch_writes: "64 branches × 1000 writes = no contention"
+```

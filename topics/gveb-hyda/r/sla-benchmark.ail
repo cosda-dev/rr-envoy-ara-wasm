@@ -1,0 +1,153 @@
+---
+id: "AIL://ha.know.topics.gveb-hyda.r.sla-benchmark.v1"
+intent: EXECUTE_LOGIC
+type: runtime_spec
+status: ACTIVE
+topic: "gveb-hyda"
+zone: "r"
+version: "1.0.0"
+locale: vi-85
+created: "2026-03-24"
+author: "CTO"
+seal_status: "UNSEALED"
+---
+
+# GVEB Runtime — SLA, Benchmark, Deployment Profiles
+
+---
+
+## I. SLA Targets (Non-negotiable)
+
+```yaml
+SLA_v1:
+  search_k10:    "p95 < 2ms"
+  get_term_hot:  "p95 < 0.5ms (L1 cache hit)"
+  get_term_cold: "p95 < 2ms (L2 Flatbase)"
+  put_term:      "p95 < 1ms"
+  delta_export:  "p95 < 3ms (100 records)"
+  delta_apply:   "p95 < 5ms (100 records)"
+  e2e_get_term:  "p95 < 5ms (SLA ceiling)"
+```
+
+---
+
+## II. Benchmark Harness (criterion.rs)
+
+```yaml
+Benchmarks:
+  search_latency:
+    dataset: "10,000 terms"
+    query: "random [f32;5] vector"
+    k: 10
+    metric: "p50, p95, p99 latency"
+    pass_criteria: "p95 < 2ms"
+
+  get_term_hot:
+    condition: "L1 cache 100% hit"
+    ops: "10,000 get_term calls"
+    pass_criteria: "p95 < 0.5ms"
+
+  get_term_cold:
+    condition: "Empty cache → L2 Flatbase"
+    ops: "1,000 get_term calls"
+    pass_criteria: "p95 < 2ms"
+
+  write_throughput:
+    ops: "1,000 put_term/second sustained"
+    check: "Search latency không tăng quá 10%"
+
+  delta_sync:
+    records: 1000
+    check_export: "< 3ms"
+    check_apply: "< 5ms"
+
+  memory_footprint:
+    dataset: "10k terms"
+    check_gvei: "< 2MB"
+    check_l1: "< 5MB"
+    check_total: "< 10MB"
+```
+
+---
+
+## III. Deployment Profiles
+
+```yaml
+Profiles:
+
+  edge:
+    name: "Edge / IoT / Mobile"
+    devices: ["Raspberry Pi", "Android", "iOS"]
+    max_terms: 5000
+    memory_budget: "10MB"
+    backend: "Sandbase (SQLite) — 1 file"
+    index: "GVEI-H5 HNSW (5k node)"
+    cache: "L1 only (DashMap)"
+    delta: "enabled (bandwidth critical)"
+    teleport: "Delta only"
+
+  regional:
+    name: "Regional Node / On-premise"
+    devices: ["Local server", "NAS", "Mini PC"]
+    max_terms: 50000
+    memory_budget: "100MB"
+    backend: "Flatbase (file) or Sandbase"
+    index: "GVEI-H5 HNSW (50k node)"
+    cache: "L1 + L2"
+    delta: "enabled"
+    teleport: "Delta + batch"
+
+  central:
+    name: "Central / Cloud"
+    devices: ["Cloud VM", "Bare metal"]
+    max_terms: "1M+"
+    memory_budget: "2GB+"
+    backend: "Flatbase distributed"
+    index: "GVEI-H5 + sharding"
+    cache: "L1 + L2 + L3"
+    delta: "full stream"
+    teleport: "all modes"
+```
+
+---
+
+## IV. Hard Constraints (CTO Must Enforce)
+
+```yaml
+Hard_Constraints:
+  read_path:
+    - "❌ NO blocking mutex"
+    - "❌ NO heap alloc in hot loop"
+    - "❌ NO string cloning in search path"
+    - "❌ NO full O(N) scan"
+  index:
+    - "✅ Lock-free read (Arc + RCU)"
+    - "✅ Fixed [f32;5] inline storage"
+    - "✅ Unrolled distance fn"
+  write_path:
+    - "✅ Short critical section only"
+    - "✅ Hook execution outside lock"
+```
+
+---
+
+## V. Profiling & Tuning Guide
+
+```yaml
+Profiling_Tools:
+  - "cargo flamegraph (visualize hot paths)"
+  - "criterion.rs (statistical benchmarks)"
+  - "heaptrack (memory allocation)"
+  - "perf stat (CPU cycles, cache misses)"
+
+Tuning_Priority:
+  1: "L1 cache hit rate → target >90%"
+  2: "GVEI search latency → unroll + SIMD"
+  3: "Flatbase read → zstd decompress speed"
+  4: "DeltaEngine append → minimize lock contention"
+```
+
+---
+
+**END: gveb-hyda/r/sla-benchmark.ail v1.0.0**
+*Era 5 | Author: CTO | 2026-03-24*

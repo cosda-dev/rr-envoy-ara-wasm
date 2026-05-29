@@ -1,0 +1,1095 @@
+---
+id: "AIL://ha.know.topics.haceptor.openclaw.amo.v2"
+intent: DECLARE_SPECIFICATION
+type: integration_specification
+status: ACTIVE
+version: "2.0.0"
+locale: en/vi-VN
+created: "2026-03-19"
+updated: "2026-03-19"
+author: "CGE (Gà Tổng) + Cogen"
+classification: CSA
+depends_on:
+  - openclaw-haceptor-integration.ail
+  - hyda-coda-system-architecture.ail
+related_resources:
+  - https://openclaw.ai/
+  - https://clawhub.ai/skills/
+---
+
+# OpenClaw → Haceptor AMO Binding Specification
+
+> **Status:** ACTIVE | **Date:** 2026-03-19
+>
+> Specifies how Hyda wraps OpenClaw skills as AMO (Authority Module Objects),
+> metering, auditing, and integrating with Authority + Evidence layers.
+
+---
+
+## 1. Background: What is OpenClaw?
+
+### 1.1 OpenClaw Architecture (from openclaw-haceptor-integration.ail)
+
+```yaml
+OpenClaw:
+  definition: "Open-source self-hosted AI gateway running locally (port 18789)"
+  core_concept: "Bridges chat channels + AI models + Skills"
+  
+  Three_Pillars:
+    1. Skill System (plugin engine):
+       - Each skill = directory with SKILL.md + JSON Schema tool definitions
+       - Tools exposed to LLM as callable functions
+       - Scripts: Node.js or Python calling external APIs
+       - Risk: Scripts run with local OS privileges (no sandboxing)
+    
+    2. Computer Use (Vision + Actuator):
+       - Peekaboo skill: screenshot capture (1-2 fps)
+       - Send to vision LLM (Claude/GPT) for UI element recognition
+       - Return coordinates → pyautogui / OS event injection
+       - No app API required (works on any GUI)
+       - Limitation: ~500ms-2s latency per action; brittle on layout changes
+    
+    3. Gateway Orchestration (Local HTTP hub):
+       - Single HTTP server orchestrates all channels + skills
+       - Memory: Markdown files (local, not encrypted by default)
+       - Multi-agent: Dev Agent, Research Agent run as sub-processes
+       - Webhooks + Cron for external triggers
+       - Chat channels: WhatsApp, Telegram, Discord, Slack, Zalo, etc.
+
+  Vietnam_Special:
+    - Zalo Bot API + Zalo Personal (QR login)
+    - Community showcase: Tesco Autopilot (e-commerce pattern)
+```
+
+### 1.2 OpenClaw Skill Structure
+
+```yaml
+Typical_Skill_Directory:
+  path: "~/.openclaw/skills/{skill_name}/"
+  
+  Files:
+    SKILL.md:
+      # Markdown file with metadata and description
+      # Format: YAML front-matter + Markdown body
+      ---
+      name: "Peekaboo"
+      description: "Screenshot capture + vision LLM analysis"
+      tools:
+        - name: "screenshot"
+          description: "Capture current screen"
+          parameters:
+            - name: "quality"
+              type: "integer"
+              default: 75
+              description: "JPEG compression (0-100)"
+        - name: "analyze_ui"
+          description: "Send screenshot to vision LLM"
+          parameters:
+            - name: "task"
+              type: "string"
+              description: "What to look for in UI"
+      ---
+      
+      # Markdown body (more detailed explanation)
+    
+    handler.js (or handler.py):
+      # Python/Node.js script that implements tools
+      # Called by OpenClaw gateway
+      
+      async function screenshot(params) {
+        // Capture screen
+        // Compress to JPEG
+        // Return base64
+      }
+      
+      async function analyze_ui(params) {
+        // Send to Claude vision API
+        // Parse response
+        // Return element coordinates
+      }
+```
+
+---
+
+## 2. AMO: Authority Module Object
+
+### 2.1 AMO Concept
+
+```yaml
+What_is_AMO:
+  definition: "Wrapper around OpenClaw skill that adds authority + metering"
+  purpose: "Allow Hyda to execute OpenClaw skills safely within Haceptor authority model"
+  
+  AMO_Layer_Stack:
+    Layer_1_OpenClaw:
+      - Raw skill implementation (no authority awareness)
+      - Executes with local OS privileges
+      - No logging, no metering
+    
+    Layer_2_AMO_Interface:
+      - Accepts IntentAtron with authority hash
+      - Verifies authority against RMB
+      - Manages resource allocation
+      - Wraps skill execution in CommitLog context
+    
+    Layer_3_Hyda_Skill_Runner:
+      - Invokes AMO.execute(params)
+      - Tracks resource usage
+      - Handles errors gracefully
+      - Reports result back to Coda
+
+  Design:
+    "OpenClaw skill = pure execution
+     AMO = skill + authority + metering + audit"
+```
+
+### 2.2 AMO Struct (Rust)
+
+```rust
+// Hyda/haceptor/skill/amo_manager.rs
+
+#[derive(Clone, Debug)]
+struct AMO {
+    // Metadata
+    id: String,              // "amo:peekaboo:v1"
+    skill_name: String,      // "peekaboo"
+    version: String,         // "1.0.0"
+    
+    // OpenClaw wrapper
+    skill_path: PathBuf,     // ~/.openclaw/skills/peekaboo/
+    tools: Vec<ToolDef>,     // [screenshot, analyze_ui, ...]
+    
+    // Authority
+    required_authority: AuthorityLevel,  // ASC_GLOBAL, REGION_SCOPED, etc.
+    allowed_devices: Vec<String>,        // Which devices can run this?
+    skill_tags: Vec<String>,             // ["vision", "ui", "safe"]
+    
+    // Metering
+    resource_limits: ResourceLimits {
+        cpu_time_ms: u32,      // Max 30000ms
+        memory_mb: u32,        // Max 256MB
+        disk_write_mb: u32,    // Max 100MB
+        network_requests: u32, // Max 10 external requests
+    },
+    
+    // Execution
+    last_executed: Option<DateTime>,
+    execution_count: u64,
+    error_count: u64,
+    
+    // Signature
+    manifest_hash: String,   // SHA256 of SKILL.md + handler.py
+    signature: String,       // ASC signature of manifest
+}
+
+impl AMO {
+    /// Load AMO from OpenClaw skill directory
+    fn load_from_skill(skill_path: &Path) -> Result<Self> {
+        // 1. Read SKILL.md (YAML front-matter + tools)
+        // 2. Parse tools into ToolDef
+        // 3. Verify manifest signature
+        // 4. Return AMO instance
+    }
+    
+    /// Execute skill with metering
+    fn execute(&self, intent: &IntentAtron) -> Result<SkillResult> {
+        // 1. Check authority (intent.authority_hash matches RMB policy)
+        // 2. Check device whitelist
+        // 3. Allocate resources (CPU, memory, disk)
+        // 4. Invoke OpenClaw skill (subprocess or IPC)
+        // 5. Meter actual usage
+        // 6. Return result + metrics
+    }
+    
+    /// Verify manifest integrity
+    fn verify_manifest(&self) -> Result<()> {
+        // 1. Hash SKILL.md + handler.py
+        // 2. Verify signature with ASC pubkey
+        // 3. Fail if tampered
+    }
+}
+
+#[derive(Debug)]
+struct ToolDef {
+    name: String,
+    description: String,
+    parameters: Vec<ParameterDef>,
+    return_type: String,
+}
+
+#[derive(Debug)]
+struct ParameterDef {
+    name: String,
+    param_type: String,    // "string", "integer", "boolean"
+    required: bool,
+    default: Option<Value>,
+}
+
+#[derive(Debug)]
+struct SkillResult {
+    status: ExecutionStatus,  // SUCCESS, ERROR, TIMEOUT
+    output: Value,            // JSON result from skill
+    metrics: ExecutionMetrics,
+    error_msg: Option<String>,
+}
+
+#[derive(Debug)]
+struct ExecutionMetrics {
+    duration_ms: u32,
+    cpu_time_ms: u32,
+    memory_peak_mb: u32,
+    disk_written_mb: u32,
+    network_requests: u32,
+}
+```
+
+---
+
+## 3. OpenClaw Integration Architecture
+
+### 3.1 Invocation Flow: IntentAtron → AMO → Skill → Result
+
+```
+IntentAtron (from Coda)
+    │
+    │ action: "screenshot"
+    │ params: {quality: 75}
+    │ authority_hash: "<ASC-signed>"
+    ▼
+Hyda SkillRunner (Rust)
+    │
+    ├─ Lookup AMO: amo:peekaboo:v1
+    │
+    ├─ Call AMO.execute(intent)
+    │
+    ▼
+AMO Authority Check (Rust)
+    │
+    ├─ Verify intent.authority_hash against RMB policy
+    │   (Does Sodina have permission to run Peekaboo?)
+    │
+    ├─ Check device whitelist
+    │   (Is this device allowed?)
+    │
+    ├─ Check if skill signature valid
+    │   (Has Peekaboo.py been tampered with?)
+    │
+    ├─ Reserve resources (CPU, memory)
+    │
+    ▼ (all checks passed)
+    
+OpenClaw Handler Invocation
+    │
+    ├─ Spawn subprocess: python ~/.openclaw/skills/peekaboo/handler.py
+    │   (or call via HTTP if OpenClaw gateway running)
+    │
+    ├─ Pass parameters: {quality: 75}
+    │
+    ├─ Monitor execution:
+    │   • CPU usage
+    │   • Memory usage
+    │   • Disk I/O
+    │   • Network requests
+    │
+    ├─ Enforce timeout (30s default)
+    │
+    ▼
+OpenClaw Handler (Python)
+    │
+    ├─ Import PIL, pyautogui, etc.
+    │
+    ├─ Capture screen: mss.mss().grab()
+    │   → numpy array
+    │
+    ├─ Compress to JPEG (quality 75)
+    │   → PILImage.save("temp.jpg", quality=75)
+    │
+    ├─ Encode to base64
+    │   → str
+    │
+    ├─ Return JSON result
+    │   {"screenshot_base64": "...", "width": 1920, "height": 1080}
+    │
+    ▼
+AMO Result Collection (Rust)
+    │
+    ├─ Collect stdout/stderr from handler
+    │
+    ├─ Parse JSON result
+    │
+    ├─ Measure actual resource usage
+    │   • CPU time: 150ms (configured: max 30000ms) ✓
+    │   • Memory peak: 125MB (configured: max 256MB) ✓
+    │   • Network: 0 requests ✓
+    │
+    ├─ Create SkillResult
+    │   {
+    │     status: SUCCESS,
+    │     output: {screenshot_base64: "...", ...},
+    │     metrics: {duration_ms: 800, cpu_time_ms: 150, ...}
+    │   }
+    │
+    ▼
+Hyda SkillRunner (continues)
+    │
+    ├─ Add result to CommitLog
+    │   {
+    │     broadcast_id: "bc-2026-0319-123",
+    │     action: "screenshot",
+    │     status: SUCCESS,
+    │     amo_name: "peekaboo:v1",
+    │     duration_ms: 800,
+    │     resource_used: {...},
+    │     result_hash: "sha256(...)"
+    │   }
+    │
+    ├─ If destructive: trigger Double-Check
+    │   (screenshot is safe → skip)
+    │
+    ├─ Encrypt result (optional, depends on sensitivity)
+    │
+    ├─ Return to Coda via Evidence Bundle
+    │
+    ▼
+Evidence Bundle (to Coda)
+    │
+    └─ Aggregated in HACETO batch
+       → sent on Ant Tubes
+       → stored in Hagre
+       → visible in Hace Studio to Sodina
+```
+
+### 3.2 Two Invocation Modes
+
+```yaml
+Mode_1_SubprocessInvocation:
+  mechanism: "Spawn Python/Node.js subprocess"
+  pros:
+    - Simple, no extra infrastructure
+    - Process isolation (memory leak in skill doesn't crash Hyda)
+    - Can monitor resource usage (ps, /proc)
+  cons:
+    - Startup overhead (~500ms per skill)
+    - No control over skill's subprocess (it can fork)
+  implementation:
+    Rust: use std::process::Command
+    cmd = Command::new("python")
+         .arg(skill_path.join("handler.py"))
+         .arg("--params")
+         .arg(json!(params).to_string())
+         .spawn()
+
+Mode_2_OpenClawGateway:
+  mechanism: "HTTP call to local OpenClaw gateway (port 18789)"
+  pros:
+    - Faster (no subprocess startup)
+    - OpenClaw manages skill lifecycle
+    - Skills can be shared across processes
+  cons:
+    - Requires running OpenClaw gateway separately
+    - Less resource isolation
+  implementation:
+    Python (Coda side): requests.post("http://localhost:18789/api/skill/peekaboo", ...)
+    Rust (Hyda side): reqwest::post("http://localhost:18789/api/skill/peekaboo", ...)
+    (requires Hyda to have network access to OpenClaw gateway)
+
+Recommended_Approach:
+  Hyda: Mode 1 (subprocess) - isolation is important
+  Coda: Mode 2 (HTTP) - if OpenClaw gateway available
+```
+
+---
+
+## 4. Skill Registry & Loading
+
+### 4.1 How Hyda Discovers & Loads Skills
+
+```yaml
+SkillDiscovery:
+  at_startup:
+    1. Scan ~/.openclaw/skills/ directory
+    2. For each subdirectory:
+       - Check for SKILL.md
+       - Parse YAML front-matter
+       - Verify manifest hash (hasn't been tampered)
+       - Verify ASC signature
+       - Create AMO instance
+    3. Index by skill_name (e.g., "peekaboo", "mouse", "keyboard")
+    4. Store in SkillRegistry
+
+  at_runtime:
+    - Lookup skill by name in SkillRegistry
+    - If missing: return ERROR (don't auto-download)
+    - If found: invoke AMO.execute()
+
+  example_registry:
+    SkillRegistry {
+      skills: {
+        "peekaboo": AMO { ... },
+        "mouse": AMO { ... },
+        "keyboard": AMO { ... },
+        "file": AMO { ... },
+      }
+    }
+```
+
+### 4.2 Skill Manifest Format (SKILL.md)
+
+```yaml
+---
+name: "Peekaboo"
+version: "1.0.0"
+description: "Screenshot capture + LLM vision analysis"
+author: "OpenClaw Community"
+license: "MIT"
+
+# Authority metadata
+required_authority: "LOCAL_ONLY"    # Or ASC_GLOBAL, etc.
+allowed_devices: ["*"]             # Or specific device IDs
+risk_level: "low"                  # low, medium, high
+tags: ["vision", "ui", "safe"]
+doubles_check: false               # Requires Double-Check?
+
+# Resource limits
+resource_limits:
+  cpu_time_ms: 30000
+  memory_mb: 256
+  disk_write_mb: 100
+  network_requests: 10
+
+# Tool definitions (JSON Schema compatible)
+tools:
+  - name: "screenshot"
+    description: "Capture current screen"
+    parameters:
+      type: "object"
+      properties:
+        quality:
+          type: "integer"
+          minimum: 0
+          maximum: 100
+          default: 75
+          description: "JPEG compression quality"
+      required: []
+    result:
+      type: "object"
+      properties:
+        screenshot_base64:
+          type: "string"
+        width:
+          type: "integer"
+        height:
+          type: "integer"
+  
+  - name: "analyze_ui"
+    description: "Analyze screenshot with vision LLM"
+    parameters:
+      type: "object"
+      properties:
+        task:
+          type: "string"
+          description: "What to find in the UI"
+        screenshot_base64:
+          type: "string"
+          description: "Screenshot data (optional; uses last if omitted)"
+      required: ["task"]
+    result:
+      type: "object"
+      properties:
+        elements:
+          type: "array"
+          items:
+            type: "object"
+            properties:
+              label:
+                type: "string"
+              coordinates:
+                type: "object"
+                properties:
+                  x: {type: "integer"}
+                  y: {type: "integer"}
+                  width: {type: "integer"}
+                  height: {type: "integer"}
+
+# Signature
+manifest_hash: "sha256:abc123..."
+signature: "asc:def456..."  # ASC-signed hash
+---
+
+# Markdown documentation (human-readable)
+## Overview
+Peekaboo is a multi-modal skill that captures screenshots and analyzes their content...
+```
+
+---
+
+## 5. Real-World Skill Examples for Hyda
+
+### 5.1 Peekaboo (Vision + Screenshot)
+
+```yaml
+Skill_Name: "Peekaboo"
+Hyda_Integration:
+  
+  Use_Case:
+    "Sodina wants Hyda to understand what's on the screen"
+    → IntentAtron action: "understand_ui"
+    → Peekaboo.screenshot() (fast capture)
+    → Peekaboo.analyze_ui(task: "What buttons are visible?")
+    → Vision LLM returns element locations
+    → Coda displays to Sodina ("Found 3 buttons: OK, Cancel, Help")
+
+  Implementation_Details:
+    handler.py:
+      import mss, PIL, pyautogui, requests
+      
+      def screenshot(params):
+          quality = params.get("quality", 75)
+          sct = mss.mss()
+          frame = sct.grab(sct.monitors[1])  # Primary monitor
+          img = PIL.Image.frombytes("RGB", frame.size, frame.rgb)
+          img.save("/tmp/screenshot.jpg", quality=quality)
+          with open("/tmp/screenshot.jpg", "rb") as f:
+              b64 = base64.b64encode(f.read()).decode()
+          return {"screenshot_base64": b64, "width": img.width, "height": img.height}
+      
+      def analyze_ui(params):
+          task = params["task"]
+          screenshot_b64 = params.get("screenshot_base64") or last_screenshot_b64
+          
+          # Call Claude Vision API
+          response = requests.post("https://api.anthropic.com/v1/messages", ...)
+          # Claude analyzes and returns element locations
+          return {"elements": [{"label": "OK", "coordinates": {"x": 512, "y": 300}}, ...]}
+    
+    Hyda_Metering:
+      cpu_time: ~200ms
+      memory: ~150MB (PIL + requests)
+      disk: ~100KB
+      network: 1 request (to Anthropic API)
+```
+
+### 5.2 Mouse (UI Automation)
+
+```yaml
+Skill_Name: "Mouse"
+Hyda_Integration:
+  
+  Use_Case:
+    "Sodina wants Hyda to click on a button"
+    → IntentAtron action: "click" params: {x: 512, y: 300}
+    → Mouse.click() invokes pyautogui
+    → Physical mouse moves and clicks
+    → Evidence captured: screenshot before + after
+
+  Implementation_Details:
+    handler.py:
+      import pyautogui, time
+      
+      def move(params):
+          x, y = params["x"], params["y"]
+          duration = params.get("duration", 0.5)
+          pyautogui.moveTo(x, y, duration=duration)
+          return {"success": True}
+      
+      def click(params):
+          x, y = params["x"], params["y"]
+          button = params.get("button", "left")
+          pyautogui.click(x, y, button=button)
+          return {"success": True}
+      
+      def drag(params):
+          x1, y1 = params["x_start"], params["y_start"]
+          x2, y2 = params["x_end"], params["y_end"]
+          duration = params.get("duration", 1.0)
+          pyautogui.moveTo(x1, y1)
+          pyautogui.drag(x2-x1, y2-y1, duration=duration)
+          return {"success": True}
+    
+    Hyda_Safety_Checks:
+      - Verify coordinates are within screen bounds
+      - Apply Double-Check if action is destructive
+      - Log all mouse movements (audit trail)
+      - Rate-limit clicks (max 10/second) to prevent spam
+```
+
+### 5.3 Keyboard (Text Input)
+
+```yaml
+Skill_Name: "Keyboard"
+  
+  Use_Case:
+    "Sodina wants Hyda to type a password"
+    → IntentAtron action: "type" params: {text: "my_password"}
+    → Keyboard.type() buffers key presses
+    → Evidence: No plaintext stored (only "keyboard.type(hidden)" logged)
+
+  Implementation_Details:
+    handler.py:
+      import pyautogui, time
+      
+      def type_text(params):
+          text = params["text"]
+          interval = params.get("interval", 0.05)  # 50ms between keys
+          pyautogui.typewrite(text, interval=interval)
+          return {"success": True, "chars_typed": len(text)}
+      
+      def press_key(params):
+          key = params["key"]
+          pyautogui.press(key)
+          return {"success": True}
+      
+      def key_down(params):
+          key = params["key"]
+          pyautogui.keyDown(key)
+          return {"success": True}
+      
+      def key_up(params):
+          key = params["key"]
+          pyautogui.keyUp(key)
+          return {"success": True}
+    
+    Hyda_Security:
+      - Password fields: log "keyboard.type(hidden)" not actual text
+      - Verify text doesn't contain malicious sequences (SQL injection, etc.)
+      - Rate-limit: max 1000 chars/minute
+      - Double-Check: always required for typing in sensitive fields
+```
+
+### 5.4 File (Safe File Operations)
+
+```yaml
+Skill_Name: "File"
+  
+  Use_Case:
+    "Sodina wants Hyda to read a document"
+    → IntentAtron action: "read" params: {path: "/home/user/document.pdf"}
+    → File.read() opens and reads (if allowed by path policy)
+    → Evidence: file size, hash, timestamp (not full content)
+
+  Implementation_Details:
+    handler.py:
+      import os, hashlib, pathlib
+      
+      def read(params):
+          path = params["path"]
+          
+          # Validate path
+          if not path.startswith("/home/user/"):
+              raise PermissionError(f"Access denied: {path}")
+          
+          if not os.path.exists(path):
+              raise FileNotFoundError(f"File not found: {path}")
+          
+          with open(path, "rb") as f:
+              content = f.read()
+          
+          return {
+              "size": len(content),
+              "hash": hashlib.sha256(content).hexdigest(),
+              "content": content[:10000]  # First 10KB only
+          }
+      
+      def write(params):
+          path = params["path"]
+          content = params["content"]
+          
+          # Validate path (even stricter for write)
+          if not path.startswith("/home/user/documents/"):
+              raise PermissionError(f"Write denied: {path}")
+          
+          # Double-Check required (handled by Hyda before invoking)
+          with open(path, "wb") as f:
+              f.write(content.encode())
+          
+          return {"success": True, "bytes_written": len(content)}
+    
+    Hyda_Path_Policy:
+      allowed_read_paths:
+        - "/home/user/**"       # Can read user home
+        - "/tmp/**"             # Can read temp
+      
+      allowed_write_paths:
+        - "/home/user/documents/**"  # Can write docs only
+      
+      forbidden_paths:
+        - "/etc/**"
+        - "/root/**"
+        - "/sys/**"
+```
+
+---
+
+## 6. Resource Metering & Limits
+
+### 6.1 Metering Implementation (Hyda)
+
+```rust
+// Hyda/haceptor/skill/resource_metering.rs
+
+#[derive(Debug, Clone)]
+struct ResourceLimits {
+    cpu_time_ms: u32,
+    memory_mb: u32,
+    disk_write_mb: u32,
+    network_requests: u32,
+}
+
+#[derive(Debug)]
+struct ResourceMeter {
+    start_time: Instant,
+    cpu_time_ms: u32,
+    memory_peak_mb: u32,
+    disk_written_mb: u32,
+    network_requests: u32,
+    process_id: u32,  // For /proc monitoring on Linux
+}
+
+impl ResourceMeter {
+    fn new(process_id: u32) -> Self {
+        ResourceMeter {
+            start_time: Instant::now(),
+            cpu_time_ms: 0,
+            memory_peak_mb: 0,
+            disk_written_mb: 0,
+            network_requests: 0,
+            process_id,
+        }
+    }
+    
+    /// Poll /proc/{pid}/stat, /proc/{pid}/status to get current usage
+    fn update_metrics(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        {
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.process_id))?;
+            let utime: u64 = stat.split_whitespace().nth(13)?.parse()?;
+            self.cpu_time_ms = (utime * 10) as u32;  // Approx (10ms per tick)
+            
+            let status = std::fs::read_to_string(format!("/proc/{}/status", self.process_id))?;
+            let vmrss: u32 = status
+                .lines()
+                .find(|l| l.starts_with("VmRSS"))
+                .and_then(|l| l.split_whitespace().nth(1))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            self.memory_peak_mb = self.memory_peak_mb.max(vmrss / 1024);
+        }
+        Ok(())
+    }
+    
+    /// Check if execution violates limits
+    fn check_limits(&self, limits: &ResourceLimits) -> Result<()> {
+        if self.cpu_time_ms > limits.cpu_time_ms {
+            return Err(Error::ResourceExceeded(
+                format!("CPU time {} > limit {}", self.cpu_time_ms, limits.cpu_time_ms)
+            ));
+        }
+        if self.memory_peak_mb > limits.memory_mb {
+            return Err(Error::ResourceExceeded(
+                format!("Memory {} > limit {}", self.memory_peak_mb, limits.memory_mb)
+            ));
+        }
+        // ... similar checks for disk, network
+        Ok(())
+    }
+}
+
+fn execute_with_metering(amo: &AMO, intent: &IntentAtron) -> Result<SkillResult> {
+    // 1. Spawn subprocess
+    let mut child = Command::new("python")
+        .arg(&amo.skill_path.join("handler.py"))
+        .spawn()?;
+    
+    let process_id = child.id();
+    let mut meter = ResourceMeter::new(process_id);
+    
+    // 2. Monitor while executing (poll every 100ms)
+    loop {
+        meter.update_metrics()?;
+        meter.check_limits(&amo.resource_limits)?;
+        
+        match child.try_wait() {
+            Ok(Some(status)) => break,  // Process exited
+            Ok(None) => {
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+    
+    // 3. Collect result + final metrics
+    let output = child.wait_with_output()?;
+    meter.update_metrics()?;
+    
+    let result_json = serde_json::from_slice(&output.stdout)?;
+    
+    Ok(SkillResult {
+        status: ExecutionStatus::SUCCESS,
+        output: result_json,
+        metrics: ExecutionMetrics {
+            duration_ms: meter.start_time.elapsed().as_millis() as u32,
+            cpu_time_ms: meter.cpu_time_ms,
+            memory_peak_mb: meter.memory_peak_mb,
+            disk_written_mb: meter.disk_written_mb,
+            network_requests: meter.network_requests,
+        },
+        error_msg: None,
+    })
+}
+```
+
+### 6.2 Example: Metering a Peekaboo Execution
+
+```yaml
+Scenario:
+  IntentAtron: action="screenshot", params: {quality: 75}
+  AMO resource_limits: {cpu_time_ms: 30000, memory_mb: 256, disk_write_mb: 100}
+
+Execution:
+  t=0ms:    Spawn Python handler.py
+  t=50ms:   Meter check #1: cpu=10ms, memory=50MB ✓
+  t=150ms:  Meter check #2: cpu=80ms, memory=120MB ✓
+  t=250ms:  Meter check #3: cpu=150ms, memory=125MB ✓
+  t=800ms:  Handler returns screenshot.json; process exits
+  
+Final_Metrics:
+  {
+    duration_ms: 800,
+    cpu_time_ms: 150,
+    memory_peak_mb: 125,
+    disk_written_mb: 1,           # temp.jpg was ~50KB
+    network_requests: 0
+  }
+  
+  Check_Limits:
+    cpu_time_ms: 150 <= 30000 ✓
+    memory_peak_mb: 125 <= 256 ✓
+    disk_written_mb: 1 <= 100 ✓
+    network_requests: 0 <= 10 ✓
+  
+  Result: SUCCESS (all checks pass)
+```
+
+---
+
+## 7. CommonErrors & Debugging
+
+```yaml
+Error_1_SkillNotFound:
+  symptom: "IntentAtron action='unknown_skill' → ERROR"
+  cause: "Skill not in SkillRegistry"
+  debugging:
+    - Check ~/.openclaw/skills/ directory exists
+    - Verify SKILL.md is present
+    - Check manifest signature (openssl verify ...)
+    - Look in Hyda logs for "Skill loading failed"
+  fix: "Restart Hyda to re-scan skills"
+
+Error_2_PermissionDenied:
+  symptom: "IntentAtron action='mouse.click' → ERROR"
+  cause: "Required authority not granted"
+  debugging:
+    - Check intent.authority_hash signature
+    - Check RMB policy (what authority does device require?)
+    - Verify Sodina has permission in Hace Studio
+  fix: "Sodina grant permission via Hace Studio → CSA approval"
+
+Error_3_ResourceExceeded:
+  symptom: "Skill execution stops abruptly"
+  cause: "Skill violated resource limits (CPU/memory/disk)"
+  debugging:
+    - Check Hyda logs for "CPU time exceeded"
+    - Inspect /proc/{pid} (if on Linux)
+    - Profile skill: python -m cProfile handler.py
+  fix: "Increase resource limit (carefully) or optimize skill"
+
+Error_4_TimeoutExpired:
+  symptom: "Skill hangs; waits forever"
+  cause: "No timeout enforced (or skill in infinite loop)"
+  debugging:
+    - Add timeout to skill runner (e.g., 30s max)
+    - Check if skill is waiting for input (blocking read)
+  fix: "Implement timeout; mark skill as \"may hang\" in SKILL.md"
+
+Error_5_ManifestTampered:
+  symptom: "Skill loading fails; signature invalid"
+  cause: "handler.py modified after signing"
+  debugging:
+    - Recompute manifest hash: sha256 handler.py
+    - Check stored signature: cat SKILL.md | grep signature
+    - Verify with ASC pubkey
+  fix: "Restore skill from backup OR resign (CSA only)"
+```
+
+---
+
+## 8. Cogen Integration: Writing New Skills
+
+### 8.1 Skill Development Workflow
+
+```yaml
+Step_1_Create_Skill_Directory:
+  mkdir ~/.openclaw/skills/my_skill
+  cd my_skill
+  
+Step_2_Write_SKILL_md:
+  # See section 4.2 for template
+  name: "MySkill"
+  version: "1.0.0"
+  # ... other metadata
+
+Step_3_Implement_handler_py:
+  import json, sys
+  
+  def my_tool(params):
+      # Your logic here
+      return {"result": "..."}
+  
+  # Export all tools
+  TOOLS = {
+      "my_tool": my_tool,
+  }
+
+Step_4_Test_Locally:
+  # Option A: Run via OpenClaw gateway
+  curl -X POST http://localhost:18789/api/skill/my_skill/my_tool \
+    -d '{"params": "value"}'
+  
+  # Option B: Test handler directly
+  python handler.py << EOF
+  {"method": "my_tool", "params": {"foo": "bar"}}
+  EOF
+
+Step_5_Sign_Manifest:
+  # Compute hash
+  sha256sum handler.py > manifest_hash.txt
+  
+  # Sign with ASC key (CSA operation)
+  openssl dgst -sha256 -sign /path/to/asc.key manifest_hash.txt > manifest.sig
+  
+  # Add to SKILL.md
+  manifest_hash: "sha256:abc123..."
+  signature: "asc:" + base64(manifest.sig)
+
+Step_6_Register_with_Hyda:
+  # Copy to ~/.openclaw/skills/my_skill/
+  # Hyda will discover on next startup
+  # or: telemetry Hyda: reload_skills
+
+Step_7_Create_Intent_in_Hace_Studio:
+  user: Sodina
+  action: "my_skill.my_tool"
+  params: {...}
+  # Coda wraps in IntentAtron
+  # Hyda executes
+
+Step_8_Monitor_Execution:
+  # Inspect Hyda CommitLog
+  hyda_device# cat /tmp/haceptor-hyda-${device_id}.db | jq '.[] | select(.action == "my_tool")'
+  
+  # Inspect Coda evidence
+  SELECT * FROM evidence_batches WHERE evidence ->> 'action' = 'my_tool' ORDER BY timestamp_end DESC;
+```
+
+### 8.2 Example: Custom OCR Skill
+
+```python
+# ~/.openclaw/skills/ocr_pro/handler.py
+
+import cv2, pytesseract, json, sys, base64
+
+def extract_text(params):
+    """Extract text from screenshot or image file"""
+    screenshot_b64 = params.get("screenshot_b64")
+    file_path = params.get("file_path")
+    
+    if screenshot_b64:
+        # Decode base64
+import numpy as np
+        img_bytes = base64.b64decode(screenshot_b64)
+        nparr = np.frombuffer(img_bytes, np.uint8)
+        image = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    elif file_path:
+        image = cv2.imread(file_path)
+    else:
+        raise ValueError("Either screenshot_b64 or file_path required")
+    
+    # Convert to grayscale for better OCR
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    
+    # Apply threshold
+    _, thresh = cv2.threshold(gray, 150, 255, cv2.THRESH_BINARY)
+    
+    # Extract text
+    text = pytesseract.image_to_string(thresh)
+    
+    # Also extract text with confidence scores
+    data = pytesseract.image_to_data(thresh, output_type=pytesseract.Output.DICT)
+    
+    return {
+        "text": text,
+        "boxes": [
+            {
+                "text": data["text"][i],
+                "confidence": int(data["conf"][i]),
+                "x": int(data["left"][i]),
+                "y": int(data["top"][i]),
+                "width": int(data["width"][i]),
+                "height": int(data["height"][i]),
+            }
+            for i in range(len(data["text"]))
+            if data["conf"][i] > 50  # Confidence > 50%
+        ]
+    }
+
+# Export all tools
+if __name__ == "__main__":
+    params = json.loads(sys.stdin.read())
+    try:
+        result = extract_text(params)
+        print(json.dumps({"status": "SUCCESS", "result": result}))
+    except Exception as e:
+        print(json.dumps({"status": "ERROR", "error": str(e)}))
+```
+
+---
+
+## 9. Security Considerations
+
+```yaml
+Supply_Chain_Risk:
+  threat: "Compromised OpenClaw skill (e.g., Peekaboo.py modified)"
+  defense:
+    - Manifest signing (CSA must approve skill before use)
+    - Signature verification on load
+    - Periodic integrity checks (re-hash handler.py)
+  mitigation: "Only use skills from trusted sources (ClawHub vetted)"
+
+SandboxEscape_Risk:
+  threat: "Skill spawns shell subprocess; escapes resource limits"
+  defense:
+    - Resource metering catches runaway process
+    - Process isolation (subprocess runs in separate process)
+    - Timeout enforcement
+  mitigation: "Review skill handler code; no arbitrary shell execution"
+
+Privilege_Escalation:
+  threat: "Skill tricks Hyda into executing as root"
+  defense:
+    - Hyda runs as normal user (not root)
+    - pyautogui/mouse/keyboard run as Hyda user
+    - /etc/** paths forbidden
+  mitigation: "Never run Hyda with elevated privileges"
+
+DataLeakage:
+  threat: "Screenshot sent over unencrypted channel"
+  defense:
+    - TLS 1.3+ for all network (Ant Tubes over QUIC)
+    - Evidence at-rest encryption (optional)
+    - Sensitive field masking (e.g., blur password fields)
+  mitigation: "Assume screenshots may contain sensitive data"
+```
+
+---
+
+**END OF OPENCLAW AMO BINDING SPECIFICATION**
